@@ -1,36 +1,3 @@
-/**
- * automations.ts -- a workspace's automations and runs, and one automation's runs, bound: their one statement each, the tables they read, the topic that wakes them, and who they admit.
- *
- * Each is the same rows and rule of who may read them as its held read
- * (`automations-procedures.ts`'s list and runs, through `listAutomations`
- * and `listAutomationRuns`): every automation of the workspace the account may
- * read, each with its newest run, the newest runs of those automations,
- * and an automation's newest runs, each run with the agent it started and
- * what that agent's status is read from (`agent-standing.ts`), its boot and
- * brief among them, in one statement apiece, so a run and its agent move
- * together, and read as the held read reads them. Every column stands
- * under the key its declaration reads it by and every instant as epoch
- * milliseconds. Nothing reads the clock: an agent's status, which
- * turns on it, is the reader's, and so is the order (`ordered: false`), as
- * the statements never wrote one.
- *
- * Each is woken on the workspace's automations' topic by an automation
- * made, changed, or deleted, a run fired, started, or settled, and a
- * membership of the workspace moved, all of which name it, rather than on
- * the workspace's own topic, which every task, agent, turn, and sandbox
- * write of the workspace names too. A run's agent renamed, or its turn
- * queued, started, or settled, names its agent's workspace alone, and its
- * boot moved its agent's, task's, and workspace's, so either shows at the
- * hold's end, or with the run's own next write. An
- * automation's runs name no topic of their automation, so its read serves
- * the workspace the automation stands in, read once as it is asked. Note
- * that a line awaiting the agent's next turn
- * is written on its conversation's topic alone (`messagesSync`), because
- * every streamed step rewrites a journal and waking the workspace on each
- * would re-run every workspace-keyed read for nothing: the mark that line
- * moves shows with the next turn, or at the hold's end.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
@@ -66,16 +33,12 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect
 import { latestTurnOf, sessionEndedOf } from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 
-/** The most runs an automation's live history holds, as its held read answers them. */
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
-/** The most runs a workspace's live runs hold, newest first: a page of them, as each older page holds. */
 const AUTOMATION_WORKSPACE_RUNS_HELD = AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE;
 
-/** The task an automation's row names, which is none: a typed null for the columns a released desktop still decodes. */
 const LIVE_NO_TASK = sql<null>`null::text`;
 
-/** The tables every automation read reads: the automations and their runs, each run's agent and what its status is read from, its boot among them, and the membership that admits the reader. */
 const AUTOMATION_READS = [
   automationSync,
   automationRunSync,
@@ -87,18 +50,11 @@ const AUTOMATION_READS = [
   memberSync,
 ];
 
-/** A run of a statement's columns: those selected as they are, and its instants as epoch milliseconds. */
 interface ColumnGroup {
   readonly columns: Readonly<Record<string, SQLWrapper>>;
   readonly instants: Readonly<Record<string, SQLWrapper>>;
 }
 
-/**
- * The selection with its keys in the order the groups name them, each
- * group's columns before its instants. Note that the statement selected
- * each group so before it was declared, and a selection built whole names
- * every column before every instant, so this keeps its SQL as it was.
- */
 function inGroupOrder<Selection extends Readonly<Record<string, unknown>>>(
   selection: Selection,
   groups: readonly ColumnGroup[],
@@ -112,7 +68,6 @@ function inGroupOrder<Selection extends Readonly<Record<string, unknown>>>(
   return Object.fromEntries(keys.map((key) => [key, selection[key]])) as Selection;
 }
 
-/** The agent a run started and what its status is read from, each under the key its row reads it by: the agent and turn joined beside the run, null where it started none. */
 function runAgentColumns(userId: string, latest: ReturnType<typeof latestTurnOf>) {
   return {
     columns: {
@@ -132,8 +87,6 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof latestTurnOf>
       turnQueuedAt: outerJoined(latest.queuedAt),
       turnSettledAt: latest.settledAt,
       turnLeaseUntil: latest.leaseUntil,
-      // Note that a desktop released before the turn record reads a line awaiting its turn by this; null
-      // now that the turn the line awaits says it, until the next desktop release is the oldest in use.
       awaitingLineAt: sql<Date | null>`null::timestamptz`,
     },
   };
@@ -165,10 +118,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
     const own = {
       columns: {
         ...columns,
-        // Note that the row reads a workspace as one a released desktop may hold none of, which keeps its place among the columns.
         organizationId: sql<string | null>`${automation.organizationId}`,
-        // Note that no automation stands on a task, and the row still carries the task's columns
-        // as nulls because a released desktop decodes them as required.
         taskId: LIVE_NO_TASK,
         taskName: LIVE_NO_TASK,
         taskRepository: LIVE_NO_TASK,
@@ -209,17 +159,10 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
       ),
     };
   },
-  // Note that a workspace of no shape reads as none, but one left empty is refused, as the held list refuses it.
   admit: ({ workspaceId }) =>
     workspaceId === "" ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST) : Effect.void,
 });
 
-/**
- * The newest runs of the workspace's automations the account may read. Note
- * that the newest are chosen among the readable automations' runs alone, so
- * a teammate's busy personal automation never crowds the account's own out
- * of the window.
- */
 export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUNS_READ, {
   reads: AUTOMATION_READS,
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_AUTOMATIONS, workspaceId]],
@@ -325,7 +268,6 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
       ),
     };
   },
-  // Note that the automation is read once, as it is asked, for the workspace whose topic its runs wake on.
   serve: Effect.fnUntraced(function* ({ userId, id }) {
     const read = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 

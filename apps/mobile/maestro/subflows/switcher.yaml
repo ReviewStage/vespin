@@ -1,4 +1,3 @@
-# switcher.yaml -- opens the workspace switcher's menu: on an iPad, at the head of its sidebar, shown first where it is hidden; elsewhere, at the leading edge of a list's bar.
 appId: dev.vespin.ios
 env:
   ROTATES: ${ROTATES || 'true'}
@@ -11,10 +10,6 @@ env:
     commands:
       - tapOn:
           id: "workspace-switcher"
-# Note that the folded iPhone Duo, the one device that does not rotate,
-# stands the switcher as the bar's own menu, which carries no id
-# (`stackBarSwitcher`), so it is found there by what it is heard as, the
-# workspace and who shares it.
 - runFlow:
     when:
       true: ${ROTATES != 'true'}

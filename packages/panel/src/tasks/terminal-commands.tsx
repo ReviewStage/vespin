@@ -18,24 +18,6 @@ import type { AgentsSource } from "./use-agents.js";
 import type { SidePanelControl } from "./use-side-panel.js";
 import { useOpenTerminalTab } from "./use-terminal-session.js";
 
-/**
- * terminal-commands.tsx -- Show terminal (⌘J) and New terminal while a task is drawn: which agent each means by the rules, its cloud terminal tab shown, and the offer to start an agent on a task with none.
- *
- * Both commands are offers on the window's one keymap (`app-commands.ts`), so
- * the menu bar and ⌘K run them as ⌘J does. Each decides the agent
- * (`terminal-entry.ts`) from where the developer is, never asking, then
- * shows that agent's cloud terminal tab viewed last in the side panel, New
- * terminal opening a new one ("Cloud 2"), whose tab starts its shell once the
- * sandbox runs. A task with no agent offers to start one; one whose
- * agents are still being read waits on them, and lands as the rules have it
- * once they are.
- */
-
-/**
- * Opens an agent's cloud terminal as a command means it: its tab viewed
- * last shown, or a new one where the command was New terminal. The panel's
- * "+" opens its cloud rows through the same door.
- */
 export function useOpenTerminal(
   sidePanel: Pick<SidePanelControl, "onChoose" | "terminals" | "locals" | "viewedAt">,
   onShown: () => void,
@@ -51,17 +33,14 @@ export function TerminalCommands({
   sidePanel,
   onShown,
 }: {
-  /** The agent whose own tab, Changes tab, or Terminal tab holds the developer, if any. */
   here: string | undefined;
   agents: AgentsSource;
   sidePanel: Pick<
     SidePanelControl,
     "onChoose" | "terminals" | "locals" | "viewedAt" | "lastTerminal"
   >;
-  /** Hands the keyboard to the side panel, where the terminal now stands. */
   onShown: () => void;
 }): React.JSX.Element {
-  // Note that only the task's agents' ids are read, never their rows, so a step of a turn draws nothing here.
   const agentIds =
     "rows" in agents
       ? agents.agentIds?.filter((agentId) => agentId !== agents.start.pending?.key)
@@ -83,11 +62,9 @@ export function TerminalCommands({
     const landed = target();
 
     if (landed.kind === TERMINAL_TARGET.AGENT) return open(landed.agentId, ask);
-    // A task with no agent offers to start one; one whose agents are not read yet waits on them.
     setAsking(ask);
   };
 
-  // The task's agents read while the command waits on them: it lands on one where there is one.
   const waiting = asking !== undefined && agentIds !== undefined && agentIds.length > 0;
   useEffect(() => {
     if (!waiting) return;
@@ -99,8 +76,6 @@ export function TerminalCommands({
   useAppCommand(APP_COMMAND.SHOW_TERMINAL, () => run(TERMINAL_ASK.SHOW));
   useAppCommand(APP_COMMAND.NEW_TERMINAL, () => run(TERMINAL_ASK.NEW));
 
-  // A refused start says why on the toast, its repository's remedy as its action where it has one,
-  // since the palette that pressed it has closed; a move starts the agent again once it lands.
   const startAgent = () => {
     void agents.start.onPress().then((failure) => {
       if (failure === undefined) return;

@@ -8,7 +8,7 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import type { SandboxError } from "@repo/sandbox";
+import type { Sandbox, SandboxError } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -54,20 +54,33 @@ export interface PortsForward {
 export function listAgentPorts(
   userId: string,
   id: string,
-  forward?: PortsForward,
-): PortsEffect<ListeningPortsAnswer> {
+): Effect.Effect<ListeningPortsAnswer, HostedRefusal, AgentSandbox | DatabaseServices> {
+  return Effect.gen(function* () {
+    const sessionId = yield* cloudSession(userId, id);
+
+    if (sessionId === undefined) return { running: false, ports: [], labels: [] };
+
+    return yield* onSandbox((sandbox) => sandbox.listeningPorts(sessionId));
+  });
+}
+
+export function forwardedAgentPorts(
+  userId: string,
+  id: string,
+  forward: PortsForward,
+): Effect.Effect<ListeningPortsAnswer, HostedRefusal, AgentSandbox | DatabaseServices | Sandbox> {
   return Effect.gen(function* () {
     const sessionId = yield* cloudSession(userId, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
     const sandboxName = agentSandboxName(sessionId);
-    const beat = forward && { kind: AGENT_SANDBOX_BEAT_KIND.FORWARD, holder: forward.forwarder };
+    const beat = { kind: AGENT_SANDBOX_BEAT_KIND.FORWARD, holder: forward.forwarder };
 
-    if (beat && forward.forwarding === AGENT_PORTS_FORWARDING.OFF)
+    if (forward.forwarding === AGENT_PORTS_FORWARDING.OFF)
       yield* recordedSandboxBeatReleased(sandboxName, beat);
     const answer = yield* onSandbox((sandbox) => sandbox.listeningPorts(sessionId));
 
-    if (beat && forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running)
+    if (forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running)
       yield* recordedSandboxBeat(sandboxName, beat);
 
     return answer;

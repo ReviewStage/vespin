@@ -1,132 +1,60 @@
-/**
- * panel-spans.ts -- the panel's own timings of what the developer waits on, handed to whatever traces the window, or to no one.
- *
- * The panel times a task opening and its agent's transcript drawing and
- * catching up, the window's own start to its first state drawn and to its
- * first task list read, the Inbox opening to its rows drawn and a row chosen to
- * its thread drawn, a keystroke in a box timed to the paint that
- * followed it, and a list row pressed timed to the paint after it, and
- * hands each one, once it ended, to the recorder its shell installed: the
- * desktop's panel window answers it with Sentry's renderer SDK
- * (`apps/desktop/src/renderer/desktop-sentry-sdk.ts`), which samples it at
- * the window's own trace rate. A window with no recorder, a test's or a
- * shell that traces nothing, times nothing, which is why this is a door of
- * its own rather than a capability every shell must answer.
- *
- * Note that a span's attributes are numbers alone, and read only where the
- * recorder keeps the span, so an unsampled one costs nothing to measure and
- * no attribute can carry a message's words or a credential. A keystroke's
- * span says how long it waited and nothing of the key or the words, and a
- * row press's says how long it waited and nothing of the row.
- *
- * A key is split past its handlers too, since most of a slow key's wait
- * falls between their end and the paint and the long frames say nothing of
- * a frame under 50 ms: the wait for the frame that draws it, that frame's
- * own work on the main thread (style, layout, paint and its commit), and
- * from there to the paint (raster, the GPU and the display), beside the
- * display's refresh interval, which says how many frames the wait is. Each
- * key in a timed box asks one animation frame and one task after it; only a
- * key the browser reports, one past a frame, asks the frames its refresh
- * interval is read from.
- */
-
 import { SENTRY_LOOP_STALL_ATTRIBUTE } from "@repo/features/sentry-tracing";
 import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { useCallback, useRef } from "react";
 
-/** The spans the panel times, under the names Sentry lists them by. */
 export const PANEL_SPAN = {
-  /** A task's press to its document drawn ready. */
   TASK_OPEN: "task.open",
-  /** A transcript followed to its first page committed. */
   TRANSCRIPT_FIRST_PAINT: "transcript.first_paint",
-  /** A transcript followed to the page that left nothing more to read. */
   TRANSCRIPT_CAUGHT_UP: "transcript.caught_up",
-  /** The window's root starting to its first state drawn. */
   WINDOW_FIRST_PAINT: "window.first_paint",
-  /** The window's root starting to the sidebar's first task list read answered. */
   WINDOW_FIRST_USABLE: "window.first_usable",
-  /** A key pressed in a message box to the paint after it. */
   KEYSTROKE_COMPOSER: "keystroke.composer",
-  /** A key pressed in ⌘K's search field to the paint after it. */
   KEYSTROKE_COMMAND_PALETTE: "keystroke.command_palette",
-  /** The Inbox's row pressed, or a link to the Inbox followed, to its list drawn with rows. */
   INBOX_OPEN: "inbox.open",
-  /** An Inbox row chosen to its thread drawn in the pane, on the Inbox page or the side panel's tab. */
   INBOX_ITEM_OPEN: "inbox.item_open",
-  /** A key pressed in an Inbox item's answer box to the paint after it. */
   KEYSTROKE_INBOX_ANSWER: "keystroke.inbox_answer",
-  /** A list row pressed, a task's, an agent's, or an Inbox thread's among them, to the paint after it. */
   ROW_PRESS: "press.row",
 } as const;
 
 type PanelSpanName = (typeof PANEL_SPAN)[keyof typeof PANEL_SPAN];
 
-/** The spans timed from a press to a surface drawn, begun by `beginPanelSpan` and ended once by `endPanelSpan`. */
 type PressSpanName = typeof PANEL_SPAN.INBOX_OPEN | typeof PANEL_SPAN.INBOX_ITEM_OPEN;
 
-/** The spans timed from the window's start, each at most once a window. */
 type WindowSpanName = typeof PANEL_SPAN.WINDOW_FIRST_PAINT | typeof PANEL_SPAN.WINDOW_FIRST_USABLE;
 
-/** The spans a box's keystrokes are timed under. */
 export type KeystrokeSpanName =
   | typeof PANEL_SPAN.KEYSTROKE_COMPOSER
   | typeof PANEL_SPAN.KEYSTROKE_COMMAND_PALETTE
   | typeof PANEL_SPAN.KEYSTROKE_INBOX_ANSWER;
 
-/** What a span says of what it waited on, by Sentry's attribute names. */
 export const PANEL_SPAN_ATTRIBUTE = {
-  /** How many messages the transcript held as the span ended. */
   MESSAGE_COUNT: "transcript.message_count",
-  /** The size of the transcript held as the span ended, as its JSON. */
   HELD_BYTES: "transcript.held_bytes",
-  /** Whether the transcript already stood on app state as its tab held it, 1, or was read from the service first, 0. */
   CACHE_HIT: "transcript.cache_hit",
-  /** From the hold to the host asking the service for the page that ended the span: the ask's way to the host, and for a span that waited on it, the live read's first read. */
   HOST_WAIT: "transcript.host_wait_ms",
-  /** How long the service took to answer that page, as the host timed it. */
   REQUEST: "transcript.request_ms",
-  /** From the service's answer to the host laying the page. */
   LAY: "transcript.lay_ms",
-  /** From the host laying the page to the window drawing it: the push to the window and its draw. */
   WINDOW: "transcript.window_ms",
-  /** The longest the host's process stood still from its follow's start to the lay (`SENTRY_LOOP_STALL_ATTRIBUTE`); said only where its platform hears that, as the desktop's main does. */
   HOST_STALL: SENTRY_LOOP_STALL_ATTRIBUTE,
-  /** How long the service took to answer the newest page the hold's follow opened with, as the host timed it; said only for a hold that read one. */
   NEWEST: "transcript.newest_ms",
-  /** From the newest page laid to the first page past it asked: the follow waiting on the live read's first rows, whatever retries came after. */
   FIRST_ROWS: "transcript.first_rows_ms",
-  /** The size of the description the task opened on, in characters. */
   DESCRIPTION_CHARS: "task.description_chars",
-  /** How many tasks, of every workspace, the sidebar's first list read answered. */
   TASK_COUNT: "window.task_count",
-  /** How many items the Inbox's list held as the span ended. */
   ITEM_COUNT: "inbox.item_count",
-  /** Whether the thread drew from rows the host already held, 1, or waited on a read, 0. */
   HELD: "inbox.held",
-  /** How long a keystroke waited before its handlers ran, in milliseconds. */
   INPUT_DELAY: "keystroke.input_delay_ms",
-  /** How long a keystroke's handlers ran, in milliseconds. */
   PROCESSING: "keystroke.processing_ms",
-  /** From a keystroke's handlers ending to the frame that draws it starting, in milliseconds: another task run first, or the display's next frame waited for. */
   FRAME_WAIT: "keystroke.frame_wait_ms",
-  /** The frame that draws a keystroke, on the main thread, in milliseconds: its animation callbacks, style, layout, paint, and its commit. */
   FRAME_MAIN: "keystroke.frame_main_ms",
-  /** From that frame's work on the main thread ending to the paint, in milliseconds: raster, the GPU, and the display. */
   PRESENT: "keystroke.present_ms",
-  /** The display's refresh interval as the window's frames came after a keystroke, in milliseconds. */
   REFRESH_INTERVAL: "keystroke.refresh_interval_ms",
-  /** How long a row's press waited before its handlers ran, in milliseconds: the window busy with something else. */
   PRESS_INPUT_DELAY: "press.input_delay_ms",
-  /** How long a row's press's handlers ran, in milliseconds. */
   PRESS_PROCESSING: "press.processing_ms",
-  /** From a row's press's handlers ending to the paint after it, in milliseconds: what they set off drawn, React's render of the page it opens among it. */
   PRESS_PRESENTATION: "press.presentation_ms",
 } as const;
 
 export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
 
-/** One timing, ended: when it started and ended, in the epoch's milliseconds, and what it measured, read only where it is kept. */
 export interface PanelSpan {
   readonly name: PanelSpanName;
   readonly startedAt: number;
@@ -134,90 +62,47 @@ export interface PanelSpan {
   readonly attributes: () => Partial<Readonly<Record<PanelSpanAttribute, number>>>;
 }
 
-/** What a shell records a span through. */
 export type PanelSpanRecorder = (span: PanelSpan) => void;
 
-/**
- * The shortest wait the browser reports an event for, the least Event
- * Timing allows: a key or a press whose paint came within a frame is not
- * reported, so only the waits a person could feel are timed.
- */
 const EVENT_REPORTED_MS = 16;
 
-/**
- * What the event observers hear: every event the browser times past that
- * wait. Note that TypeScript's DOM types do not yet name Event Timing's
- * threshold, so the shape says it.
- */
 const EVENTS_OBSERVED: PerformanceObserverInit & { readonly durationThreshold: number } = {
   type: "event",
   durationThreshold: EVENT_REPORTED_MS,
 };
 
-/**
- * How many keystrokes' frames wait on their timing at most: a key painted
- * within a frame is never reported, so the oldest is let go as later ones
- * come.
- */
 const KEYS_AWAITED = 8;
 
-/** How many frames apart the refresh interval is read across, the shortest of them taken, so a frame the window dropped does not count as one. */
 const REFRESH_FRAMES = 3;
 
-/**
- * How many row presses wait on their timing at most: a press painted within
- * a frame is never reported, so the oldest waiting is let go as later ones
- * come.
- */
 const PRESSES_AWAITED = 8;
 
 let recorder: PanelSpanRecorder | undefined;
 
-/** When this window's root started, and the spans timed from it that have ended; none where the shell times no start. */
 let windowStart: { readonly at: number; readonly ended: Set<WindowSpanName> } | undefined;
 
-/** When each press span last began and has not yet ended. */
 const begun = new Map<PressSpanName, number>();
 
-/** The boxes whose keystrokes are timed, each by the span it is timed under. */
 const timedBoxes = new Map<Element, KeystrokeSpanName>();
 
-/** What hears the browser's keystroke timings, from the first time a box is timed. */
 let keystrokeObserver: PerformanceObserver | undefined;
 
-/** The frame that drew a key: when its animation frame ran, and when its work on the main thread was done; each unset until it was. */
 interface KeyFrame {
   frameAt?: number;
   drawnAt?: number;
 }
 
-/** The frames of the keys pressed in a timed box and not yet timed, by the key's event time stamp, which its timing's start is. */
 const keyFrames = new Map<number, KeyFrame>();
 
-/** The work waiting on the task after a frame, oldest first, and the channel that posts that task; made with the first. */
 const afterFrame: (() => void)[] = [];
 let afterFrameChannel: MessageChannel | undefined;
 
-/** When each row press not yet timed happened, as its event's time stamp, which its timing's start is. */
 const awaitedPresses: number[] = [];
 
-/**
- * The epoch's time of a moment on the page's clock, by the wall's clock now.
- * Note that the origin is read now rather than taken from
- * `performance.timeOrigin`, because the page's clock stops while the Mac
- * sleeps and the wall's does not, so after a sleep that origin is behind by
- * the sleep's length, and a span timed from it misses the long frames the
- * desktop matches it against on the wall's clock.
- */
 function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
 }
 
-/**
- * Runs `work` in the task after the current one, by a posted message rather
- * than a timer, since a timer may wait past the next frame. Asked from an
- * animation frame, it runs once that frame's work on the main thread is done.
- */
 function inNextTask(work: () => void): void {
   if (afterFrameChannel === undefined) {
     afterFrameChannel = new MessageChannel();
@@ -228,7 +113,6 @@ function inNextTask(work: () => void): void {
   afterFrameChannel.port2.postMessage(undefined);
 }
 
-/** Notes the frame that draws a key pressed in a timed box, until the browser reports its timing or later keys let it go. */
 function noteKeyFrame(event: Event): void {
   const frame: KeyFrame = {};
   keyFrames.set(event.timeStamp, frame);
@@ -246,12 +130,10 @@ function noteKeyFrame(event: Event): void {
   });
 }
 
-/** The display's refresh interval, in milliseconds, once the frames it is read across have come. */
 interface RefreshInterval {
   interval?: number;
 }
 
-/** The display's refresh interval, read across the next frames, shortest apart; unset until they have come. */
 function refreshInterval(): RefreshInterval {
   const read: RefreshInterval = {};
   const frames: number[] = [];
@@ -274,14 +156,12 @@ function refreshInterval(): RefreshInterval {
   return read;
 }
 
-/** A reported key's wait past its handlers, split at its frame, where its frame was noted; the paint's time is its timing's end. */
 function frameSplit(
   entry: PerformanceEventTiming,
   frame: KeyFrame | undefined,
 ): Partial<Record<PanelSpanAttribute, number>> {
   if (frame?.frameAt === undefined || frame.drawnAt === undefined) return {};
 
-  // Note that a timing's duration is rounded to 8 ms while the frame's marks are not, so what is left to the paint is held at zero.
   return {
     [PANEL_SPAN_ATTRIBUTE.FRAME_WAIT]: Math.max(0, frame.frameAt - entry.processingEnd),
     [PANEL_SPAN_ATTRIBUTE.FRAME_MAIN]: frame.drawnAt - frame.frameAt,
@@ -289,7 +169,6 @@ function frameSplit(
   };
 }
 
-/** The span a keystroke on `target` is timed under: the timed box it was pressed in, if any. */
 function timedBoxOf(target: Node | null): KeystrokeSpanName | undefined {
   if (target === null) return undefined;
 
@@ -298,16 +177,10 @@ function timedBoxOf(target: Node | null): KeystrokeSpanName | undefined {
   return undefined;
 }
 
-/** Whether a timing the browser reported is an event's, as every one an `event` observer hears is. */
 function isEventTiming(entry: PerformanceEntry): entry is PerformanceEventTiming {
   return "processingStart" in entry;
 }
 
-/**
- * Records each key pressed in a timed box from the moment it was pressed to
- * the paint after it, every handler it ran among it; the key's own wait
- * before its handlers and their run are what it says of it.
- */
 function recordKeystrokes(list: PerformanceObserverEntryList): void {
   for (const entry of list.getEntriesByName("keydown")) {
     if (!isEventTiming(entry)) continue;
@@ -319,7 +192,6 @@ function recordKeystrokes(list: PerformanceObserverEntryList): void {
     const processing = entry.processingEnd - entry.processingStart;
     const split = frameSplit(entry, keyFrames.get(entry.startTime));
     keyFrames.delete(entry.startTime);
-    // Note that the refresh interval is read only for a key whose frame was noted, and said once its frames have come, as a recorder that reads attributes a little after the span ends finds it.
     const refresh: RefreshInterval = Object.keys(split).length === 0 ? {} : refreshInterval();
     recordPanelSpan({
       name,
@@ -337,7 +209,6 @@ function recordKeystrokes(list: PerformanceObserverEntryList): void {
   }
 }
 
-/** Whether this window's browser reports how long an event waited. */
 function reportsEventTiming(): boolean {
   return (
     typeof PerformanceObserver !== "undefined" &&
@@ -345,13 +216,6 @@ function reportsEventTiming(): boolean {
   );
 }
 
-/**
- * Times every key pressed in `box` under `name`, answering what stops it.
- * A window with no recorder, or a browser that reports no keystroke, times
- * nothing. One observer hears every box, made the first time one is timed
- * and kept, because a box's ref is handed back and given again as its owner
- * draws, and a timing reported between the two must not be lost with it.
- */
 function timeKeystrokes(box: Element, name: KeystrokeSpanName): () => void {
   if (recorder === undefined || !reportsEventTiming()) return () => undefined;
   timedBoxes.set(box, name);
@@ -368,18 +232,12 @@ function timeKeystrokes(box: Element, name: KeystrokeSpanName): () => void {
   };
 }
 
-/** Notes a list row's press, by its time stamp, until the browser reports its timing. */
 function notePress(timeStamp: number): void {
   awaitedPresses.push(timeStamp);
 
   if (awaitedPresses.length > PRESSES_AWAITED) awaitedPresses.shift();
 }
 
-/**
- * Records each row press noted from the moment it was pressed to the paint
- * after it, split three ways: its wait before its handlers ran, their run,
- * and from their end to the paint, which is what they set off drawn.
- */
 function recordRowPresses(list: PerformanceObserverEntryList): void {
   for (const entry of list.getEntriesByName("click")) {
     if (!isEventTiming(entry)) continue;
@@ -390,7 +248,6 @@ function recordRowPresses(list: PerformanceObserverEntryList): void {
     const startedAt = epochOf(entry.startTime);
     const delay = entry.processingStart - entry.startTime;
     const processing = entry.processingEnd - entry.processingStart;
-    // Note that a timing's duration is rounded to 8 ms while its handlers' end is not, so what is left past them is held at zero.
     const presentation = Math.max(0, entry.startTime + entry.duration - entry.processingEnd);
     recordPanelSpan({
       name: PANEL_SPAN.ROW_PRESS,
@@ -405,11 +262,6 @@ function recordRowPresses(list: PerformanceObserverEntryList): void {
   }
 }
 
-/**
- * Times every list row pressed in this window, answering what stops it: a
- * press is noted as it happens (`@repo/ui`'s `listenRowPresses`), and
- * recorded once the browser reports the paint after it. A browser that reports no event times nothing.
- */
 function timeRowPresses(): () => void {
   if (!reportsEventTiming() || typeof document === "undefined") return () => undefined;
   const observer = new PerformanceObserver(recordRowPresses);
@@ -423,12 +275,10 @@ function timeRowPresses(): () => void {
   };
 }
 
-/** Installs what this window records its spans through, and answers what takes it back. */
 export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => void {
   recorder = installed;
   const stopPresses = timeRowPresses();
 
-  // Note that the channel the task after a frame is posted through goes with the recorder, and the frames it was to stamp with it.
   return () => {
     stopPresses();
     afterFrameChannel?.port1.close();
@@ -440,18 +290,15 @@ export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => vo
   };
 }
 
-/** Hands one ended span to the window's recorder; a window with none records nothing. */
 export function recordPanelSpan(span: PanelSpan): void {
   recorder?.(span);
 }
 
-/** Begins a press span now, replacing one begun and not ended; a window with no recorder begins none. */
 export function beginPanelSpan(name: PressSpanName): void {
   if (recorder === undefined) return;
   begun.set(name, Date.now());
 }
 
-/** Ends a press span begun, recording it from then to now; one not begun records nothing. */
 export function endPanelSpan(
   name: PressSpanName,
   attributes: PanelSpan["attributes"] = () => ({}),
@@ -463,24 +310,14 @@ export function endPanelSpan(
   recordPanelSpan({ name, startedAt, endedAt: Date.now(), attributes });
 }
 
-/** Lets a press span go untimed, as when what it waited for never came to stand. */
 export function leavePanelSpan(name: PressSpanName): void {
   begun.delete(name);
 }
 
-/**
- * Marks this window's root starting, which its window spans are timed from;
- * a window whose shell marks none times none. Marked again, the window's
- * spans start afresh.
- */
 export function markWindowStart(at: number = Date.now()): void {
   windowStart = { at, ended: new Set() };
 }
 
-/**
- * Ends one of the window's spans now, recording it from the window's start
- * the first time and never again; `attributes` are read only where it is kept.
- */
 export function endWindowSpan(
   name: WindowSpanName,
   attributes: PanelSpan["attributes"] = () => ({}),
@@ -490,18 +327,10 @@ export function endWindowSpan(
   recordPanelSpan({ name, startedAt: windowStart.at, endedAt: Date.now(), attributes });
 }
 
-/** Ends one of the window's spans untimed, so nothing later records it: the wait it measured never came to stand. */
 export function leaveWindowSpan(name: WindowSpanName): void {
   windowStart?.ended.add(name);
 }
 
-/**
- * Ends one of the window's spans once `root` is first drawn into, which is
- * the commit of the first surface rendered there: a root draws into its
- * element only as it commits. Note that the draw is heard just after the
- * commit, so a span left as the commit runs, a surface that failed and drew
- * its fallback, is never recorded.
- */
 export function endWindowSpanOnFirstDraw(root: Element, name: WindowSpanName): void {
   const drawn = new MutationObserver(() => {
     drawn.disconnect();
@@ -511,14 +340,9 @@ export function endWindowSpanOnFirstDraw(root: Element, name: WindowSpanName): v
   drawn.observe(root, { childList: true });
 }
 
-/**
- * The ref of a box whose keystrokes are timed under `name`, each from the key
- * pressed to the paint after it, for as long as the box stands.
- */
 export function useKeystrokeSpans(name: KeystrokeSpanName): (box: Element | null) => void {
   const stop = useRef<(() => void) | undefined>(undefined);
 
-  // Note that a box that goes is handed back as null, which stops its timing.
   return useCallback(
     (box: Element | null) => {
       stop.current?.();
@@ -528,7 +352,6 @@ export function useKeystrokeSpans(name: KeystrokeSpanName): (box: Element | null
   );
 }
 
-/** The size of a value as the JSON it would be sent as; a transcript's span uses it to measure what it held. */
 export function jsonBytes<Value>(value: Value): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }

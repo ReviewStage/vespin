@@ -15,51 +15,18 @@ import {
   usePullRequestWrites,
 } from "./pull-request-writes.js";
 
-/**
- * pull-request-thread-actions.tsx -- what a member does on a review thread of an agent's pull request, wherever the thread is drawn: reply to it, and resolve it or open it again, as a description's thread offers.
- *
- * Each is one change (`PULL_REQUEST_ACTION.REPLY_TO_THREAD`,
- * `RESOLVE_THREAD`, `UNRESOLVE_THREAD`) naming the thread by GitHub's own
- * id, which the conversation's read carries, made on GitHub by the service
- * as the member pressing it, on their own GitHub sign-in and never
- * our GitHub App's; GitHub's refusal stands under the thread in its own
- * words, with the sign-in offered where GitHub would not take the
- * member's. Whatever GitHub answered, the tab reads the conversation
- * again, so the thread says where it stands now.
- *
- * They stand where a description thread's do: Resolve at the head's end,
- * and the reply on the one message box, its words kept by the thread's id,
- * with no `@` (GitHub names logins) and no files (GitHub takes none).
- *
- * The controls are the thread's own, so a thread drawn anywhere in the tab,
- * in the Conversation or on its line in Files changed, carries them: the
- * tab says which agent's pull request its threads are on, and what to read
- * again once one changes, through `ThreadWritesProvider`, and a thread
- * drawn outside one, or read from a service that names no thread's id,
- * offers none.
- */
-
-/** The controls' own words, the iOS page's too. */
 const THREAD_WORDS = THREAD_ACT_WORDS;
 
-/** What to read again once one of a tab's threads changes. */
 interface ThreadWrites {
   readonly onWritten: ReadAgain;
 }
 
-/** What a tab's threads write on, and the words held in its pending-comment edits, which outlast the box they were written in. */
 interface ThreadWritesHeld extends ThreadWrites {
   readonly edits: HeldBodies;
 }
 
 const ThreadWritesContext = createContext<ThreadWritesHeld | undefined>(undefined);
 
-/**
- * Gives every review thread drawn under it its controls, on the pull request of the tab around it,
- * and keeps the words of an edit closed unsent for as long as it stands, by
- * the comment's id, so one closed by Esc, or scrolled out of the list and
- * back, loses nothing.
- */
 export function ThreadWritesProvider({
   value,
   children,
@@ -81,21 +48,17 @@ export function ThreadWritesProvider({
   );
 }
 
-/** What the tab around the caller reads again after a change to its pull request; none outside a tab. A reaction's controls take it too (`pull-request-reactions.tsx`). */
 export function useThreadWriting(): ThreadWritesHeld | undefined {
   return useContext(ThreadWritesContext);
 }
 
-/** What a thread drawn outside a tab reads again once changed: nothing, since it offers no change. */
 export function noop(): void {}
 
-/** A thread's controls: GitHub's id for it, and the one change it has out, which its Resolve and its reply share. */
 export interface ThreadControls {
   readonly threadId: string;
   readonly writes: PullRequestWrites;
 }
 
-/** The controls of `thread`; none outside a tab that writes, or where the read named no id for it. */
 export function useThreadControls(thread: ReviewThread): ThreadControls | undefined {
   const writing = useThreadWriting();
   const writes = usePullRequestWrites(writing?.onWritten ?? noop);
@@ -105,7 +68,6 @@ export function useThreadControls(thread: ReviewThread): ThreadControls | undefi
   return { threadId: thread.id, writes };
 }
 
-/** Resolve, or Reopen where the thread is resolved, as a glyph at the head's end; nothing without controls. */
 export function ThreadResolve({
   controls,
   resolved,
@@ -113,7 +75,6 @@ export function ThreadResolve({
 }: {
   controls: ThreadControls | undefined;
   resolved: boolean;
-  /** Hears GitHub's refusal, which stands under the comments, so a folded card opens on it. */
   onRefused: () => void;
 }): React.JSX.Element | null {
   if (controls === undefined) return null;
@@ -144,7 +105,6 @@ export function ThreadResolve({
   );
 }
 
-/** The reply's box, as a description's thread draws its own, in GitHub's Markdown: Enter sending, and Esc leaving it with its words kept. */
 function ReplyBox({ controls }: { controls: ThreadControls }): React.JSX.Element {
   const { threadId, writes } = controls;
   const { draft, update } = useDraft({ kind: DRAFT_PLACE.REVIEW_REPLY, threadId });
@@ -157,7 +117,6 @@ function ReplyBox({ controls }: { controls: ThreadControls }): React.JSX.Element
     const body = words.trim();
 
     if (blank || out !== undefined) return;
-    // Note that the words stay until GitHub took them, so a refusal leaves them to send again, and only the words sent go, so any written since stay.
     void writes.write({ action: PULL_REQUEST_ACTION.REPLY_TO_THREAD, threadId, body }, () =>
       update((was) => (was.text === words ? { ...was, text: "" } : was)),
     );
@@ -184,7 +143,6 @@ function ReplyBox({ controls }: { controls: ThreadControls }): React.JSX.Element
   );
 }
 
-/** Under a thread's comments: the reply's box, and GitHub's refusal of the thread's last change under it; nothing without controls. */
 export function ThreadReply({
   controls,
 }: {

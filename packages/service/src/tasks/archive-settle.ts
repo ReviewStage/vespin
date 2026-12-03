@@ -3,24 +3,6 @@ import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { isTaskSettled, TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { Effect } from "effect";
 
-/**
- * archive-settle.ts -- what an archive or an unarchive asked of a task does, now that a task is archived no longer.
- *
- * A task stands in a status alone: Backlog, Todo, In progress, Done, or
- * Canceled. An older desktop build still asks to archive a task or to
- * bring one back, and the request's shape is kept so it does not break; nothing writes the task's
- * archive stamp again. An archive settles the task instead: Done where any
- * coding agent on it, archived ones among them, has a pull request GitHub
- * reported merged, and Canceled where none does, as the migration that
- * settled the archived tasks read them; a task already Done or Canceled
- * keeps its status. An unarchive puts the task back to work, In progress.
- */
-
-/**
- * The status an archive asked by an older build settles the task into: the
- * one it stands in where that is Done or Canceled, else Done where an agent
- * on it has a merged pull request and Canceled where none does.
- */
 function archiveSettledStatus(
   userId: string,
   taskId: string,
@@ -33,7 +15,6 @@ function archiveSettledStatus(
   );
 }
 
-/** The status an archive or an unarchive asked by an older build moves the task to: settled, or back to work. */
 export function archiveAskedStatus(
   userId: string,
   taskId: string,

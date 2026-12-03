@@ -1,5 +1,3 @@
-// person-head.tsx -- a person's page's head: their photo or monogram large and centered, their name, and who they are to the workspace, as Contacts heads a card.
-
 import { VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
@@ -19,24 +17,14 @@ import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** The face's width, in points, as the Account page's head draws the reader's own. */
 const PERSON_HEAD_FACE_SIZE = 72;
 
-/**
- * A person heading their page, the first row of its list: their face large
- * and centered on the page's ground rather than in a row's card, as Contacts
- * heads a card, their name under it as the page's heading, then who they
- * are to the workspace in the muted ink, such as "Admin · ada@example.com"
- * or "Former member". It takes no press, and VoiceOver hears it as one
- * heading, their name then the line.
- */
 export function PersonHead({
   id,
   name,
   picture,
   line,
 }: {
-  /** Their account id, which their monogram's hue is read off, as every face of theirs reads it. */
   readonly id: string;
   readonly name: string;
   readonly picture?: string | undefined;

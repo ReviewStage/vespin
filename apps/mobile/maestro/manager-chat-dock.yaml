@@ -1,18 +1,7 @@
-# manager-chat-dock.yaml -- a Manager's chat, opened from its row in DMs and run past the screen, opens with its composer at the screen's foot and its newest message just above it, however the keyboard last stood: opened again after Back with the keyboard up, and come back to from a thread whose keyboard stood, which an iPad stands beside it.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-# Each opening is shot twice: as soon as its newest message stands, and once
-# every animation has ended, so a composer that settles late shows in the
-# first frame.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, whose release Manager's chat holds a
-# few messages (`@repo/host/fixture-inbox`'s `MANAGER_CHAT`); each line the
-# run sends lands as the chat's row (`fixture-host.ts`'s `keepChatSend`), so
-# six of them run the chat past the screen. Nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -27,8 +16,6 @@ env:
     timeout: 15000
 - tapOn:
     id: "composer-field"
-# Note that the keyboard is asserted by its space key, since a simulator with
-# its hardware keyboard connected draws none and types nothing.
 - assertVisible: "space"
 - evalScript: ${output.sent = 0}
 - repeat:
@@ -42,7 +29,6 @@ env:
           timeout: 10000
 - assertVisible: "space"
 
-# Back with the keyboard up, then the chat opened again from its row.
 - runFlow:
     file: subflows/back.yaml
 - extendedWaitUntil:
@@ -61,11 +47,6 @@ env:
     above:
       id: "composer-field"
 
-# A thread opened from the newest message's long press, its keyboard raised,
-# and Back to the chat with it up: on an iPad, the thread beside the chat in
-# the split view's inspector, shot as it stands, the chat's lines wrapping
-# in the room the thread leaves and the thread's Send on the screen, and
-# left by the inspector's own close.
 - longPressOn: "Chat line 6 keeps.*"
 - tapOn: "Reply in thread"
 - runFlow:

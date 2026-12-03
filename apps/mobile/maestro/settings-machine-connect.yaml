@@ -1,10 +1,3 @@
-# settings-machine-connect.yaml -- a machine's pairing on the Inbox fixture, as its link opens it: Settings › Machines asks "Connect Ada's Mac mini?" over the machine, what it is and where its start came from, the code and when it expires, then Deny says it's denied.
-#
-# Launched with `-connect <code>`, which hands the app the code as the
-# pairing's link would (`host-connect-link.ts`), on the host's Inbox fixture,
-# whose one waiting pairing is that code's (`@repo/host/fixture-inbox`), so
-# no server is reached. Deny is pressed rather than Connect, since it ends
-# on a page of its own to shoot; Connect goes on to the list of machines.
 appId: dev.vespin.ios
 ---
 - launchApp:

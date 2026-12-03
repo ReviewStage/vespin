@@ -1,5 +1,3 @@
-// experimental.tsx -- Settings' Experimental page, the desktop's drawn natively: the experiments the workspace the app works in turns on for everyone in it, which only its admins switch, each flip asked first, then the account's own, each switch written at once, under any whose feature the phone lacks, that it does, and under each, Send feedback about it.
-
 import { readingWords } from "@repo/features/words";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -42,23 +40,19 @@ import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The page's two groups, each alphabetical by name, as the desktop's page lists them. */
 const GROUPS = experimentGroups(LISTED_EXPERIMENTS);
 
-/** What a row says under what it brings where the phone does not offer its feature once it is on (`iosExperimentGap`). */
 const GAP_WORDS = {
   [CLIENT_GAP.BY_DESIGN]: "Only on the desktop and the web.",
   [CLIENT_GAP.NOT_YET]: "Not on iPhone and iPad yet.",
 } as const satisfies Record<ClientGap, string>;
 
-/** A workspace experiment's flip the reader asked for, in the workspace it was asked in, which its question names until it is answered or let go. */
 interface AskedFlip {
   readonly entry: WorkspaceExperimentEntry;
   readonly on: boolean;
   readonly workspace: Workspace;
 }
 
-/** A row's lines under its name: what it brings, who last changed it where that is known, and where the phone lacks its feature. */
 function detailOf(entry: ExperimentEntry, changed: string | undefined): string {
   const gap = iosExperimentGap(entry.key);
 
@@ -67,7 +61,6 @@ function detailOf(entry: ExperimentEntry, changed: string | undefined): string {
     .join("\n");
 }
 
-/** An experiment row's Send feedback, opening Send feedback about that experiment, as the panel's row opens its dialog about it. */
 function useFeedbackLink(entry: ExperimentEntry) {
   const router = useRouter();
 
@@ -78,7 +71,6 @@ function useFeedbackLink(entry: ExperimentEntry) {
   };
 }
 
-/** One workspace experiment's switch, dimmed for a member who is no owner or admin; a flip asks first, through the page's one question. */
 function WorkspaceExperimentRow({
   entry,
   workspace,
@@ -87,7 +79,6 @@ function WorkspaceExperimentRow({
 }: {
   readonly entry: WorkspaceExperimentEntry;
   readonly workspace: Workspace;
-  /** How many questions the page has let go, by which the switch is drawn afresh, since the system's switch keeps a turn its question then let go. */
   readonly round: number;
   readonly onAsk: (asked: AskedFlip) => void;
 }) {
@@ -111,11 +102,6 @@ function WorkspaceExperimentRow({
   );
 }
 
-/**
- * One of the account's own experiments: its switch, written at once. Note
- * that a refusal is said in the failure notice and puts the switch back, since
- * the system's switch keeps the turn a person made.
- */
 function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntry }) {
   const acts = useHostActs();
   const write = useWrite();
@@ -142,14 +128,6 @@ function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntr
   );
 }
 
-/**
- * The page: the workspace's group, headed by its name, with why only admins
- * may switch it under it, then the account's own, a spinner in its place
- * while the account's settings are read; the empty state while no
- * experiment stands. A workspace flip asks first, saying what changes for
- * everyone in the workspace and that nothing is deleted, as the desktop's
- * dialog asks, and its choice stands once the workspace's row carries it.
- */
 export default function ExperimentalScreen() {
   const acts = useHostActs();
   const write = useWrite();
@@ -159,7 +137,6 @@ export default function ExperimentalScreen() {
   const [asked, setAsked] = useState<AskedFlip | undefined>(undefined);
   const [round, setRound] = useState(0);
 
-  // Note that a question whose workspace stopped being shown is let go, so coming back to that workspace never raises it again.
   const chosenId = chosen?.id;
   useEffect(() => {
     setAsked((held) => (held === undefined || held.workspace.id === chosenId ? held : undefined));
@@ -173,7 +150,6 @@ export default function ExperimentalScreen() {
     );
   }
 
-  // Note that a question stands only while its workspace is still the one shown, so a flip asked in one never lands in another the page fell back to.
   const asking = asked !== undefined && asked.workspace.id === chosen?.id ? asked : undefined;
 
   const question =

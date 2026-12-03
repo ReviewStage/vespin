@@ -736,8 +736,6 @@ export interface FeedLaidOut<Entry> {
   readonly needsYou: readonly Entry[];
   /** The Inbox's New section, in the feed's order. */
   readonly fresh: readonly Entry[];
-  /** The keys the Inbox still holds only because it laid them so: read or answered since, which the reader sees faded. */
-  readonly kept: ReadonlySet<string>;
   /** How many cards bringing the list up to date would move: those the Inbox keeps, and those whose thread moved since it was laid. */
   readonly updates: number;
 }
@@ -769,7 +767,7 @@ export function feedLay<Entry extends FeedStanding>(
   const marked = new Set<string>();
   const needsYou: Entry[] = [];
   const fresh: Entry[] = [];
-  const kept = new Set<string>();
+  let kept = 0;
   let moved = 0;
 
   for (const entry of entries) {
@@ -795,13 +793,13 @@ export function feedLay<Entry extends FeedStanding>(
     sections.set(entry.key, section);
     (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
 
-    if (section !== now) kept.add(entry.key);
+    if (section !== now) kept += 1;
     else if (view === FEED_VIEW.INBOX && entry.activityAt > at) moved += 1;
   }
 
-  const updates = moved + (view === FEED_VIEW.INBOX ? kept.size : 0);
+  const updates = moved + (view === FEED_VIEW.INBOX ? kept : 0);
 
-  return { laid: { sections, activity, marked }, needsYou, fresh, kept, updates };
+  return { laid: { sections, activity, marked }, needsYou, fresh, updates };
 }
 
 /**

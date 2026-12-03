@@ -4,7 +4,6 @@ import { electronBuilderSignOptions } from "./electron-builder-hooks.mjs";
 
 const APP_PATH = "/tmp/release-builder/mac-arm64/Vespin.app";
 
-/** What electron-builder hands `mac.sign`: the app and its own per-file options. */
 const HANDED_OVER = {
   app: APP_PATH,
   optionsForFile: () => ({ entitlements: "/tmp/entitlements.plist", hardenedRuntime: true }),

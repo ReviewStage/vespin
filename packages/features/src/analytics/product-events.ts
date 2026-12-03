@@ -14,21 +14,6 @@ import {
   type MirrorStep,
 } from "../mirror-steps.js";
 
-/**
- * What the desktop may count about its own use, and the one reader both sides
- * run over it. The rest of `@repo/features` holds the contracts for what our service
- * *answers*; this holds the contract for what the desktop *asks* it to record.
- *
- * The vocabulary is the privacy boundary, not a convention on top of one. An
- * event is a name from this file, and every property value is a member of an
- * `as const` set here, a rung on the session-count ladder, or a release
- * version — so a session title, a branch, a path, a prompt, or an
- * error line has no shape it could travel in. Nothing observed and nothing
- * typed or spoken can be expressed, and the reader below builds its output
- * from the allowlist rather than from the envelope, so a field cannot be
- * smuggled through by naming it.
- */
-
 export const PRODUCT_EVENT = {
   APP_LAUNCH: "app:launch",
   APP_DAY_ACTIVE: "app:day_active",
@@ -40,46 +25,28 @@ export const PRODUCT_EVENT = {
   SEARCH_OPEN: "search:open",
   SURFACE_OPEN: "surface:open",
   UPDATE_ACTION: "update:action",
-  /** An update the Updates row drew as failed, a check's or an install's, by the kind of failure and the build it failed on. */
   UPDATE_FAIL: "update:fail",
   FEEDBACK_SEND: "feedback:send",
   VOICE_PERMISSION: "voice:permission",
   SETTING_UPDATE: "setting:update",
   EXPERIMENT_TOGGLE: "experiment:toggle",
-  /** A step of a cloud agent's mirror on this Mac failed, counted once each time what failed changes. */
   MIRROR_FAIL: "mirror:fail",
-  /** A cloud agent's mirror on this Mac heard its first header since the host started keeping it. */
   MIRROR_READY: "mirror:ready",
-  /** A launch drew its first Inbox rows, counted once a launch by how long that took from the app's start, on a rung. */
   APP_READY: "app:ready",
-  /** A launch whose Inbox had drawn no rows 10 s after the app's start, counted once a launch by the phases it had reached, each on a rung, and where each of its first reads stood. */
   APP_NOT_READY: "app:not_ready",
-  /** A followed read's answer carried rows of one kind that this build's reading of them left out, since they did not decode, counted once a session for each kind by how many, on a rung. */
   ROWS_DROPPED: "rows:dropped",
-  /** A reply sent on an Inbox thread stood in its thread, counted once a send by how long that took from the press, on a rung, and whether it carried pictures. */
   REPLY_DRAWN: "reply:drawn",
-  /** A page pushed open on the iOS app, a thread, a task, or an agent, counted once an open by how long its push took to start and to stand and how long the JS thread was held by long tasks (50 ms or more) before it started, each on a rung of `productOpenMilliseconds`, its kind, whether it was the first of its kind since launch, and whether its data was held as it first drew; for an agent's page, how many of a Manager's chat messages and of the transcript's messages the app held as it first drew, each on a rung of `productLoadCount`, never what any of them says; and, for an open a list's row picked, how many row picks reached JavaScript since the last open, on a rung of `productLoadCount`, and how long from the touch that got through to the page's first render, on a rung of `productOpenMilliseconds`: never where a touch landed. */
   OPEN_DRAWN: "open:drawn",
-  /** A tab of the iOS app chosen for the first time since launch, Tasks, counted once a launch by how long from the tap that chose it the app took to hear the switch, to draw the tab's first frame, and to draw its rows, each on a rung of `productOpenMilliseconds`, and its kind: never what it shows. */
   TAB_DRAWN: "tab:drawn",
-  /** The iOS app brought back from the background, counted once a return by its first minute: how many times the JS thread was held over 50 ms, for how long in all, and its longest hold, each on a rung, how many documents the host delivered to the screens meanwhile, and how long the app was away, on rungs; never what ran or what was delivered. */
   RESUME_LOAD: "resume:load",
-  /** A launch of the iOS app begun in front, counted once its first three minutes are over, or as it leaves the front before then: how many times the JS thread was held over 50 ms and for how long in all, and how many tasks outside the live list were read one by one and drawn and how long their drawing took, each on a rung, and whether the window ran its whole length; never what was read. */
   LAUNCH_LOAD: "launch:load",
-  /** A page an agent showed, opened on the iOS app, counted once an open by how long it took to read its HTML and to draw it, each on a rung of `productOpenMilliseconds`, whether its opener named its version or it waited on the task's pages for the newest, and whether it was the first page since launch. */
   PAGE_SHOWN: "page:shown",
-  /** A picture an agent showed, drawn on the iOS app, counted once a read by how long it took from the page asking for it to its file in hand, on a rung of `productOpenMilliseconds`, whether it came from the phone's own copy or was read through the service, its kind, and its size on a rung. */
   PICTURE_SHOWN: "picture:shown",
   STANDING_DRAWN: "standing:drawn",
-  /** A file refused for being over the size its kind may be, counted once a file by its kind and its size on a rung: never its name, its type, or where it was handed. */
   ATTACHMENT_TOO_LARGE: "attachment:too_large",
-  /** A pull request's page opened on the iOS app, counted once an open by how long from its first render each of its three parts took to first draw, the pull request itself, its checks, and its conversation, each on a rung of `productOpenMilliseconds` and left off where the page left first, and whether its heading drew at once from the task list's line or waited on its read: never which pull request or what it holds. */
   PULL_REQUEST_DRAWN: "pull_request:drawn",
-  /** A tap on the iOS app, anywhere in its windows, counted once a tap by how long from its finger lifting, as the system stamped it, to JavaScript hearing of it, on a rung of `productLagMilliseconds`: how far the JS thread stood behind the finger; never what was touched or where. */
   TAP_LAG: "tap:lag",
-  /** A stretch of keys typed in an iOS composer, counted once the keys stop, by how many keys, on a rung of `productLoadCount`, and how long from each key landing in the field to JavaScript hearing it, its 95th percentile and its longest, each on a rung of `productLagMilliseconds`, and which composer it was typed in (`PRODUCT_KEY_SURFACE`) where the composer names itself; never the words. */
   KEY_LAG: "key:lag",
-  /** A row's long press menu opened on the iOS app, counted once an open by how long from the finger landing to SwiftUI building the menu, as the system stamped both, on a rung of `productLagMilliseconds`; never which row or what the menu holds. Note that SwiftUI builds a row's menu as the press begins to lift it, well before the long press's hold is over (about 150 ms on the rig), so it reads how long the main thread kept the finger waiting rather than the hold. */
   MENU_SHOWN: "menu:shown",
 } as const;
 
@@ -87,15 +54,6 @@ export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT
 
 export const ProductEventNameSchema = Schema.Literals(Object.values(PRODUCT_EVENT));
 
-/**
- * The events the renderer may ask the main process to count, and the whole of
- * what the surface channel carries. Everything else is emitted where the action
- * itself happens, in the main process; these are surface motion the main
- * process cannot see — which tab is drawn, which page a row opened, whether a
- * search field was summoned. Keeping the set small and separate is what makes
- * the channel narrow: the handler validates against this union rather than
- * against every name, so a compromised renderer gains no reach into the actions.
- */
 export const PRODUCT_SURFACE_EVENT = {
   PANEL_TAB_CHANGE: PRODUCT_EVENT.PANEL_TAB_CHANGE,
   SETTINGS_VIEW_OPEN: PRODUCT_EVENT.SETTINGS_VIEW_OPEN,
@@ -125,7 +83,6 @@ const PRODUCT_SURFACE_EVENT_NAMES: ReadonlySet<string> = new Set(
   Object.values(PRODUCT_SURFACE_EVENT),
 );
 
-/** Guards a name arriving from the renderer's own surface-event channel. */
 export function isProductSurfaceEventName(
   value: UnparsedWireValue,
 ): value is ProductSurfaceEventName {
@@ -157,7 +114,6 @@ export const PRODUCT_EVENT_PROPERTY = {
   REPLY_KIND: "reply_kind",
   STANDING_FIELD: "standing_field",
   STANDING_SECONDS: "standing_seconds",
-  /** How long a launch took from its process's start, before React Native's own start, to its first Inbox rows, on `app:ready`'s rungs. */
   PROCESS_SECONDS: "process_seconds",
   EVALUATED_SECONDS: "evaluated_seconds",
   ACCOUNT_SECONDS: "account_seconds",
@@ -218,21 +174,15 @@ export const PRODUCT_EVENT_PROPERTY = {
   CONVERSATION_MS: "conversation_ms",
   HEADING_FROM: "heading_from",
   OPENED_FROM: "opened_from",
-  /** How long the JS thread stood behind an input, on a rung of `productLagMilliseconds`: a tap's own (`tap:lag`), or a stretch of keys' 95th percentile (`key:lag`). */
   LAG_MS: "lag_ms",
-  /** The longest a key of a stretch waited on the JS thread, on a rung of `productLagMilliseconds` (`key:lag`). */
   LONGEST_LAG_MS: "longest_lag_ms",
-  /** How many keys a stretch typed, on a rung of `productLoadCount` (`key:lag`). */
   KEYS: "keys",
-  /** Which composer a stretch of keys was typed in (`key:lag`), one of `PRODUCT_KEY_SURFACE`; never which thread, agent, or task. */
   KEY_SURFACE: "key_surface",
-  /** How long from the finger landing to a row's menu being built, on a rung of `productLagMilliseconds` (`menu:shown`). */
   MENU_MS: "menu_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
 
-/** Where an account stands after an action, never who the account is. */
 export const PRODUCT_ACCOUNT_ACTION = {
   SIGN_IN_START: "sign_in_start",
   SIGN_IN_CANCEL: "sign_in_cancel",
@@ -245,13 +195,6 @@ export type ProductAccountAction =
 
 export const ProductAccountActionSchema = Schema.Literals(Object.values(PRODUCT_ACCOUNT_ACTION));
 
-/**
- * The things the Updates section's buttons ever do, named as what happened: a
- * restart is counted as the install it schedules, `release_open` is the
- * browser trip to the latest release, and `changelog_open` is the Changelog
- * row's own browser trip, to the fixed changelog page rather than the
- * releases one.
- */
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
   INSTALL: "install",
@@ -261,13 +204,6 @@ export const PRODUCT_UPDATE_ACTION = {
 
 type ProductUpdateAction = (typeof PRODUCT_UPDATE_ACTION)[keyof typeof PRODUCT_UPDATE_ACTION];
 
-/**
- * Why an update failed, as the Updates row names it: an install a read-only
- * volume refused, a build whose signature the installed app's requirement
- * refused, or any other failure, a check's or an install's. The words of
- * the error never travel: a kind here, the build's version beside it, and
- * nothing else, so a path or a volume's name has no shape to ride in.
- */
 export const PRODUCT_UPDATE_FAILURE = {
   READ_ONLY_VOLUME: "read_only_volume",
   SIGNATURE: "signature",
@@ -277,7 +213,6 @@ export const PRODUCT_UPDATE_FAILURE = {
 export type ProductUpdateFailure =
   (typeof PRODUCT_UPDATE_FAILURE)[keyof typeof PRODUCT_UPDATE_FAILURE];
 
-/** Which half of the panel is drawn, said exactly as `APP_PANEL_TAB` says it. */
 const PRODUCT_PANEL_TAB = {
   TASKS: APP_PANEL_TAB.TASKS,
   SETTINGS: APP_PANEL_TAB.SETTINGS,
@@ -285,13 +220,6 @@ const PRODUCT_PANEL_TAB = {
 
 type ProductPanelTab = (typeof PRODUCT_PANEL_TAB)[keyof typeof PRODUCT_PANEL_TAB];
 
-/**
- * Which settings page a row of the Settings sidebar opened. It repeats the settings
- * package's own page set rather than importing it, because that package reads
- * this file for a setting's counted value and the edge would close a loop; the
- * desktop closes the gap with a total `Record` bridge, so a new page does not
- * build until this vocabulary answers for it.
- */
 export const PRODUCT_SETTINGS_VIEW = {
   ROOT: "root",
   VOICE: "voice",
@@ -303,16 +231,13 @@ export const PRODUCT_SETTINGS_VIEW = {
   HOSTS: "hosts",
   INTEGRATIONS: "integrations",
   MCP: "mcp",
-  /** No page since Settings › CLI was folded into the MCP page; an older build still counts a visit to it. */
   CLI: "cli",
   SKILLS: "skills",
   API_KEYS: "api_keys",
-  /** No page since Settings › Plan template was removed; an older build still counts a visit to it. */
   PLAN_TEMPLATE: "plan_template",
   WORKSPACE: "workspace",
   ENVIRONMENT: "environment",
   BILLING: "billing",
-  /** No page since Settings › Cloud setup was folded into the Environment page; an older build still counts a visit to it. */
   CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",
   PREFERENCES: "preferences",
@@ -325,30 +250,21 @@ export const PRODUCT_SETTINGS_VIEW = {
 export type ProductSettingsView =
   (typeof PRODUCT_SETTINGS_VIEW)[keyof typeof PRODUCT_SETTINGS_VIEW];
 
-/** Which list a search field was summoned over, never what was typed into it. */
 export const PRODUCT_SEARCH_SURFACE = {
   SETTINGS: "settings",
 } as const;
 
 type ProductSearchSurface = (typeof PRODUCT_SEARCH_SURFACE)[keyof typeof PRODUCT_SEARCH_SURFACE];
 
-/**
- * Which surface of the panel was opened: the kind of page or pane, never which
- * task, agent, file, or person it showed. Where a task's column and its side
- * panel each show a surface, each is opened on its own.
- */
 export const PRODUCT_SURFACE = {
   HOME: "home",
   TASK: "task",
   VERSION_HISTORY: "version_history",
   INBOX: "inbox",
-  /** The iOS app's Tasks tab, its list of the workspace's tasks. */
   TASKS: "tasks",
-  /** Removed with Channels, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   CHANNEL: "channel",
   THREAD: "thread",
   AGENT: "agent",
-  /** A Manager's chat, counted apart from a coding agent's page, which `AGENT` names. */
   MANAGER: "manager",
   SUBAGENT: "subagent",
   PERSON: "person",
@@ -362,17 +278,13 @@ export const PRODUCT_SURFACE = {
   TERMINAL: "terminal",
   BROWSER: "browser",
   PAGE: "page",
-  /** Removed with the Merge queue, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MERGE_QUEUE: "merge_queue",
-  /** The iOS app's Search tab, its field over what it finds. */
   SEARCH: "search",
-  /** The iOS app's DMs tab, its list of the reader's Managers and agents. */
   DMS: "dms",
 } as const;
 
 export type ProductSurface = (typeof PRODUCT_SURFACE)[keyof typeof PRODUCT_SURFACE];
 
-/** How the panel was laid out as a surface opened: panes side by side, or one pane at a time. */
 export const PRODUCT_LAYOUT = {
   WIDE: "wide",
   NARROW: "narrow",
@@ -380,7 +292,6 @@ export const PRODUCT_LAYOUT = {
 
 export type ProductLayout = (typeof PRODUCT_LAYOUT)[keyof typeof PRODUCT_LAYOUT];
 
-/** What the system answered a permission ask with. */
 export const PRODUCT_PERMISSION_RESULT = {
   GRANTED: "granted",
   DENIED: "denied",
@@ -389,12 +300,6 @@ export const PRODUCT_PERMISSION_RESULT = {
 export type ProductPermissionResult =
   (typeof PRODUCT_PERMISSION_RESULT)[keyof typeof PRODUCT_PERMISSION_RESULT];
 
-/**
- * The shape a setting's new value is counted in, never the value itself: a
- * chosen workspace project is a project name, and a hotkey is a chord the
- * developer chose. Whether a switch went on or off, and whether a choice was
- * made or returned to nothing, is the whole of what travels.
- */
 export const PRODUCT_SETTING_VALUE = {
   ON: "on",
   OFF: "off",
@@ -407,91 +312,53 @@ export type ProductSettingValue =
 
 export const ProductSettingValueSchema = Schema.Literals(Object.values(PRODUCT_SETTING_VALUE));
 
-/**
- * Which experiment a developer switched on or off in Settings ›
- * Experimental, by its key. It repeats the settings package's own set rather
- * than importing it, because that package reads this file and the edge would
- * close a loop; the settings package closes the gap with a total `Record`
- * bridge, so a new experiment does not build until this set answers for it.
- */
 export const PRODUCT_EXPERIMENT = {
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   BROWSER: "browser",
-  /** Removed with Chat, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   CHAT: "chat",
-  /** Removed with Factory, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   FACTORY: "factory",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   AUTOMATIONS: "automations",
-  /** Removed with the Code review automation, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   CODE_REVIEW: "code-review",
-  /** Removed with video calls, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   VIDEO_CALLS: "video-calls",
   MEMORY: "memory",
-  /** Removed with our own issues, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   ISSUES: "issues",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   SECTIONS: "sections",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   GITHUB_TOKEN: "github-token",
-  /** Removed with the Inbox-first sidebar, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   INBOX_FIRST: "inbox-first",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   LOCAL_AGENTS: "local-agents",
-  /** Removed with Channels, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   CHANNELS: "channels",
-  /** Removed with Pilot, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   PILOT: "pilot",
   SKILLS: "skills",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   BRING_YOUR_OWN_HOST: "bring-your-own-host",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   SEVERAL_REPOSITORIES: "several-repositories",
   DESCRIPTIONS: "descriptions",
   REWIND_FILES: "rewind-files",
-  /** Removed with Done and follow-ups, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   TURN_END: "turn-end",
-  /** Renamed to Task descriptions, so no build sends it now; kept because a web tab served before the rename still may, and one unread value refuses the batch. */
   PLANS: "plans",
-  /** Removed with Chat on the right, so no build sends it now; kept because an older build's batch still may, and one unread value refuses the batch. */
   CHAT_ON_THE_RIGHT: "chat-on-the-right",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   RUN_ACTIONS: "run-actions",
-  /** Removed with the Merge queue, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MERGE_QUEUE: "merge-queue",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   VOICE: "voice",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   GOALS: "goals",
-  /** Removed with Move agents, so no build sends it now; kept because an older build's batch still may, and one unread value refuses the batch. */
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGERS: "managers",
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   INSTANT_SURFACES: "instant-surfaces",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   UNIFIED_SURFACES: "unified-surfaces",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
+  CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   STARTER_TASKS: "starter-tasks",
 } as const;
 
 export type ProductExperiment = (typeof PRODUCT_EXPERIMENT)[keyof typeof PRODUCT_EXPERIMENT];
 
-/**
- * Whose choice an experiment toggled was: a workspace's, which an admin made
- * for everyone in it, or an account's own. It repeats the settings package's
- * own set for the reason `PRODUCT_EXPERIMENT` does.
- */
 export const PRODUCT_EXPERIMENT_SCOPE = {
   WORKSPACE: "workspace",
   ACCOUNT: "account",
@@ -500,14 +367,6 @@ export const PRODUCT_EXPERIMENT_SCOPE = {
 export type ProductExperimentScope =
   (typeof PRODUCT_EXPERIMENT_SCOPE)[keyof typeof PRODUCT_EXPERIMENT_SCOPE];
 
-/**
- * The rungs every count travels on. A raw count is a weak fingerprint —
- * "137 Codex sessions" identifies a machine across days — where a rung says
- * the same thing about adoption and says it about a crowd rather than a
- * person. Each rung is the smallest count that reaches it. The ladder is
- * shared rather than per-property: a second ladder would be a second thing to
- * keep honest, and the question every count answers here is the same one.
- */
 const PRODUCT_SESSION_COUNT_BUCKET = {
   NONE: 0,
   ONE: 1,
@@ -524,7 +383,6 @@ const PRODUCT_SESSION_COUNT_LADDER: readonly ProductSessionCountBucket[] = Objec
   PRODUCT_SESSION_COUNT_BUCKET,
 ).sort((left, right) => right - left);
 
-/** The highest rung a count reaches; anything below the first rung is none. */
 export function productSessionCountBucket(count: number): ProductSessionCountBucket {
   if (!Number.isFinite(count)) return PRODUCT_SESSION_COUNT_BUCKET.NONE;
 
@@ -533,11 +391,6 @@ export function productSessionCountBucket(count: number): ProductSessionCountBuc
   );
 }
 
-/**
- * The rungs a wait travels on, in seconds since what it waited on began,
- * each the shortest wait that reaches it, for the reason counts travel on
- * rungs: a raw duration says no more about a crowd and more about a person.
- */
 const PRODUCT_ELAPSED_SECONDS = {
   NONE: 0,
   BLINK: 5,
@@ -558,7 +411,6 @@ const PRODUCT_ELAPSED_LADDER: readonly ProductElapsedSeconds[] = Object.values(
   PRODUCT_ELAPSED_SECONDS,
 ).sort((left, right) => right - left);
 
-/** The highest rung a wait in milliseconds reaches; anything below the first rung is none. */
 export function productElapsedSeconds(milliseconds: number): ProductElapsedSeconds {
   const seconds = milliseconds / 1000;
 
@@ -567,15 +419,6 @@ export function productElapsedSeconds(milliseconds: number): ProductElapsedSecon
   return PRODUCT_ELAPSED_LADDER.find((rung) => seconds >= rung) ?? PRODUCT_ELAPSED_SECONDS.NONE;
 }
 
-/**
- * The rungs a launch travels on, in seconds from the app's start to its
- * first Inbox rows, each the shortest launch that reaches it: a fifth of a
- * second apart under one, where the first frame and the first rows aim to
- * land, fine through a few seconds, where a launch feels quick or slow, and
- * coarse past them, for the reason a wait travels on rungs. Note that every
- * rung a released build sends stays, since the service refuses a value it
- * doesn't list.
- */
 const PRODUCT_LAUNCH_SECONDS = {
   UNDER_A_FIFTH: 0,
   ONE_FIFTH: 0.2,
@@ -598,7 +441,6 @@ const PRODUCT_LAUNCH_SECONDS = {
 export type ProductLaunchSeconds =
   (typeof PRODUCT_LAUNCH_SECONDS)[keyof typeof PRODUCT_LAUNCH_SECONDS];
 
-/** Which rows a launch's Inbox first showed: the ones kept on the phone, or the service's answer. */
 export const PRODUCT_FIRST_ROWS = {
   KEPT: "kept",
   FEED: "feed",
@@ -606,12 +448,6 @@ export const PRODUCT_FIRST_ROWS = {
 
 export type ProductFirstRows = (typeof PRODUCT_FIRST_ROWS)[keyof typeof PRODUCT_FIRST_ROWS];
 
-/**
- * What an Inbox first shown waited from: the app's launch, a sign-in's
- * return, which a launch signed out waits through, or the app coming to the
- * front, for a launch that began in the background, as a push's wake does,
- * or went there before the Inbox showed.
- */
 export const PRODUCT_READY_AFTER = {
   LAUNCH: "launch",
   SIGN_IN: "sign_in",
@@ -620,13 +456,6 @@ export const PRODUCT_READY_AFTER = {
 
 export type ProductReadyAfter = (typeof PRODUCT_READY_AFTER)[keyof typeof PRODUCT_READY_AFTER];
 
-/**
- * Where a launch began: in front, as a tap opens it, or in the background,
- * where the system woke the app with nothing on screen, as a push's wake
- * does on a phone. Note that a launch counted in the background shows its
- * first screen only once it is brought forward, so the time from its count
- * to that screen is time spent away, never a launch's wait.
- */
 export const PRODUCT_LAUNCHED_IN = {
   FRONT: "front",
   BACKGROUND: "background",
@@ -634,7 +463,6 @@ export const PRODUCT_LAUNCHED_IN = {
 
 export type ProductLaunchedIn = (typeof PRODUCT_LAUNCHED_IN)[keyof typeof PRODUCT_LAUNCHED_IN];
 
-/** Where one of a launch's first reads stood: not yet drawn, drawn from the rows the phone kept, the service's answer drawn, or failed. */
 export const PRODUCT_READ_STATE = {
   OUT: "out",
   KEPT: "kept",
@@ -644,7 +472,6 @@ export const PRODUCT_READ_STATE = {
 
 export type ProductReadState = (typeof PRODUCT_READ_STATE)[keyof typeof PRODUCT_READ_STATE];
 
-/** Which rows of a followed read a count of dropped rows names: the task list's tasks or agents, or one part of the account's Inbox items read. */
 export const PRODUCT_ROW_KIND = {
   TASK_LIST_TASKS: "task_list_tasks",
   TASK_LIST_AGENTS: "task_list_agents",
@@ -660,7 +487,6 @@ const PRODUCT_LAUNCH_LADDER: readonly ProductLaunchSeconds[] = Object.values(
   PRODUCT_LAUNCH_SECONDS,
 ).sort((left, right) => right - left);
 
-/** The highest rung a launch in milliseconds reaches; anything under a fifth of a second, or a time that is no number, is the first. */
 export function productLaunchSeconds(milliseconds: number): ProductLaunchSeconds {
   const seconds = milliseconds / 1000;
 
@@ -671,12 +497,6 @@ export function productLaunchSeconds(milliseconds: number): ProductLaunchSeconds
   );
 }
 
-/**
- * The rungs a reply travels on, in milliseconds from its Send to its standing
- * in its thread, each the shortest wait that reaches it: fine through the
- * first second, where a send feels instant or slow, and coarse past it, for
- * the reason a wait travels on rungs.
- */
 const PRODUCT_DRAWN_MS = {
   UNDER_100: 0,
   MS_100: 100,
@@ -696,14 +516,12 @@ const PRODUCT_DRAWN_LADDER: readonly ProductDrawnMilliseconds[] = Object.values(
   PRODUCT_DRAWN_MS,
 ).sort((left, right) => right - left);
 
-/** The highest rung a send's wait in milliseconds reaches; anything under the first rung, or a wait that is no number, is the first. */
 export function productDrawnMilliseconds(milliseconds: number): ProductDrawnMilliseconds {
   if (!Number.isFinite(milliseconds)) return PRODUCT_DRAWN_MS.UNDER_100;
 
   return PRODUCT_DRAWN_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_DRAWN_MS.UNDER_100;
 }
 
-/** What a reply carried, never what it said: words alone, or pictures, with words or without. */
 export const PRODUCT_REPLY_KIND = {
   WORDS: "words",
   PICTURES: "pictures",
@@ -711,14 +529,6 @@ export const PRODUCT_REPLY_KIND = {
 
 export type ProductReplyKind = (typeof PRODUCT_REPLY_KIND)[keyof typeof PRODUCT_REPLY_KIND];
 
-/**
- * The rungs a page's open travels on, in milliseconds from its first render
- * to its push starting or standing, each the shortest wait that reaches it:
- * a tenth of a second apart through the first second and a quarter apart
- * through the third, so an open that feels instant, one that drags, and a
- * first open that stalls each land on rungs of their own, and coarse past
- * that.
- */
 const PRODUCT_OPEN_MS = {
   UNDER_100: 0,
   MS_100: 100,
@@ -749,21 +559,12 @@ const PRODUCT_OPEN_LADDER: readonly ProductOpenMilliseconds[] = Object.values(PR
   (left, right) => right - left,
 );
 
-/** The highest rung an open's wait in milliseconds reaches; anything under the first rung, or a wait that is no number, is the first. */
 export function productOpenMilliseconds(milliseconds: number): ProductOpenMilliseconds {
   if (!Number.isFinite(milliseconds)) return PRODUCT_OPEN_MS.UNDER_100;
 
   return PRODUCT_OPEN_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_OPEN_MS.UNDER_100;
 }
 
-/**
- * The rungs a launch's load counts travel on (`launch:load`): how many times
- * its JS thread was held, or how many tasks it read one by one, in its first
- * minutes. Note that these reach past the shared ladder's top
- * (`productSessionCountBucket`), since a launch that froze holds its thread
- * hundreds of times where a smooth one holds it a few, and a ladder that
- * stopped at 25 would tell the two apart from neither side.
- */
 const PRODUCT_LOAD_COUNT = {
   NONE: 0,
   ONE: 1,
@@ -780,47 +581,27 @@ const PRODUCT_LOAD_COUNT_LADDER: readonly ProductLoadCount[] = Object.values(
   PRODUCT_LOAD_COUNT,
 ).sort((left, right) => right - left);
 
-/** The highest rung a launch's load count reaches; anything under one, or a count that is no number, is none. */
 export function productLoadCount(count: number): ProductLoadCount {
   if (!Number.isFinite(count)) return PRODUCT_LOAD_COUNT.NONE;
 
   return PRODUCT_LOAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_LOAD_COUNT.NONE;
 }
 
-/**
- * Whether a return from the background counts as its own `resume:load`: only
- * where the app left after the launch's own load window closed (`launch:load`).
- * Note that a return whose leaving fell inside that window is the launch's,
- * such as the brief trip away iOS can take while a cold launch settles, so
- * counting it again would hold the launch's work as a resume's.
- */
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
 }
 
-/** A long task the JavaScript thread ran, as React Native reports one (`longtask`): when it began and how long it ran, in milliseconds on the performance clock. */
 export interface ProductLongTask {
   readonly startTime: number;
   readonly duration: number;
 }
 
-/** A return's window on the performance clock: from the moment the app came back to the moment its count ends, and the moment the app came back from its next trip away where it already has. */
 export interface ProductReturnWindow {
   readonly from: number;
   readonly to: number;
   readonly cameBack?: number | undefined;
 }
 
-/**
- * What `tasks` held the JavaScript thread for over a return's `window`: each
- * task begun within it. Note that a task still running as the app came back
- * from its next trip away (`cameBack`) is left out, because iOS suspended the
- * app while it ran, and a task's time is read on a clock that runs on while
- * the app is suspended, so it reads as the whole time away; a task begun
- * before `from` is the trip's before it, and one begun from `to` on is past
- * the window, the next return's among them. Answers how many tasks it held,
- * their time in all, and the longest.
- */
 export function productReturnHeld(tasks: readonly ProductLongTask[], window: ProductReturnWindow) {
   const { from, to, cameBack } = window;
   let count = 0;
@@ -839,7 +620,6 @@ export function productReturnHeld(tasks: readonly ProductLongTask[], window: Pro
   return { count, ms, longest };
 }
 
-/** The rungs a launch's held time travels on, in milliseconds summed over its first minutes (`launch:load`), each the least that reaches it: from a quarter second to two minutes, the range between a launch nobody felt and one that took no touch for minutes. */
 const PRODUCT_LOAD_MS = {
   UNDER_250: 0,
   MS_250: 250,
@@ -859,21 +639,12 @@ const PRODUCT_LOAD_MS_LADDER: readonly ProductLoadMilliseconds[] = Object.values
   PRODUCT_LOAD_MS,
 ).sort((left, right) => right - left);
 
-/** The highest rung a launch's held time in milliseconds reaches; anything under the first rung, or a time that is no number, is the first. */
 export function productLoadMilliseconds(milliseconds: number): ProductLoadMilliseconds {
   if (!Number.isFinite(milliseconds)) return PRODUCT_LOAD_MS.UNDER_250;
 
   return PRODUCT_LOAD_MS_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LOAD_MS.UNDER_250;
 }
 
-/**
- * The rungs an input's lag travels on, in milliseconds (`tap:lag`,
- * `key:lag`, `menu:shown`), each the least that reaches it. Note that they
- * start finer than an open's, at a frame and its halves, since a lag
- * nobody feels is a few milliseconds and one a person feels is a frame or
- * two, and they reach ten seconds, where a JS thread held by a catch-up has
- * been seen to keep a tap waiting.
- */
 const PRODUCT_LAG_MS = {
   UNDER_4: 0,
   MS_4: 4,
@@ -905,14 +676,12 @@ const PRODUCT_LAG_LADDER: readonly ProductLagMilliseconds[] = Object.values(PROD
   (left, right) => right - left,
 );
 
-/** The highest rung an input's lag in milliseconds reaches; anything under the first rung, or a lag that is no number, is the first. */
 export function productLagMilliseconds(milliseconds: number): ProductLagMilliseconds {
   if (!Number.isFinite(milliseconds)) return PRODUCT_LAG_MS.UNDER_4;
 
   return PRODUCT_LAG_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LAG_MS.UNDER_4;
 }
 
-/** Whether a launch's load was counted over its whole window, or cut short as the app left the front before the window ended. */
 export const PRODUCT_LOAD_WINDOW = {
   WHOLE: "whole",
   CUT_SHORT: "cut_short",
@@ -920,7 +689,6 @@ export const PRODUCT_LOAD_WINDOW = {
 
 export type ProductLoadWindow = (typeof PRODUCT_LOAD_WINDOW)[keyof typeof PRODUCT_LOAD_WINDOW];
 
-/** Whether a page pushed open was the first of its kind since the app launched, which draws kinds it has not drawn before, or a later one. */
 export const PRODUCT_OPEN_ORDER = {
   FIRST: "first",
   LATER: "later",
@@ -928,7 +696,6 @@ export const PRODUCT_OPEN_ORDER = {
 
 export type ProductOpenOrder = (typeof PRODUCT_OPEN_ORDER)[keyof typeof PRODUCT_OPEN_ORDER];
 
-/** Whether a page pushed open drew its first frame from what the app held, its thread, task, or agent already in memory, or had it still to read. */
 export const PRODUCT_PAGE_DATA = {
   HELD: "held",
   READ: "read",
@@ -936,7 +703,6 @@ export const PRODUCT_PAGE_DATA = {
 
 export type ProductPageData = (typeof PRODUCT_PAGE_DATA)[keyof typeof PRODUCT_PAGE_DATA];
 
-/** Where a page opened learned its version: named by its opener, as a transcript's card or a task's list names it, or read as the newest the task's pages hold, as a link opens it. */
 export const PRODUCT_PAGE_VERSION = {
   NAMED: "named",
   NEWEST: "newest",
@@ -944,7 +710,6 @@ export const PRODUCT_PAGE_VERSION = {
 
 export type ProductPageVersion = (typeof PRODUCT_PAGE_VERSION)[keyof typeof PRODUCT_PAGE_VERSION];
 
-/** Where a pull request's page drew its heading from as it opened: the task list's line of it, at once, or its own read, once that landed. */
 export const PRODUCT_HEADING_FROM = {
   ROW: "row",
   READ: "read",
@@ -952,7 +717,6 @@ export const PRODUCT_HEADING_FROM = {
 
 export type ProductHeadingFrom = (typeof PRODUCT_HEADING_FROM)[keyof typeof PRODUCT_HEADING_FROM];
 
-/** What a press that pushed a page open was on: a list's row, or one of an agent's dock capsules over its composer, its Inbox threads or its pull request; never which row or which agent. */
 export const PRODUCT_OPENED_FROM = {
   ROW: "row",
   DOCK_INBOX: "dock_inbox",
@@ -961,7 +725,6 @@ export const PRODUCT_OPENED_FROM = {
 
 export type ProductOpenedFrom = (typeof PRODUCT_OPENED_FROM)[keyof typeof PRODUCT_OPENED_FROM];
 
-/** Which iOS composer a stretch of keys was typed in: a reply in a Manager's thread, an agent's own box, New task, New agent, or an Inbox ask's; never which one of them. */
 export const PRODUCT_KEY_SURFACE = {
   THREAD_REPLY: "thread_reply",
   AGENT: "agent",
@@ -972,7 +735,6 @@ export const PRODUCT_KEY_SURFACE = {
 
 export type ProductKeySurface = (typeof PRODUCT_KEY_SURFACE)[keyof typeof PRODUCT_KEY_SURFACE];
 
-/** Where a picture drawn came from: the copy an earlier read left on the phone, a read through the service downloaded straight into a file, or one read as its bytes. */
 export const PRODUCT_PICTURE_FROM = {
   KEPT: "kept",
   DOWNLOADED: "downloaded",
@@ -981,7 +743,6 @@ export const PRODUCT_PICTURE_FROM = {
 
 export type ProductPictureFrom = (typeof PRODUCT_PICTURE_FROM)[keyof typeof PRODUCT_PICTURE_FROM];
 
-/** Whose picture was drawn: one an agent showed, an Inbox thread's, a description's, or a comment's. */
 export const PRODUCT_PICTURE_KIND = {
   AGENT: "agent",
   INBOX: "inbox",
@@ -991,7 +752,6 @@ export const PRODUCT_PICTURE_KIND = {
 
 export type ProductPictureKind = (typeof PRODUCT_PICTURE_KIND)[keyof typeof PRODUCT_PICTURE_KIND];
 
-/** The rungs a picture's size travels on, each the largest it stays under, so a small screenshot and a full-screen one are told apart and no size itself travels. */
 export const PRODUCT_PICTURE_BYTES = {
   UNDER_100K: "under_100k",
   UNDER_500K: "under_500k",
@@ -1003,7 +763,6 @@ export const PRODUCT_PICTURE_BYTES = {
 export type ProductPictureBytes =
   (typeof PRODUCT_PICTURE_BYTES)[keyof typeof PRODUCT_PICTURE_BYTES];
 
-/** Each rung under its bound in bytes, the smallest first. */
 const PRODUCT_PICTURE_BYTES_LADDER: readonly (readonly [number, ProductPictureBytes])[] = [
   [100 * 1024, PRODUCT_PICTURE_BYTES.UNDER_100K],
   [500 * 1024, PRODUCT_PICTURE_BYTES.UNDER_500K],
@@ -1011,7 +770,6 @@ const PRODUCT_PICTURE_BYTES_LADDER: readonly (readonly [number, ProductPictureBy
   [3 * 1024 * 1024, PRODUCT_PICTURE_BYTES.UNDER_3M],
 ];
 
-/** The rung a picture of `bytes` stands on; one past the last bound, or a size that is no number, the last. */
 export function productPictureBytes(bytes: number): ProductPictureBytes {
   return (
     PRODUCT_PICTURE_BYTES_LADDER.find(([bound]) => bytes < bound)?.[1] ??
@@ -1019,7 +777,6 @@ export function productPictureBytes(bytes: number): ProductPictureBytes {
   );
 }
 
-/** Which of a task's standing chips a press changed: its status, its priority, or who it is assigned to; never the value it took. */
 export const PRODUCT_STANDING_FIELD = {
   STATUS: "status",
   PRIORITY: "priority",
@@ -1029,7 +786,6 @@ export const PRODUCT_STANDING_FIELD = {
 export type ProductStandingField =
   (typeof PRODUCT_STANDING_FIELD)[keyof typeof PRODUCT_STANDING_FIELD];
 
-/** What kind of file was refused for its size, by what it is and never what it was called. */
 export const PRODUCT_ATTACHMENT_KIND = {
   IMAGE: "image",
   PDF: "pdf",
@@ -1042,7 +798,6 @@ export const PRODUCT_ATTACHMENT_KIND = {
 export type ProductAttachmentKind =
   (typeof PRODUCT_ATTACHMENT_KIND)[keyof typeof PRODUCT_ATTACHMENT_KIND];
 
-/** The rungs a refused file's size travels on, set at the limits a larger upload may take (7 MB an image, 25 MB and 100 MB a file, 250 MB a video), so no size itself travels. */
 export const PRODUCT_ATTACHMENT_SIZE = {
   UNDER_3MB: "under_3mb",
   FROM_3_TO_7MB: "3_to_7mb",
@@ -1055,7 +810,6 @@ export const PRODUCT_ATTACHMENT_SIZE = {
 export type ProductAttachmentSize =
   (typeof PRODUCT_ATTACHMENT_SIZE)[keyof typeof PRODUCT_ATTACHMENT_SIZE];
 
-/** Each rung under its bound in bytes, the smallest first; a megabyte is a million bytes, as the bounds are stated. */
 const PRODUCT_ATTACHMENT_SIZE_LADDER: readonly (readonly [number, ProductAttachmentSize])[] = [
   [3_000_000, PRODUCT_ATTACHMENT_SIZE.UNDER_3MB],
   [7_000_000, PRODUCT_ATTACHMENT_SIZE.FROM_3_TO_7MB],
@@ -1064,7 +818,6 @@ const PRODUCT_ATTACHMENT_SIZE_LADDER: readonly (readonly [number, ProductAttachm
   [250_000_000, PRODUCT_ATTACHMENT_SIZE.FROM_100_TO_250MB],
 ];
 
-/** The rung a file of `bytes` stands on; one past the last bound, or a size that is no number, the last. */
 export function productAttachmentSize(bytes: number): ProductAttachmentSize {
   return (
     PRODUCT_ATTACHMENT_SIZE_LADDER.find(([bound]) => bytes < bound)?.[1] ??
@@ -1164,12 +917,6 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.MENU_MS]: ProductLagMilliseconds;
 }
 
-/**
- * The properties no set can enumerate. Each gets a named reader instead, and
- * all are narrower than free text by construction: a version is a build's
- * (`isProductBuildVersion`) or nothing, and a count must be a rung of the
- * ladder above.
- */
 type EnumeratedProductEventProperty = Exclude<
   ProductEventProperty,
   | typeof PRODUCT_EVENT_PROPERTY.APP_VERSION
@@ -1227,7 +974,6 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.MENU_MS
 >;
 
-/** Every value each enumerable property may ever hold. */
 const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.ACCOUNT_ACTION]: Object.values(PRODUCT_ACCOUNT_ACTION),
   [PRODUCT_EVENT_PROPERTY.UPDATE_ACTION]: Object.values(PRODUCT_UPDATE_ACTION),
@@ -1267,12 +1013,6 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: Object.values(PRODUCT_KEY_SURFACE),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
-/**
- * Which properties each event may carry. A name without an entry here does
- * not build, the same lever the settings schema uses — so widening the
- * vocabulary is a deliberate edit to this table rather than a call site that
- * quietly started sending more.
- */
 const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.APP_LAUNCH]: [PRODUCT_EVENT_PROPERTY.APP_VERSION],
   [PRODUCT_EVENT.APP_DAY_ACTIVE]: [PRODUCT_EVENT_PROPERTY.APP_VERSION],
@@ -1374,13 +1114,6 @@ const PRODUCT_EVENT_PROPERTIES = {
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.MENU_MS],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
-/**
- * The properties an event may carry beyond those it must, each read where it
- * came and left off where it didn't. Note that a property added to an event
- * a released build already sends goes here, because one it must carry would
- * refuse that build's events, and with them its whole batch, until every
- * phone has updated.
- */
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.APP_LAUNCH]: [PRODUCT_EVENT_PROPERTY.LAUNCHED_IN],
   [PRODUCT_EVENT.APP_READY]: [
@@ -1462,65 +1195,37 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
-/** The properties `Name` may leave off; none for an event with no entry. */
 type OptionalPropertyOf<Name extends ProductEventName> =
   Name extends keyof typeof PRODUCT_EVENT_OPTIONAL_PROPERTIES
     ? (typeof PRODUCT_EVENT_OPTIONAL_PROPERTIES)[Name][number]
     : never;
 
-/** Exactly the properties one event carries, each with its own value type: those it must, and those it may. */
 export type ProductEventPropertiesFor<Name extends ProductEventName> = {
   readonly [Property in (typeof PRODUCT_EVENT_PROPERTIES)[Name][number]]: ProductEventPropertyValue[Property];
 } & {
   readonly [Property in OptionalPropertyOf<Name>]?: ProductEventPropertyValue[Property];
 };
 
-/** Any event's properties, as a validated event holds them. */
 type ProductEventProperties = {
   readonly [Property in ProductEventProperty]?: ProductEventPropertyValue[Property];
 };
 
-/** One counted event: what happened, when, and the properties it may carry. */
 export interface ProductEvent {
   name: ProductEventName;
-  /** When it happened on the desktop's clock, as epoch milliseconds. */
   at: number;
   properties: ProductEventProperties;
 }
 
 export type ProductEventBatch = readonly ProductEvent[];
 
-/**
- * What the service answers a batch it took: how many of its events it
- * recorded, which a batch of nothing but retired names makes none.
- */
 export const productEventsAnswerSchema = Schema.Struct({
   accepted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
 
-/**
- * How many events one request may carry. A flush past this is a desktop bug
- * rather than a busy day, so the endpoint refuses the batch whole.
- */
 export const PRODUCT_EVENT_BATCH_LIMIT = 50;
 
-/**
- * How far back an event's own `at` may date it when the service records it.
- * The service clamps an older instant into this window ending at its own
- * clock, so a Mac set to the wrong year cannot scatter counts across the
- * timeline; the desktop's hold drops an event it would otherwise post to be
- * re-dated, so the two sides read one number.
- */
 export const PRODUCT_EVENT_MAXIMUM_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * Event names this vocabulary once held and no build since 0.8.0 emits. A
- * batch from a 0.7.1 or older build may still carry one, and the batch reader
- * refuses a batch whole on any name it does not know, so it skips these items
- * instead and keeps the rest of that build's counts. A name that was never in
- * the vocabulary is still refused. Delete this set once no build at or below
- * 0.7.1 is active.
- */
 const RETIRED_PRODUCT_EVENT = {
   PROVIDER_CONNECT: "provider:connect",
   PROVIDER_DISCONNECT: "provider:disconnect",
@@ -1566,12 +1271,6 @@ const isProductExperimentScope = Schema.is(
   Schema.Literals(Object.values(PRODUCT_EXPERIMENT_SCOPE)),
 );
 
-/**
- * An experiment toggle's scope, an account's where none is named. Note that
- * a build from before workspace experiments sends a toggle with no scope,
- * and every toggle it sends is an account's, so reading the missing scope
- * as the account's keeps its whole batch rather than refusing it.
- */
 function experimentScopeReader(value: UnparsedWireValue): ProductExperimentScope | undefined {
   if (value === undefined) return PRODUCT_EXPERIMENT_SCOPE.ACCOUNT;
 
@@ -1620,7 +1319,6 @@ function lagReader(value: UnparsedWireValue): ProductLagMilliseconds | undefined
   return isProductLagMilliseconds(value) ? value : undefined;
 }
 
-/** A build number as `CFBundleVersion` holds one: a whole number of up to six digits and nothing else, which has no room for a word. */
 const BUILD_NUMBER_PATTERN = /^[1-9][0-9]{0,5}$/;
 
 function buildNumberReader(value: UnparsedWireValue): string | undefined {
@@ -1631,25 +1329,8 @@ function bucketReader(value: UnparsedWireValue): ProductSessionCountBucket | und
   return isProductSessionCountBucket(value) ? value : undefined;
 }
 
-/**
- * How each property's value is read. Every enumerable property's reader comes
- * from that property's own declared set rather than from a second list, so the
- * two can never disagree; the two no set can enumerate are named here, beside
- * an experiment's scope, which reads a missing one as the account's, which
- * is what makes "no free text" a property of the type rather than a promise
- * about call sites: a version that names no build and a count that is not a
- * rung are both discarded.
- */
-/** A deployment's commit, as the web app names the build it is: forty hex digits and nothing else. */
 const DEPLOYMENT_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 
-/**
- * Whether a string names a build: a release version, `x.y.z`, as the desktop
- * and the iPhone app are named, or a deployment's commit, as the web app is,
- * which is deployed from `main` on every merge and has no version of its own.
- * Either shape has no room for a word, which is what keeps the property out
- * of free text.
- */
 function isProductBuildVersion(value: string): boolean {
   return readHostVersion(value) !== undefined || DEPLOYMENT_COMMIT_PATTERN.test(value);
 }
@@ -1721,14 +1402,12 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.MENU_MS]: lagReader,
 };
 
-/** Whether `name` is an event `PRODUCT_EVENT_OPTIONAL_PROPERTIES` names properties it may leave off for. */
 function hasOptionalProperties(
   name: ProductEventName,
 ): name is keyof typeof PRODUCT_EVENT_OPTIONAL_PROPERTIES {
   return Object.hasOwn(PRODUCT_EVENT_OPTIONAL_PROPERTIES, name);
 }
 
-/** The properties an event may leave off; none for an event the table doesn't name. */
 function optionalPropertiesOf(name: ProductEventName): readonly ProductEventProperty[] {
   return hasOptionalProperties(name) ? PRODUCT_EVENT_OPTIONAL_PROPERTIES[name] : [];
 }
@@ -1739,15 +1418,6 @@ function isProductEventName(value: UnparsedWireValue): value is ProductEventName
   return readsProductEventName(value);
 }
 
-/**
- * Reads one event out of an untrusted envelope, or nothing. The result is
- * assembled from the event's own allowlist rather than copied from what
- * arrived, so a `distinct_id`, an `$ip`, an `email`, or a `$set` on the way in
- * has nowhere to land — naming a field is not a way to send one. A missing or
- * unreadable property discards the whole event rather than being repaired: the
- * desktop only sends what it built from this same table, so anything else is a
- * bug that should be loud.
- */
 export function productEventFromWire(value: UnparsedWireValue): ProductEvent | undefined {
   if (!isRecord(value) || !isProductEventName(value.name)) return undefined;
   const at = value.at;
@@ -1766,7 +1436,6 @@ export function productEventFromWire(value: UnparsedWireValue): ProductEvent | u
 
   const optional = optionalPropertiesOf(value.name);
 
-  // Note that an optional property left off is skipped, while one sent unreadable still refuses the event, as a must's does.
   for (const property of optional) {
     if (source?.[property] === undefined) continue;
     const read = PRODUCT_EVENT_PROPERTY_READER[property](source[property]);
@@ -1780,13 +1449,6 @@ export function productEventFromWire(value: UnparsedWireValue): ProductEvent | u
   return { name: value.name, at, properties };
 }
 
-/**
- * Reads a whole batch, or nothing. One unreadable event refuses the batch
- * rather than trimming it: a partial acceptance would let a desktop bug show
- * up as a quiet gap in the counts instead of a refusal somebody notices. The
- * one exception is a retired name, which an older build still sends and which
- * is skipped, so a batch of nothing but retired names reads as empty.
- */
 export function productEventBatchFromWire(value: UnparsedWireValue): ProductEventBatch | undefined {
   if (!isRecord(value) || !Array.isArray(value.events)) return undefined;
 
@@ -1807,13 +1469,6 @@ export function productEventBatchFromWire(value: UnparsedWireValue): ProductEven
   return events;
 }
 
-/**
- * Which of our shells something came from, under the `platform` property:
- * the desktop's panel window or the web app's tab, for the counted events and
- * the session replay alike, so one filter separates both. A client names
- * itself in its batch's `build`; the service's own counts are `server`, which
- * no client may claim.
- */
 export const PRODUCT_PLATFORM = {
   DESKTOP: "desktop",
   WEB: "web",
@@ -1823,24 +1478,14 @@ export const PRODUCT_PLATFORM = {
 
 export type ProductPlatform = (typeof PRODUCT_PLATFORM)[keyof typeof PRODUCT_PLATFORM];
 
-/** The platforms a client batch may name for itself. */
 export type ProductClientPlatform = Exclude<ProductPlatform, typeof PRODUCT_PLATFORM.SERVER>;
 
-/** The fields of a batch's `build`, which the service stamps on every event the batch carries. */
 export const PRODUCT_EVENT_BUILD_FIELD = {
   APP_VERSION: PRODUCT_EVENT_PROPERTY.APP_VERSION,
   PACKAGED: "packaged",
   PLATFORM: "platform",
 } as const;
 
-/**
- * What the desktop says about the build a whole batch came from: its release
- * version, read as strictly as an event's own, and whether it runs from a
- * packaged bundle rather than a development checkout. It rides beside the
- * events rather than inside each one, because it is a fact of the sender and
- * not of anything counted, and one place on the request keeps it out of every
- * event's allowlist.
- */
 const ProductEventBuildSchema = Schema.Struct({
   [PRODUCT_EVENT_BUILD_FIELD.APP_VERSION]: Schema.optionalKey(
     Schema.String.check(
@@ -1857,20 +1502,12 @@ export type ProductEventBuild = typeof ProductEventBuildSchema.Type;
 
 const decodeProductEventBuild = Schema.decodeUnknownOption(ProductEventBuildSchema);
 
-/**
- * Reads a batch's `build`, which is never a reason to refuse it. Note that a
- * missing or unreadable `build` is left off whole rather than refusing the
- * batch, because builds 0.7 to 0.17 send none at all and their counts still
- * have to land; an event then carries no claim about its build rather than a
- * wrong one. A field the schema does not name is not copied forward.
- */
 export function productEventBuildFromWire(value: UnparsedWireValue): ProductEventBuild {
   if (!isRecord(value)) return {};
 
   return Option.getOrElse(decodeProductEventBuild(value.build), () => ({}));
 }
 
-/** What every emitter is handed: a name, and exactly that name's properties. */
 export type RecordProductEvent = <Name extends ProductEventName>(
   name: Name,
   properties: ProductEventPropertiesFor<Name>,

@@ -1,9 +1,6 @@
-// vercel-deployed-paths.mjs -- the workspaces the Vercel deployment installs and builds from, as git pathspecs.
-
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Every field pnpm's `--filter <service>...` follows to a workspace.
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -15,9 +12,6 @@ const WORKSPACE_PROTOCOL = "workspace:";
 
 const DOCUMENTS = "**/*.md";
 
-// What a workspace holds that no build reads: its documents, its tests, and
-// their fixtures and goldens. Note that `testing/` is not among them, because
-// a service's build may import from it.
 const UNSHIPPED = [
   DOCUMENTS,
   "**/*.test.*",
@@ -27,14 +21,8 @@ const UNSHIPPED = [
   "tests/**",
 ];
 
-// The Markdown a workspace's build reads, as folders of it under the
-// workspace: the web app prerenders each guide (`apps/web/guides/`), so a
-// guide's edit must deploy. Note that git cannot take a path back once an
-// exclude matches it, so a workspace named here has its documents excluded
-// folder by folder, every folder but these.
 const SHIPPED_DOCUMENTS = new Map([["apps/web", ["guides"]]]);
 
-/** The `packages:` globs of `pnpm-workspace.yaml`, read as the one flat list it is. */
 function workspaceGlobs(root) {
   const lines = readFileSync(join(root, "pnpm-workspace.yaml"), "utf8").split("\n");
   const start = lines.findIndex((line) => line.trim() === "packages:");
@@ -52,7 +40,6 @@ function workspaceGlobs(root) {
   return globs;
 }
 
-/** Every workspace directory, from the root, that holds a `package.json`. */
 function workspaceDirectories(root, globs) {
   const directories = [];
 
@@ -77,12 +64,10 @@ function readManifest(root, dir) {
   return JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"));
 }
 
-/** The workspaces the deployment's services sit in, from `vercel.json`'s own `services`. */
 function serviceRoots(root) {
   const services = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")).services ?? {};
   const roots = Object.values(services).map((service) => service.root);
 
-  // Note that we compare a root with its own string, because Vercel's ignore step runs this before install, with no library to decode by.
   if (roots.length === 0 || roots.some((dir) => String(dir) !== dir)) {
     throw new Error("vercel.json names no service roots");
   }
@@ -90,7 +75,6 @@ function serviceRoots(root) {
   return roots;
 }
 
-/** The service roots and every workspace they reach through a `workspace:` dependency. */
 function deployedWorkspaces(root) {
   const directories = workspaceDirectories(root, workspaceGlobs(root));
   const byName = new Map(directories.map((dir) => [readManifest(root, dir).name, dir]));
@@ -120,11 +104,6 @@ function deployedWorkspaces(root) {
   return [...reached].sort();
 }
 
-/**
- * What no build reads in a workspace, as globs under it: `UNSHIPPED`, with
- * its documents left in the folders `SHIPPED_DOCUMENTS` names, by excluding
- * them from the workspace's own files and every other folder instead.
- */
 function unshippedPatterns(root, dir) {
   const shipped = SHIPPED_DOCUMENTS.get(dir);
 
@@ -138,8 +117,6 @@ function unshippedPatterns(root, dir) {
   return [...UNSHIPPED.filter((pattern) => pattern !== DOCUMENTS), "*.md", ...folders];
 }
 
-// Note that a tree this cannot read says why on one line and exits 1, which
-// the ignore step reads as a doubt and builds.
 const root = process.argv[2] ?? process.cwd();
 
 try {

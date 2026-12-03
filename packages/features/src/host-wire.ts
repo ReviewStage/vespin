@@ -264,6 +264,7 @@ export const machineChangeRequestSchema = EffectSchema.Struct({
   computerUse: EffectSchema.optionalKey(EffectSchema.Boolean),
   removeApp: EffectSchema.optionalKey(appName),
   makeDefault: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  runsAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export function hostInstallCommand(installScriptUrl: string): string {

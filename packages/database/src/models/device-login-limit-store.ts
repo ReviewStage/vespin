@@ -1,12 +1,3 @@
-/**
- * device-login-limit-store.ts -- the usage limit a member's machine's own login to a harness is at: written as a turn on it ends at the limit, read by each launch on that machine.
- *
- * Every function is keyed by the account, so no account writes or reads the
- * limit of another's machine: a write names a machine of the account's own
- * or writes nothing, and a read of another's reads none
- * (`../schemas/device-login-limit.ts`).
- */
-
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -33,7 +24,6 @@ const upsertLimit = SqlSchema.void({
     Database.use((db) =>
       db
         .insert(deviceLoginLimit)
-        // Note that the row is written only beside a machine of the account's own, so no account marks another's.
         .select(
           db
             .select({
@@ -47,7 +37,6 @@ const upsertLimit = SqlSchema.void({
         )
         .onConflictDoUpdate({
           target: [deviceLoginLimit.deviceId, deviceLoginLimit.runtime],
-          // Note that a reset the harness named replaces the one standing, and a guessed one never brings it nearer.
           set: {
             resetsAt: named
               ? resetsAt
@@ -77,14 +66,6 @@ const findLimit = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * Records that the account's machine's own login to the runtime's harness
- * is at its limit until `resetsAt`. A reset its harness `named` replaces
- * what was recorded before, since the latest word on a login is the one
- * that stands; a guessed one, where the harness named none, only lengthens
- * it, so it never cuts short a reset a harness named. A machine the account
- * does not hold is marked with nothing.
- */
 export function recordDeviceLoginLimit(
   userId: string,
   deviceId: string,
@@ -94,7 +75,6 @@ export function recordDeviceLoginLimit(
   return upsertLimit({ userId, deviceId, runtime, ...reset });
 }
 
-/** When the account's machine's own login to the runtime's harness comes off its limit, where that is after `now`; none where it is at no limit. */
 export function deviceLoginLimitedUntil(
   userId: string,
   deviceId: string,

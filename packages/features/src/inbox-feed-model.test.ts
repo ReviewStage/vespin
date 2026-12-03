@@ -58,7 +58,6 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
 
   assert.deepEqual(keys(held.needsYou), ["ask"]);
   assert.deepEqual(keys(held.fresh), ["reply"]);
-  assert.deepEqual([...held.kept].toSorted(), ["ask", "reply"]);
   assert.equal(held.updates, 2);
 
   const afresh = feedLay(read, FEED_NOTHING_LAID, FEED_VIEW.INBOX);
@@ -74,7 +73,7 @@ test("a thread that comes to need the reader stands in Needs you at once, howeve
 
   assert.deepEqual(keys(held.needsYou), ["thread", "quiet"]);
   assert.deepEqual(keys(held.fresh), []);
-  assert.equal(held.kept.size, 0);
+  assert.equal(held.updates, 0);
 });
 
 test("a thread that moved since it was laid counts as an update in the list that shows it", () => {
@@ -118,7 +117,6 @@ test("a list laid as read lets a mention and a reminder go, and lets in a thread
   const landed = [card("mention", {}), card("reminder", {}), card("later", {})];
   const read = feedLay(landed, onItsWay.laid, FEED_VIEW.INBOX);
 
-  assert.equal(read.kept.size, 0);
   assert.equal(read.updates, 0);
 
   const unreadAgain = [card("mention", {}), card("reminder", {}), card("later", { unread: true })];

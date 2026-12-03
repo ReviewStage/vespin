@@ -53,48 +53,8 @@ import { selectFixtureStaged, useAppStateSlice } from "./use-app-state.js";
 import { keptFlag, keptKey, useKeptLeaving } from "./use-kept.js";
 import { useAccountChoice } from "./view-choices.js";
 
-/**
- * find-in-tab.tsx -- ⌘F inside the tab that holds the window's focus: a find bar at the tab's top right, its matches tinted in the tab's own text and stepped through one at a time.
- *
- * Each column of the task's page wraps the tab it shows in a scope, which
- * offers Find while the column holds the window's keys (`desktop-tasks.tsx`),
- * so ⌘F finds in the description, an agent's transcript, or whatever
- * the side panel shows, and never in both columns at once, which is why
- * Electron's `findInPage`, a find over the whole window, is not used. The
- * bar is the one Chrome, VS Code, and Slack draw: the field, "3 of 12" or
- * "No results", the previous and next matches, and a close. Return and
- * ⇧Return step from the field, ⌘G and ⇧⌘G from anywhere in the column, and
- * Escape closes the bar and hands the focus back to where it was. ⌘F seeds
- * the field with the words selected in the tab, and a second ⌘F selects the
- * field's text to type over. The query is kept when the bar closes, so ⌘F
- * opens on the last one, as a browser's does. Choosing another tab closes
- * the bar.
- *
- * A tab whose words the window's DOM holds none of, drawn on a canvas as a
- * Terminal tab's are or in a sandboxed frame as a page's are, hands the
- * scope a source of its own
- * (`useFindSource`), which finds, steps, and tallies in its own words in the
- * DOM's place, and seeds the field from its own selection.
- *
- * Otherwise the matches are the DOM's (`find-matches.ts`): read again whenever the
- * tab's text changes, as a transcript does while it streams, without moving
- * the match the find is at. A tab that holds more than it draws draws all
- * of it while a bar is open over it (`useFindOpen`): a fold draws what it
- * folds, hidden in its closed `<details>` until a match in it is shown, and
- * a file draws every window of its lines.
- *
- * A transcript offers its scope details (`useFindDetails`): its calls and
- * thoughts, which the bar leaves out unless its toggle says to search them,
- * as an editor's find bar carries Match Case. Left out, they are neither
- * searched nor drawn for the find, so no fold opens for one, and the bar
- * says under its field how many matches they hold, with Include beside.
- * The choice is the window's, kept across launches and every tab's at once.
- */
-
-/** A tab a find searches, which holds its bar at its top right and answers its own width (`find-scope`'s container queries). */
 const FIND_SCOPE = "find-scope relative @container/find-scope";
 
-/** How far a step moves through the matches. */
 export const FIND_STEP = {
   PREVIOUS: -1,
   NEXT: 1,
@@ -102,17 +62,13 @@ export const FIND_STEP = {
 
 export type FindStep = (typeof FIND_STEP)[keyof typeof FIND_STEP];
 
-/** What the bar says of the matches: how many there are, and which the find is at, -1 for none. */
 export interface FindTally {
   readonly count: number;
   readonly at: number;
-  /** Whether there are more matches than the count, which a source that stops counting says. */
   readonly more?: boolean;
-  /** How many matches stand in the details the find leaves out (`useFindDetails`), which it does not count. */
   readonly left?: number;
 }
 
-/** The pages that stand in the plan's place, each finding in its words as one scope (`PageFind`). */
 export const FIND_PAGE = {
   INBOX: "inbox",
   AUTOMATIONS: "automations",
@@ -124,41 +80,26 @@ export const FIND_PAGE = {
 
 type FindPage = (typeof FIND_PAGE)[keyof typeof FIND_PAGE];
 
-/**
- * What a scope shows: a plan's tab, the page of an agent no plan holds, or
- * a page standing in the plan's place, at the place on it where one page
- * holds several, as the Automations page holds its list and each editor.
- */
 export type FindSubject =
   | { readonly task: string; readonly tab: StripTab }
   | { readonly agent: string }
   | { readonly page: FindPage; readonly at?: string | undefined };
 
-/** What a scope's find holds: the query, the subject its bar stands open over, none while shut, and the match it is at, -1 at none. */
 export interface FindHeld {
   readonly query: string;
   readonly bar: FindSubject | undefined;
   readonly at: number;
 }
 
-/** A scope's find as a store holds it, which a page hands where its find should outlive it. */
 export type FindStore = Store<FindHeld>;
 
-/** A find never summoned. */
 export const NO_FIND: FindHeld = { query: "", bar: undefined, at: -1 };
 
-/** A find's matches as its bar reads them, and the step through them. */
 interface FindMatches {
   readonly tally: FindTally;
   readonly step: (step: FindStep) => void;
 }
 
-/**
- * Where a tab's matches come from where its words are not the DOM's: the
- * query found as typed, keeping to the match it was at; a step from it; the
- * tints taken away; the tally as it changes; and the words selected, which
- * ⌘F seeds the field with.
- */
 export interface FindSource {
   readonly search: (query: string) => void;
   readonly step: (query: string, step: FindStep) => void;
@@ -167,21 +108,14 @@ export interface FindSource {
   readonly selection: () => string | undefined;
 }
 
-/** A find chord pressed where the window's keymap cannot hear it: inside a frame the tab draws. */
 export type FindChord =
   | typeof APP_COMMAND.FIND
   | typeof APP_COMMAND.FIND_NEXT
   | typeof APP_COMMAND.FIND_PREVIOUS;
 
-/**
- * What the scope over a tab offers what the tab draws: a source of the
- * tab's own to find in, handed or taken back, and a find chord pressed in
- * the tab's own words, run on this scope whichever column holds the keys.
- */
 interface FindScopeDoors {
   readonly offer: (source: FindSource | undefined) => void;
   readonly press: (chord: FindChord) => void;
-  /** Whether the tab holds details its find may leave out (`useFindDetails`). */
   readonly offerDetails: (offered: boolean) => void;
 }
 
@@ -191,19 +125,14 @@ const FindScopeContext = createContext<FindScopeDoors>({
   offerDetails: () => undefined,
 });
 
-/** Whether the find over the tab searches its details: so wherever no scope over it leaves them out. */
 const FindDetailsContext = createContext(true);
 
-/** Where an earlier build kept whether a find searches a transcript's details on this device, moved up to the account once. */
 const FIND_KEPT_DETAILS = keptKey("app.find-details", keptFlag);
 
-/** What a transcript's detail wears: a call, a thought, or a run of them under one line, which a find may leave out. */
 export const FIND_DETAIL = { [FIND_DETAIL_ATTRIBUTE]: "" } as const;
 
-/** No matches, and no match the find is at. */
 const NO_TALLY: FindTally = { count: 0, at: -1 };
 
-/** Whether two subjects name the same tab of the same plan, the same agent's page, or the same place on the same page. */
 function sameSubject(a: FindSubject, b: FindSubject): boolean {
   if ("task" in a) return "task" in b && a.task === b.task && sameTab(a.tab, b.tab);
 
@@ -212,12 +141,6 @@ function sameSubject(a: FindSubject, b: FindSubject): boolean {
   return "page" in b && a.page === b.page && a.at === b.at;
 }
 
-/**
- * The matches of `query` under `root`, painted and kept as the tab's text
- * changes, and the step that moves through them. A query typed further, or
- * read again over new text, keeps to the match it was at (`matchFrom`);
- * only a new query and a step bring the match into view.
- */
 function useFindMatches(
   root: HTMLElement | null,
   query: string,
@@ -225,7 +148,6 @@ function useFindMatches(
   kept: { readonly at: number; readonly onAt: (at: number) => void },
 ): FindMatches {
   const painting = useRef<FindPainting>(NO_PAINTING);
-  // The folds the find opened for its matches, closed again as it moves off them.
   const folds = useRef(new Set<HTMLDetailsElement>());
   const [tally, setTally] = useState<FindTally>({ count: 0, at: -1 });
   const { onAt } = kept;
@@ -240,7 +162,6 @@ function useFindMatches(
     [onAt],
   );
 
-  // The match a find held where its scope is drawn again, which its first search stands on rather than the first.
   const resumed = useRef(kept.at);
 
   useEffect(() => {
@@ -256,7 +177,6 @@ function useFindMatches(
       const resume = resumed.current;
       resumed.current = -1;
 
-      // Note that a find drawn again stands where it was without bringing the match into view, since the page keeps where it stood scrolled.
       const at =
         resume >= 0 && resume < ranges.length
           ? resume
@@ -265,7 +185,6 @@ function useFindMatches(
       paint({ ranges, at });
       const range = ranges[at];
 
-      // Note that a query matching nothing closes what the find opened for the one before it.
       if (ranges.length === 0) releaseFolds(folds.current);
       else if (shown && resume < 0 && range !== undefined) reveal(range, root, folds.current);
     };
@@ -275,7 +194,6 @@ function useFindMatches(
     return watchText(root, () => search(false));
   }, [root, query, leftOut, paint]);
 
-  // The highlights are the document's, so a tab that goes takes its matches with it.
   useEffect(() => () => repaint(painting.current, NO_PAINTING), []);
 
   const step = (by: FindStep) => {
@@ -293,11 +211,6 @@ function useFindMatches(
   return { tally, step };
 }
 
-/**
- * The matches of `query` as a source of the tab's own finds and tallies
- * them, and the step through them; the tints are taken away as the query
- * empties or the source goes.
- */
 function useSourceMatches(source: FindSource | undefined, query: string): FindMatches {
   const [tally, setTally] = useState<FindTally>(NO_TALLY);
   useEffect(() => source?.onTally(setTally), [source]);
@@ -318,7 +231,6 @@ function useSourceMatches(source: FindSource | undefined, query: string): FindMa
   return { tally, step: (by) => source?.step(query, by) };
 }
 
-/** One of the bar's buttons: a glyph alone, named for a reader, with its chord in its hint. */
 function BarButton({
   label,
   command,
@@ -339,16 +251,13 @@ function BarButton({
   );
 }
 
-/** What the toggle over a transcript's details says, its name and its hint alike. */
 const DETAILS_LABEL = "Search tool calls and thinking";
 
-/** The bar's choice of whether it searches a transcript's details, where the tab offers them. */
 interface BarDetails {
   readonly searched: boolean;
   readonly onSearched: (searched: boolean) => void;
 }
 
-/** The line under the field saying how many matches the details left out hold, and Include, which searches them. */
 function LeftOutLine({ left, onInclude }: { left: number; onInclude: () => void }) {
   return (
     <div className="find-bar-left flex basis-full items-center justify-between gap-list-gap pt-tight-gap pl-ui-6">
@@ -362,13 +271,6 @@ function LeftOutLine({ left, onInclude }: { left: number; onInclude: () => void 
   );
 }
 
-/**
- * The bar: the shared search field with the tally at its end, then, over a
- * transcript, the toggle that searches its details, then the previous and
- * next matches and the close; and under them, while the details are left
- * out and hold matches, how many. Each summons puts the caret in the field
- * with its text selected.
- */
 function FindBar({
   query,
   onQuery,
@@ -383,10 +285,8 @@ function FindBar({
   query: string;
   onQuery: (query: string) => void;
   tally: FindTally;
-  /** Over a transcript, whether the find searches its details; none over a tab with none. */
   details: BarDetails | undefined;
   summons: number;
-  /** The bar is on its way out: fading, inert, and keeping what it last said. */
   leaving: boolean;
   surface: (element: HTMLElement | null) => void;
   onStep: (step: FindStep) => void;
@@ -412,7 +312,6 @@ function FindBar({
       {...{ [FIND_SKIP_ATTRIBUTE]: "" }}
     >
       <div className="find-bar-field mr-list-gap w-find-field">
-        {/* Note that the tally shows in a screen recording, and the query, a field's value, never does. */}
         <ReplayUnmask>
           <SearchField
             ref={field}
@@ -469,20 +368,10 @@ function FindBar({
   );
 }
 
-/**
- * Whether a find bar stands open over the tab: a tab that draws less than
- * it holds, folding it away or reading it a window at a time, draws all of
- * it while this is so, so the find covers what the tab holds.
- */
 export function useFindOpen(): boolean {
   return useDisclosureFinding();
 }
 
-/**
- * Offers the find over this tab the tab's details, its calls and thoughts,
- * for as long as it is drawn, and answers whether the find searches them:
- * the bar then draws its toggle, and leaves them out while it is off.
- */
 export function useFindDetails(): boolean {
   const { offerDetails } = useContext(FindScopeContext);
   useEffect(() => {
@@ -494,11 +383,6 @@ export function useFindDetails(): boolean {
   return useContext(FindDetailsContext);
 }
 
-/**
- * A detail's folds (`FIND_DETAIL`), drawn for a find open over the tab only
- * while it searches details, so a find over the conversation alone draws no
- * body of a call or a thought and opens none.
- */
 export function FindDetailFolds({ children }: { children: ReactNode }): React.JSX.Element {
   const finding = useDisclosureFinding();
   const searched = useContext(FindDetailsContext);
@@ -506,10 +390,6 @@ export function FindDetailFolds({ children }: { children: ReactNode }): React.JS
   return <DisclosureFind finding={finding && searched}>{children}</DisclosureFind>;
 }
 
-/**
- * Hands the find over this tab a source of the tab's own for as long as it
- * is given, where the tab draws its words on a canvas (`FindSource`).
- */
 export function useFindSource(source: FindSource | undefined): void {
   const { offer } = useContext(FindScopeContext);
   useEffect(() => {
@@ -519,23 +399,10 @@ export function useFindSource(source: FindSource | undefined): void {
   }, [offer, source]);
 }
 
-/**
- * Runs a find chord on the scope over this tab, where the tab heard it
- * pressed in words the window's keymap cannot hear, as a page's frame does.
- */
 export function useFindPress(): (chord: FindChord) => void {
   return useContext(FindScopeContext).press;
 }
 
-/**
- * A tab's find: the element the tab is drawn in, with the find bar at its
- * top right while one is open. It offers ⌘F, and ⌘G and ⇧⌘G while the bar
- * is open, only while `active`, the column holding the window's keys with
- * a tab that has words to find; the bar stays open over a column that
- * loses them, so its matches stay tinted, as an unfocused editor's do.
- * `subject` names the tab shown and its plan, or the agent's page: another
- * closes the bar, which a return to the first does not open again.
- */
 export function FindScope({
   active,
   subject,
@@ -546,13 +413,11 @@ export function FindScope({
 }: Omit<ComponentProps<"div">, "ref"> & {
   active: boolean;
   subject: FindSubject;
-  /** Where the find is held where it should outlive the scope; in a store of the scope's own otherwise. */
   held?: FindStore | undefined;
 }): React.JSX.Element {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const own = useCreateStore<FindHeld>(NO_FIND);
   const store = held ?? own;
-  // The query, and where the bar stands open.
   const { query, bar, at } = useSelector(store);
   const setQuery = (next: string) => store.setState((was) => ({ ...was, query: next }));
 
@@ -564,12 +429,8 @@ export function FindScope({
     [store],
   );
 
-  // How many times ⌘F has summoned the bar.
   const [summons, setSummons] = useState(0);
   const back = useRef<HTMLElement | null>(null);
-  // Note that the bar is let go as the tab changes, rather than left to
-  // stand for a tab no longer shown, which a return would draw again; it is
-  // let go after the draw, because a store's write redraws its readers.
   const shown = useRef(subject);
   useEffect(() => {
     if (sameSubject(shown.current, subject)) return;
@@ -577,11 +438,8 @@ export function FindScope({
     store.setState((was) => (was.bar === undefined ? was : { ...was, bar: undefined }));
   });
   const open = bar !== undefined && sameSubject(bar, subject);
-  // Note that the bar is held drawn through its exit, saying what it last said, since the matches it tallies go with the query it closes on.
   const drawn = useDisclosure(open);
-  // A tab that hands a source of its own finds in its words, never the DOM's.
   const [source, setSource] = useState<FindSource | undefined>(undefined);
-  // Whether the tab holds details the find may leave out, and whether the window's find searches them.
   const [offerings, setOfferings] = useState(0);
   const offered = offerings > 0;
 
@@ -613,8 +471,6 @@ export function FindScope({
     const words = source === undefined ? selectedWords(root) : source.selection();
 
     if (words !== undefined) setQuery(words);
-    // Note that the focus to hand back is the one before the bar first
-    // opened, since a second ⌘F finds it in the bar's own field.
     const focused = document.activeElement;
 
     if (!open) back.current = focused instanceof HTMLElement ? focused : null;
@@ -636,7 +492,6 @@ export function FindScope({
     APP_COMMAND.FIND_PREVIOUS,
     active && open ? () => step(FIND_STEP.PREVIOUS) : undefined,
   );
-  // A chord pressed in the tab's own words runs here, as the latest render offers it.
   const pressed = useRef<(chord: FindChord) => void>(() => undefined);
   useLayoutEffect(() => {
     pressed.current = (chord) => {
@@ -681,16 +536,6 @@ export function FindScope({
   );
 }
 
-/**
- * A page standing in the plan's place, found in as one scope: Home, the
- * window's Inbox, the Automations page, the Board, a version history, and
- * an Admin view. It
- * fills the place as the page did, its bar under the page's toolbar
- * (`.page-find`), and finds in the page's words, never in what a field
- * holds, since a field's value is no text of the page's; Settings keeps ⌘F
- * on its own search. `at` names the place on a page that holds several,
- * whose change closes the bar as another tab's does.
- */
 export function PageFind({
   page,
   at,
@@ -701,11 +546,8 @@ export function PageFind({
 }: {
   page: FindPage;
   at?: string | undefined;
-  /** Whether the page holds the window's keys: the window's Plans tab on screen. */
   active: boolean;
-  /** Whether the page is hidden under a side panel filling the window beside it, as the Inbox's is. */
   hidden?: boolean | undefined;
-  /** Where the page's find is held where it should outlive the page (`FindScope`). */
   held?: FindStore | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {

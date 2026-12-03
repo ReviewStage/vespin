@@ -1,34 +1,3 @@
-/**
- * hosts.ts -- the account's hosts' live read bound: its one statement, the tables it reads, the topic that wakes it, and the install script's address beside it.
- *
- * Every machine of the account's enrolled with a secret of its own or made
- * by a pairing's approve, and not removed, each with its id, name, platform,
- * machine and model, where its host reported them, and where its update
- * stands (`HOSTS_READ`). Note that a version stands for `listed()` here:
- * a register never writes a version, an enroll writes it beside the secret,
- * a pairing's approve inserts the row with the box's
- * (`@repo/database/models/host-pairing-store`), a removal stamps
- * `removed_at`, and a later pairing's start deletes an approved host that
- * never collected its secret. Beside each is when the pairing that made it
- * lapses, while one names it, which is until its box collects its secret;
- * the reader leaves the host out from that instant (`hostsOfLiveRows`),
- * since a live statement reads no clock. The secret's hash is never
- * selected, since what a statement selects is what leaves.
- *
- * It is woken on the account's topic by a host enrolled, approved, renamed,
- * removed, or moving through an update, or reporting another platform,
- * machine, or model, its setup moving, its first register, or its going
- * away or coming back. Note that a beat alone wakes nothing, since
- * `deviceSync` ignores when a device was last seen: the scheduled sweep
- * marks a host away once its beat goes past fresh, and its next beat clears
- * the mark, which wakes it (`markAwayDevices`). A box collecting its secret writes only columns Sync
- * ignores, but deletes its pairing, which wakes it on the account that
- * approved it (`hostPairingSync`), so the host's lapse instant goes with it.
- * A reader past a sync id is answered whole each time one of those moves
- * (`WHOLE_ON_MOVE`), since an account's hosts are a few rows, and held
- * otherwise.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { device, hostPairing } from "@repo/database/schemas";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -39,13 +8,10 @@ import { Effect } from "effect";
 import { installScriptUrlOf } from "../../agents/hosts-procedures.js";
 import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
 
-/** When the pairing that names the host lapses; null where none does, as once its box collected its secret. */
 const pairingLapsesAt: SQL<Date | null> = sql`(select ${hostPairing.expiresAt} from ${hostPairing} where ${eq(hostPairing.deviceId, device.id)} limit 1)`;
 
-/** Whether the host's program has registered since it joined. */
 const calledIn: SQL<boolean> = sql<boolean>`${device.home} is not null`;
 
-/** Whether the scheduled sweep found the host's beat past fresh since it last beat (`markAwayDevices`). */
 const away: SQL<boolean> = sql<boolean>`${device.awayAt} is not null`;
 
 export const hostsRead = bindLiveRead(HOSTS_READ, {
@@ -64,7 +30,6 @@ export const hostsRead = bindLiveRead(HOSTS_READ, {
           model: device.model,
           update: device.updatePhase,
           setup: device.setup,
-          // Note that a register always writes the home folder and nothing else does, so a host with none has not called in since it joined.
           calledIn: calledIn,
           away: away,
         },

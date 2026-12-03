@@ -1,5 +1,3 @@
-// section-icon-picker.tsx -- where a sidebar section's icon is picked on iOS: the app's one icon picker (`IconPickerSheet`) over Icons and Emoji, as the panel picks a section's icon, a glyph in the swatch's ink, and Remove in its bar while the section wears one.
-
 import {
   TASK_SECTION_ICON_KIND,
   type TaskSectionIcon,
@@ -27,7 +25,6 @@ import {
 import { sectionInk } from "./section-ink.js";
 import { useColors } from "./tokens/colors.js";
 
-/** The picker's words, the panel's own (`section-icon-picker.tsx`'s). */
 const WORDS = {
   TITLE: "Section icon",
   FILTER: "Filter…",
@@ -37,30 +34,24 @@ const WORDS = {
   LOADING: "Loading emoji…",
 } as const;
 
-/** The swatch's key for the text's own ink, which a glyph wears as no color at all. */
 const TEXT_INK = "text";
 
-/** The inks a glyph is drawn in, in the theme's shade: the text's own and the palette's, as the section's header draws them. */
 type Inks = { readonly text: string; readonly dark: boolean };
 
-/** The ink a glyph wears in `color`, the text's own where it has none. */
 function inkOf(color: TaskSectionIconColor | undefined, inks: Inks): string {
   return color === undefined ? inks.text : sectionInk(color, inks.dark);
 }
 
-/** An icon as the icon picker draws it: its glyph in its ink, or its emoji alone. */
 function iconLook(icon: TaskSectionIcon, inks: Inks): IconPickerChoice["look"] {
   return icon.kind === TASK_SECTION_ICON_KIND.EMOJI
     ? { kind: ICON_PICKER_LOOK.EMOJI, emoji: icon.emoji }
     : { kind: ICON_PICKER_LOOK.GLYPH, glyph: sectionGlyph(icon), ink: inkOf(icon.color, inks) };
 }
 
-/** An icon's cell as the icon picker draws it. */
 function iconChoice(cell: IconCell, inks: Inks): IconPickerChoice {
   return { key: cell.key, label: cell.label, look: iconLook(cell.icon, inks), picked: cell.picked };
 }
 
-/** The swatch's colors, the text's own ink first, each by its name in its ink. */
 function colorRow(inks: Inks) {
   return ICON_COLORS.map((color) => ({
     key: color ?? TEXT_INK,
@@ -69,19 +60,6 @@ function colorRow(inks: Inks) {
   }));
 }
 
-/**
- * A section's icon as the panel picks it, in the app's one icon picker, as
- * the Manager face sheet picks a face: Icons and Emoji as its tabs, a filter
- * that finds both, each under its kind (`section-icon-picker-model.ts`), and
- * the text's own ink and the eight colors as the swatch beside it, opening
- * on the color the section's glyph wears. Icons offers Recent, the icons the
- * account picked last in the colors they were picked in, then the suggested
- * glyphs and every other Lucide glyph, each in the swatch's color; Emoji
- * offers every emoji by category, read the first time it is shown. A tap
- * hands the icon on where it differs from the one the sheet opened on, and
- * puts the sheet away; Remove, while the section wears an icon, hands on
- * none. The caller keeps Recent (`recent`).
- */
 export function SectionIconSheet({
   icon,
   recent,
@@ -89,13 +67,10 @@ export function SectionIconSheet({
   onDismiss,
   onPick,
 }: {
-  /** The icon the section wears; none for one that wears none. */
   readonly icon: TaskSectionIcon | undefined;
-  /** The icons the account picked last, newest first. */
   readonly recent: readonly TaskSectionIcon[];
   readonly presented: boolean;
   readonly onDismiss: () => void;
-  /** Hears the icon picked, or null for Remove. */
   readonly onPick: (icon: TaskSectionIcon | null) => void;
 }) {
   const dark = useColorScheme() === "dark";
@@ -106,7 +81,6 @@ export function SectionIconSheet({
   const [color, setColor] = useState(() => openingColor(icon));
   const [shown, setShown] = useState(presented);
 
-  // Note that a sheet a screen keeps for its sections opens over one section after another, so each opening starts on the icon it wears, its tab and its color, as React keeps what an earlier render saw.
   if (presented !== shown) {
     setShown(presented);
 
@@ -145,7 +119,6 @@ export function SectionIconSheet({
 
   const waiting = emoji === undefined && (searching || tab === ICON_TAB.EMOJI);
 
-  // Note that the filter's words go with the sheet, as its field does, so it opens again on every section.
   const dismiss = () => {
     setQuery("");
     onDismiss();
@@ -193,7 +166,6 @@ export function SectionIconSheet({
 
         if (picked === undefined) return;
 
-        // Note that a tap measures the pick against the icon the sheet opened on, never the live one another client may have changed since, and a pick of the same icon writes nothing.
         if (!sameIcon(opened, picked)) onPick(picked);
         dismiss();
       }}

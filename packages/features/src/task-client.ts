@@ -120,53 +120,34 @@ import {
   type TasksPictureKeepAnswer,
 } from "./tasks-view.js";
 
-/**
- * task-client.ts -- the Tasks tab's side of the named tasks, as the host asks the service for them.
- *
- * Every call is the one account call, so the bearer is read fresh per attempt
- * and a 401 is renewed and retried once. What the window has to say about a
- * call that did not answer is one of a few reasons: the service never
- * answered, the task is gone, or, on a call that names a repository, GitHub's
- * reach refused it.
- */
-
-/** A started task, and, where the start named an agent, the agent started on it or why it was not, as an agent's Start answers. */
 export interface TaskStarted {
   readonly task: Task;
   readonly agent?: AgentAgentAnswer;
-  /** The transaction the task was written in, which the task list followed live carries once it lands. */
   readonly txid?: string;
 }
 
-/** A task as a write answered it, and the transaction the write committed in where it changed a row. */
 export interface TaskWritten {
   readonly task: Task;
   readonly txid?: string;
 }
 
-/** A task's followers as a follower write left them, and the transaction it committed in where it changed a row. */
 export interface FollowersWritten {
   readonly followers: readonly TaskFollowerWire[];
   readonly txid?: string;
 }
 
-/** One call's answer, or why there is none. */
 export type TaskCallResult<Answer, Failure> =
   | { readonly ok: true; readonly answer: Answer }
   | {
       readonly ok: false;
       readonly failure: Failure;
-      /** Why the device the call named would not take the task's agents, where that is why and the service said. */
       readonly localAgentRefusal?: LocalAgentRefusal;
-      /** How a call sent under an idempotency key went untaken, where it traveled as one (`keyed-write.ts`). */
       readonly untaken?: WriteUntaken;
-      /** The facts of what failed beneath a call no refusal named (`failure-facts.ts`), which a window reports and never draws. */
       readonly cause?: FailureFacts;
     };
 
 const UNANSWERED = { ok: false, failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
-/** Why a keep the service refused in band was not kept, as the editor hears it. */
 const KEEP_REFUSED = {
   [DESCRIPTION_ATTACHMENT_REFUSAL.TOO_MANY]: PICTURE_KEEP_FAILURE.TOO_MANY,
 } as const satisfies Record<
@@ -174,17 +155,14 @@ const KEEP_REFUSED = {
   (typeof PICTURE_KEEP_FAILURE)[keyof typeof PICTURE_KEEP_FAILURE]
 >;
 
-/** A comment call that answered nothing to draw. */
 const COMMENT_UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** What a task's mark names: pinned or not and where the pin stands, or the reader's read mark. */
 export type TaskMarks = Pick<TaskUpdateRequest, "pinned" | "pinPosition" | "readMark">;
 
 function succeeded<Answer>(answer: Answer) {
   return { ok: true, answer } as const;
 }
 
-/** The failures a start's window names: a repository out of reach, a workspace or a related task none of the account's, or a parent the tree's rules refuse. */
 const START_NAMED = [
   TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
   TASK_CALL_FAILURE.NOT_FOUND,
@@ -192,19 +170,16 @@ const START_NAMED = [
   TASK_PARENT_FAILURE.HELD,
 ] as const;
 
-/** The refusal a read of one of the plan's own rows can answer with: the plan or the row not the account's. */
 const NOT_FOUND_REFUSAL = {
   [HOSTED_API_ERROR.NOT_FOUND]: TASK_CALL_FAILURE.NOT_FOUND,
 } as const;
 
-/** A plan's write as the client answers it: the task as it then stands, and the transaction it was written in where it changed a row. */
 function writtenOf(changed: { readonly task: Task; readonly txid?: string }): TaskWritten {
   return changed.txid === undefined
     ? { task: changed.task }
     : { task: changed.task, txid: changed.txid };
 }
 
-/** A follower write's answer as the window takes it: the followers, and the transaction where the write changed a row. */
 function followersOf(
   changed:
     | { readonly followers: readonly TaskFollowerWire[]; readonly txid?: string }
@@ -219,17 +194,11 @@ function followersOf(
   );
 }
 
-/** A call's failure as `hostedCall` reads it: a refusal its procedure declares, or no answer with what failed beneath it. */
 interface HostedCallFailed {
   readonly failure: string;
   readonly cause?: FailureFacts;
 }
 
-/**
- * The facts of a call's failure: what failed beneath it where it reached
- * no answer, or the refusal its failure is spelled for, by the slug the
- * domain renames it from (`TASK_RENAMES`), as a refusal's own facts read.
- */
 function failedFacts(failed: HostedCallFailed): FailureFacts {
   if (failed.cause !== undefined) return failed.cause;
   const renamed = Object.entries(TASK_RENAMES).find(([, spelled]) => spelled === failed.failure);
@@ -237,11 +206,6 @@ function failedFacts(failed: HostedCallFailed): FailureFacts {
   return { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: renamed?.[0] ?? failed.failure };
 }
 
-/**
- * A `hostedCall` failure as a result: its failure where the caller names
- * it, unanswered for everything else, with the facts of what failed
- * beneath it, which the window reports and never draws.
- */
 function failedAs<Named extends string>(failed: HostedCallFailed, named: readonly Named[]) {
   const failure = named.find((each) => each === failed.failure);
 
@@ -250,7 +214,6 @@ function failedAs<Named extends string>(failed: HostedCallFailed, named: readonl
   return { ...UNANSWERED, cause: failedFacts(failed) };
 }
 
-/** A `hostedCall` failure as a result where its caller names every failure the procedure declares, with what failed beneath one that reached no answer. */
 function failedResult<Failure extends string>(failed: {
   readonly failure: Failure;
   readonly cause?: FailureFacts;
@@ -262,17 +225,14 @@ function failedResult<Failure extends string>(failed: {
     : ({ ok: false, failure, cause } as const);
 }
 
-/** A `hostedCall` failure handed on bare, as the calls that never carried what failed beneath it, or a refusal's fields, always answered it. */
 function bareFailure<Failure extends string>(failed: { readonly failure: Failure }) {
   return { failure: failed.failure } as const;
 }
 
-/** How a keyed write's `hostedCall` failure went untaken (`keyed-write.ts`). */
 function untakenAs(failed: HostedCallFailed) {
   return { ok: false, failure: writeUntakenOf(failedFacts(failed)) } as const;
 }
 
-/** A File tab's window as its query carries it, or nothing where it is not one the wire admits. */
 function fileWindowQuery(window: TaskFileRequest):
   | {
       readonly path: string;
@@ -295,10 +255,8 @@ function fileWindowQuery(window: TaskFileRequest):
   };
 }
 
-/** A write the wire refuses by shape, which never travels. */
 const UNTRAVELED = { ok: false, failure: WRITE_UNTAKEN.REFUSED } as const;
 
-/** How a sidebar's keyed write is asked: under the usual deadline, and its idempotency key where it has one (`keyed-write.ts`). */
 function keyedReading(key: string | undefined) {
   return {
     deadline: HOSTED_DEADLINE.USUAL,
@@ -306,7 +264,6 @@ function keyedReading(key: string | undefined) {
   };
 }
 
-/** The refusal a refused answer carries, where it is one the caller names; unanswered otherwise. */
 function refusedAs<Failure extends TaskCallFailure>(
   payload: UnparsedWireValue,
   named: Readonly<Partial<Record<HostedApiError, Failure>>>,
@@ -317,13 +274,6 @@ function refusedAs<Failure extends TaskCallFailure>(
   return failure === undefined ? UNANSWERED : { ok: false, failure };
 }
 
-/**
- * The Tasks tab's reads and its writes of the service: the list of tasks,
- * one task opened with its document, the repositories the account reaches,
- * and a task started, renamed, given its repository, pinned, archived, or deleted. Each
- * resolves to a result rather than failing, because every caller does the
- * same thing with a failure: draws why, and offers to try again.
- */
 export class HostedTaskClient {
   readonly #call: AccountCallEffects;
   readonly #hosted: HostedClient;
@@ -342,7 +292,6 @@ export class HostedTaskClient {
     });
   }
 
-  /** A thread started on the description, or one of its task's pages, with its first comment, answered as it stands, or why not; a request the service would refuse by shape travels nowhere. */
   startComment(
     taskId: string,
     request: DescriptionCommentStart,
@@ -362,7 +311,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One thing done to one thread of the description, answered with the thread as it stands, its deletion, or why not. */
   actOnComment(
     taskId: string,
     threadId: string,
@@ -383,20 +331,17 @@ export class HostedTaskClient {
     );
   }
 
-  /** Every plan the account owns, newest started first, and every agent with no plan in its workspaces, the archived agents among them. */
   list(): Effect.Effect<
     TaskCallResult<HeldTaskListAnswer, typeof TASK_CALL_FAILURE.UNANSWERED>,
     never,
     HttpClient.HttpClient
   > {
-    // Note that the query still asks for the archived, because the service reads it for the agents with no plan too, whose archive stands.
     return Effect.map(
       hostedCall(this.#hosted.tasks.list, { archived: TASK_LIST_ARCHIVED.INCLUDE }),
       (listed) => ("failure" in listed ? failedAs(listed, []) : succeeded(listed)),
     );
   }
 
-  /** The id of the task a link names by its workspace, by slug or id, and its number there; or that none the account reaches is found, or that the service did not answer, told apart. */
   find(
     workspace: string,
     number: number,
@@ -410,7 +355,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One task with its saved document; opening it moves no row of the list. */
   open(
     taskId: string,
   ): Effect.Effect<TaskCallResult<Task, TaskCallFailure>, never, HttpClient.HttpClient> {
@@ -421,13 +365,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Saves the developer's edit of the document, answering the task as saved,
-   * the text as it now stands where the edit no longer lands in it, or why
-   * it was refused; or why there is no answer: the service did not answer,
-   * or the task is gone. An edit the service would refuse by shape is
-   * refused here without traveling at all.
-   */
   edit(
     taskId: string,
     edit: DescriptionEditRequest,
@@ -450,13 +387,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * The repositories the account reaches through our GitHub App, or
-   * only those of the installation the workspace given stands for, with
-   * whether the App is installed anywhere for it and where to install it;
-   * or why there is none: the service did not answer, with what failed
-   * beneath it.
-   */
   repositories(
     workspaceId?: string,
   ): Effect.Effect<
@@ -473,12 +403,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Gives one task its repository, or takes it away with null, answering
-   * the task as changed; or why it is unchanged: the service did not answer,
-   * or the App does not reach that repository for the account. A name the service would refuse by shape
-   * is refused here without traveling at all.
-   */
   setRepository(
     taskId: string,
     repository: string | null,
@@ -498,12 +422,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Moves one task to another of the account's workspaces, answering the
-   * task as moved; or why it stands where it was: the service did not
-   * answer, the task or the workspace is not the account's to move it to,
-   * or the workspace does not reach its repository.
-   */
   move(
     taskId: string,
     workspaceId: string,
@@ -522,13 +440,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Adds one block of a task or takes it away, answering the task as it
-   * then stands; or why it is unchanged: the service did not answer, the
-   * other task is not the account's or not of the task's workspace, or the
-   * block would close a cycle. A change the service would refuse by shape
-   * is refused here without traveling at all.
-   */
   block(
     taskId: string,
     block: TaskBlockRequest,
@@ -547,14 +458,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Sets one task's parent, or clears it with null, answering the task as
-   * it then stands; or why it is unchanged: the service did not answer, the
-   * parent is not the account's or not of the task's workspace, works in
-   * another repository, or is the task itself or one of its descendants. A
-   * request the service would refuse by shape is refused here without
-   * traveling at all.
-   */
   setParent(
     taskId: string,
     parent: TaskParentRequest,
@@ -573,12 +476,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Moves one relation of a task to another kind in one call, answering the
-   * task as it then stands; or why it is unchanged, for a block's reasons
-   * (`block`) or a parent's (`setParent`). A change the service would refuse
-   * by shape is refused here without traveling at all.
-   */
   changeRelation(
     taskId: string,
     relation: TaskRelationChangeRequest,
@@ -597,7 +494,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** The account follows one task, its machines off; answers the task's followers as they then stand, or why they are unchanged. */
   follow(
     taskId: string,
   ): Effect.Effect<
@@ -608,7 +504,6 @@ export class HostedTaskClient {
     return Effect.map(hostedCall(this.#hosted.taskFollowers.follow, { id: taskId }), followersOf);
   }
 
-  /** The account stops following one task, which its assignee may not; answers as `follow` does. */
   unfollow(
     taskId: string,
   ): Effect.Effect<
@@ -619,14 +514,12 @@ export class HostedTaskClient {
     return Effect.map(hostedCall(this.#hosted.taskFollowers.unfollow, { id: taskId }), followersOf);
   }
 
-  /** The machines of one task's followers, each with whose it is, whether its owner lets the task's agents use it, and whether it listened lately, as a follower's card lists them. */
   followerMachines(
     taskId: string,
   ): Effect.Effect<TasksMachinesAnswer, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.taskFollowers.machines, { id: taskId });
   }
 
-  /** The account's own switch on one task it follows: whether the task's agents may use its machines; answers as `follow` does. */
   setFollowerMachines(
     taskId: string,
     machines: boolean,
@@ -644,7 +537,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** Another member of the task's workspace added as a follower, their machines off; answers as `follow` does. */
   addFollower(
     taskId: string,
     userId: string,
@@ -659,7 +551,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** Another follower of the task taken away, which its assignee may not be; answers as `follow` does. */
   removeFollower(
     taskId: string,
     userId: string,
@@ -674,16 +565,10 @@ export class HostedTaskClient {
     );
   }
 
-  /** A declared live read sealed for following, or polled where `poll` asks (`askLiveRead`). */
   liveRead<Read extends AnyLiveRead>(read: Read, params: LiveReadAsked<Read>, poll?: HostedPoll) {
     return askLiveRead(this.#hosted.live, read, params, poll);
   }
 
-  /**
-   * One window of a file of the task's repository as GitHub holds it now,
-   * or why it is not shown; nothing where the service did not answer, or
-   * where the window asked is not one the wire admits.
-   */
   readFile(
     taskId: string,
     window: TaskFileRequest,
@@ -697,7 +582,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** What a web page a plain link names says of itself, for the card the link hangs, read by the service (`link-preview-wire.ts`): its answer, or unanswered, a braked ask among it, since the card says the host alone for any of these. */
   linkPreview(url: string): Effect.Effect<LinkPreviewView, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(this.#hosted.linkPreviews.read, { [LINK_PREVIEW_QUERY.URL]: url }),
@@ -706,7 +590,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One window of a file of a repository the workspace's installation reaches, as `readFile` reads a task's; nothing where the service did not answer, or where the window is not one the wire admits. */
   readRepositoryFile(
     place: RepositoryPlace,
     window: TaskFileRequest,
@@ -721,11 +604,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * One folder of the task's repository as GitHub holds it now, or why it
-   * is not listed; nothing where the service did not answer, or where the
-   * folder asked is not one the wire admits.
-   */
   readTree(
     taskId: string,
     folder: TaskTreeRequest,
@@ -744,7 +622,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** The skills a developer may choose of the task's repository as GitHub holds it now, or why they are not read; nothing where the service did not answer. */
   readSkills(
     taskId: string,
   ): Effect.Effect<TaskSkillsAnswer | undefined, never, HttpClient.HttpClient> {
@@ -754,12 +631,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * One folder of a repository the workspace's installation reaches, as
-   * `readTree` reads a plan's, for a place with no plan to name it by;
-   * nothing where the service did not answer, or where the folder asked is
-   * not one the wire admits.
-   */
   readRepositoryTree(
     place: RepositoryPlace,
     folder: TaskTreeRequest,
@@ -780,7 +651,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** The skills a developer may choose of a repository the workspace's installation reaches, as `readSkills` reads a plan's; nothing where the service did not answer. */
   readRepositorySkills(
     place: SkillsPlace,
   ): Effect.Effect<TaskSkillsAnswer | undefined, never, HttpClient.HttpClient> {
@@ -793,7 +663,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One pull request of a repository the workspace's installation reaches, by its number, or null where there is none to draw; nothing where the service did not answer. */
   readRepositoryPullRequest(
     place: RepositoryPlace,
     number: number,
@@ -804,7 +673,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One issue of a repository the workspace's installation reaches, by its number, or null where there is none to draw; nothing where the service did not answer. */
   readRepositoryIssue(
     place: RepositoryPlace,
     number: number,
@@ -815,12 +683,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Opens a Browser tab at the address in the browser of the coding agent
-   * named, on a task or on none, taken over by the account at once, under a deadline
-   * that outlasts the agent's sandbox resuming; or why none opened, a
-   * refusal it does not name as unanswered.
-   */
   openBrowserTab(
     params: TasksBrowserTabOpenParams,
   ): Effect.Effect<TasksBrowserTabOpenAnswer, never, HttpClient.HttpClient> {
@@ -836,7 +698,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** A page of one description's history, the newest or the one before a revision; nothing where the service did not answer it. */
   readRevisions(
     taskId: string,
     before?: number,
@@ -850,7 +711,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One revision of one description beside the one before it; nothing where the service did not answer it, or holds no such revision. */
   readRevision(
     taskId: string,
     seq: number,
@@ -865,15 +725,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * One attachment of one description, a picture its text names or a file one of
-   * its comments carries, fetched under the account: its bytes in base64
-   * under its media type, where the service answered with a type a description's
-   * attachment may be (`DESCRIPTION_ATTACHMENT_TYPE`), a video among them; not found where the plan is not one the account
-   * reaches or holds no such attachment; unanswered for anything else,
-   * another media type included, so nothing a window draws is a type it did
-   * not expect.
-   */
   readPicture(
     taskId: string,
     attachmentId: string,
@@ -902,12 +753,6 @@ export class HostedTaskClient {
     });
   }
 
-  /**
-   * One picture or video kept on one description, sent as the `data:` URL the Mac
-   * made of it: the id the description's text then names it by; too many where the
-   * description holds its bound of pictures, or of videos for a video; not found where the plan is not one the account may
-   * write, an archived one among them; unanswered for anything else.
-   */
   keepPicture(
     taskId: string,
     picture: string,
@@ -924,7 +769,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One version of one page of one task, with its HTML; nothing where the service did not answer it, or holds no such version. */
   readPageVersion(
     place: PagePlace,
     pageId: string,
@@ -938,7 +782,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One page of one task at its newest version, with its HTML; nothing where the service did not answer it, or holds no such page. */
   readNewestPage(
     place: PagePlace,
     pageId: string,
@@ -949,7 +792,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** Puts one revision of a description back as its content, answering the task as it now stands and the transaction its revision was written in (none where it changed nothing), or nothing where the service did not restore it. */
   restore(
     taskId: string,
     seq: number,
@@ -964,7 +806,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** Deletes one task with its document and its agents' conversations; the transaction it went in, or nothing where the service deleted nothing. */
   delete(
     taskId: string,
   ): Effect.Effect<{ readonly txid?: string } | undefined, never, HttpClient.HttpClient> {
@@ -975,12 +816,6 @@ export class HostedTaskClient {
     });
   }
 
-  /**
-   * Renames one task, under the idempotency key given where one is,
-   * answering it as renamed with its document, or how it went untaken
-   * (`keyed-write.ts`); a name the service would refuse by shape is refused
-   * here without traveling at all.
-   */
   rename(
     taskId: string,
     request: TaskRenameRequest,
@@ -995,13 +830,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Sets where one task stands, how much it matters, who it is assigned
-   * to, or any of them, a move to Done or Canceled stopping the task's
-   * running agents where `stopAgents` asks, under the idempotency key given
-   * where one is, answering it as changed with its document, or how it went
-   * untaken; a change that names neither never travels.
-   */
   setStanding(
     taskId: string,
     standing: TaskStanding & Pick<TaskUpdateRequest, "stopAgents">,
@@ -1016,11 +844,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Pins or unpins one task, or moves the reader's read mark on it, under the idempotency key given where one is,
-   * answering it as changed with its document, or how it went untaken; a
-   * change that names neither never travels.
-   */
   mark(
     taskId: string,
     marks: TaskMarks,
@@ -1035,7 +858,6 @@ export class HostedTaskClient {
     );
   }
 
-  /** One plan changed as the request names, answered as changed or how it failed (`hostedCall`), sent under the idempotency key given where one is. */
   #update(taskId: string, changes: TaskUpdateRequest, key?: string) {
     return Effect.map(
       hostedCall(
@@ -1051,13 +873,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Pins one repository or unpins it, under the idempotency key given where
-   * one is, answering the account's pins as they then stand and the
-   * transaction the pin was written in, none where it changed nothing, or
-   * how it went untaken. A repository the wire would refuse by shape never
-   * travels.
-   */
   pinRepository(
     repository: string,
     pinned: boolean,
@@ -1079,13 +894,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Writes one change to the account's sections, under the idempotency key
-   * given where one is, answering them all as they then stand and the
-   * transaction the change was written in, none where it changed nothing,
-   * or how it went untaken. A write the wire would refuse by shape never
-   * travels.
-   */
   writeTaskSection(
     write: TaskSectionWrite,
     key?: string,
@@ -1104,16 +912,6 @@ export class HostedTaskClient {
     );
   }
 
-  /**
-   * Starts a task with an empty description, on the repository the
-   * request names where it names one, and the agent it names on it where it
-   * names one, under the idempotency key given where one is; a request the
-   * service would refuse by shape is refused here without traveling at all,
-   * and a repository the service refused is answered as the refusal it was,
-   * with how it went untaken where it traveled. An agent the service refused
-   * beside the task it made is answered with the task, as a refused Start
-   * reads.
-   */
   create(
     request: TaskCreateRequest,
     key?: string,
@@ -1121,7 +919,6 @@ export class HostedTaskClient {
     const admitted = Result.getOrUndefined(readEither(taskCreateRequestSchema)(request));
 
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
-    // Note that a start naming an agent waits as an agent's Start does, since it opens the agent's session too.
     const deadline = admitted.agent === undefined ? HOSTED_DEADLINE.USUAL : HOSTED_DEADLINE.START;
 
     const reading = {
@@ -1141,7 +938,6 @@ export class HostedTaskClient {
   }
 }
 
-/** A started task as the service answered it, with the agent started on it, or why it was not, where one was asked for. */
 function taskStartedOf(started: TaskStartAnswer): TaskStarted {
   const written = started.txid === undefined ? {} : { txid: started.txid };
 

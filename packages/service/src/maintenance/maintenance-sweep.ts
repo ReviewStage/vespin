@@ -1,7 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { Cause, Clock, Data, Effect, type Redacted } from "effect";
+import { Cause, Clock, Data, Effect, Predicate, type Redacted } from "effect";
 import type { SandboxReleaseSweep } from "../agents/session-sandboxes.js";
 import {
   bearerMatchesSecret,
@@ -10,19 +10,20 @@ import {
   HOSTED_HTTP_STATUS,
   jsonResponse,
 } from "../http/http.js";
+import { type LateCatches, lateCatches } from "./late-catch.js";
 
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 
 interface MaintenanceSweeps {
   pruneSyncLog: (now: number) => SweepRead<number>;
-  reconcileAgents: (now: number) => SweepRead<number>;
-  republishTurns: (now: number) => SweepRead<number>;
-  keepSandboxesUp: (now: number) => SweepRead<number>;
-  resumeWaitedTurns: (now: number) => SweepRead<number>;
-  releaseHeldPushes: (now: number) => SweepRead<number>;
+  reconcileAgents: (now: number, late: LateCatches) => SweepRead<number>;
+  republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
+  keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
+  resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
+  releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
   refreshLiveActivities: (now: number) => SweepRead<number>;
-  markAwayHosts: (now: number) => SweepRead<number>;
-  markCommandsAway: (now: number) => SweepRead<number>;
+  markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
+  markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
   pruneMachineAsks: (now: number) => SweepRead<number>;
   releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
   purgeAttachmentBlobs: (now: number) => SweepRead<number>;
@@ -76,24 +77,82 @@ const isolated = <A>(name: string, sweep: SweepRead<A>): SweepRead<Swept<A>> =>
     ),
   );
 
+const DUE_BASIS = {
+  ROW: "row",
+  NONE: "none",
+} as const;
+
+type DueBasis = (typeof DUE_BASIS)[keyof typeof DUE_BASIS];
+
+const actedOf = (swept: number | SandboxReleaseSweep | typeof SWEEP_FAILED): number =>
+  Predicate.isNumber(swept) ? swept : "published" in swept ? swept.published : 0;
+
+// Note that one line is logged per job per run, for the shadow signal that tells a job's event or timer path has taken its work: `lateCaught` counts the items acted on whose due time passed more than `LATE_CATCH.GRACE_MS` before the read. A job with a `none` basis has no due time per item (an age-based cleanup), so its `lateCaught` is all it acted on.
+const counted = <A extends number | SandboxReleaseSweep>(
+  name: string,
+  basis: DueBasis,
+  run: (late: LateCatches) => SweepRead<A>,
+): SweepRead<Swept<A>> =>
+  Effect.gen(function* () {
+    const late = lateCatches();
+    const swept = yield* isolated(name, run(late));
+
+    if (swept !== SWEEP_FAILED) {
+      const acted = actedOf(swept);
+
+      yield* Effect.logInfo("a maintenance sweep job ran").pipe(
+        Effect.annotateLogs({
+          sweepJob: name,
+          acted,
+          lateCaught: basis === DUE_BASIS.NONE ? acted : late.count(),
+          dueBasis: basis,
+        }),
+      );
+    }
+
+    return swept;
+  });
+
 const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   sweeps: MaintenanceSweeps,
 ): Effect.fn.Return<MaintenanceSweepAnswer, unknown, DatabaseServices | Sandbox> {
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    syncLog: yield* isolated("pruneSyncLog", sweeps.pruneSyncLog(now)),
-    turns: yield* isolated("reconcileAgents", sweeps.reconcileAgents(now)),
-    republished: yield* isolated("republishTurns", sweeps.republishTurns(now)),
-    keptUp: yield* isolated("keepSandboxesUp", sweeps.keepSandboxesUp(now)),
-    resumed: yield* isolated("resumeWaitedTurns", sweeps.resumeWaitedTurns(now)),
-    heldPushes: yield* isolated("releaseHeldPushes", sweeps.releaseHeldPushes(now)),
-    liveActivities: yield* isolated("refreshLiveActivities", sweeps.refreshLiveActivities(now)),
-    awayHosts: yield* isolated("markAwayHosts", sweeps.markAwayHosts(now)),
-    commandsAway: yield* isolated("markCommandsAway", sweeps.markCommandsAway(now)),
-    machineAsks: yield* isolated("pruneMachineAsks", sweeps.pruneMachineAsks(now)),
-    sandboxReleases: yield* isolated("releaseSandboxes", sweeps.releaseSandboxes(now)),
-    attachmentBlobs: yield* isolated("purgeAttachmentBlobs", sweeps.purgeAttachmentBlobs(now)),
+    syncLog: yield* counted("pruneSyncLog", DUE_BASIS.NONE, () => sweeps.pruneSyncLog(now)),
+    turns: yield* counted("reconcileAgents", DUE_BASIS.ROW, (late) =>
+      sweeps.reconcileAgents(now, late),
+    ),
+    republished: yield* counted("republishTurns", DUE_BASIS.ROW, (late) =>
+      sweeps.republishTurns(now, late),
+    ),
+    keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
+      sweeps.keepSandboxesUp(now, late),
+    ),
+    resumed: yield* counted("resumeWaitedTurns", DUE_BASIS.ROW, (late) =>
+      sweeps.resumeWaitedTurns(now, late),
+    ),
+    heldPushes: yield* counted("releaseHeldPushes", DUE_BASIS.ROW, (late) =>
+      sweeps.releaseHeldPushes(now, late),
+    ),
+    liveActivities: yield* counted("refreshLiveActivities", DUE_BASIS.NONE, () =>
+      sweeps.refreshLiveActivities(now),
+    ),
+    awayHosts: yield* counted("markAwayHosts", DUE_BASIS.ROW, (late) =>
+      sweeps.markAwayHosts(now, late),
+    ),
+    commandsAway: yield* counted("markCommandsAway", DUE_BASIS.ROW, (late) =>
+      sweeps.markCommandsAway(now, late),
+    ),
+    machineAsks: yield* counted("pruneMachineAsks", DUE_BASIS.NONE, () =>
+      sweeps.pruneMachineAsks(now),
+    ),
+    sandboxReleases: yield* counted("releaseSandboxes", DUE_BASIS.NONE, () =>
+      sweeps.releaseSandboxes(now),
+    ),
+    attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.NONE, () =>
+      sweeps.purgeAttachmentBlobs(now),
+    ),
     attachmentsMoved: yield* isolated("moveAttachmentsToBlob", sweeps.moveAttachmentsToBlob(now)),
     journalImages: yield* isolated("moveJournalImages", sweeps.moveJournalImages(now)),
     transcriptMarks: yield* isolated(

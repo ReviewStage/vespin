@@ -1,12 +1,3 @@
-/**
- * fixture-notices-agent.ts -- the Inbox fixture's agent whose transcript holds one of each quiet notice a coding agent's harness leaves between its stretches of work: compacted, a lost connection restored and one still waited on, a goal set, judged, paused, resumed, and met, a move to a Mac, and a new session.
- *
- * The Inbox fixture stages it on the rounding task, answering its page and
- * laying its transcript where the host holds one (`LIVE_READ.TRANSCRIPT`),
- * but lists it in no task's agents, so every list the fixture stages counts
- * as it did. Every word, name, and number here is invented.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_SENDER,
@@ -29,16 +20,12 @@ import type { AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
 
-/** The agent's id, which a fixture run opens its page by (`-agent <id>`). */
 export const FIXTURE_NOTICES_AGENT_ID = "7cce5db7-d11b-47b2-8dea-066b80cb21f8";
 
-/** The agent's title, as its page names it in the bar. */
 const TITLE = "Speed up the nightly reconciliation";
 
-/** The goal the developer sets the agent, whose condition each of its notices names. */
 const CONDITION = "the nightly reconciliation finishes in under ten minutes";
 
-/** One move of the goal, as its harness said it. */
 function goal(event: GoalNotice["event"], said: Partial<GoalNotice> = {}): WireRecord {
   return {
     type: GOAL_PART,
@@ -54,7 +41,6 @@ function goal(event: GoalNotice["event"], said: Partial<GoalNotice> = {}): WireR
   };
 }
 
-/** A finished command the agent ran. */
 function ran(callId: string, command: string, stdout: string): WireRecord {
   return {
     type: `tool-${AGENT_TOOL.BASH}`,
@@ -65,7 +51,6 @@ function ran(callId: string, command: string, stdout: string): WireRecord {
   };
 }
 
-/** A line `starter` sent, `at` epoch milliseconds. */
 function said(
   id: string,
   at: number,
@@ -81,18 +66,10 @@ function said(
   };
 }
 
-/** The agent as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, still at work. */
 export function fixtureNoticesAgent(base: AgentSummary): AgentSummary {
   return { ...base, id: FIXTURE_NOTICES_AGENT_ID, title: TITLE, status: AGENT_STATUS.RUNNING };
 }
 
-/**
- * The agent's transcript, its instants counted from `startedAt`: a first
- * turn that compacts and loses its connection for a minute; a goal
- * `starter` sets, judged not met once, the agent moving to their Mac,
- * paused and resumed, then met; and a last turn on a new session, waiting
- * on its connection still.
- */
 export function fixtureNoticesTranscript(
   startedAt: number,
   starter: { readonly userId: string; readonly name: string },

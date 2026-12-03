@@ -610,16 +610,29 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           return id;
         }),
       ),
-    touch: (name) =>
+    touch: (name, bound = {}) =>
       scripted(
         SANDBOX_CALL.TOUCH,
         name,
         Effect.gen(function* () {
           const record = state.sandboxes.get(name);
 
-          if (record?.status !== SANDBOX_STATUS.RUNNING) return;
-          record.expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(SANDBOX_IDLE);
+          if (record?.status !== SANDBOX_STATUS.RUNNING) return false;
+          const now = yield* Clock.currentTimeMillis;
+          const { until, endingWithin } = bound;
+          const endsAt = record.expiresAt;
+
+          if (endingWithin !== undefined && endsAt !== undefined && endsAt - now > endingWithin) {
+            return false;
+          }
+
+          const wanted = Math.max(now + Duration.toMillis(SANDBOX_IDLE), until ?? now);
+
+          if (endsAt !== undefined && wanted <= endsAt) return false;
+          record.expiresAt = wanted;
           state.touched.push({ name, running: record.running });
+
+          return true;
         }),
       ),
   };

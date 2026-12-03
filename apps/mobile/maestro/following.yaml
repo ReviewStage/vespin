@@ -1,13 +1,5 @@
-# following.yaml -- the Tasks tab's Following group holding a teammate's task the account follows, and a task's Following chip opening the Followers sheet: the account first as You and its assignee, a teammate who lets agents use their machines, the account's switch, and Unfollow, dimmed for the assignee and pressable on a task it only follows.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, whose digest task is followed by the
-# account and both teammates, and whose billing export, a teammate's, the
-# account follows (`@repo/host/fixture-inbox`); nothing here is written, since
-# the fixture stages no follower write.
 - launchApp:
     clearState: true
     arguments:
@@ -16,9 +8,6 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Home
-# Note that the group is scrolled to, since an iPhone's Home stands
-# Automations and Unread over it, which leave Billing export under the tab
-# bar or past a short window's foot.
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -27,21 +16,13 @@ appId: dev.vespin.ios
 - assertVisible: "Billing export"
 - waitForAnimationToEnd
 - takeScreenshot: following-group
-# The digest's page draws its followers as a chip under its fields, which
-# opens the Followers sheet; the account is its assignee, so Unfollow stands
-# dimmed with why.
 - tapOn: "Weekly digest email"
-# Note that the chip is found by its id, since a regular window's sidebar
-# stands the Following group beside it under the same word.
 - assertVisible:
     id: "following-chip"
 - waitForAnimationToEnd
 - takeScreenshot: following-chip
 - tapOn:
     id: "following-chip"
-# Note that a sheet opened at half height is drawn up first, since on the
-# folded Duo its Unfollow row, and the assignee's words on it, stood below
-# the window (run 46871980527, light and dark).
 - runFlow:
     when:
       notVisible: "You're the assignee"
@@ -52,7 +33,6 @@ appId: dev.vespin.ios
 - takeScreenshot: following-sheet-assignee
 - tapOn: "Done"
 - waitForAnimationToEnd
-# The billing export is a teammate's, so the account may unfollow it.
 - runFlow:
     file: subflows/tab.yaml
     env:
