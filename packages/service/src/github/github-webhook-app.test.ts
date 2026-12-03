@@ -14,6 +14,7 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -36,7 +37,7 @@ import {
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
-import { GITHUB_PROVIDER_ID, GitHubApp } from "./github-app.js";
+import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
 
@@ -416,7 +417,7 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
             );
 
             for (const [providerId, accountId] of [
-              [GITHUB_PROVIDER_ID, String(githubUserId)],
+              [SOCIAL_PROVIDER.GITHUB, String(githubUserId)],
               ["google", `google-${userId}`],
             ] as const) {
               yield* Database.use((db) =>
@@ -457,7 +458,9 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
                 refreshTokenExpiresAt: account.refreshTokenExpiresAt,
               })
               .from(account)
-              .where(and(eq(account.userId, userId), eq(account.providerId, GITHUB_PROVIDER_ID))),
+              .where(
+                and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)),
+              ),
           );
 
         const revoking = yield* accountWith(revoked);

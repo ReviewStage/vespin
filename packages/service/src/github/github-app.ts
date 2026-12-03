@@ -124,6 +124,7 @@ import {
   REPOSITORY_UNREACHED,
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   AUTHORIZATION_PART,
   type AuthorizationPart,
@@ -189,9 +190,6 @@ const GITHUB_WEB = "https://github.com";
 
 /** The client this service names itself to GitHub as. */
 export const GITHUB_USER_AGENT = `${PRODUCT_NAME.toLowerCase()}-github-app`;
-
-/** Better Auth's id for the GitHub social provider, which is the `provider_id` of the account row. */
-export const GITHUB_PROVIDER_ID = "github";
 
 /**
  * The App JWT's window. GitHub refuses an `iat` in the future and an `exp`
@@ -1015,7 +1013,7 @@ const lockGithubAccount = SqlSchema.findOneOption({
           refreshTokenExpiresAt: account.refreshTokenExpiresAt,
         })
         .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, GITHUB_PROVIDER_ID)))
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
         .orderBy(desc(account.updatedAt))
         .limit(1)
         .for("update"),
@@ -1060,7 +1058,9 @@ const lockGithubHolders = SqlSchema.findAll({
       db
         .select({ id: account.id, userId: account.userId })
         .from(account)
-        .where(and(eq(account.providerId, GITHUB_PROVIDER_ID), eq(account.accountId, githubUserId)))
+        .where(
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
+        )
         .orderBy(desc(account.updatedAt))
         .for("update"),
     ),
@@ -1078,7 +1078,7 @@ const insertGithubAccount = SqlSchema.void({
       db.insert(account).values({
         id: row.id,
         accountId: row.githubUserId,
-        providerId: GITHUB_PROVIDER_ID,
+        providerId: SOCIAL_PROVIDER.GITHUB,
         userId: row.userId,
         accessToken: row.accessToken,
         refreshToken: row.refreshToken,
@@ -1117,7 +1117,7 @@ const clearGithubTokensOf = SqlSchema.void({
           updatedAt,
         })
         .where(
-          and(eq(account.providerId, GITHUB_PROVIDER_ID), eq(account.accountId, githubUserId)),
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
         ),
     ),
 });
