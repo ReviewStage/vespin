@@ -29,7 +29,6 @@ import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.j
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
-import { countWords, TERM } from "./words.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -1342,7 +1341,7 @@ function answerHeadWords(reply: InboxReply, todo: InboxTodoTicks | undefined): s
 
   const total = todo.steps.length;
 
-  return `Ticked ${todo.ticked.length} of ${countWords(total, TERM.STEP)}.`;
+  return `Ticked ${todo.ticked.length} of ${total} ${total === 1 ? "step" : "steps"}.`;
 }
 
 function checklistLines(todo: InboxTodoTicks | undefined): string {
