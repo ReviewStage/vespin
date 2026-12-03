@@ -37,11 +37,10 @@ import {
   type ChatThreadReplies,
   chatAskOf,
   chatThreadAsk,
-  chatThreadReplies,
-  chatThreadSummaryReplies,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
+import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { heldValue } from "@repo/host/held-read";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
@@ -125,7 +124,7 @@ export function useChatAsks(): ManagerAsks | undefined {
 
 /**
  * The replies of the thread on the chat message `root`, its chat `replies`
- * read, as its summary says them (`chatThreadReplies`): its chat replies and
+ * read, as its summary says them (`chatRowThreadReplies`): its chat replies and
  * the answers its asks were given in the Inbox, which its tab lays among
  * them as their writers' own (`threadRowsOf`), so the summary counts and
  * faces what the tab draws. Outside a Manager's page or card, its chat
@@ -153,13 +152,7 @@ export function useThreadReplies(
     },
   );
 
-  const read = chatThreadReplies(messages, threadAsks);
-
-  if (summary === undefined) return read;
-  const summarized = chatThreadSummaryReplies(summary, threadAsks);
-
-  // Note that replies read a page at a time may hold fewer than the thread does, so they count only where they hold at least the summary's.
-  return messages.length > 0 && read.count >= summarized.count ? read : summarized;
+  return chatRowThreadReplies(messages, threadAsks, summary);
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */

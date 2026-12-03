@@ -43,8 +43,19 @@ export function useChatThreadReasons(
 
     const reasons = new Map<string, ThreadReason>();
 
+    // Note that where the chat is read by its own messages, a root's summary names the replies an ask stands on, which no page of the chat holds.
+    const asked = new Map(
+      view.top.flatMap((line) =>
+        line.message.thread === undefined ? [] : [[line.message.id, line.message.thread.asked]],
+      ),
+    );
+
     for (const root of roots) {
-      const messages = [root, ...(view.threads.get(root) ?? []).map((line) => line.message.id)];
+      const messages = [
+        root,
+        ...(view.threads.get(root) ?? []).map((line) => line.message.id),
+        ...(asked.get(root) ?? []),
+      ];
 
       const asks = messages.flatMap((id) => {
         const item = byMessage.get(id);

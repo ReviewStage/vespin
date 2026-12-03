@@ -190,6 +190,7 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
+import { useChatThreadSummaries } from "../agents/use-chat-thread-summaries.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
@@ -869,6 +870,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
+  const threadSummaries = useChatThreadSummaries(id, chat ? chatPage?.messages : undefined);
 
   const chatItems = useMemo(
     () =>
@@ -890,6 +892,7 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
+            summaries: threadSummaries,
             greeting:
               shown !== undefined && chatPage.before === undefined
                 ? managerGreeting(shown.title, shown.managerRole)
@@ -914,6 +917,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newOverOwn,
       threadReasons,
       askDrawing.asks,
+      threadSummaries,
     ],
   );
 

@@ -130,15 +130,16 @@ import {
   chatAskMessage,
   chatResolveShown,
   chatThreadLines,
-  chatThreadReplies,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
   type ManagerChatLiveMessage,
   type ManagerChatReactionCount,
+  type ManagerChatThreadSummary,
   sendingChatAttachments,
 } from "@repo/features/manager-chat-live";
+import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
@@ -886,6 +887,8 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
   /** The Inbox threads of the asks the chat's messages carry, as much of each as the read holds: on a thread's own page, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; in the chat, whose answers each thread's summary counts and faces among its replies (`chatThreadReplies`), as the panel's does. */
   readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
+  /** Each thread's summary by its root's id as fresh as the reads following it now say (`fresherThreadSummary`), where the chat is read by its own messages, which a row's summary stands for its replies by; a row missing here stands on the summary it was read with (`ManagerChatLiveMessage.thread`). */
+  readonly summaries?: ReadonlyMap<string, ManagerChatThreadSummary> | undefined;
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
@@ -894,10 +897,11 @@ interface TodosReading {
   readonly live: string | undefined;
 }
 
-/** What a chat's rows read their threads' summaries from: each thread's mark by its root's id, and the asks the chat's messages carry with their Inbox threads (`ChatReading`). */
+/** What a chat's rows read their threads' summaries from: each thread's mark and fresher summary by its root's id, and the asks the chat's messages carry with their Inbox threads (`ChatReading`). */
 interface ChatThreadsReading {
   readonly reasons: ReadonlyMap<string, ThreadReason>;
   readonly asks: readonly ChatThreadAsk<Pick<InboxItem, "key">>[];
+  readonly summaries: ReadonlyMap<string, ManagerChatThreadSummary>;
 }
 
 /** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), and where its to-do lists stand. */
@@ -2851,6 +2855,9 @@ export function transcriptItems(
 /** No thread's reason, for a chat read with none. */
 const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
 
+/** No thread's summary fresher than its row's, as a chat whose reads follow none says. */
+const NO_SUMMARIES: ReadonlyMap<string, ManagerChatThreadSummary> = new Map();
+
 /** No rows, while a worker's page has nothing to draw, the same array each time so a page reading it reads no change. */
 const NO_ITEMS: readonly TranscriptItem[] = [];
 
@@ -3088,7 +3095,16 @@ function lastReplyWords(lastAt: number | undefined, now: number): string | undef
     : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(lastAt, now)}`;
 }
 
-/** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it and the answers its asks were given in the Inbox (`chatThreadReplies`), as the panel's summary counts and faces them. */
+/**
+ * The thread a message of the channel stands in, as its row offers it: its
+ * own, or its root's for a reply also posted to the chat, with the replies
+ * the view holds of it, or where the chat is read by its own messages and
+ * holds none, the summary its root carries, and the answers its asks were
+ * given in the Inbox beside either (`chatRowThreadReplies`), as the panel's
+ * summary counts and faces them. Note that only a root carries a summary,
+ * so a reply also posted to the chat counts the replies held alone, as the
+ * panel's does.
+ */
 function threadMarkOf(
   line: ManagerChatLine,
   view: ManagerChatView,
@@ -3097,7 +3113,14 @@ function threadMarkOf(
 ): ChatThreadMark {
   const root = line.message.threadRoot ?? line.message.id;
   const messages = (view.threads.get(root) ?? []).map(({ message }) => message);
-  const ids = new Set([root, ...messages.map(({ id }) => id)]);
+
+  const summary =
+    line.message.threadRoot === null
+      ? (threads.summaries.get(root) ?? line.message.thread)
+      : undefined;
+
+  // Note that a summary names the replies an ask stands on, whose asks ride on the chat's page where its replies are not read.
+  const ids = new Set([root, ...messages.map(({ id }) => id), ...(summary?.asked ?? [])]);
 
   // The asks the thread's root and replies carry, whose answers stand among its replies.
   const asks = threads.asks.filter(({ item }) => {
@@ -3106,7 +3129,7 @@ function threadMarkOf(
     return asked !== undefined && ids.has(asked);
   });
 
-  const replies = chatThreadReplies(messages, asks);
+  const replies = chatRowThreadReplies(messages, asks, summary);
   const reason = threads.reasons.get(root);
 
   // Note that a root asking before anyone answered says so beside Reply in thread, as the panel's does, so its ask is never missed.
@@ -3292,6 +3315,7 @@ export function managerChatItems(
     ...chatLineItems(line, view, read, {
       reasons: reading.threadReasons ?? NO_REASONS,
       asks: reading.asks ?? [],
+      summaries: reading.summaries ?? NO_SUMMARIES,
     }),
   ]);
 

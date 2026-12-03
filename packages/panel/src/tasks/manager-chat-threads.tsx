@@ -24,9 +24,12 @@ import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatThreadSummary,
 } from "@repo/features/manager-chat-live";
+import {
+  fresherThreadSummary,
+  newestReaderThread,
+} from "@repo/features/manager-chat-thread-summary";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
@@ -68,15 +71,12 @@ function replierFaces(
 }
 
 /**
- * `summary` as fresh as the reads following its thread now say. A row the
- * chat's newest page holds (`live`) is the service's word now; an older
- * page's row stands as that page was read, so the reader's threads stand
- * for it where their live answer's newest page holds the thread, and else
- * the thread's own read while it stands open, whose root the service
- * summarizes as it answers.
- * Note that a read is weighed by when it answered, never by its replies'
- * times, which a rewind moves back, and that what a launch kept, or a page
- * of the reader's threads read earlier, says nothing.
+ * `summary` as fresh as the reads following its thread now say
+ * (`fresherThreadSummary`): the chat's newest page where it holds the row
+ * (`live`), the reader's threads where their live answer's newest page
+ * holds the thread, and else the thread's own read while it stands open,
+ * whose root the service summarizes as it answers. Note that what a launch
+ * kept, or a page of the reader's threads read earlier, says nothing.
  */
 function useFresherSummary(
   agentId: string,
@@ -90,35 +90,20 @@ function useFresherSummary(
   const readerId = useChatAsks()?.readerId;
   const threadsRead = useHeld(managerThreadsQuery(readerId));
 
-  const thread = useMemo(() => {
-    if (threadsRead.standing !== HELD_STANDING.LIVE) return undefined;
-
-    const newest = (heldValue(threadsRead)?.threads ?? [])
-      .toSorted((one, other) => other.latestSeq - one.latestSeq)
-      .slice(0, MANAGER_THREADS_PAGE);
-
-    return newest.find((each) => each.agentId === agentId && each.rootId === root);
-  }, [threadsRead, agentId, root]);
+  const thread = useMemo(
+    () =>
+      threadsRead.standing === HELD_STANDING.LIVE
+        ? newestReaderThread(heldValue(threadsRead)?.threads ?? [], agentId, root)
+        : undefined,
+    [threadsRead, agentId, root],
+  );
 
   return useMemo(() => {
-    if (summary === undefined || live) return summary;
-
-    const following =
-      open && held?.rows !== undefined && held.kept !== true ? held.rows : undefined;
+    if (summary === undefined) return summary;
+    const following = open && held?.kept !== true ? held?.rows : undefined;
 
     // Note that an open thread's read carries its root summarized by the service, the whole thread's word however few of its replies it holds.
-    const read = following?.root?.thread;
-
-    const fresh =
-      thread !== undefined
-        ? { count: thread.replyCount, lastAt: thread.lastActivityAt }
-        : read !== undefined
-          ? { count: read.count, lastAt: read.lastAt }
-          : summary;
-
-    return fresh.count === summary.count && fresh.lastAt === summary.lastAt
-      ? summary
-      : { ...summary, count: fresh.count, lastAt: fresh.lastAt };
+    return fresherThreadSummary(summary, { live, thread, open: following?.root?.thread });
   }, [summary, live, held, thread, open]);
 }
 
