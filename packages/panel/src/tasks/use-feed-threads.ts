@@ -77,15 +77,16 @@ export function useFeedThreads(
 
   // Note that each cursor is asked once, whatever its answer, so a page that failed is asked again only once the reader scrolls to it anew, and a callback that is the same until the cursor moves never asks it again as the read settles.
   const asked = useRef<number | undefined>(undefined);
-  const [olderFailed, setOlderFailed] = useState(false);
+  // Note that a failure is held by the cursor it failed at, so it stands only while that cursor is the one the threads end at.
+  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
 
   const { mutate: readOlder } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
-    onSettled: (answer) => {
+    onSettled: (answer, _error, variables) => {
       const failed = answer === undefined || "failure" in answer;
 
-      if (failed) asked.current = undefined;
-      setOlderFailed(failed);
+      if (failed && asked.current === variables.before) asked.current = undefined;
+      setFailedAt(failed ? variables.before : undefined);
     },
   });
 
@@ -108,6 +109,6 @@ export function useFeedThreads(
     pending,
     marksDrawn: instantAnywhere,
     older: before === undefined ? undefined : readBefore,
-    olderFailed: before !== undefined && olderFailed,
+    olderFailed: before !== undefined && failedAt === before,
   };
 }
