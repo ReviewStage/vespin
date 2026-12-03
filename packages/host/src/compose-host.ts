@@ -507,6 +507,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxNamed: tasks.inboxNamed,
         coldMarked: tasks.coldMarked,
         tasksListed,
+        reaches: tasks.reaches,
         pool,
         agentListed,
       }),

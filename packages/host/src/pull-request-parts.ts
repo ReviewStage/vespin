@@ -107,6 +107,7 @@ import {
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
+  keptWhile,
   NOT_STORED,
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
@@ -175,6 +176,8 @@ export interface AgentPullRequestsDependencies {
   readonly tell: (held: AppHeldById<AgentPullRequestAnswerView>) => void;
   /** What each agent's read keeps across a launch (`keptAgentPublished`); none keeps nothing. */
   readonly kept?: HeldKept<string, AgentPullRequestAnswerView> | undefined;
+  /** Whether the account still reaches an agent, whose read is kept on disk only while it does. */
+  readonly reachesAgent: (agentId: string) => boolean;
 }
 
 /** The reads the windows hold, by what names them, and what the host does for them. */
@@ -245,6 +248,8 @@ export interface RepositoryPullRequestPartsDependencies {
   };
   /** The pull requests refused this session, and where their parts are kept (`pullRequestRefusals`); none stands its own, keeping nothing. */
   readonly refusals?: PullRequestRefusals | undefined;
+  /** Whether the account still reaches a workspace, whose pull requests' published line, review options, and viewed marks are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
   /** How each part's slice is told, whole, each time any of its keys moves. */
   readonly tell: {
     readonly [Slice in keyof AppRepositoryPullRequestParts]: (
@@ -793,7 +798,10 @@ export function agentPullRequests(
     const urls = new Map<string, string>();
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
-      kept: dependencies.kept ?? NOT_STORED,
+      kept:
+        dependencies.kept === undefined
+          ? NOT_STORED
+          : keptWhile(dependencies.kept, dependencies.reachesAgent),
       // Note that an agent the reader may no longer read lets go of its kept copy, so a launch never draws what it published.
       denied: agentDenied,
       empty: NO_KEYS_HELD,
@@ -863,6 +871,14 @@ export function repositoryPullRequestParts(
     const { gate, focus, ask, tell } = dependencies;
     const refusals = dependencies.refusals ?? pullRequestRefusals();
     const kept = refusals.store === undefined ? undefined : keptParts(refusals.store);
+
+    /** A part kept only while the account reaches its pull request's workspace (`keptWhile`). */
+    const keptReached = <Rows>(part: HeldKept<RepositoryPullRequestKey, Rows> | undefined) =>
+      part === undefined
+        ? NOT_STORED
+        : keptWhile(part, (key: RepositoryPullRequestKey) =>
+            dependencies.reachesWorkspace(key.workspaceId),
+          );
 
     // Note that a pull request first refused, whichever part, follow, or the chapters heard it, asks every part a window holds again, so what each draws stands as the refusal; `fetches` is read as one lands, once every part stands.
     // Note that each part lets go of the service's last answer too, as its kept copy was let go, so an ask still out as a Try again lets go of the refusal, and a window let go before it lands, keeps nothing read before it.
@@ -1073,7 +1089,7 @@ export function repositoryPullRequestParts(
       focus,
       fetch: askedOver(ask.published),
       denied: isDenied,
-      kept: kept?.published ?? NOT_STORED,
+      kept: keptReached(kept?.published),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED],
     });
 
@@ -1087,7 +1103,7 @@ export function repositoryPullRequestParts(
       focus,
       fetch: askedOver(ask.reviewOptions),
       denied: isDenied,
-      kept: kept?.reviewOptions ?? NOT_STORED,
+      kept: keptReached(kept?.reviewOptions),
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 
@@ -1117,7 +1133,7 @@ export function repositoryPullRequestParts(
           return askedOver(ask.viewed, over)(key, held);
         }),
       denied: viewedDenied,
-      kept: kept?.viewed ?? NOT_STORED,
+      kept: keptReached(kept?.viewed),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
     });
 

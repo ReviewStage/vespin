@@ -26,7 +26,7 @@ import {
   type AppWorkspaceVariable,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import {
   type CarriedWaits,
   carriedWaits,
@@ -111,6 +111,8 @@ export interface WorkspaceEnvironmentDependencies {
   readonly tell: (held: AppWorkspaceEnvironment) => void;
   /** Where the account keeps each workspace's variables last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** Whether the account still reaches a workspace, whose reads are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 /** The workspaces whose variables a device keeps, the most recently read first. */
@@ -433,7 +435,10 @@ export function workspaceEnvironmentReads(
       tell: dependencies.tell,
       follow: (workspaceId, answers) =>
         followEnvironment(dependencies, workspaceId, answers, stand(workspaceId)),
-      kept: dependencies.held === undefined ? NOT_STORED : keptEnvironment(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptEnvironment(dependencies.held), dependencies.reachesWorkspace),
     });
 
     /** Waits until the workspace's read carries what `until` asks of its rows, at once where no read stands for it. */

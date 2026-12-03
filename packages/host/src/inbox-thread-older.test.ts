@@ -37,6 +37,7 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
             gate: () => true,
             held,
             tell: () => {},
@@ -53,6 +54,7 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
             gate: () => true,
             held,
             tell: (slice) => {
@@ -85,6 +87,7 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
             gate: () => true,
             held,
             tell: (slice) => {

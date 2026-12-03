@@ -120,7 +120,14 @@ import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  keptWhile,
+  NOT_STORED,
+  type Reaches,
+} from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
@@ -251,6 +258,8 @@ export interface TasksForWorkspaces {
   /** The App repository checks drawn over the tasks' repository lists, which a workspace's check or uncheck writes through. */
   appRepositoryWritten: AppRepositoryWrites;
   openTaskLeaving: () => OpenTaskLeaving;
+  /** What the account still reaches, which a workspace's kept copies are drawn and written for. */
+  reaches: Reaches;
 }
 
 export interface WorkspacesDependencies {
@@ -366,7 +375,7 @@ const KEPT_WORKSPACES = 16;
  * workspace.
  */
 function keptWorkspaceRead<Rows, Kept>(
-  dependencies: Pick<WorkspacesDependencies, "held">,
+  dependencies: Pick<WorkspacesDependencies, "held" | "tasks">,
   read: string,
   schema: Schema.Codec<Kept, unknown>,
   keptOf: (rows: Rows) => Kept,
@@ -376,15 +385,18 @@ function keptWorkspaceRead<Rows, Kept>(
 
   return store === undefined
     ? NOT_STORED
-    : keptHeld(store, {
-        read,
-        version: 1,
-        entries: KEPT_WORKSPACES,
-        keyOf: (workspaceId: string) => workspaceId,
-        schema,
-        keptOf,
-        rowsOf,
-      });
+    : keptWhile(
+        keptHeld(store, {
+          read,
+          version: 1,
+          entries: KEPT_WORKSPACES,
+          keyOf: (workspaceId: string) => workspaceId,
+          schema,
+          keptOf,
+          rowsOf,
+        }),
+        (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+      );
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
@@ -865,6 +877,7 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
     });
 
     const integrations = yield* heldWorkspaceIntegrations({
+      reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
       seal: (workspaceId, userId, poll, after) =>
         gate()
           ? Effect.map(
@@ -1488,6 +1501,7 @@ function workspaceEnvironment(reach: WorkspacesReach) {
 
   return workspaceEnvironmentReads({
     gate,
+    reachesWorkspace: (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
     seal: (workspaceId) =>
       workspaceSeal(reach, (userId, poll, after) =>
         client.workspaces.liveRead(
@@ -1603,10 +1617,10 @@ function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach
   const { kernel, client } = dependencies;
 
   return heldFetch<typeof LIVE_READ.PERSON_MACHINES, PersonMachinesKey>({
-    kept: keptPersonMachines({
-      store: dependencies.held,
-      readerId: dependencies.accountId,
-    }),
+    kept: keptWhile(
+      keptPersonMachines({ store: dependencies.held, readerId: dependencies.accountId }),
+      (key) => dependencies.tasks.reaches.workspace(key.workspaceId),
+    ),
     empty: NO_KEYS_HELD,
     path: ({ workspaceId, userId }) => [workspaceId, userId],
     gate,
@@ -1646,15 +1660,18 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
     kept:
       store === undefined
         ? NOT_STORED
-        : keptHeld(store, {
-            read: "workspace-billing",
-            version: 1,
-            entries: KEPT_BILLING,
-            keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
-            schema: billingStatusAnswerSchema,
-            keptOf: (status: BillingStatusAnswer) => status,
-            rowsOf: (status): BillingStatusAnswer => status,
-          }),
+        : keptWhile(
+            keptHeld(store, {
+              read: "workspace-billing",
+              version: 1,
+              entries: KEPT_BILLING,
+              keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+              schema: billingStatusAnswerSchema,
+              keptOf: (status: BillingStatusAnswer) => status,
+              rowsOf: (status): BillingStatusAnswer => status,
+            }),
+            (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId),
+          ),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
@@ -1742,7 +1759,7 @@ function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) 
         };
 
   return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING_USAGE, string>({
-    kept: seen,
+    kept: keptWhile(seen, (workspaceId) => dependencies.tasks.reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,

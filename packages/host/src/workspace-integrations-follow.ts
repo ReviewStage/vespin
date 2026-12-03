@@ -30,7 +30,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppHostReads, type AppWorkspaceIntegrations, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -105,6 +105,8 @@ export interface WorkspaceIntegrationsDependencies {
   readonly tell: (held: AppWorkspaceIntegrations) => void;
   /** Where the account keeps each workspace's integrations last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** Whether the account still reaches a workspace, whose reads are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 /** The workspaces whose integrations a device keeps, the most recently read first. */
@@ -318,7 +320,9 @@ export function heldWorkspaceIntegrations(
         }),
       tell: dependencies.tell,
       kept:
-        dependencies.held === undefined ? NOT_STORED : keptWorkspaceIntegrations(dependencies.held),
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptWorkspaceIntegrations(dependencies.held), dependencies.reachesWorkspace),
     });
 
     return {

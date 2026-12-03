@@ -33,7 +33,7 @@ import {
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { Data, Effect, type Scope } from "effect";
 import { type AppInboxThreadsOlder, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import { type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 
 /** How many threads' earlier pages are kept, the most recently kept first. */
@@ -130,6 +130,8 @@ export interface ThreadsOlderDependencies {
   readonly gate: () => boolean;
   /** Where the pages are kept across a launch; none keeps nothing. */
   readonly held: HeldKeptStore | undefined;
+  /** Whether the account still reaches a workspace, whose threads' pages are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
   readonly tell: (held: AppInboxThreadsOlder) => void;
 }
 
@@ -158,6 +160,11 @@ export function heldThreadsOlder(
       ),
     tell: dependencies.tell,
     pause: true,
-    kept: dependencies.held === undefined ? NOT_STORED : keptThreadsOlder(dependencies.held),
+    kept:
+      dependencies.held === undefined
+        ? NOT_STORED
+        : keptWhile(keptThreadsOlder(dependencies.held), (key) =>
+            dependencies.reachesWorkspace(key.workspaceId),
+          ),
   });
 }

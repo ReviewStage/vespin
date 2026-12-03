@@ -4,7 +4,7 @@ import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
-import { type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 
@@ -44,6 +44,8 @@ export interface OriginFollowDependencies {
   readonly tell: (held: AppAgentOrigins) => void;
   /** Where the account keeps each agent's origin last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** Whether the account still reaches the agent, whose origin is kept on disk only while it does. */
+  readonly reaches: (agentId: string) => boolean;
 }
 
 /** Follows `agentId`'s origin live until let go, each change told through `answers`: null for an agent no run started, and unanswered where a row is off its own shape. */
@@ -98,15 +100,18 @@ export function heldAgentOrigins(
     kept:
       dependencies.held === undefined
         ? NOT_STORED
-        : keptHeld(dependencies.held, {
-            read: "agent-origin",
-            version: 1,
-            entries: KEPT_ORIGINS,
-            keyOf: (agentId: string) => agentId,
-            schema: Schema.NullOr(agentOriginSchema),
-            keptOf: (origin: AgentOrigin | null) => origin,
-            rowsOf: (origin): AgentOrigin | null => origin,
-          }),
+        : keptWhile(
+            keptHeld(dependencies.held, {
+              read: "agent-origin",
+              version: 1,
+              entries: KEPT_ORIGINS,
+              keyOf: (agentId: string) => agentId,
+              schema: Schema.NullOr(agentOriginSchema),
+              keptOf: (origin: AgentOrigin | null) => origin,
+              rowsOf: (origin): AgentOrigin | null => origin,
+            }),
+            dependencies.reaches,
+          ),
     empty: NO_AGENT_ORIGINS,
     path: (agentId) => [agentId],
     gate: dependencies.gate,

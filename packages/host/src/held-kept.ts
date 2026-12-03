@@ -76,6 +76,49 @@ export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
 /** The declaration of a read the platform keeps no store for, as a browser tab keeps none of the held reads. */
 export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
 
+/**
+ * What the account still reaches, which a kept copy is drawn and written
+ * for (`keptWhile`): everything until the service answers the task list this
+ * session, so a launch draws what it kept at once, then only the workspaces,
+ * tasks, and agents that answer lists.
+ */
+export interface Reaches {
+  readonly workspace: (workspaceId: string) => boolean;
+  readonly task: (taskId: string) => boolean;
+  readonly agent: (agentId: string) => boolean;
+}
+
+/** Reaches everything, as a composer built with no task list does. */
+export const REACHES_ALL: Reaches = { workspace: () => true, task: () => true, agent: () => true };
+
+/**
+ * `kept` drawn and written only for a key the account still reaches
+ * (`reaches`), so a copy of a workspace, task, or agent it lost is never laid
+ * back from disk, where a read the service no longer answers would leave it
+ * standing. Letting go passes through, so a key lost still lets its copy go.
+ */
+export function keptWhile<Key, Rows>(
+  kept: HeldKept<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKept<Key, Rows>;
+export function keptWhile<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKeeping<Key, Rows>;
+export function keptWhile<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKeeping<Key, Rows> {
+  if ("ephemeral" in kept) return kept;
+
+  return {
+    loaded: (key) => Effect.suspend(() => (reaches(key) ? kept.loaded(key) : Effect.undefined)),
+    keep: (key, rows) => Effect.suspend(() => (reaches(key) ? kept.keep(key, rows) : Effect.void)),
+    forget: kept.forget,
+    shared: kept.shared,
+  };
+}
+
 /** How much of one read a store keeps: its newest `entries` keys, each answer at most `characters` of JSON, one past it not kept. */
 interface HeldKeptBound {
   readonly entries: number;

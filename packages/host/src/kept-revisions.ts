@@ -14,7 +14,8 @@
  *
  * Each task keeps the few versions read latest, the one read last first, in
  * one entry of the account's store (`held-kept.ts`), deleted with the
- * account at sign-out.
+ * account at sign-out. Only a task the account still reaches reads from or
+ * keeps here (`reaches`), so one it lost is read from the service alone.
  */
 
 import { descriptionRevisionAnswerSchema } from "@repo/features/task-wire";
@@ -89,8 +90,11 @@ function withVersion(versions: readonly KeptRevision[], version: KeptRevision): 
   return { versions: kept };
 }
 
-/** The versions kept in `store`. */
-export function keptRevisions(store: HeldKeptStore): KeptRevisions {
+/** The versions kept in `store`, read and kept only for a task the account still `reaches`. */
+export function keptRevisions(
+  store: HeldKeptStore,
+  reaches: (taskId: string) => boolean,
+): KeptRevisions {
   const kept = keptHeld(store, {
     read: "taskRevisions",
     version: 1,
@@ -105,7 +109,7 @@ export function keptRevisions(store: HeldKeptStore): KeptRevisions {
   return {
     read: (taskId, seq, standing, served) =>
       Effect.gen(function* () {
-        const asked = standing();
+        const asked = reaches(taskId) ? standing() : undefined;
 
         if (asked === undefined || asked.seq !== seq) return yield* served;
         const versions = (yield* kept.loaded(taskId))?.versions ?? [];
@@ -126,10 +130,12 @@ export function keptRevisions(store: HeldKeptStore): KeptRevisions {
           return revision;
         }
 
-        yield* kept.keep(
-          taskId,
-          withVersion(standingKept, { at: asked.at, name: asked.name, revision }),
-        );
+        if (reaches(taskId)) {
+          yield* kept.keep(
+            taskId,
+            withVersion(standingKept, { at: asked.at, name: asked.name, revision }),
+          );
+        }
 
         return revision;
       }),

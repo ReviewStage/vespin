@@ -53,7 +53,13 @@ import {
   repositoryPlaceIn,
 } from "./app-state.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
-import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  keptWhile,
+  NOT_STORED,
+} from "./held-kept.js";
 import { FileAtCommitKey, type KeptContent } from "./kept-content.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -108,38 +114,51 @@ interface RepositoryFileKeeping {
   readonly paths: HeldKeeping<RepositoryPathsKey, TaskTreeAnswer>;
 }
 
-/** The three reads' kept declarations over `store`; none stored where the platform keeps no store. */
-function keptReads(store: HeldKeptStore | undefined): RepositoryFileKeeping {
+/** The three reads' kept declarations over `store`, each drawn and written only while the account reaches its key's place (`keptWhile`); none stored where the platform keeps no store. */
+function keptReads(
+  store: HeldKeptStore | undefined,
+  reaches: (place: RepositoryReadPlace) => boolean,
+): RepositoryFileKeeping {
   if (store === undefined) return { files: NOT_STORED, folders: NOT_STORED, paths: NOT_STORED };
+  const on = (key: KeyPlace) => reaches(placeOf(key));
 
   return {
-    files: keptHeld(store, {
-      read: "repositoryFile",
-      version: KEPT_VERSION,
-      ...KEPT_BOUND.FILE,
-      keyOf: (key: RepositoryFileKey) => JSON.stringify([...keptPlace(key), key.ref, key.path]),
-      schema: repositoryFileAnswerSchema,
-      keptOf: (answer: RepositoryFileAnswer) => answer,
-      rowsOf: (answer): RepositoryFileAnswer => answer,
-    }),
-    folders: keptHeld(store, {
-      read: "repositoryFolder",
-      version: KEPT_VERSION,
-      ...KEPT_BOUND.FOLDER,
-      keyOf: (key: RepositoryFolderKey) => JSON.stringify([...keptPlace(key), key.path]),
-      schema: taskTreeAnswerSchema,
-      keptOf: (answer: TaskTreeAnswer) => answer,
-      rowsOf: (answer): TaskTreeAnswer => answer,
-    }),
-    paths: keptHeld(store, {
-      read: "repositoryPaths",
-      version: KEPT_VERSION,
-      ...KEPT_BOUND.PATHS,
-      keyOf: (key: RepositoryPathsKey) => JSON.stringify(keptPlace(key)),
-      schema: taskTreeAnswerSchema,
-      keptOf: (answer: TaskTreeAnswer) => answer,
-      rowsOf: (answer): TaskTreeAnswer => answer,
-    }),
+    files: keptWhile(
+      keptHeld(store, {
+        read: "repositoryFile",
+        version: KEPT_VERSION,
+        ...KEPT_BOUND.FILE,
+        keyOf: (key: RepositoryFileKey) => JSON.stringify([...keptPlace(key), key.ref, key.path]),
+        schema: repositoryFileAnswerSchema,
+        keptOf: (answer: RepositoryFileAnswer) => answer,
+        rowsOf: (answer): RepositoryFileAnswer => answer,
+      }),
+      on,
+    ),
+    folders: keptWhile(
+      keptHeld(store, {
+        read: "repositoryFolder",
+        version: KEPT_VERSION,
+        ...KEPT_BOUND.FOLDER,
+        keyOf: (key: RepositoryFolderKey) => JSON.stringify([...keptPlace(key), key.path]),
+        schema: taskTreeAnswerSchema,
+        keptOf: (answer: TaskTreeAnswer) => answer,
+        rowsOf: (answer): TaskTreeAnswer => answer,
+      }),
+      on,
+    ),
+    paths: keptWhile(
+      keptHeld(store, {
+        read: "repositoryPaths",
+        version: KEPT_VERSION,
+        ...KEPT_BOUND.PATHS,
+        keyOf: (key: RepositoryPathsKey) => JSON.stringify(keptPlace(key)),
+        schema: taskTreeAnswerSchema,
+        keptOf: (answer: TaskTreeAnswer) => answer,
+        rowsOf: (answer): TaskTreeAnswer => answer,
+      }),
+      on,
+    ),
   };
 }
 
@@ -191,6 +210,8 @@ export interface RepositoryFileReadsDependencies {
   readonly kept: KeptContent;
   /** Where the account keeps its held reads' last answers; none keeps them only in memory. */
   readonly held?: HeldKeptStore | undefined;
+  /** Whether the account still reaches a place, whose reads are kept on disk only while it does. */
+  readonly reaches: (place: RepositoryReadPlace) => boolean;
   readonly tellFiles: (slice: AppState[typeof LIVE_READ.REPOSITORY_FILE]) => void;
   readonly tellFolders: (slice: AppState[typeof LIVE_READ.REPOSITORY_FOLDER]) => void;
   readonly tellPaths: (slice: AppState[typeof LIVE_READ.REPOSITORY_PATHS]) => void;
@@ -358,7 +379,7 @@ export function repositoryFileReads(
         return yield* textAt(key, head.commit);
       });
 
-    const keeping = keptReads(dependencies.held);
+    const keeping = keptReads(dependencies.held, dependencies.reaches);
 
     // Note that every key held this session is noted as it is held, before its kept copy is read or its ask goes out, so a task gone lets go of each of its keys, kept copies among them, though the keys are its paths, which nothing else lists.
     const asked = {

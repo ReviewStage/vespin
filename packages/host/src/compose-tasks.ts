@@ -194,7 +194,9 @@ import {
   type HeldKeptStore,
   keptHeld,
   keptNested,
+  keptWhile,
   NOT_STORED,
+  type Reaches,
 } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -287,12 +289,13 @@ const KEPT_LINK_STANDINGS = { WORKSPACES: 16, EACH: 200 } as const;
  */
 function keptLinkStandings(
   dependencies: Pick<TasksDependencies, "held">,
+  reachesWorkspace: (workspaceId: string) => boolean,
 ): HeldKeeping<LinkStandingKey, AppLinkStanding> {
   const store = dependencies.held;
 
   if (store === undefined) return NOT_STORED;
 
-  return keptNested(store, {
+  const kept = keptNested(store, {
     read: "link-standings",
     version: 1,
     entries: KEPT_LINK_STANDINGS.WORKSPACES,
@@ -304,6 +307,8 @@ function keptLinkStandings(
       githubRepositoryIssueAnswerSchema,
     ]),
   });
+
+  return keptWhile(kept, (link) => reachesWorkspace(link.workspaceId));
 }
 
 function linkReadKept(exit: Exit.Exit<unknown>): Duration.Duration {
@@ -480,6 +485,8 @@ export interface TasksComposer extends Composer {
   queueable: readonly AnyWrite[];
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   agentsListed: () => readonly ListedAgent[] | undefined;
+  /** What the account still reaches, which every kept copy keyed by a workspace, a task, or an agent is drawn and written for. */
+  reaches: Reaches;
   taskListMoves: Effect.Effect<Stream.Stream<TaskListMoved>, never, Scope.Scope>;
   openedOutside: (id: string) => Effect.Effect<void>;
   inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
@@ -863,7 +870,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const linkStandings = yield* heldFetch<typeof LIVE_READ.LINK_STANDINGS, LinkStandingKey>({
-    kept: keptLinkStandings(dependencies),
+    kept: keptLinkStandings(dependencies, (workspaceId) => reaches.workspace(workspaceId)),
     empty: NO_KEYS_HELD,
     path: (link) => [link.workspaceId, link.address],
     gate,
@@ -905,6 +912,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     accountId: dependencies.accountId,
     kept,
     held: dependencies.held,
+    // Note that a task's files are kept only while the list holds the task, and a workspace's only while the account is a member of it.
+    reaches: (place) =>
+      "taskId" in place ? reaches.task(place.taskId) : reaches.workspace(place.workspaceId),
     tellFiles: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FILE_FOLLOW),
     tellFolders: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FOLDER_FOLLOW),
     tellPaths: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PATHS_FOLLOW),
@@ -934,6 +944,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   /** Whether the list holds the task, through which a page version kept is answered without asking the service. */
   const taskListed = (taskId: string): boolean => view.tasks.some((task) => task.id === taskId);
+
+  /** What the account still reaches, by the task list's answer this session (`Reaches`). */
+  const reaches: Reaches = {
+    workspace: (workspaceId) =>
+      view.listAnswered !== true || view.workspaces.some((each) => each.id === workspaceId),
+    task: (taskId) => view.listAnswered !== true || taskListed(taskId),
+    agent: (agentId) =>
+      view.listAnswered !== true ||
+      (listedBefore?.taskAgents ?? []).some((agent) => agent.id === agentId),
+  };
 
   let published: ListedTasksView = view;
   let screenAsks = 0;
@@ -983,7 +1003,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const historiesAnswered = new Set<string>();
 
   const keptVersions =
-    dependencies.held === undefined ? undefined : keptRevisions(dependencies.held);
+    dependencies.held === undefined
+      ? undefined
+      : keptRevisions(dependencies.held, (taskId) => reaches.task(taskId));
 
   function followHistory(taskId: string, answers: HeldAnswers<DescriptionRevisionsAnswer>) {
     const userId = dependencies.accountId();
@@ -1338,7 +1360,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   /** The settled pages the list read, and the list they were drawn into. */
   const settledKeep = settledPagesKeep(
-    dependencies.held === undefined ? undefined : keptSettledPages(dependencies.held),
+    dependencies.held === undefined
+      ? undefined
+      : keptWhile(keptSettledPages(dependencies.held), (workspaceId) =>
+          reaches.workspace(workspaceId),
+        ),
   );
 
   let settledFor: TaskListCollections | undefined;
@@ -1398,10 +1424,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
    * itself, and a task kept here would stand against the list's own word.
    */
   const personPages = yield* heldFetch<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
-    kept: keptPersonPages({
-      store: dependencies.held,
-      readerId: dependencies.accountId,
-    }),
+    kept: keptWhile(
+      keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
+      (key) => reaches.workspace(key.workspaceId),
+    ),
     empty: NO_KEYS_HELD,
     path: ({ workspaceId, personId }) => [workspaceId, personId],
     gate,
@@ -3213,6 +3239,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     link: (links) => Effect.asVoid(late.set(links)),
     workspaces: {
       view: () => view,
+      reaches,
       draw: write,
       repositoriesMovedIn,
       appRepositoryWritten,
@@ -3246,6 +3273,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     ],
     pullRequestListings: Effect.map(PubSub.subscribe(listings), Stream.fromSubscription),
     agentsListed: () => listedBefore?.taskAgents,
+    reaches,
     taskListMoves: Effect.map(PubSub.subscribe(moves), (subscription) => {
       const drawn = listedBefore;
       const following = Stream.fromSubscription(subscription);

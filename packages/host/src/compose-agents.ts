@@ -223,7 +223,10 @@ import {
   type HeldKeptStore,
   keptHeld,
   keptNested,
+  keptWhile,
   NOT_STORED,
+  REACHES_ALL,
+  type Reaches,
 } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -452,6 +455,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   ) => Effect.Effect<void>;
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
+  /** What the account still reaches, which a kept copy keyed by a workspace, a task, or an agent is drawn and written for; none reaches everything. */
+  reaches?: Reaches;
   recordProductEvent: RecordProductEvent;
 }
 
@@ -701,6 +706,7 @@ export function composeAgents(
     const olderKeep = inboxOlderKeep({
       older,
       kept: dependencies.held === undefined ? undefined : keptInboxOlder(dependencies.held),
+      reachesWorkspace: (workspaceId) => reachesOf(dependencies).workspace(workspaceId),
     });
 
     const searchFibers = yield* FiberSet.make<void>();
@@ -711,7 +717,10 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptScopeInboxes(dependencies.held, inboxCursors, dependencies.accountId),
+          : keptWhile(
+              keptScopeInboxes(dependencies.held, inboxCursors, dependencies.accountId),
+              (scope) => reachesOf(dependencies).task(scope.id),
+            ),
     });
 
     const refusals = pullRequestRefusals(dependencies.keptPullRequests);
@@ -745,6 +754,7 @@ export function composeAgents(
       gate,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_ORIGIN_FOLLOW),
       held: dependencies.held,
+      reaches: (agentId) => reachesOf(dependencies).agent(agentId),
     });
 
     const followers = yield* heldAgentFollowers({
@@ -761,11 +771,13 @@ export function composeAgents(
       pool: dependencies.pool,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_FOLLOWERS_FOLLOW),
       held: dependencies.held,
+      reachesWorkspace: (workspaceId) => reachesOf(dependencies).workspace(workspaceId),
     });
 
     const threadsOlder = yield* heldThreadsOlder({
       gate,
       held: dependencies.held,
+      reachesWorkspace: (workspaceId) => reachesOf(dependencies).workspace(workspaceId),
       tell: liveTold(
         dependencies.kernel.emit,
         AGENT_INBOX_FOLLOWS.AGENTS_INBOX_THREAD_OLDER_FOLLOW,
@@ -905,6 +917,7 @@ export function composeAgents(
       listings: dependencies.pullRequestListings ?? Effect.succeed(Stream.empty),
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_PULL_REQUEST_FOLLOW),
       kept: dependencies.held === undefined ? undefined : keptAgentPublished(dependencies.held),
+      reachesAgent: (agentId) => reachesOf(dependencies).agent(agentId),
     });
 
     const { pullRequests } = dependencies;
@@ -938,6 +951,7 @@ export function composeAgents(
         accountId: dependencies.accountId,
       },
       refusals,
+      reachesWorkspace: (workspaceId) => reachesOf(dependencies).workspace(workspaceId),
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 
@@ -1112,6 +1126,11 @@ function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyB
   });
 }
 
+/** What the account still reaches, as the host hands it, or everything where it hands none. */
+function reachesOf(dependencies: Pick<AgentsDependencies, "reaches">): Reaches {
+  return dependencies.reaches ?? REACHES_ALL;
+}
+
 /** How many agents keep their tools across a launch, the oldest kept let go first. */
 const KEPT_WORKSPACE_TOOLS = 50;
 
@@ -1184,7 +1203,12 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
-      kept: dependencies.held === undefined ? NOT_STORED : keptWorkspaceTools(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptWorkspaceTools(dependencies.held), (agentId) =>
+              reachesOf(dependencies).agent(agentId),
+            ),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -1275,7 +1299,12 @@ function fetchedReads(
               : Effect.succeed(Option.some(answer));
           },
         ),
-      kept: dependencies.held === undefined ? NOT_STORED : keptTurnChanges(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptTurnChanges(dependencies.held), (key) =>
+              reachesOf(dependencies).agent(key.agentId),
+            ),
       denied: (answer) => "failure" in answer,
       keptFails: true,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_TURN_CHANGES_FOLLOW),

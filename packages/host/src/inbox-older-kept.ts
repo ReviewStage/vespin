@@ -86,6 +86,8 @@ interface InboxOlderKeepDependencies {
   readonly older: OlderInboxItems;
   /** Where the pages are kept across a launch; none keeps nothing. */
   readonly kept: HeldKept<string, KeptInboxOlder> | undefined;
+  /** Whether the account still reaches a workspace, whose items alone are kept and drawn back. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -179,6 +181,17 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
   const { older, kept } = dependencies;
   let holding: Holding | undefined;
 
+  /** Whether `row` stands in a workspace the account still reaches, as `holders` place it. */
+  const reachedRow = (row: PlacedInboxItem, holders: Holders) => {
+    const task =
+      row.taskId === null ? undefined : holders.tasks.find((each) => each.id === row.taskId);
+
+    const agent = holders.agents.find((each) => each.id === row.agentId);
+    const workspaceId = task?.workspaceId ?? agent?.workspaceId;
+
+    return workspaceId !== undefined && dependencies.reachesWorkspace(workspaceId);
+  };
+
   // Note that only a holding still the session's is kept, so a page answering after a sign-out keeps nothing.
   const keepNow = (held: Holding): Effect.Effect<void> =>
     Effect.suspend(() => {
@@ -186,9 +199,11 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
 
       if (kept === undefined || holding !== held || window === undefined) return Effect.void;
 
-      const run = windowOfStanding(keptPages(window, KEPT_ITEMS_ROOM), (row) =>
-        older.heldNow(row.id),
-      );
+      const run = windowOfStanding(keptPages(window, KEPT_ITEMS_ROOM), (row) => {
+        const now = older.heldNow(row.id);
+
+        return now !== undefined && reachedRow(now, holders) ? now : undefined;
+      });
 
       return kept.keep(held.userId, { ...run, holders: holdersOf(run.rows, holders) });
     });
@@ -200,7 +215,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
 
       if (stored === undefined || holding !== held) return;
       const { holders, ...window } = stored;
-      const drawn = windowOfStanding(window, (row) => row);
+      const drawn = windowOfStanding(window, (row) => (reachedRow(row, holders) ? row : undefined));
 
       if (drawn.rows.length === 0) return;
       yield* drawHolders(holdersOf(drawn.rows, holders));

@@ -21,7 +21,7 @@ import {
 } from "@repo/sync";
 import { Data, Deferred, Effect, Schema, SchemaTransformation, type Scope } from "effect";
 import { type AppAgentFollowers, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -175,6 +175,8 @@ export interface AgentFollowersDependencies {
   readonly tell: (held: AppAgentFollowers) => void;
   /** Where the account keeps each Manager's followers last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** Whether the account still reaches a workspace, whose Managers' followers are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 /**
@@ -351,7 +353,12 @@ export function heldAgentFollowers(
             }),
         ),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptFollowers(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptFollowers(dependencies.held), (key) =>
+              dependencies.reachesWorkspace(key.workspaceId),
+            ),
     });
 
     return { ...slice, workspaceOf: (agentId) => following.get(agentId) };

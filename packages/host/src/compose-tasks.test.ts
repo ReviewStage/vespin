@@ -535,6 +535,18 @@ it.effect(
       ]?.[NO_REPOSITORY];
 
       assert.deepEqual(paths, { rows: listing, kept: true, failed: true });
+
+      // A task the account lost, which the answered list no longer holds, draws nothing it kept of it.
+      service.tasks = [];
+      const lost = yield* launch(yield* Scope.make());
+      const toldLost = lost.pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_PATHS);
+
+      // SAFETY: the host tells its held path lists whole as this event's payload.
+      const lostPaths = (
+        toldLost?.[1] as AppState[typeof LIVE_READ.REPOSITORY_PATHS] | undefined
+      )?.[INVITES]?.[NO_REPOSITORY];
+
+      assert.equal(lostPaths?.kept, undefined, "nothing kept is drawn for a task the list lost");
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
