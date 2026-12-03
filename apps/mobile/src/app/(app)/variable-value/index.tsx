@@ -5,7 +5,8 @@ import { SECRET_VARIABLE_WORDS, VARIABLE_WORDS } from "@repo/features/cloud-envi
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount } from "@repo/host/app-state-reads";
+import { selectAccount, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import {
   BAR_TITLE,
   BUZZ,
@@ -23,7 +24,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { variablesKey } from "../../../cloud-environment-query.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
@@ -59,8 +60,12 @@ export default function VariableValueRoute() {
  * is typed into, what a secret is in the footer, and Save in the bar, dimmed
  * while the field is empty. Save adds the variable as a secret; the answer
  * is drawn over the page's variables beneath and the sheet closes, while a
- * refusal stands in the footer in the host's words, the value kept. The
- * value is sent once and held nowhere but the field.
+ * refusal stands in the footer in the host's words, the value kept. Under
+ * Instant surfaces in the workspace, the host draws the variable beneath
+ * as saving the moment Save is pressed and the sheet closes at once; a
+ * refusal takes it back and is said in the failure notice, since no sheet
+ * stands to hold it. The value is sent once and held nowhere but the
+ * field, never kept on the phone.
  */
 function VariableValueSheet({
   workspaceId,
@@ -80,6 +85,13 @@ function VariableValueSheet({
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = account === undefined ? undefined : signedInAccountId(account);
 
+  const experimentSelect = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    [workspaceId],
+  );
+
+  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
+
   /** The answer drawn over the page's variables, a read still out canceled first so its older list cannot land over it. */
   const drawn = async (answer: WorkspaceEnvironmentAnswer) => {
     if (accountId === undefined) return answer;
@@ -93,24 +105,25 @@ function VariableValueSheet({
   const send = () => {
     if (value === "" || save.running) return;
 
+    const request = { workspaceId, secret: true, variables: [{ name, value }] };
+
+    if (instant) {
+      close();
+      void write(() => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE](request), { went: BUZZ.SUCCESS });
+
+      return;
+    }
+
     void save.run(() => {
       const said: Said = {};
 
-      return write(
-        () =>
-          acts[ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE]({
-            workspaceId,
-            secret: true,
-            variables: [{ name, value }],
-          }).then(drawn),
-        {
-          went: BUZZ.SUCCESS,
-          inPlace: (words) => {
-            said.words = words;
-          },
-          done: close,
+      return write(() => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE](request).then(drawn), {
+        went: BUZZ.SUCCESS,
+        inPlace: (words) => {
+          said.words = words;
         },
-      ).then(() => said.words);
+        done: close,
+      }).then(() => said.words);
     });
   };
 
