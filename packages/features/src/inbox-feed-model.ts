@@ -659,7 +659,151 @@ export function feedOrder<Entry extends FeedStanding>(
 
   const ordered = [...cameDue, ...laid];
 
-  return { order: { keys: ordered.map((entry) => entry.key), due }, entries: ordered };
+  return { order: { keys: keptPlaces(ordered, held.keys, moved), due }, entries: ordered };
+}
+
+/**
+ * The keys of `ordered` with each of `held` that it no longer holds kept at
+ * its place, after the held key before it, so a thread whose read is on its
+ * way again lands back where it stood rather than as one newly arrived.
+ */
+function keptPlaces(
+  ordered: readonly FeedStanding[],
+  held: readonly string[],
+  moved: ReadonlySet<string>,
+): readonly string[] {
+  const keys = ordered.map((entry) => entry.key);
+  const present = new Set(keys);
+  const first = keys.length - ordered.filter((entry) => !moved.has(entry.key)).length;
+  let after: string | undefined;
+
+  for (const key of held) {
+    if (moved.has(key)) continue;
+
+    if (!present.has(key)) {
+      keys.splice(after === undefined ? first : keys.indexOf(after) + 1, 0, key);
+      present.add(key);
+    }
+
+    after = key;
+  }
+
+  return keys;
+}
+
+export const FEED_VIEW = {
+  INBOX: "inbox",
+  ALL: "all",
+} as const;
+
+export type FeedView = (typeof FEED_VIEW)[keyof typeof FEED_VIEW];
+
+export const FEED_SECTION = {
+  NEEDS_YOU: "needs-you",
+  NEW: "new",
+} as const;
+
+export type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
+
+/**
+ * What the feed holds of its cards as it first laid them, until the reader
+ * brings it up to date: the Inbox section each card stood in, and when each
+ * card's thread last moved as it was laid.
+ */
+export interface FeedLaid {
+  readonly sections: ReadonlyMap<string, FeedSection>;
+  readonly activity: ReadonlyMap<string, number>;
+}
+
+export const FEED_NOTHING_LAID: FeedLaid = { sections: new Map(), activity: new Map() };
+
+/** The feed as the reader sees it now (`feedLay`). */
+export interface FeedLaidOut<Entry> {
+  readonly laid: FeedLaid;
+  /** The Inbox's Needs you section, in the feed's order. */
+  readonly needsYou: readonly Entry[];
+  /** The Inbox's New section, in the feed's order. */
+  readonly fresh: readonly Entry[];
+  /** The keys the Inbox still holds only because it laid them so: read or answered since, which the reader sees faded. */
+  readonly kept: ReadonlySet<string>;
+  /** How many cards bringing the list up to date would move: those the Inbox keeps, and those whose thread moved since it was laid. */
+  readonly updates: number;
+}
+
+function sectionNow(entry: FeedStanding): FeedSection | undefined {
+  if (entry.need !== undefined) return FEED_SECTION.NEEDS_YOU;
+
+  return entry.unread ? FEED_SECTION.NEW : undefined;
+}
+
+/**
+ * Lays the feed's `entries`, in its order, into the Inbox's two sections as
+ * `laid` holds them. A card that comes to need the reader stands in Needs you
+ * at once, so an ask is never left below; a card read or answered stays where
+ * it was laid, kept, until the reader brings the list up to date and lays it
+ * afresh from `FEED_NOTHING_LAID`. A card `focus` names stands in New where it
+ * stands nowhere else, so a link to it always lands. `view` says which list
+ * the reader stands in, the Inbox or All, since only the Inbox keeps cards.
+ */
+export function feedLay<Entry extends FeedStanding>(
+  entries: readonly Entry[],
+  laid: FeedLaid,
+  view: FeedView,
+  focus?: string | undefined,
+): FeedLaidOut<Entry> {
+  const sections = new Map<string, FeedSection>();
+  const activity = new Map(laid.activity);
+  const needsYou: Entry[] = [];
+  const fresh: Entry[] = [];
+  const kept = new Set<string>();
+  let moved = 0;
+
+  for (const entry of entries) {
+    const now = sectionNow(entry);
+    const known = activity.get(entry.key);
+    const at = known ?? entry.activityAt;
+    activity.set(entry.key, at);
+    const held = laid.sections.get(entry.key);
+    // Note that a thread laid outside the Inbox comes into it only once something new lands on it, so one marked read with the rest stays out while its read is on its way.
+    const leftOut = held === undefined && known !== undefined && entry.activityAt <= known;
+
+    const section =
+      now === FEED_SECTION.NEEDS_YOU
+        ? now
+        : (held ??
+          (leftOut ? undefined : now) ??
+          (entry.key === focus ? FEED_SECTION.NEW : undefined));
+
+    if (view === FEED_VIEW.ALL && entry.activityAt > at) moved += 1;
+
+    if (section === undefined) continue;
+    sections.set(entry.key, section);
+    (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
+
+    if (section !== now) kept.add(entry.key);
+    else if (view === FEED_VIEW.INBOX && entry.activityAt > at) moved += 1;
+  }
+
+  const updates = moved + (view === FEED_VIEW.INBOX ? kept.size : 0);
+
+  return { laid: { sections, activity }, needsYou, fresh, kept, updates };
+}
+
+/** The feed laid as the reader has read every thread of `entries`: the Inbox holds only those that need them, and the rest come back only as something new lands on them. */
+export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
+  return {
+    sections: new Map(
+      entries.flatMap((entry) =>
+        entry.need === undefined ? [] : [[entry.key, FEED_SECTION.NEEDS_YOU] as const],
+      ),
+    ),
+    activity: new Map(entries.map((entry) => [entry.key, entry.activityAt] as const)),
+  };
+}
+
+/** How many threads the Inbox's tab counts: those that need the reader or are unread. */
+export function feedInboxCount(entries: readonly FeedStanding[]): number {
+  return entries.filter((entry) => sectionNow(entry) !== undefined).length;
 }
 
 export function feedUnreadCount(entries: readonly FeedStanding[]): number {
