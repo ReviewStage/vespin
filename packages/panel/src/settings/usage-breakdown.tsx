@@ -17,7 +17,7 @@ import type { BillingBreakdownAnswer } from "@repo/features/billing-wire";
 import { formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { countWords, readingWords } from "@repo/features/words";
 import {
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -53,7 +53,7 @@ const ROW_SKELETON: SettingsRowSkeletonLayout = {
 
 /** What a row's sessions ran: how many, and their billed minutes. */
 function ranWords(sessions: number, billedMinutes: number): string {
-  const counted = `${formatCount(sessions)} ${sessions === 1 ? "session" : "sessions"}`;
+  const counted = countWords(sessions, { one: "session", many: "sessions" }, { grouped: true });
 
   return `${counted} · ${formatCount(billedMinutes)} min`;
 }

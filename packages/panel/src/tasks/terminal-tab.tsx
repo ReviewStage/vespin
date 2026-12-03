@@ -1,4 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { countWords } from "@repo/features/words";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -341,5 +342,5 @@ export function TerminalCount({
     agentId,
   ).length;
 
-  return <>{count === 0 ? null : `${count} ${count === 1 ? "terminal" : "terminals"}`}</>;
+  return <>{count === 0 ? null : countWords(count, { one: "terminal", many: "terminals" })}</>;
 }

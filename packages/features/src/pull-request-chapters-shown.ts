@@ -13,7 +13,6 @@
  */
 
 import { CHAPTERS_MODEL_LABEL, OPENAI_CHAPTERS_MODEL_LABEL } from "./chapters-model-choice.js";
-import { formatCount } from "./number-format.js";
 import { CHAPTER_KIND, type Chapter } from "./pull-request-chapters.js";
 import type { PullRequestChaptersAnswerView } from "./pull-request-chapters-view.js";
 import {
@@ -21,6 +20,7 @@ import {
   PULL_REQUEST_CHAPTERS_FAILURE_KIND,
   PULL_REQUEST_CHAPTERS_STATE,
 } from "./pull-request-chapters-wire.js";
+import { countWords, TERM } from "./words.js";
 
 /** Which of its states the Chapters view draws. */
 export const CHAPTERS_SHOWN = {
@@ -115,7 +115,7 @@ export const CHAPTERS_WORDS = {
   WHAT_TO_REVIEW: "What to review",
   RISK_REASONS: "Why",
   /** How many files a chapter holds. */
-  files: (count: number) => (count === 1 ? "1 file" : `${formatCount(count)} files`),
+  files: (count: number) => countWords(count, TERM.FILE, { grouped: true }),
   /** A chapter's place among them, as a reader hears it before its title. */
   place: (at: number) => `${at}. `,
 } as const;

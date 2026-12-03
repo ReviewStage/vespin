@@ -12,6 +12,7 @@ import {
 } from "./agent-wire.js";
 import { GITHUB_ACCESS, type GitHubAccess } from "./github-repositories-wire.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * task-agents-model.ts -- a task's coding agents and their pull requests as every reader of them reads them, from the list the window follows live, and the one status its row wears.
@@ -273,11 +274,11 @@ export function startedShown(count: number, standing: StartedStanding): string {
 
 /** What a row's count of the agents under it is heard as: "2 agents it started are working", "1 agent it started failed". */
 export function startedHeard(count: number, standing: StartedStanding): string {
-  const agents = count === 1 ? "agent" : "agents";
+  const agents = countWords(count, TERM.AGENT);
 
-  if (standing === STARTED_STANDING.FAILED) return `${count} ${agents} it started failed`;
+  if (standing === STARTED_STANDING.FAILED) return `${agents} it started failed`;
 
-  return `${count} ${agents} it started ${count === 1 ? "is" : "are"} working`;
+  return `${agents} it started ${count === 1 ? "is" : "are"} working`;
 }
 
 /** Whether an agent failed by a fault of its own: failed, and not stopped by its plan's usage limit, which its user expects. */
