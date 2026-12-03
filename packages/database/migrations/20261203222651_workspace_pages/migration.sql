@@ -1,6 +1,6 @@
 -- A page stands in its workspace rather than on its task: `workspace_id` names it, backfilled from the task each
--- row stands on, and `task_id` becomes its origin, cleared rather than cascaded when the task is deleted, so the
--- page outlives it. `workspace_id` stays nullable here, so a service still running the code before it writes on;
+-- row stands on, and `task_id` becomes its origin, nullable so a page may be shown on no task; a task's pages
+-- are still deleted with it, and a page on no task lasts until its workspace goes. `workspace_id` stays nullable here, so a service still running the code before it writes on;
 -- a later migration backfills what that wrote and makes it NOT NULL. The new foreign keys take SHARE ROW EXCLUSIVE
 -- on "organization" and "task", and the column and index the page table's own lock, so all three are taken first,
 -- in the order a workspace's delete cascades through them, as 20261202011120_task_manager takes its locks: under a
@@ -47,7 +47,7 @@ FROM "task"
 WHERE "task"."id" = "task_page_version"."task_id";--> statement-breakpoint
 CREATE INDEX "task_page_version_workspace" ON "task_page_version" ("workspace_id");--> statement-breakpoint
 ALTER TABLE "task_page_version" ADD CONSTRAINT "task_page_version_workspace_id_organization_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "task_page_version" ADD CONSTRAINT "task_page_version_task_id_task_id_fkey" FOREIGN KEY ("task_id") REFERENCES "task"("id") ON DELETE SET NULL;
+ALTER TABLE "task_page_version" ADD CONSTRAINT "task_page_version_task_id_task_id_fkey" FOREIGN KEY ("task_id") REFERENCES "task"("id") ON DELETE CASCADE;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION "app_sync_task_page_version"() RETURNS trigger LANGUAGE plpgsql AS $app_sync$
 DECLARE

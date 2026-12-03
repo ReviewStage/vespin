@@ -30,7 +30,7 @@ import { pageReadableBy, reachableTask } from "./workspace-store.js";
  * back into being; it names the task's workspace, and the writer must reach
  * the task. Every statement gates on the one page rule (`pageReadableBy`):
  * membership of the page's workspace, so every member reads the pages a
- * teammate's agent wrote, and a page outlives its task, read by its id. A
+ * teammate's agent wrote. A task's pages are deleted with it. A
  * version a coding agent showed names it in `agent_id`. A write is read
  * against the wire's own bounds before it touches a row, so nothing is
  * stored that the desktop could not read back. Pages written in the same

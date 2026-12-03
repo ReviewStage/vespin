@@ -24290,7 +24290,7 @@
       "tableTo": "task",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
+      "onDelete": "CASCADE",
       "name": "task_page_version_task_id_task_id_fkey",
       "entityType": "fks",
       "schema": "public",

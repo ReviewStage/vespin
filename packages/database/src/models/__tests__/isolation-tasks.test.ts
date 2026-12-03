@@ -698,7 +698,7 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a page on a task a member does not see through GitHub reads to every member of its workspace, and a deleted task's page stays readable by id",
+        "a page on a task a member does not see through GitHub reads to every member of its workspace, and goes with its task",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
@@ -730,46 +730,37 @@ it.layer(getTestDB())(
             assert.ok(Option.isNone(yield* readPageById(outsider, page.id, undefined)));
 
             assert.ok(yield* deleteTask(owner, hidden.id));
-            const kept = Option.getOrThrow(yield* readPageById(teammate, page.id, undefined));
-
-            assert.deepEqual(
-              [kept.workspaceId, kept.taskId, kept.page.html, kept.newestVersion],
-              [workspace, null, "<h1>One</h1>", 1],
-            );
-            assert.ok(Option.isNone(yield* readPageById(outsider, page.id, undefined)));
+            assert.ok(Option.isNone(yield* readPageById(owner, page.id, undefined)));
           }),
       );
 
-      it.effect(
-        "a task's pages move with it to another workspace, and stay there once it is deleted",
-        () =>
-          Effect.gen(function* () {
-            const owner = yield* openAccount;
-            const teammate = yield* openAccount;
-            const workspace = yield* openWorkspace(owner);
-            yield* joinWorkspace(workspace, teammate);
+      it.effect("a task's pages move with it to another workspace", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const teammate = yield* openAccount;
+          const workspace = yield* openWorkspace(owner);
+          yield* joinWorkspace(workspace, teammate);
 
-            const task = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
+          const task = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
 
-            const page = Option.getOrThrow(
-              yield* writePage(
-                owner,
-                onTask(task.id),
-                { title: "Invites", html: "<h1>One</h1>" },
-                shownByAgent(yield* openAgent(owner, workspace, task.id)),
-              ),
-            );
+          const page = Option.getOrThrow(
+            yield* writePage(
+              owner,
+              onTask(task.id),
+              { title: "Invites", html: "<h1>One</h1>" },
+              shownByAgent(yield* openAgent(owner, workspace, task.id)),
+            ),
+          );
 
-            const elsewhere = yield* openWorkspace(owner);
-            yield* updateTask(owner, task.id, { organizationId: elsewhere });
-            assert.ok(yield* deleteTask(owner, task.id));
+          const elsewhere = yield* openWorkspace(owner);
+          yield* updateTask(owner, task.id, { organizationId: elsewhere });
 
-            assert.equal(
-              Option.getOrThrow(yield* readPageById(owner, page.id, undefined)).workspaceId,
-              elsewhere,
-            );
-            assert.ok(Option.isNone(yield* readPageById(teammate, page.id, undefined)));
-          }),
+          assert.equal(
+            Option.getOrThrow(yield* readPageById(owner, page.id, undefined)).workspaceId,
+            elsewhere,
+          );
+          assert.ok(Option.isNone(yield* readPageById(teammate, page.id, undefined)));
+        }),
       );
     });
 
