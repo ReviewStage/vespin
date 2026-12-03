@@ -98,6 +98,10 @@ import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
+import {
+  PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
@@ -261,6 +265,7 @@ import {
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
+  keptAgentPublished,
   type PullRequestListing,
   type PullRequestParts,
   pullRequestRefusals,
@@ -298,6 +303,12 @@ import {
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
+
+/** The changes to a pull request that move the member's viewed marks. */
+const VIEWED_ACTIONS: ReadonlySet<string> = new Set([
+  PULL_REQUEST_ACTION.MARK_FILE_VIEWED,
+  PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED,
+]);
 
 const AGENT_QUEUED_WRITE = {
   START: "agents.start",
@@ -910,6 +921,9 @@ export function composeAgents(
       ask: (agentId) => asked(client.pullRequest(agentId)),
       listings: dependencies.pullRequestListings ?? Effect.succeed(Stream.empty),
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_PULL_REQUEST_FOLLOW),
+      // Note that an agent's published line is kept by the workspace of its task, as its transcript is, so an agent the list holds not keeps as before.
+      kept: dependencies.held === undefined ? undefined : keptAgentPublished(dependencies.held),
+      instantOf: (agentId) => transcriptInstant(dependencies, agentId),
     });
 
     const { pullRequests } = dependencies;
@@ -1988,7 +2002,15 @@ function composed(
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
-    PULL_REQUESTS_ACTION: ({ request, ...key }) => asked(pullRequests.action(key, request)),
+    // Note that a mark GitHub took asks the viewed marks again, so what is kept of them across a launch is the mark as changed.
+    PULL_REQUESTS_ACTION: ({ request, ...key }) =>
+      Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
+        VIEWED_ACTIONS.has(request.action) &&
+        "outcome" in answer &&
+        answer.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE
+          ? repositoryParts.viewedWritten(key)
+          : Effect.void,
+      ),
     PULL_REQUESTS_GITHUB_IMAGE: ({ workspaceId, repository, src }) => {
       const call = pullRequests.githubImage({ workspaceId, repository }, src);
 
