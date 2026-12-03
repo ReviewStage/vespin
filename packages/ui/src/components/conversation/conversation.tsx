@@ -33,6 +33,9 @@ const LOG_END_PROPERTY = "--conversation-log-end";
 
 const NEAR_TOP_SCREENS = 1;
 
+/** The events only a reader gives a log: a wheel, a touch, a key, or a press on its scroller or scrollbar. */
+const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
 const NO_KEYS: readonly string[] = [];
 
 export class ConversationPlace {
@@ -53,7 +56,6 @@ interface ConversationScroll {
   readonly logEnd: number;
   readonly sayLogEnd: (room: number) => void;
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
-  readonly askOlder: () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
 }
 
@@ -157,6 +159,9 @@ export function Conversation({
   const keepsToEnd = useRef(stuck);
   keepsToEnd.current = stuck;
 
+  /** Whether the reader has moved the log themselves (`READER_SCROLLS`), so a scroll upward is theirs rather than a row measured or a page laid. */
+  const reader = useRef(false);
+
   const askOlder = useCallback(
     (scrolled = false) => {
       const element = list.current;
@@ -173,25 +178,23 @@ export function Conversation({
     [list],
   );
 
-  useLayoutEffect(() => {
-    askOlder();
-  }, [askOlder]);
-
+  // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a turn of the wheel upward asks for it where the log stands too short to scroll.
   useEffect(() => {
     const box = list.current;
 
-    if (box === null || typeof ResizeObserver === "undefined") return undefined;
+    if (box === null) return undefined;
 
-    const heard = new ResizeObserver(() => {
-      if (box.clientHeight > 0) askOlder();
-    });
+    const moved = (event: Event) => {
+      reader.current = true;
 
-    heard.observe(box);
-    const inside = log.current;
+      if (event instanceof WheelEvent && event.deltaY < 0) askOlder();
+    };
 
-    if (inside !== null) heard.observe(inside, { box: "border-box" });
+    for (const kind of READER_SCROLLS) box.addEventListener(kind, moved, { passive: true });
 
-    return () => heard.disconnect();
+    return () => {
+      for (const kind of READER_SCROLLS) box.removeEventListener(kind, moved);
+    };
   }, [list, askOlder]);
 
   const onScroll = useCallback(
@@ -200,7 +203,7 @@ export function Conversation({
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
 
-      if (up) askOlder(true);
+      if (up && reader.current) askOlder(true);
     },
     [askOlder],
   );
@@ -219,7 +222,6 @@ export function Conversation({
       logEnd,
       sayLogEnd,
       hold,
-      askOlder,
       onScroll,
     }),
     [
@@ -234,7 +236,6 @@ export function Conversation({
       logEnd,
       sayLogEnd,
       hold,
-      askOlder,
       onScroll,
     ],
   );
@@ -332,8 +333,7 @@ export function ConversationRows({
   lines?: readonly string[] | undefined;
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
-  const { list, hold, askOlder, stick, release, overEnd, logEnd, sayKeys, stuck, place } =
-    useConversation();
+  const { list, hold, stick, release, overEnd, logEnd, sayKeys, stuck, place } = useConversation();
 
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
@@ -393,9 +393,6 @@ export function ConversationRows({
       placeAt: () => now()?.placeAt(),
     };
   }, [stick, release]);
-  useLayoutEffect(() => {
-    askOlder();
-  }, [keys, askOlder]);
 
   return (
     <VirtualRows
@@ -454,8 +451,6 @@ export function ConversationLead({
     </Conversation>
   );
 }
-
-const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 export function ConversationGap({
   at,

@@ -7,8 +7,9 @@
  * order, with only rows laid after it, whether the newest page meets the
  * kept chat or stands past it as a gap, and whatever order the Inbox's asks
  * land in; a new message whose ask arrives in the same delivery is drawn
- * with it from its first frame; and a chat whose end stands far past its top
- * asks for no older page as it opens. Synthetic throughout.
+ * with it from its first frame; and a chat, long or within a screen of its
+ * top, asks for no older page as it opens, only as the reader turns the
+ * wheel up. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -254,10 +255,15 @@ function itemsSlice(asks: readonly InboxItem[], kept = false): AppInboxRead {
   return kept ? { rows, kept: true } : { rows };
 }
 
-/** Stubs every box's laid-out heights, which jsdom never lays out: a log 4,400 px past its top in a view 900 px tall, as a long chat stands. */
-function standLong(): void {
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(5_300);
+/** Stubs every box's laid-out heights, which jsdom never lays out: a log `past` px past its top in a view 900 px tall. */
+function stand(past: number): void {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900 + past);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+}
+
+/** A log 4,400 px past its top, as a long chat stands. */
+function standLong(): void {
+  stand(4_400);
 }
 
 const roots: Root[] = [];
@@ -421,12 +427,29 @@ test("a kept chat under a newest page standing past it holds still, the messages
   assert.deepEqual(older, [], "no page is read into the gap, nor above the chat, as it opens");
 });
 
-test("a chat whose end stands 4,400 px past its top asks for no older page as it opens", async () => {
-  standLong();
-  const { older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+// Note that a Manager's newest page is mostly thread replies, which the log does not draw, so its top-level rows often stand within a screen of its top.
+test.each([
+  { name: "4,400 px", past: 4_400, wheeled: [] },
+  { name: "400 px, within a screen,", past: 400, wheeled: [11] },
+])(
+  "a chat whose end stands $name past its top asks for no older page as it opens, and reads one as the reader turns the wheel up",
+  async ({ past, wheeled }) => {
+    stand(past);
+    const { container, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
 
-  assert.deepEqual(older, []);
-});
+    assert.deepEqual(older, [], "no page is read above the drawn rows as the chat opens");
+    const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+    await act(async () => {
+      log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+
+      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+    });
+    await settleQueries();
+
+    assert.deepEqual(older, wheeled, "the reader's wheel near the top reads the page above");
+  },
+);
 
 test("the message over a gap holds its head as the reader's read closes the gap under it", async () => {
   const { frames } = await openKept(
