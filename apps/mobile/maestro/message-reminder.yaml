@@ -99,10 +99,14 @@ env:
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 30000
-- scrollUntilVisible:
-    element: "Which pull request is it?"
-    direction: DOWN
-    timeout: 20000
+# Note that the feed is drawn down in slow swipes (`slow-search.yaml`), since
+# a scroll from the window's middle swiped the decide card's options box,
+# which scrolls in place, and left the feed at its top (run 47004709431,
+# iPhone, light and dark).
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Which pull request is it?"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

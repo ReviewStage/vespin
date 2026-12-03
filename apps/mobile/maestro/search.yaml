@@ -103,33 +103,20 @@ env:
 # Search's stack, in the iPhone Duo's regular one in the Tasks tab, as its
 # row there opens it, and on an iPad in Search's own detail column, beside
 # the results, which stay, as Mail and Notes open a search's result.
-# Note that the agent's row names its task too, so the task's own row is found
-# as the one above the agent; and that the results list from their top again,
-# so a phone's are swiped high until the agent's row shows, as above, since on
-# the folded Duo it stood past the window and the scroll up found no row above
-# it (run 46965723820, light and dark).
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - repeat:
-          times: 10
-          while:
-            notVisible: "Fix ledger rounding"
-          commands:
-            - swipe:
-                start: "40%, 42%"
-                end: "40%, 12%"
-                duration: 1200
+# Note that the task's own row is found by its id, since the agent's row and
+# an Inbox thread's row name its task too, and a row found as the "Ledger
+# rounding" above the agent's opened a thread on the folded Duo (run
+# 47004709431); the results list from their top again, where the task row
+# leads them.
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
-      above: "Fix ledger rounding"
+      id: "task-row"
     direction: UP
 - waitForAnimationToEnd
 - tapOn:
     text: "Ledger rounding"
-    above: "Fix ledger rounding"
+    id: "task-row"
 - assertVisible: "Created by .*"
 - takeScreenshot: search-opened
 # On an iPad the results stand beside the task, so an agent and a person
