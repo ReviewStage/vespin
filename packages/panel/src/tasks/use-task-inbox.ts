@@ -29,6 +29,7 @@ import {
   type InboxAnswers,
   type InboxItem,
   type InboxMessage,
+  inboxThreadOrder,
 } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
@@ -144,6 +145,9 @@ type LandedReplies = Map<
 
 function withLanded(pushed: readonly InboxItem[], landed: LandedReplies): readonly InboxItem[] {
   if (landed.size === 0) return pushed;
+  const read = new Set(pushed.map((item) => item.id));
+
+  for (const itemId of landed.keys()) if (!read.has(itemId)) landed.delete(itemId);
   let moved = false;
 
   const items = pushed.map((item) => {
@@ -159,7 +163,7 @@ function withLanded(pushed: readonly InboxItem[], landed: LandedReplies): readon
     moved = true;
     const thread = [...(item.thread ?? []), ...lacking.map(({ message }) => message)];
 
-    return { ...item, thread: thread.toSorted((one, other) => one.createdAt - other.createdAt) };
+    return { ...item, thread: thread.toSorted(inboxThreadOrder) };
   });
 
   return moved ? items : pushed;
@@ -498,6 +502,7 @@ export function useHeldTaskInbox(input: {
 
   useEffect(() => {
     if (pushed === undefined) {
+      landed.current.clear();
       setHeld((was) => (was.drawn ? fresh(was.taskId, was.agentId, undefined) : was));
 
       return;
