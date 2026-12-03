@@ -1,6 +1,7 @@
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
+  billingBreakdown,
   billingDailyUsage,
   billingMemberUsage,
   billingPortal,
@@ -26,6 +27,10 @@ export function billingProcedures(seams: BillingProcedureSeams) {
 
     daily: signedIn.daily.effect(function* ({ input, context: { userId } }) {
       return yield* billingDailyUsage(userId, input.workspaceId, input.month);
+    }),
+
+    breakdown: signedIn.breakdown.effect(function* ({ input, context: { userId } }) {
+      return yield* billingBreakdown(userId, input.workspaceId, input.month);
     }),
 
     setup: signedIn.setup.effect(function* ({ input, context: { userId } }) {

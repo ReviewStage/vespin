@@ -37,12 +37,13 @@ import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { billingStatusQuery, useBillingUsage, useHeldBilling } from "../billing.js";
+import { billingStatusQuery, dollarsOf, useBillingUsage, useHeldBilling } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageBreakdownSections } from "./usage-breakdown.js";
 import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
 
 /**
@@ -100,15 +101,6 @@ const SETUP_POLL_MS = 5_000;
 
 /** How long the status is read after Checkout opens before the page gives up waiting, in milliseconds. */
 const SETUP_POLL_LIMIT_MS = 120_000;
-
-const MICRO_USD_PER_USD = 1_000_000;
-
-/** Micro-dollars as dollars and cents, as an invoice would say them. */
-function dollarsOf(microUsd: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    microUsd / MICRO_USD_PER_USD,
-  );
-}
 
 /** The total of every kind's usage this month, in micro-dollars. */
 function usageTotal(status: BillingStatusAnswer): number {
@@ -334,6 +326,12 @@ function UsageMonthSections({
           total={totals.reduce((sum, each) => sum + each.amountMicroUsd, 0)}
         />
       )}
+      <UsageBreakdownSections
+        workspaceId={workspace.id}
+        month={month}
+        manages={manages}
+        starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
     </>
   );
 }

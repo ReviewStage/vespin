@@ -3,11 +3,14 @@ import {
   earliestWorkspaceUsage,
   workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
+  workspaceMonthRepositoryTotals,
+  workspaceMonthTopAgents,
   workspaceMonthTotals,
 } from "@repo/database/models/usage-charges";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import type {
+  BillingBreakdownAnswer,
   BillingDailyUsageAnswer,
   BillingMemberUsageAnswer,
   BillingSessionAnswer,
@@ -153,6 +156,33 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   const months = [...new Set([...charged, read])].toSorted().toReversed();
 
   return { live, month: read, months, generatedAt: now, days };
+});
+
+/**
+ * A UTC month's usage by repository and its most costly agents, this month
+ * where none is named, from the same ledger the status totals: an owner or
+ * admin reads every member's, and any other member reads their own alone.
+ */
+export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingBreakdownAnswer, HostedRefusal, DatabaseServices> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const read = month ?? utcMonthName(new Date(now));
+  const start = utcMonthStart(read);
+
+  const repositories = yield* hostedStoreOrUnavailable(
+    workspaceMonthRepositoryTotals(workspace.id, start, member),
+  );
+
+  const agents = yield* hostedStoreOrUnavailable(
+    workspaceMonthTopAgents(workspace.id, start, member),
+  );
+
+  return { month: read, repositories, agents };
 });
 
 export const billingSetup = Effect.fn("web/billingSetup")(function* (

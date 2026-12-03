@@ -1,5 +1,5 @@
 /**
- * usage-charges.ts -- the usage ledger's writes and reads: charges recorded once per item, and one workspace's month totalled by kind, by member, or by day and member.
+ * usage-charges.ts -- the usage ledger's writes and reads: charges recorded once per item, and one workspace's month totalled by kind, by member, by day and member, by repository, or by agent.
  *
  * A charge is recorded by its kind and the id its source gives the item
  * (`../schemas/usage-charge.ts`); one already recorded is left as it stood,
@@ -13,10 +13,12 @@
  * they are.
  */
 
-import { and, asc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, min, sql, sum } from "drizzle-orm";
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
+import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import { usageChargeTable } from "../schemas/usage-charge.js";
 import {
   USAGE_KIND,
@@ -76,6 +78,33 @@ const DayTotalSchema = Schema.Struct({
   userId: Schema.NullOr(Schema.String),
   amountMicroUsd: Schema.Number,
 });
+
+/** How many agents' month the workspace's agents read answers, the most costly first. */
+const TOP_AGENTS = 10;
+
+const RepositoryTotalSchema = Schema.Struct({
+  repository: Schema.NullOr(Schema.String),
+  amountMicroUsd: Schema.Number,
+  sessions: Schema.Number,
+  billedMinutes: Schema.Number,
+});
+
+/** What a repository's agents' sessions cost a workspace in a month, in micro-dollars, how many there were, and their billed minutes; the sessions of no repository on record under a null one. */
+export type UsageRepositoryTotal = typeof RepositoryTotalSchema.Type;
+
+const AgentTotalSchema = Schema.Struct({
+  agentId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  taskId: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+  userId: Schema.String,
+  amountMicroUsd: Schema.Number,
+  sessions: Schema.Number,
+  billedMinutes: Schema.Number,
+});
+
+/** What one agent's sessions cost a workspace in a month, in micro-dollars, how many there were, and their billed minutes, with the agent's title, task, repository, and starter. */
+export type UsageAgentTotal = typeof AgentTotalSchema.Type;
 
 /** What a member's usage cost a workspace on one UTC day (`YYYY-MM-DD`), in micro-dollars; the usage that was no member's under a null id. */
 export type UsageDayTotal = typeof DayTotalSchema.Type;
@@ -220,6 +249,18 @@ const UTC_DAY = sql<string>`to_char(${usageChargeTable.occurredAt} at time zone 
 /** The month's charges summed, as a number: a bigint's sum is Postgres's numeric, read as text. */
 const SUMMED = sql<string>`coalesce(${sum(usageChargeTable.amountMicroUsd)}, 0)`.mapWith(Number);
 
+/** How many charges a group holds, as a number: Postgres's count is a bigint, read as text. */
+const COUNTED = sql<string>`count(*)`.mapWith(Number);
+
+/** The billed minutes of a group's sessions summed, which their figures carry. */
+const MINUTES =
+  sql<string>`coalesce(sum((${usageChargeTable.figures} ->> 'billedMinutes')::numeric), 0)`.mapWith(
+    Number,
+  );
+
+/** The sandbox a session's charge ran in, by the name its figures carry. */
+const OWNED = eq(sandboxOwnerTable.sandboxName, sql`${usageChargeTable.figures} ->> 'sandboxName'`);
+
 const findKindTotals = SqlSchema.findAll({
   Request: MonthSchema,
   Result: KindTotalSchema,
@@ -259,6 +300,60 @@ const findDayTotals = SqlSchema.findAll({
         .where(inMemberMonth(month))
         .groupBy(UTC_DAY, usageChargeTable.userId)
         .orderBy(UTC_DAY, usageChargeTable.userId),
+    ),
+});
+
+const findRepositoryTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: RepositoryTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({
+          repository: agentTable.repository,
+          amountMicroUsd: SUMMED,
+          sessions: COUNTED,
+          billedMinutes: MINUTES,
+        })
+        .from(usageChargeTable)
+        .leftJoin(sandboxOwnerTable, OWNED)
+        .leftJoin(agentTable, eq(agentTable.id, sandboxOwnerTable.agentId))
+        .where(inMemberMonth(month))
+        .groupBy(agentTable.repository)
+        .orderBy(desc(SUMMED)),
+    ),
+});
+
+const findAgentTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: AgentTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: agentTable.id,
+          title: agentTable.title,
+          taskId: agentTable.taskId,
+          repository: agentTable.repository,
+          userId: agentTable.userId,
+          amountMicroUsd: SUMMED,
+          sessions: COUNTED,
+          billedMinutes: MINUTES,
+        })
+        .from(usageChargeTable)
+        .innerJoin(sandboxOwnerTable, OWNED)
+        // Note that the agent must be the workspace's own, as the charge is, so no other workspace's agent is named.
+        .innerJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, sandboxOwnerTable.agentId),
+            eq(agentTable.organizationId, usageChargeTable.organizationId),
+          ),
+        )
+        .where(inMemberMonth(month))
+        .groupBy(agentTable.id)
+        .orderBy(desc(SUMMED), asc(agentTable.id))
+        .limit(TOP_AGENTS),
     ),
 });
 
@@ -327,6 +422,30 @@ export function workspaceMonthDayTotals(
   member: string | null,
 ): AgentStoreEffect<readonly UsageDayTotal[]> {
   return findDayTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+/**
+ * What the agents of each repository cost the workspace in the UTC month the
+ * instant falls in, the most first, or the named member's own alone: their
+ * sessions' amount, count, and billed minutes. A session of no repository on
+ * record (a drive's fill, an agent started on none, or one since deleted)
+ * falls under a null one, so the rows sum to the month's total.
+ */
+export function workspaceMonthRepositoryTotals(
+  organizationId: string,
+  instant: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageRepositoryTotal[]> {
+  return findRepositoryTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+/** The workspace's most costly agents in the UTC month the instant falls in, the most first, or the named member's own alone; an agent since deleted is left out. */
+export function workspaceMonthTopAgents(
+  organizationId: string,
+  instant: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageAgentTotal[]> {
+  return findAgentTotals({ organizationId, member, ...utcMonthOf(instant) });
 }
 
 /** When the workspace's earliest charge happened, or the named member's earliest; none where there is none. */

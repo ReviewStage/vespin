@@ -75,6 +75,40 @@ export const billingDailyUsageAnswerSchema = EffectSchema.Struct({
 
 export type BillingDailyUsageAnswer = typeof billingDailyUsageAnswerSchema.Type;
 
+/**
+ * A UTC month of the workspace's usage by where it went, as the ledger
+ * totals it: each repository its agents ran in, the sessions of none on
+ * record under a null one, so the rows sum to the month's total, and the
+ * month's most costly agents, the most first; every member's to an owner or
+ * admin, and the reader's own alone to any other member. Each row carries
+ * its sessions' count and billed minutes beside their amount.
+ */
+export const billingBreakdownAnswerSchema = EffectSchema.Struct({
+  month: EffectSchema.String,
+  repositories: EffectSchema.Array(
+    EffectSchema.Struct({
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      amountMicroUsd: EffectSchema.Number,
+      sessions: EffectSchema.Number,
+      billedMinutes: EffectSchema.Number,
+    }),
+  ),
+  agents: EffectSchema.Array(
+    EffectSchema.Struct({
+      agentId: EffectSchema.String,
+      title: EffectSchema.NullOr(EffectSchema.String),
+      taskId: EffectSchema.NullOr(EffectSchema.String),
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      userId: EffectSchema.String,
+      amountMicroUsd: EffectSchema.Number,
+      sessions: EffectSchema.Number,
+      billedMinutes: EffectSchema.Number,
+    }),
+  ),
+});
+
+export type BillingBreakdownAnswer = typeof billingBreakdownAnswerSchema.Type;
+
 export const billingSessionRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });

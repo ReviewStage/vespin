@@ -5,11 +5,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
-import { getTestDB, openWorkspace } from "../../testing/index.js";
+import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import { USAGE_KIND } from "../../usage-vocabulary.js";
+import { recordSandboxOwner } from "../sandbox-owners.js";
 import {
   earliestWorkspaceUsage,
   markUsageChargesSent,
@@ -20,6 +23,8 @@ import {
   unsentUsageChargesOf,
   workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
+  workspaceMonthRepositoryTotals,
+  workspaceMonthTopAgents,
   workspaceMonthTotals,
 } from "../usage-charges.js";
 
@@ -170,6 +175,83 @@ it.layer(getTestDB())("the usage ledger", (it) => {
           new Date("2026-11-02T00:00:00Z"),
         );
         assert.equal(yield* earliestWorkspaceUsage(globex, ada), undefined);
+      }),
+  );
+
+  it.effect(
+    "totals a month of the workspace's charges by its agents' repository and by agent, or one member's alone",
+    () =>
+      Effect.gen(function* () {
+        const [ada, grace] = [yield* openAccount, yield* openAccount];
+        const [acme, globex] = [yield* openWorkspace(ada), yield* openWorkspace(ada)];
+        const api = yield* openAgentOnOwnTask(ada, acme);
+        const web = yield* openAgentOnOwnTask(grace, acme);
+        const elsewhere = yield* openAgentOnOwnTask(ada, globex);
+        const db = yield* Database;
+        yield* db.update(agentTable).set({ repository: "acme/web" }).where(eq(agentTable.id, web));
+
+        /** A session's charge in the sandbox opened for the agent, or for no agent where none is named. */
+        const ran = Effect.fnUntraced(function* (
+          organizationId: string,
+          userId: string | null,
+          agentId: string | null,
+          amountMicroUsd: number,
+          billedMinutes: number,
+        ) {
+          const made = sessionCharge(
+            organizationId,
+            userId,
+            amountMicroUsd,
+            "2026-11-10T00:00:00Z",
+          );
+
+          const sandboxName = made.figures.sandboxName;
+
+          yield* recordSandboxOwner({
+            sandboxName,
+            organizationId,
+            agentId,
+            userId,
+            createdAt: new Date("2026-11-10T00:00:00Z"),
+          });
+
+          return { ...made, figures: { ...made.figures, billedMinutes } };
+        });
+
+        yield* recordUsageCharges([
+          yield* ran(acme, ada, api, 1_000, 3),
+          yield* ran(acme, ada, api, 500, 2),
+          yield* ran(acme, grace, web, 300, 7),
+          yield* ran(acme, null, null, 70, 1),
+          yield* ran(globex, ada, elsewhere, 900_000, 60),
+        ]);
+
+        assert.deepEqual(yield* workspaceMonthRepositoryTotals(acme, NOVEMBER, null), [
+          { repository: "acme/api", amountMicroUsd: 1_500, sessions: 2, billedMinutes: 5 },
+          { repository: "acme/web", amountMicroUsd: 300, sessions: 1, billedMinutes: 7 },
+          { repository: null, amountMicroUsd: 70, sessions: 1, billedMinutes: 1 },
+        ]);
+        assert.deepEqual(
+          (yield* workspaceMonthTopAgents(acme, NOVEMBER, null)).map((row) => [
+            row.agentId,
+            row.userId,
+            row.amountMicroUsd,
+          ]),
+          [
+            [api, ada, 1_500],
+            [web, grace, 300],
+          ],
+        );
+        assert.deepEqual(
+          (yield* workspaceMonthTopAgents(acme, NOVEMBER, grace)).map((row) => row.agentId),
+          [web],
+        );
+        assert.deepEqual(
+          (yield* workspaceMonthRepositoryTotals(acme, NOVEMBER, grace)).map(
+            (row) => row.repository,
+          ),
+          ["acme/web"],
+        );
       }),
   );
 
