@@ -5,7 +5,7 @@ import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-stor
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
-import { Duration, Effect, Layer } from "effect";
+import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp, reconcileAgents } from "../agents/coder-host/reconcile.js";
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
@@ -23,6 +23,7 @@ import { moveAttachmentsToBlob } from "../storage/attachment-blob-backfill.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { BlobStore } from "../storage/blob-store.js";
 import { moveJournalImages } from "../storage/journal-image-move.js";
+import { type LateCatches, lateAmong } from "./late-catch.js";
 import {
   MAINTENANCE_SWEEP,
   MAINTENANCE_SWEEP_PATH,
@@ -37,6 +38,19 @@ const SWEEP_MONITOR: CronMonitor = {
   checkInMarginMinutes: 1,
   failuresBeforeIssue: 3,
 };
+
+// Note that a device is due away once its last beat is a fresh window old.
+const lateAway = (seen: readonly Date[], freshMs: number, late: LateCatches) =>
+  Effect.map(Clock.currentTimeMillis, (read) => {
+    late.add(
+      lateAmong(
+        seen.map((at) => at.getTime() + freshMs),
+        read,
+      ),
+    );
+
+    return seen.length;
+  });
 
 const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEffect")(function* (
   request: Request,
@@ -54,16 +68,21 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
     pruneSyncLog: (now) => pruneSyncLog(new Date(now)),
-    reconcileAgents: (now) =>
-      Effect.provideService(reconcileAgents(now), HttpClient.HttpClient, http),
+    reconcileAgents: (now, late) =>
+      Effect.provideService(reconcileAgents(now, late), HttpClient.HttpClient, http),
     republishTurns: republishQueuedTurns,
     keepSandboxesUp: keepRunningSandboxesUp,
     resumeWaitedTurns,
     releaseHeldPushes,
     refreshLiveActivities: () => refreshLiveActivities(),
-    markAwayHosts: (now) => markAwayDevices(now, MAC_PRESENCE.FRESH_MS),
-    markCommandsAway: (now) =>
-      markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)),
+    markAwayHosts: (now, late) =>
+      markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
+        Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
+      ),
+    markCommandsAway: (now, late) =>
+      markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
+        Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
+      ),
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
     purgeAttachmentBlobs: () => Effect.provideService(purgeAttachmentBlobs(), BlobStore, blobs),

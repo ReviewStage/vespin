@@ -418,9 +418,14 @@ const AwaitingRunnerSchema = Schema.Struct({
   turnId: Schema.String,
 });
 
+const QueuedAwaitingSchema = Schema.Struct({
+  ...AwaitingRunnerSchema.fields,
+  leaseUntil: Schema.Date,
+});
+
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
-  Result: AwaitingRunnerSchema,
+  Result: QueuedAwaitingSchema,
   execute: ({ before, at, limit }) =>
     Database.use((db) =>
       db
@@ -428,6 +433,7 @@ const findAwaitingRunner = SqlSchema.findAll({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
+          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
@@ -579,6 +585,11 @@ const WaitedTurnSchema = Schema.Struct({
   status: TurnStatusSchema,
 });
 
+const ReleasedTurnSchema = Schema.Struct({
+  ...WaitedTurnSchema.fields,
+  waitedUntil: Schema.Date,
+});
+
 const pushQueued = SqlSchema.void({
   Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
   execute: (row) =>
@@ -599,36 +610,44 @@ const pushQueued = SqlSchema.void({
 
 const releaseWaited = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: WaitedTurnSchema,
+  Result: ReleasedTurnSchema,
   execute: ({ at, limit }) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      // Note that the wait is cleared by the update, so its old value rides out of the CTE to be returned.
+      const waited = db.$with("waited").as(
+        db
+          .select({
+            id: turns.id,
+            waitedUntil: sql<Date>`${turns.waitsUntil}`
+              .mapWith(turns.waitsUntil)
+              .as("waited_until"),
+          })
+          .from(turns)
+          .where(
+            and(
+              inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
+              isNull(turns.cancelRequestedAt),
+              lte(turns.waitsUntil, at),
+            ),
+          )
+          .orderBy(asc(turns.waitsUntil), asc(turns.id))
+          .limit(limit),
+      );
+
+      return db
+        .with(waited)
         .update(turns)
         .set({ waitsUntil: null })
-        .where(
-          inArray(
-            turns.id,
-            db
-              .select({ id: turns.id })
-              .from(turns)
-              .where(
-                and(
-                  inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
-                  isNull(turns.cancelRequestedAt),
-                  lte(turns.waitsUntil, at),
-                ),
-              )
-              .orderBy(asc(turns.waitsUntil), asc(turns.id))
-              .limit(limit),
-          ),
-        )
+        .from(waited)
+        .where(eq(turns.id, waited.id))
         .returning({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
           status: turns.status,
-        }),
-    ),
+          waitedUntil: waited.waitedUntil,
+        });
+    }),
 });
 
 const releasePlanWaits = SqlSchema.findAll({
@@ -696,6 +715,7 @@ const LapsedTurnSchema = Schema.Struct({
   startedAt: Schema.NullOr(Schema.Date),
   capFrom: Schema.NullOr(Schema.Date),
   cancelRequestedAt: Schema.NullOr(Schema.Date),
+  leaseUntil: Schema.Date,
 });
 
 const findLapsed = SqlSchema.findAll({
@@ -711,6 +731,7 @@ const findLapsed = SqlSchema.findAll({
           startedAt: turns.startedAt,
           capFrom: turns.capFrom,
           cancelRequestedAt: turns.cancelRequestedAt,
+          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .where(and(eq(turns.conversationId, conversationId), lapsedAt(at)))
@@ -1072,7 +1093,7 @@ export function turnStatusOf(
   );
 }
 
-export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;
+export type AwaitingRunner = typeof QueuedAwaitingSchema.Type;
 
 export function turnsAwaitingRunner(
   before: Date,
@@ -1129,7 +1150,7 @@ export type WaitedTurn = typeof WaitedTurnSchema.Type;
 export function releaseWaitedTurns(
   at: Date,
   limit: number,
-): TurnStateEffect<readonly WaitedTurn[]> {
+): TurnStateEffect<readonly (typeof ReleasedTurnSchema.Type)[]> {
   return releaseWaited({ at, limit });
 }
 
@@ -1157,6 +1178,16 @@ export function pastCap(turn: Pick<LapsedTurn, "startedAt" | "capFrom">, at: Dat
   const from = turn.capFrom ?? turn.startedAt;
 
   return from !== null && at.getTime() - from.getTime() > TURN_DEADLINE.CAP_MS;
+}
+
+export function lapsedSince(
+  turn: Pick<LapsedTurn, "startedAt" | "capFrom" | "leaseUntil">,
+): number {
+  const from = turn.capFrom ?? turn.startedAt;
+
+  return from === null
+    ? turn.leaseUntil.getTime()
+    : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
 }
 
 export function runningTurnSandboxes(at: Date, limit: number): TurnStateEffect<readonly string[]> {

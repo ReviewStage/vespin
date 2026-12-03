@@ -13,6 +13,10 @@ export const MAINTENANCE_SWEEP = {
   CRONTAB: "* * * * *",
 } as const;
 
+export const LATE_CATCH = {
+  GRACE_MS: 30_000,
+} as const;
+
 export const ATTACHMENT_BLOB_PURGE = {
   TOMBSTONES_PER_SWEEP: 1_000,
   PATHNAMES_PER_DELETE: 100,

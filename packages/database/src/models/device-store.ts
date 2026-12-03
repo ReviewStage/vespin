@@ -246,7 +246,7 @@ const touchDevice = SqlSchema.findAll({
 
 const markAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
   execute: ({ now, staleBefore }) =>
     Database.use((db) =>
       db
@@ -260,7 +260,7 @@ const markAway = SqlSchema.findAll({
             lt(device.lastSeenAt, staleBefore),
           ),
         )
-        .returning({ id: device.id }),
+        .returning({ id: device.id, lastSeenAt: device.lastSeenAt }),
     ),
 });
 
@@ -544,7 +544,7 @@ const stampMachineRemoved = SqlSchema.findAll({
 
 const markCommandsAway = SqlSchema.findAll({
   Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, listenerSeenAt: Schema.Date }),
   execute: ({ now, staleBefore }) =>
     Database.use((db) =>
       db
@@ -567,7 +567,14 @@ const markCommandsAway = SqlSchema.findAll({
             ),
           ),
         )
-        .returning({ id: device.id }),
+        .returning({
+          id: device.id,
+          // Note that the stale listener the update found is the oldest one, since any one stale is enough to mark the device.
+          listenerSeenAt:
+            sql<Date>`(select min(${machineCommandDeviceListener.seenAt}) from ${machineCommandDeviceListener} where ${machineCommandDeviceListener.deviceId} = ${device.id})`.mapWith(
+              machineCommandDeviceListener.seenAt,
+            ),
+        }),
     ),
 });
 
@@ -715,10 +722,11 @@ export function beatDevice(
   );
 }
 
-export function markAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
+/** Stamps the devices whose beats stopped `freshMs` before `now` away, answering when each was last seen. */
+export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.length,
+    (rows) => rows.map((row) => row.lastSeenAt),
   );
 }
 
@@ -849,10 +857,14 @@ export function removeMachine(userId: string, id: string): DeviceEffect<string |
   );
 }
 
-export function markCommandsAwayDevices(now: number, freshMs: number): DeviceEffect<number> {
+/** Stamps the devices whose command listener went quiet `freshMs` before `now`, answering when each one's oldest listener was last seen. */
+export function markCommandsAwayDevices(
+  now: number,
+  freshMs: number,
+): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.length,
+    (rows) => rows.map((row) => row.listenerSeenAt),
   );
 }
 
