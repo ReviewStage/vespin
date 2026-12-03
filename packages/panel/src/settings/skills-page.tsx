@@ -80,7 +80,7 @@ import {
 import { MarkdownMessage } from "../markdown-message.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
-import { useInstantWorkspaceWrites } from "./instant-writes.js";
+import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { shownWorkspace } from "./settings-rows.js";
@@ -339,12 +339,26 @@ function SkillRowView({
   // Note that the form keeps what is typed while it is drawn, from its opening until its fade has run, so each Edit starts from the skill.
   const edited = useDrawnThroughExit(editing);
 
-  const removalAct = useConfirmAct(removing, {
-    send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
-    answered: (answer): ActionResult =>
-      "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED,
-    failed: () => rejected(UNANSWERED_LINE),
-  });
+  const removeAnswered = (answer: NonNullable<typeof removing.data>): ActionResult =>
+    "failure" in answer ? rejected(failureLine(answer)) : ACCEPTED;
+
+  // Note that under Instant surfaces the host draws the skill gone the moment Remove is pressed, so the question goes with it, and a refusal, the skill back, is said in a toast.
+  const removeAtOnce = useInstantWorkspaceWrites(workspace.id);
+  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_REMOVE);
+
+  const removalAct = useConfirmAct(
+    removing,
+    {
+      send: () => sendInstalledSkillsRemove({ skillId: skill.id }),
+      answered: removeAnswered,
+      failed: () => rejected(UNANSWERED_LINE),
+    },
+    {
+      on: removeAtOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
+      said: removeRefusalToast,
+    },
+  );
 
   const removal = useConfirmDialog(
     { subject: true, surfaceOpen: true },

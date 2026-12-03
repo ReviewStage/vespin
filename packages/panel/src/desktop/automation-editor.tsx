@@ -2526,7 +2526,7 @@ export function AutomationEditor({
       ? Promise.resolve<AutomationView>({ failure: AUTOMATION_CALL_FAILURE.NOT_FOUND })
       : writes.toggle(automation.id, enabled);
 
-  const deletion = useAutomationDeletion(automation?.id, (automationId) =>
+  const deletion = useAutomationDeletion(automation?.id, workspace?.id, (automationId) =>
     placeLeave.pass(() => onDeleted(automationId)),
   );
 
