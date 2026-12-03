@@ -1,3 +1,4 @@
+import { base64Bytes } from "@repo/features/agent-wire";
 import {
   BROWSER_AGENT_ACTION,
   BROWSER_AGENT_LIMITS,
@@ -920,12 +921,6 @@ function waitUntil(check: Effect.Effect<boolean, CdpFailure>) {
   );
 }
 
-function bytesOf(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return (base64.length / 4) * 3 - padding;
-}
-
 function capture(page: Page, params: CdpParams) {
   const method = "Page.captureScreenshot";
 
@@ -981,11 +976,11 @@ function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number,
       });
 
       const smaller =
-        bytesOf(png.data) < bytesOf(jpeg.data)
+        base64Bytes(png.data) < base64Bytes(jpeg.data)
           ? { mime: BROWSER_KEPT_SCREENSHOT.PNG, data: png.data }
           : { mime: BROWSER_KEPT_SCREENSHOT.JPEG, data: jpeg.data };
 
-      if (bytesOf(smaller.data) <= BROWSER_KEPT_SCREENSHOT.MAX_BYTES) {
+      if (base64Bytes(smaller.data) <= BROWSER_KEPT_SCREENSHOT.MAX_BYTES) {
         return { ...smaller, width, height };
       }
     }
@@ -1030,7 +1025,7 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
         captureBeyondViewport: false,
       });
 
-      if (bytesOf(data) > BROWSER_SCREENSHOT.MAX_BYTES) continue;
+      if (base64Bytes(data) > BROWSER_SCREENSHOT.MAX_BYTES) continue;
 
       const image = {
         mime: BROWSER_SCREENSHOT.MIME,
