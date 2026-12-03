@@ -119,6 +119,7 @@ import {
   tasksSetStandingParamsSchema,
 } from "@repo/features/tasks-view";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
+import { EXPERIMENT, experimentOn, workspaceExperimentChoicesFrom } from "@repo/settings";
 import {
   type AnyWrite,
   anyWrite,
@@ -198,6 +199,7 @@ import {
   type TxWait,
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
+import { pageVersionsKept } from "./page-versions-kept.js";
 import {
   type ListDrawing,
   type PullRequestListing,
@@ -403,6 +405,8 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   taskListKinds?: TaskListKinds;
   held?: HeldKeptStore | undefined;
+  /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
+  keptPageVersions?: HeldKeptStore | undefined;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -2420,6 +2424,22 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     };
   }
 
+  // Note that pages are kept across a launch only for a task whose workspace has Instant surfaces on, so with it off a page is read as it always was.
+  const pagesKept =
+    dependencies.keptPageVersions === undefined
+      ? undefined
+      : pageVersionsKept(dependencies.keptPageVersions, (taskId) =>
+          experimentOn(
+            workspaceExperimentChoicesFrom(
+              view.workspaces.find(
+                (workspace) =>
+                  workspace.id === view.tasks.find((task) => task.id === taskId)?.workspaceId,
+              )?.experiments,
+            ),
+            EXPERIMENT.INSTANT_SURFACES,
+          ),
+        );
+
   const pageRead = (read: TasksPageParams): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
       if (!kernel.runMode.sendsNetwork) return fixturePage(read);
@@ -2429,14 +2449,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const place = { taskId: read.taskId };
       const owner = pageOwnerOf(read);
 
+      const asked = Effect.map(
+        served(client.readPageVersion(place, pageId, version)),
+        (page): TasksPageAnswer =>
+          page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page },
+      );
+
       return yield* kept.answer(
         new PageVersionKey({ ownerKind: owner.kind, ownerId: owner.id, pageId, version }),
         dependencies.accountId,
-        Effect.map(
-          served(client.readPageVersion(place, pageId, version)),
-          (page): TasksPageAnswer =>
-            page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page },
-        ),
+        pagesKept === undefined ? asked : pagesKept.read(read, version, asked),
         (page) => ("page" in page ? page : undefined),
       );
     });
@@ -2450,9 +2472,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
 
-      const page = yield* served(client.readNewestPage({ taskId: read.taskId }, read.pageId));
+      const asked = Effect.map(
+        served(client.readNewestPage({ taskId: read.taskId }, read.pageId)),
+        (page): TasksPageAnswer =>
+          page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page },
+      );
 
-      return page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page };
+      return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
   const taskActs: Omit<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct> = {

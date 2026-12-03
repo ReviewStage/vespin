@@ -429,6 +429,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         recordProductEvent: settings.recordProductEvent,
         taskListKinds: listKinds,
         held: local?.held,
+        keptPageVersions: local?.held,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
