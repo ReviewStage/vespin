@@ -645,8 +645,13 @@ Instant surfaces experiment is on in one of your workspaces. It is in your brows
 storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign
 out, and when another account signs in to the web app in that browser.
-Changes you made offline and messages to agents that were not delivered are
-held only in the open tab, and are lost when it closes.
+While the Instant surfaces experiment is on in one of your workspaces, the
+changes you make offline and your messages to agents that were not delivered
+are kept there too, by the one tab of the account that writes that copy, so
+they outlast a reload of that tab: a change is sent once we answer, and a
+message shows as not sent again. Each is deleted once it is sent or you let
+it go. Otherwise, and in every other tab, they are held only in the open
+tab, and are lost when it closes.
 
 While you write a New task in the Vespin iOS app, the app keeps its words
 on your iPhone or iPad, one draft for each workspace, in the app's own

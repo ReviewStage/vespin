@@ -1,7 +1,8 @@
-// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: a sign-out deletes it, another account's sign-in deletes the last one's, and a held read's answer loads at its version in its own account alone.
+// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: a sign-out deletes it, another account's sign-in deletes the last one's, a held read's answer loads at its version in its own account alone, and the writer tab's waiting writes are laid back after its reload, by it alone.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import type { KeptAnswer, KeptLoad } from "@repo/sync";
+import type { LocalQueues } from "@repo/host/effect";
+import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
 import { Effect, Exit, Scope } from "effect";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -13,6 +14,9 @@ const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 
 const FIRST = { id: "t1", name: "First" };
 const SECOND = { id: "t2", name: "Second" };
+
+/** A rename waiting for the service, as the pool hands it to be kept. */
+const RENAME: QueuedEntry = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -82,9 +86,18 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
       loaded: store.rows.loaded(TASK_LIST),
       loadedOf: store.rows.loaded,
       held: store.held,
+      queues: store.queues,
       close: Scope.close(scope, Exit.void),
     };
   });
+
+/** The waiting writes `tab` lays back as it opens, none where it keeps no queues. */
+const restored = (tab: { readonly queues: LocalQueues | undefined }) =>
+  tab.queues === undefined ? Effect.succeed([]) : tab.queues.outbox.restored;
+
+/** `tab`'s queues, which only the tab that writes keeps. */
+const queuesOf = (tab: { readonly queues: LocalQueues | undefined }) =>
+  tab.queues === undefined ? Effect.die("the tab keeps no queues") : Effect.succeed(tab.queues);
 
 /** The names of every database `on` keeps. */
 const databaseNames = (on: Browser) =>
@@ -110,17 +123,20 @@ const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
     Effect.repeat({ until, times: 100 }),
   );
 
-it.effect("deletes the account's store at a sign-out", () =>
+it.effect("deletes the account's store and its waiting writes at a sign-out", () =>
   Effect.gen(function* () {
     const on = browser();
     const tab = yield* tabOpened(on);
     yield* tab.answered(wholeAnswer([FIRST], "1"));
+    yield* (yield* queuesOf(tab)).outbox.added(RENAME);
     yield* tab.close;
 
     yield* webLocalStore(on).forget(ACCOUNT);
 
     assert.deepEqual(yield* databaseNames(on), []);
-    assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
+    const after = yield* tabOpened(on);
+    assert.equal(yield* after.loaded, undefined);
+    assert.deepEqual(yield* restored(after), []);
   }),
 );
 
@@ -137,8 +153,8 @@ it.effect("deletes every other account's store as an account signs in, and keeps
 
     yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
       Effect.andThen(databaseNames(on)),
-      // Lee's store and its held reads' store are all that stand once Dana's go.
-      Effect.repeat({ until: (names) => names.length === 2, times: 100 }),
+      // Lee's store, its held reads' store, and its queues' are all that stand once Dana's go.
+      Effect.repeat({ until: (names) => names.length === 3, times: 100 }),
     );
 
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
@@ -167,7 +183,7 @@ it.effect(
 );
 
 it.effect(
-  "lets the held reads go with the rows' store when a build that keeps none deletes it at a sign-out, whether or not a tab stands open",
+  "lets the held reads and the waiting writes go with the rows' store when a build that keeps none deletes it at a sign-out, whether or not a tab stands open",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -177,6 +193,7 @@ it.effect(
       // An older build's tab signs out while this build's tab stands open, deleting only the rows' store.
       const open = yield* tabOpened(on);
       yield* open.held.kept(chat, '{"messages":[]}', bound);
+      yield* (yield* queuesOf(open)).outbox.added(RENAME);
       yield* deleted(on, "vespin.local:user-dana");
       yield* settled(on, (names) => names.length === 0);
       assert.deepEqual(yield* databaseNames(on), []);
@@ -185,9 +202,46 @@ it.effect(
       // An older build's tab signs out with none of this build's open, and the account signs in again.
       const closed = yield* tabOpened(on);
       yield* closed.held.kept(chat, '{"messages":[]}', bound);
+      yield* (yield* queuesOf(closed)).outbox.added(RENAME);
       yield* closed.close;
       yield* deleted(on, "vespin.local:user-dana");
-      assert.equal(yield* (yield* tabOpened(on)).held.loaded(chat), undefined);
+      const again = yield* tabOpened(on);
+      assert.equal(yield* again.held.loaded(chat), undefined);
+      assert.deepEqual(yield* restored(again), []);
+    }),
+);
+
+it.effect(
+  "lays the writer tab's waiting writes and refused messages back after its reload, and never in a tab that reads beside it",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const refusedMessage = { agentId: "agent-1", text: "Ship it" };
+      const writer = yield* tabOpened(on);
+      const reader = yield* tabOpened(on);
+      const kept = yield* queuesOf(writer);
+
+      // The writer keeps a rename asked offline, twice under its key as a resend would, and an agent message the service refused.
+      yield* kept.outbox.added(RENAME);
+      yield* kept.outbox.added(RENAME);
+      yield* kept.refused.keep([refusedMessage]);
+
+      // A tab beside the writer keeps its writes in memory and lays none of the writer's back, so it never sends them too.
+      assert.equal(reader.queues, undefined);
+
+      // The writer reloads while the rename still waits, and its next page lays it back once, beside the reader still open.
+      yield* writer.close;
+      const reloaded = yield* tabOpened(on);
+      const laidBack = yield* queuesOf(reloaded);
+      assert.deepEqual(yield* laidBack.outbox.restored, [RENAME]);
+      assert.deepEqual(yield* laidBack.refused.kept, [refusedMessage]);
+      assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
+
+      // Once it is sent and stands down, no later page lays it back.
+      yield* laidBack.outbox.removed(RENAME);
+      yield* reloaded.close;
+      yield* reader.close;
+      assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
     }),
 );
 

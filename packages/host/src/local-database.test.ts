@@ -1,13 +1,15 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, a missing binding answered as a typed failure, and a held read kept behind a gate drawn only once it opens.
+// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, a missing binding answered as a typed failure, a held read kept behind a gate drawn only once it opens, and a waiting write kept behind a gate only while it is open.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Exit, Layer, Path } from "effect";
+import { Effect, Exit, Layer, Path, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
 import { HELD_KEPT_CHARACTERS_EACH, heldKeptDrawnWhen, localHeldKept } from "./held-kept.js";
+import { localCopy } from "./local-copy.js";
 import { openLocalDatabase } from "./local-database.js";
+import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -127,6 +129,52 @@ it.effect(
 
         open = true;
         assert.equal(yield* store.loaded(name), '{"threads":[]}');
+      }),
+    ).pipe(Effect.provide(platform)),
+);
+
+it.effect(
+  "keeps no new waiting write behind a gate while it is shut, and lets one it kept go whether or not it is open",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const backend = yield* sqliteBackend(yield* temporaryDirectoryScoped());
+        const refused = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+        const asked = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
+        const later = { ...asked, key: "key-2" };
+        let open = false;
+
+        /** The account's store opened for one launch, answering the waiting writes it lays back, and its outbox. */
+        const launched = Effect.gen(function* () {
+          const local = yield* localCopy(backend, () => open);
+          const waiting = yield* local.open(ACCOUNT, refused);
+          const outbox = local.store.outbox;
+
+          if (outbox === undefined) return yield* Effect.die("the store keeps no outbox");
+
+          return { waiting, outbox };
+        });
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { outbox } = yield* launched;
+            yield* outbox.added(asked);
+            open = true;
+            yield* outbox.added(later);
+          }),
+        );
+
+        open = false;
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { waiting, outbox } = yield* launched;
+            assert.deepEqual(waiting, [later]);
+            yield* outbox.removed(later);
+          }),
+        );
+
+        assert.deepEqual((yield* Effect.scoped(launched)).waiting, []);
       }),
     ).pipe(Effect.provide(platform)),
 );
