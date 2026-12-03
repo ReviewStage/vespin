@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { Result, Schema } from "effect";
 import { describe, it } from "vitest";
-import { githubRepositoryFullNameSchema, isGithubRepositoryName } from "./link-grammar.js";
+import {
+  githubRepositoryFullNameSchema,
+  isGithubRepositoryName,
+  LINK_DESTINATION,
+  readLink,
+} from "./link-grammar.js";
 
 /** A repository's full name, `owner/name`, as GitHub allows it; a name of `.` or `..` is none. */
 
@@ -19,5 +24,15 @@ describe("a GitHub repository's full name", () => {
         [false, false],
       ],
     );
+  });
+});
+
+describe("a link to vespin.dev", () => {
+  it("reads a workspace's Inbox as the app's, and the docs' Inbox page as no place in it", () => {
+    assert.deepEqual(readLink("https://vespin.dev/acme/inbox"), {
+      workspace: "acme",
+      place: { kind: LINK_DESTINATION.INBOX },
+    });
+    assert.equal(readLink("https://vespin.dev/docs/inbox"), undefined);
   });
 });
