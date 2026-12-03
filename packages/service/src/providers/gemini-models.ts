@@ -77,12 +77,15 @@ const GEMINI_MODELS: readonly OfferedModel[] = GEMINI_MODEL_SPECS.map(
  */
 export function geminiLaunchEffort(modelId: string, effort: string): string | undefined {
   const spec = GEMINI_MODEL_SPECS.find((candidate) => candidate.id === `google/${modelId}`);
+
   if (spec === undefined) return undefined;
 
   const taken: readonly string[] = spec.efforts;
+
   if (taken.includes(effort)) return effort;
 
   const wanted = GEMINI_EFFORTS.findIndex((level) => level === effort);
+
   return wanted < 0 ? spec.fallbackEffort : (taken.at(-1) ?? spec.fallbackEffort);
 }
 
