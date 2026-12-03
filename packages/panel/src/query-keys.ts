@@ -36,6 +36,8 @@ export const QUERY_ROOT = {
   WORKSPACE_BILLING_BREAKDOWN: "workspace-billing-breakdown",
   /** A UTC month of a workspace's tokens by member and model, read as an owner or admin or as a member (`billing.ts`). */
   WORKSPACE_BILLING_TOKENS: "workspace-billing-tokens",
+  /** A UTC month of a workspace's coding agents started and pull requests merged, read as an owner or admin or as a member (`billing.ts`). */
+  WORKSPACE_BILLING_ACTIVITY: "workspace-billing-activity",
   /** The machines of a workspace's members, as the `@` list offers them and a machine's chip names its owner (`tasks/workspace-machines.tsx`). */
   WORKSPACE_MACHINES: "workspace-machines",
   /** The schedule that asks the host's held computer use again every second while Settings shows it, by the account; it answers nothing drawn (`settings/computer-use-section.tsx`). */
@@ -117,6 +119,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.WORKSPACE_BILLING_DAILY,
   QUERY_ROOT.WORKSPACE_BILLING_BREAKDOWN,
   QUERY_ROOT.WORKSPACE_BILLING_TOKENS,
+  QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY,
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,

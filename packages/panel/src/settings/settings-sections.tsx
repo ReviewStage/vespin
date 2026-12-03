@@ -153,6 +153,9 @@ export const SECTION = {
   BILLING_AGENTS: SETTINGS_SEARCH_ROW.BILLING_AGENTS,
   BILLING_TOKENS: SETTINGS_SEARCH_ROW.BILLING_TOKENS,
   BILLING_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_TOKEN_MEMBERS,
+  BILLING_ACTIVITY: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY,
+  BILLING_ACTIVITY_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY_MEMBERS,
+  BILLING_ACTIVITY_REPOSITORIES: SETTINGS_SEARCH_ROW.BILLING_ACTIVITY_REPOSITORIES,
   BILLING_OWN: SETTINGS_SEARCH_ROW.BILLING_OWN,
   BILLING_STATUS: SETTINGS_SEARCH_ROW.BILLING_STATUS,
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
@@ -282,6 +285,29 @@ const SETTINGS_SECTIONS = {
     head: "Tokens by member",
     words: "billing tokens by member members people input output turns list price estimate usage",
     drawn: billingShown,
+  },
+  [SECTION.BILLING_ACTIVITY]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Activity",
+    words:
+      "billing activity agents started pull requests merged prs shipped work output this month",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_ACTIVITY_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Activity by member",
+    words: "billing activity by member members people agents started pull requests merged prs",
+    drawn: billingShown,
+  },
+  [SECTION.BILLING_ACTIVITY_REPOSITORIES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Activity by repository",
+    words:
+      "billing activity by repository repositories repo agents started pull requests merged prs",
+    drawn: billingOn,
   },
   [SECTION.BILLING_MEMBERS]: {
     found: SECTION_FOUND.HEAD,

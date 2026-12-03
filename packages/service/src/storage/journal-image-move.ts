@@ -15,7 +15,7 @@
  * that names no store moves nothing. Nothing here logs a URL or a byte.
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   claimJournalImageMoves,
   dropJournalImageMove,
@@ -39,6 +39,7 @@ import {
 import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import type { InboxImageType } from "@repo/features/inbox-wire";
+import { sha256Hex } from "@repo/wire";
 import { Data, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { JOURNAL_IMAGE_MOVE } from "../maintenance/maintenance-bounds.js";
@@ -71,10 +72,6 @@ interface RefusedImage {
 /** Whether an image was refused rather than decoded. */
 const isRefused = (decoded: DecodedImage | RefusedImage): decoded is RefusedImage =>
   "refused" in decoded;
-
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 /** The image a part's `data:` URL holds, sniffed and measured, or why it cannot be kept as a picture. */
 function decodedImageOf(image: JournalImagePart): DecodedImage | RefusedImage {

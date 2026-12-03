@@ -4,6 +4,7 @@ import {
   MESSAGE_ROLE,
   type MessageRole,
   type StoredMessageMetadata,
+  TURN_OPEN,
   type TurnOrigin,
   type TurnStatus,
 } from "@repo/wire";
@@ -445,7 +446,9 @@ export const turns = pgTable(
     // The minute sweep finds the open turns past their deadline among every account's, a few among all.
     index("turns_open_deadline")
       .on(table.leaseUntil)
-      .where(sql`${table.status} in ('queued', 'running')`),
+      .where(
+        sql`${table.status} in (${sql.raw(TURN_OPEN.map((status) => `'${status}'`).join(", "))})`,
+      ),
   ],
 );
 

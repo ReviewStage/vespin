@@ -7,6 +7,7 @@ import {
   type SoundClipSlot,
   soundSaved,
 } from "@repo/features/sound-clip-wire";
+import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import {
@@ -95,7 +96,7 @@ const SOUND_WORDS = {
   ADD_HINT: "Add a sound",
   ADDING: "Adding",
   PLAY: (name: string) => `Play ${name}`,
-  READING: "Loading",
+  READING: readingWords("the sound"),
   RENAME: "Rename…",
   DELETE: "Delete",
   THING: "Sound",

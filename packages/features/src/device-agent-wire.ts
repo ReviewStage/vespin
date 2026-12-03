@@ -58,6 +58,8 @@ export const DEVICE_CAPABILITY = {
   PERMISSION_MODES: "permission-modes",
   RESTORE_CHECKOUT: "restore-checkout",
   DIFF_CHECKOUT: "diff-checkout",
+  /** Its runner runs a launch on a credential of the account's the service hands it for that launch, a Settings subscription or API key, rather than on the machine's own login alone. */
+  ACCOUNT_CREDENTIALS: "account-credentials",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
@@ -121,6 +123,13 @@ export const deviceMachineFields = {
       EffectSchema.isMaxLength(DEVICE_MODEL_MAX_CHARS),
     ),
   ),
+};
+
+/** What a machine signs up under, whichever way it joins: its name, platform and architecture. */
+export const machineSignUpFields = {
+  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
+  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
+  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
 };
 
 const deviceMachineSchema = EffectSchema.Struct(deviceMachineFields);
@@ -281,9 +290,7 @@ const deviceField = { deviceId: wireUuidSchema };
 
 export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
   ...deviceField,
-  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+  ...machineSignUpFields,
   ...deviceMachineFields,
   home: macPath,
   agentsFolder: EffectSchema.optionalKey(macPath),

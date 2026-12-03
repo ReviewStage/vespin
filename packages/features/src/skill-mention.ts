@@ -18,7 +18,7 @@ import { PRODUCT_NAME } from "./product-name.js";
 import { skillWord } from "./skill-word.js";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal, type TaskSkill } from "./task-wire.js";
 import type { TasksSkillsAnswer } from "./tasks-view.js";
-import { noMatchWords, noneYetWords, TERM } from "./words.js";
+import { noMatchWords, noneYetWords, readingWords, TERM } from "./words.js";
 
 /** A skill as the composer offers it: its name, what it is for, where it comes from, and, for one of the repository's, its `SKILL.md`, named from the repository's root. */
 export type SkillOption = TaskSkill;
@@ -28,7 +28,7 @@ export type SkillsRead = { readonly skills: readonly SkillOption[] } | { readonl
 
 /** What a composer's list of skills says where it has none to offer: still reading, none at all, or none the words typed match. */
 export const SKILL_LIST_NOTE = {
-  READING: "Reading skills…",
+  READING: readingWords("skills"),
   NONE: noneYetWords(TERM.SKILL),
   NO_MATCH: noMatchWords(TERM.SKILL),
 } as const;

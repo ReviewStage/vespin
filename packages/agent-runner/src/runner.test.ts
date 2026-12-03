@@ -407,7 +407,8 @@ it.effect(
       const service = fakeService();
 
       const { cli, write, run } = yield* launch([leak, ...SHORT_TURN], service, {
-        ...ENV,
+        [RUNNER_ENV.BEARER]: BEARER,
+        PATH: "/usr/bin",
         [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
         HOME: home,
         ANTHROPIC_BASE_URL: "http://shell.gateway.test",
@@ -421,13 +422,45 @@ it.effect(
       assert.equal(env?.ANTHROPIC_BASE_URL, "http://127.0.0.1:8317");
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, token);
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
-      assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], undefined);
       assert.deepEqual(cli.options?.settingSources, ["project"]);
       assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
         type: "assistant",
         message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
         parent_tool_use_id: null,
       });
+    }),
+);
+
+it.effect(
+  "runs a host's Claude Code on the credential its launch was handed, past the gateway its user's shell and settings name, and keeps it from the commands the CLI starts",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
+      yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
+      mkdirSync(join(home, ".claude"));
+
+      writeFileSync(
+        join(home, ".claude", "settings.json"),
+        JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317" } }),
+      );
+
+      const { cli, write, run } = yield* launch(SHORT_TURN, fakeService(), {
+        ...ENV,
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        HOME: home,
+        ANTHROPIC_BASE_URL: "http://shell.gateway.test",
+        ANTHROPIC_AUTH_TOKEN: "shell-gateway-token",
+      });
+
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const env = cli.options?.env;
+      assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], CLAUDE_TOKEN);
+      assert.equal(env?.ANTHROPIC_BASE_URL, undefined);
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, undefined);
+      assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
     }),
 );
 

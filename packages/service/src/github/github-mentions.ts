@@ -89,6 +89,7 @@ import {
   GITHUB_LINE_EVENT,
   type GitHubLineMetadata,
   MESSAGE_CHANNEL,
+  repositoryParts,
   TURN_STATUS,
   type UnparsedWireValue,
 } from "@repo/wire";
@@ -110,7 +111,7 @@ import { workspaceStepOf } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
-import { GitHubApp, type GitHubBearer, repositoryParts } from "./github-app.js";
+import { GitHubApp, type GitHubBearer } from "./github-app.js";
 
 /** The one event and action a mention is read from: a comment made on an issue or a pull request. */
 const MENTION_EVENT = { EVENT: "issue_comment", ACTION: "created" } as const;

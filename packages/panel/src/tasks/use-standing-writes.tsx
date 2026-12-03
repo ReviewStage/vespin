@@ -13,9 +13,10 @@
  * the service refuses to put it back under that Manager, so it takes no Undo.
  */
 
+import { agentAtWork } from "@repo/features/agent-status";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting, agentsOfTask } from "@repo/features/task-agents-model";
+import { agentsOfTask } from "@repo/features/task-agents-model";
 import {
   isTaskSettled,
   type TaskManagerRef,
@@ -135,7 +136,7 @@ function workingAgents(rows: TaskRows, task: TaskSummary): number {
 
   return listed === undefined
     ? (task.agents?.working ?? 0)
-    : agentsOfTask(listed, task.id).filter((agent) => agentStillWriting(agent.status)).length;
+    : agentsOfTask(listed, task.id).filter((agent) => agentAtWork(agent.status)).length;
 }
 
 /** What the window knows a standing's people by, which main draws them by until the list carries them: the member assigned's name, and the Manager picked. */

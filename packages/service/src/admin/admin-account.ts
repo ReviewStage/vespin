@@ -14,8 +14,10 @@ import type {
   AdminAccountProviderKey,
   AdminAccountSupport,
 } from "@repo/features/admin-answer-wire";
+import type { BootPhase } from "@repo/features/agent-boot";
 import {
   AGENT_STATUS,
+  type AgentBrief,
   type ContextWindow,
   PULL_REQUEST_STATE,
   type PullRequestState,
@@ -23,7 +25,7 @@ import {
 import type { AutomationRunReason } from "@repo/features/automation-wire";
 import { PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { EXPERIMENTS, type ExperimentChoices } from "@repo/settings";
-import { agentFailureOf, agentStatusOf } from "../agents/coder-host/status.js";
+import { agentFailureOf, statusOfStanding } from "../agents/coder-host/status.js";
 
 export const ADMIN_RECENT_AGENTS_LIMIT = 10;
 
@@ -39,7 +41,9 @@ export interface AdminAccountAgentSource {
   effort: string;
   contextWindow: ContextWindow;
   pullRequestState: PullRequestState | null;
+  brief: AgentBrief;
   turn: AgentLatestTurn | undefined;
+  boot: BootPhase | undefined;
 }
 
 interface AdminAccountWorkspaceSource {
@@ -84,7 +88,7 @@ function pullRequestOf(state: PullRequestState | null): AdminPullRequest {
 }
 
 function agentOf(source: AdminAccountAgentSource, now: number): AdminAccountAgent {
-  const status = agentStatusOf(source.turn, { createdAt: source.createdAt, now });
+  const status = statusOfStanding(source, source, now);
   const failure = status === AGENT_STATUS.FAILED ? (agentFailureOf(source.turn) ?? null) : null;
 
   return {

@@ -17,12 +17,11 @@ import {
   APPROVAL_INPUT,
   type ApprovalBy,
   type ApprovalDecision,
+  CLAUDE_CODE_TOOL,
   type ContentBlock,
   RUNNER_EVENT,
   type RunnerApprovalRequested,
 } from "./protocol.js";
-
-export const BASH_TOOL = "Bash";
 
 const readPrefix = Schema.decodeUnknownOption(CommandPrefixSchema);
 
@@ -66,7 +65,7 @@ function suggestedPrefix(
   toolName: string,
   suggestions: readonly PermissionUpdate[],
 ): CommandPrefix | undefined {
-  if (toolName !== BASH_TOOL) return undefined;
+  if (toolName !== CLAUDE_CODE_TOOL.BASH) return undefined;
 
   const rules = suggestions.flatMap((update) =>
     update.type === "addRules" && update.behavior === "allow" ? update.rules : [],
@@ -74,7 +73,8 @@ function suggestedPrefix(
 
   const [rule, ...others] = rules;
 
-  if (rule === undefined || others.length > 0 || rule.toolName !== BASH_TOOL) return undefined;
+  if (rule === undefined || others.length > 0 || rule.toolName !== CLAUDE_CODE_TOOL.BASH)
+    return undefined;
   const content = rule.ruleContent ?? "";
   const wildcard = PREFIX_WILDCARDS.find((each) => content.endsWith(each));
 

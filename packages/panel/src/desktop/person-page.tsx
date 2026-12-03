@@ -32,7 +32,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ASSIGNED_TO } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { type Noun, TERM } from "@repo/features/words";
+import { type Noun, readingWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { type WorkspaceMachine, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { AppPersonPage } from "@repo/host/app-state";
@@ -1357,7 +1357,7 @@ function PersonColumn({
             </div>
           ) : !tasks.listRead && personPageEmpty(page) ? (
             <RecentTasksSkeleton
-              label={`Reading ${theirs} tasks…`}
+              label={readingWords(`${theirs} tasks`)}
               face={false}
               fold={PERSON_SECTION_FOLD}
             />
@@ -1428,7 +1428,7 @@ function PersonColumn({
               </ErrorState>
             </div>
           ) : theirAutomations.reading ? (
-            <RowsSkeleton label={`Reading ${theirs} automations…`} />
+            <RowsSkeleton label={readingWords(`${theirs} automations`)} />
           ) : null}
           {machines.length === 0 ? null : (
             <PersonSection
@@ -1454,7 +1454,7 @@ function PersonColumn({
               </ErrorState>
             </div>
           ) : theirMachines.reading ? (
-            <RowsSkeleton label={`Reading ${theirs} machines…`} />
+            <RowsSkeleton label={readingWords(`${theirs} machines`)} />
           ) : null}
           {/* Note that the page is said to be empty only once it names someone and the task list, the Inbox, the automations, and the machines have answered, since any may yet name something, or nobody may be found. */}
           {unnamed ||

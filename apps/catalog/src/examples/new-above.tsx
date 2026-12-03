@@ -141,6 +141,27 @@ function NewAbove(): React.JSX.Element {
           </div>
         </div>
       </CatalogSection>
+      <CatalogSection
+        id="new-above-pill-named"
+        title="The pills naming where they go: replies landed on two threads above, and on one below"
+      >
+        <div className="catalog-frame">
+          <div className="catalog-new-above-frame catalog-new-above-frame-pair">
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.UP}
+              count={2}
+              subject="Release manager"
+              onShow={() => {}}
+            />
+            <NewItemsPill
+              toward={NEW_ITEMS_TOWARD.DOWN}
+              count={1}
+              subject="Move billing to the 1st"
+              onShow={() => {}}
+            />
+          </div>
+        </div>
+      </CatalogSection>
     </>
   );
 }

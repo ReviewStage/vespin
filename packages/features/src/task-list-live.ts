@@ -9,6 +9,7 @@ import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-appro
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
+  agentAtWork,
   agentStatusOf,
   type StatusStart,
   type StatusTurn,
@@ -66,6 +67,7 @@ import {
   type TaskPullRequestLine,
   type TaskPullRequests,
   type TaskSummary,
+  taskFinishedAt,
   taskPriorityReadSchema,
   taskStatusReadSchema,
   taskSummarySchema,
@@ -496,7 +498,7 @@ export function settledPageCursorOf(
   let last: SettledPageCursor | undefined;
 
   for (const plan of plans) {
-    const finishedAt = plan.completedAt ?? plan.updatedAt;
+    const finishedAt = taskFinishedAt(plan);
 
     if (
       last === undefined ||
@@ -570,12 +572,6 @@ export interface GracedAgent {
   readonly row: AgentLiveRow;
   readonly pastGrace: boolean;
 }
-
-/** The statuses under which an agent is at work. */
-const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
 
 /** The order a plan's pull requests stand in: those still to act on first, then merged, then closed. */
 const PULL_REQUEST_RANK = {
@@ -770,7 +766,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => WORKING_STATUSES.has(status)).length,
+    working: standing.filter(({ status }) => agentAtWork(status)).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,

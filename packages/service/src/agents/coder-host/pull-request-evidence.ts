@@ -25,19 +25,15 @@ import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
   LOWERCASE_UUID_PATTERN,
+  repositoryParts,
+  sha256Hex,
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import {
-  type GitHubBearer,
-  githubRead,
-  readOptional,
-  repositoryParts,
-} from "../../github/github-app.js";
+import { type GitHubBearer, githubRead, readOptional } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { sha256Hex } from "../../storage/attachment-keeps.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";

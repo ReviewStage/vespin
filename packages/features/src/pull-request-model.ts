@@ -31,7 +31,7 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
-import { andList, IRREVERSIBLE_WORDS } from "./words.js";
+import { andList, IRREVERSIBLE_WORDS, readingWords } from "./words.js";
 
 /**
  * pull-request-model.ts -- an agent's pull request as every client's Pull request surface reads it: where it stands in a word, what its merge control offers and says, how its checks went, and who reviewed it.
@@ -111,7 +111,7 @@ export const REVIEW_PICKER_WORDS = {
   LABELS_MENU: "Labels",
   /** Under a team among the people who may be asked. */
   TEAM: "Team",
-  READING: "Reading the repository…",
+  READING: readingWords("the repository"),
   FAILED: "The repository could not be read.",
   NO_REVIEWERS: "Nobody else may be asked.",
   NO_LABELS: "This repository has no labels.",

@@ -9,6 +9,7 @@ import {
   STOP_NOTHING_YET,
   startRefusalNote,
 } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
   type AgentAttachment,
@@ -31,7 +32,6 @@ import type {
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type DraftSuggestion, sentOf } from "@repo/features/suggestion-model";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
@@ -1492,7 +1492,7 @@ export function useAgents(input: {
   );
 
   const workingIds = useMemo(
-    () => agents?.flatMap((agent) => (agentStillWriting(agent.status) ? [agent.id] : [])),
+    () => agents?.flatMap((agent) => (agentAtWork(agent.status) ? [agent.id] : [])),
     [agents],
   );
 
@@ -2183,7 +2183,7 @@ export function useAgents(input: {
     }
 
     // An agent still at work once its Stop answered is one the Stop found nothing to stop in yet.
-    if (agentStillWriting(answer.agent.status)) {
+    if (agentAtWork(answer.agent.status)) {
       toast({
         replayUnmasked: true,
         words: STOP_NOTHING_YET,

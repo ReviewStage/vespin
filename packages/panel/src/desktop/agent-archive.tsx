@@ -1,7 +1,7 @@
 import { teammateStarter } from "@repo/features/agent-starter";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { archiveStopWords } from "@repo/features/tasks-model";
 import {
   CONFIRM_LOSS,
@@ -102,7 +102,7 @@ export function useAgentArchive(
     void agents.readAgent(agent.id).then((now) => {
       setReading(false);
 
-      if (now === undefined || agentStillWriting(now.status)) confirm.ask();
+      if (now === undefined || agentAtWork(now.status)) confirm.ask();
       else return press(agent.id, true);
     });
   };
@@ -110,7 +110,7 @@ export function useAgentArchive(
   return {
     action: commandAction(
       PANEL_COMMAND.ARCHIVE_AGENT,
-      agentStillWriting(agent.status) ? confirm.ask : teammate ? asked : archive,
+      agentAtWork(agent.status) ? confirm.ask : teammate ? asked : archive,
       shortcutSubject(SHORTCUT_SUBJECT.AGENT, agent.id),
     ),
     reading,

@@ -1247,6 +1247,9 @@ importers:
       '@octokit/types':
         specifier: 18.0.0
         version: 18.0.0
+      '@repo/wire':
+        specifier: workspace:*
+        version: link:../wire
       bottleneck:
         specifier: 'catalog:'
         version: 2.19.5
@@ -1257,9 +1260,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
-      '@repo/wire':
-        specifier: workspace:*
-        version: link:../wire
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11

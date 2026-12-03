@@ -64,8 +64,6 @@ export const TURN_FAILURE = {
   PLAN_LIMIT: "plan_limit",
   /** The model refused to answer the turn's newest model turn, and no other model retried it. */
   REFUSAL: "refusal",
-  /** A Manager's turn a person's message opened ended well with nothing said to them: no message, no reaction, and no final words to post as one (`manager-turn-end.ts`). */
-  NO_REPLY: "no_reply",
 } as const;
 
 export type TurnFailure = (typeof TURN_FAILURE)[keyof typeof TURN_FAILURE];

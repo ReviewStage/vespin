@@ -1,11 +1,11 @@
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { AppManagerChat } from "@repo/host/app-state";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -260,7 +260,7 @@ export function ManagerThread({
   const transcript = held?.rows;
   const messages = transcript?.messages;
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id);

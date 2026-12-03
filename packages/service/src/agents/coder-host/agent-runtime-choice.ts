@@ -58,16 +58,31 @@
  * it is checked to be among them. A local agent runs Claude Code, Codex on
  * a machine that registered a Codex it checked, or Cursor on a Mac that
  * registered the Cursor SDK it keeps; one on Codex or Cursor on a machine
- * with none, or on no harness at all, is refused by name. A local agent runs on
- * the machine's own login to its harness (`AGENT_PAYER.MAC_SIGN_IN`), never on
- * a credential the account saved in the app, so a Start on a machine needs
- * none (`localAgentRuntimeChoice`), and each of its launches records that
- * payer rather than choosing one (`launchPayerOf`).
+ * with none, or on no harness at all, is refused by name. A local agent pays
+ * by the same rule as a cloud one, the first credential with room in its
+ * order, where its order is headed by its machine's own login to its harness
+ * (`AGENT_PAYER.MAC_SIGN_IN`), so a Start on a machine needs no credential of
+ * the account's (`localAgentRuntimeChoice`). Each launch runs on that login
+ * unless it is at a limit whose reset is still ahead
+ * (`device-login-limit-store.ts`), and then on the first of the account's
+ * subscriptions and API keys, in the account's order, with room that the
+ * machine's runner takes handed for one launch (`HANDED_TO_MACHINE`), on a
+ * machine that registered it takes them (`DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS`);
+ * where none has room, on the login, whose turn waits on its own reset
+ * (`launchPayerOf`). A limit on the login is the machine's, written as a turn
+ * on it ends at the limit, so every agent on that machine moves off it, and
+ * comes back to it once the limit resets (`machineRoomAfterLimit`). A
+ * Preview's stand-in key is ours and never handed to a member's machine
+ * (`keyEnvironmentOn`).
  */
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgentRouting, recordAgentPayer } from "@repo/database/models/agent-store";
+import {
+  deviceLoginLimitedUntil,
+  recordDeviceLoginLimit,
+} from "@repo/database/models/device-login-limit-store";
 import { type Device, deviceLayout, devicesSeenSince } from "@repo/database/models/device-store";
 import {
   type KeyRing,
@@ -93,6 +108,7 @@ import {
   DEVICE_CAPABILITY,
   DEVICE_KIND,
   DEVICE_SETUP,
+  type DeviceCapability,
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
@@ -103,6 +119,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyKind,
   planLimitResetsAt,
   planNamesOf,
   planStanding,
@@ -178,6 +195,32 @@ export interface TurnPayer {
   readonly payer: AgentPayer;
   readonly subscriptionId: string | undefined;
 }
+
+/**
+ * A machine's own login to its harness, which heads a local agent's order:
+ * what a limit's notice calls it, and how long it is passed over after a
+ * limit its harness named no reset for, before a launch tries it again.
+ */
+const MACHINE_LOGIN = {
+  NAME: "this machine's sign-in",
+  UNNAMED_RESET_HOLD: Duration.hours(1),
+} as const;
+
+/** A local agent's turn on its machine's own login, which names no credential of the account's. */
+const ON_MACHINE_LOGIN: TurnPayer = { payer: AGENT_PAYER.MAC_SIGN_IN, subscriptionId: undefined };
+
+/**
+ * The kinds of the account's credentials a machine's runner takes handed
+ * for one launch, in its harness's own variable: an API key, and a Claude
+ * setup-token. Note that a ChatGPT plan is left out, because Codex signs in
+ * on it from our token route, which never answers a machine's runner
+ * (`runner-token-app.ts`), and a Google AI plan, because no machine runs
+ * Gemini.
+ */
+const HANDED_TO_MACHINE: ReadonlySet<ProviderKeyKind> = new Set([
+  PROVIDER_KEY_KIND.API_KEY,
+  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+]);
 
 /**
  * The statuses of a subscription or an API key no turn runs on, each with
@@ -510,13 +553,15 @@ export const deviceHarnessRefusal = /* @__PURE__ */ Effect.fnUntraced(function* 
   return MISSING_HARNESS_REFUSAL[runtime];
 });
 
+/** Whether the account's device registered the capability, as its host last registered it. */
+const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCapability) =>
+  Effect.map(deviceLayout(userId, deviceId), (standing) =>
+    Option.exists(standing, (device) => device.capabilities.includes(capability)),
+  );
+
 /** Whether the account's device registered that it launches an agent on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`). */
 const signsInOwnGithub = (userId: string, deviceId: string) =>
-  Effect.map(deviceLayout(userId, deviceId), (standing) =>
-    Option.exists(standing, (device) =>
-      device.capabilities.includes(DEVICE_CAPABILITY.GITHUB_SIGN_IN),
-    ),
-  );
+  deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
 
 /** A provider's credentials in the order they pay in, the first first: by position, then the earlier added. */
 const byPlace = (a: ProviderKeyRow, b: ProviderKeyRow): number =>
@@ -567,6 +612,13 @@ function firstPayerRow(
   return ordered.find((row) => row.id !== passedOver && hasRoom(row, now));
 }
 
+/** The payer of a turn on the account's credential `row` of the provider's: its API key, or the plan its harness launches on. */
+function rowPayer(provider: ModelProvider, row: ProviderKeyRow): TurnPayer {
+  return row.kind === PROVIDER_KEY_KIND.API_KEY
+    ? { payer: AGENT_PAYER.API_KEY, subscriptionId: row.id }
+    : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: row.id };
+}
+
 /**
  * The plans among `ordered` whose usage a launch at `now` reads afresh
  * before it chooses (`usageStale`): those ahead of the first payer with
@@ -611,11 +663,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
 
-  if (first !== undefined) {
-    return first.kind === PROVIDER_KEY_KIND.API_KEY
-      ? { payer: AGENT_PAYER.API_KEY, subscriptionId: first.id }
-      : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: first.id };
-  }
+  if (first !== undefined) return rowPayer(provider, first);
 
   return (yield* keepsApiKey(userId, provider, rows, environment))
     ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
@@ -638,19 +686,84 @@ const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
+ * A local agent's order on its machine, past the machine's own login that
+ * heads it: when that login is at a limit until, where that is still ahead;
+ * and the account's credentials of the provider's the machine's runner
+ * takes handed (`HANDED_TO_MACHINE`), in the account's order, none on a
+ * machine that never registered it takes them.
+ */
+interface MachineOrder {
+  readonly loginLimitedUntil: number | undefined;
+  readonly handed: readonly ProviderKeyRow[];
+  readonly rows: AccountKeyRows;
+  readonly now: number;
+}
+
+/** The order a local agent on the account's machine pays in, as `MachineOrder` says, read now. */
+const machineOrderOf = Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string | null | undefined,
+  provider: ModelProvider,
+): Effect.fn.Return<MachineOrder, StoreFailure, DatabaseServices> {
+  const now = yield* Clock.currentTimeMillis;
+
+  if (deviceId === null || deviceId === undefined) {
+    return { loginLimitedUntil: undefined, handed: [], rows: [], now };
+  }
+
+  const runtime = harnessOfProvider(provider);
+  const limited = yield* deviceLoginLimitedUntil(userId, deviceId, runtime, new Date(now));
+  const loginLimitedUntil = limited?.getTime();
+
+  if (!(yield* deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS))) {
+    return { loginLimitedUntil, handed: [], rows: [], now };
+  }
+
+  const { rows, ordered } = yield* payersOf(userId, provider);
+  const handed = ordered.filter((row) => HANDED_TO_MACHINE.has(row.kind));
+
+  return { loginLimitedUntil, handed, rows, now };
+});
+
+/**
+ * Who would pay for the next turn of a local agent on the account's
+ * machine, chosen now and written nowhere: its machine's own login while it
+ * is at no limit; else the first of the account's credentials the machine
+ * takes handed with room, as `nextTurnPayerOf` chooses among them; else the
+ * login all the same, whose turn waits on its own reset as it always has.
+ */
+const machineTurnPayerOf = Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string | null | undefined,
+  provider: ModelProvider,
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
+  const stood = yield* machineOrderOf(userId, deviceId, provider);
+
+  if (stood.loginLimitedUntil === undefined) return ON_MACHINE_LOGIN;
+
+  // Note that a plan's room is read from its usage, so a stale reading is asked afresh first, as a cloud launch asks it.
+  const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.handed, stood.now));
+  const { handed, now } = asked ? yield* machineOrderOf(userId, deviceId, provider) : stood;
+  const first = firstPayerRow(handed, now);
+
+  return first === undefined ? ON_MACHINE_LOGIN : rowPayer(provider, first);
+});
+
+/**
  * Who pays for the next turn of the account's agent, chosen now and written
- * on the agent: a local agent's machine's own login, which needs no choice
- * (`AGENT_PAYER.MAC_SIGN_IN`); any other's as `turnPayerOf` chooses it.
+ * on the agent: a local agent's as `machineTurnPayerOf` chooses it, its
+ * machine's own login first; any other's as `turnPayerOf` chooses it.
  */
 export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agent: Pick<Agent, "id" | "machine">,
+  agent: Pick<Agent, "id" | "machine" | "deviceId">,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   if (agent.machine !== AGENT_MACHINE.DEVICE) return yield* turnPayerOf(userId, agent.id, provider);
-  yield* recordAgentPayer(userId, agent.id, AGENT_PAYER.MAC_SIGN_IN, null);
+  const chosen = yield* machineTurnPayerOf(userId, agent.deviceId, provider);
+  yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
 
-  return { payer: AGENT_PAYER.MAC_SIGN_IN, subscriptionId: undefined };
+  return chosen;
 });
 
 /** A plan or API key among `rows` named as Settings names it (`planNamesOf`, `apiKeyName`). */
@@ -731,6 +844,79 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   return resets.length === 0 ? undefined : Math.min(...resets);
+});
+
+/** What a turn cut short at a limit may go on with: the payer it moves to at once, as its notice names the move, or else when the soonest other limit resets. */
+export interface AfterLimit {
+  readonly moved?: UsageLimitMove | undefined;
+  readonly resetsBeside?: number | undefined;
+}
+
+/**
+ * Where a local agent's turn cut short at a limit may go on, by its order
+ * on its machine (`machineOrderOf`), as `roomAfterLimit` answers a cloud
+ * agent's. A limit on the machine's own login is written first, as the
+ * machine's, until the reset its harness named, or `UNNAMED_RESET_HOLD`
+ * from now where it named none, which never shortens a reset named before,
+ * so the relaunch and every other agent on the machine pass it over. Note
+ * that the hold only steers launches: a turn no other payer has room for
+ * waits on a reset a harness named, and on no guess, so one whose login
+ * named none ends asking for a message, as it did before. The turn moves to the next payer in the order
+ * with room past the one cut short: the login, back at no limit, where it
+ * was another; else the first of the credentials the machine takes handed
+ * (`firstPayerRow`). Where none has room, it names when the soonest other
+ * limit in the order resets, the login's among them, so the turn waits for
+ * it; none where none names a reset.
+ */
+export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  deviceId: string | null | undefined,
+  provider: ModelProvider,
+  cutShort: TurnPayer,
+  loginResetsAt: number | undefined,
+): Effect.fn.Return<AfterLimit, StoreFailure, DatabaseServices> {
+  const onLogin = cutShort.payer === AGENT_PAYER.MAC_SIGN_IN;
+
+  if (onLogin && deviceId !== null && deviceId !== undefined) {
+    const now = yield* Clock.currentTimeMillis;
+    const resetsAt = loginResetsAt ?? now + Duration.toMillis(MACHINE_LOGIN.UNNAMED_RESET_HOLD);
+
+    yield* recordDeviceLoginLimit(userId, deviceId, harnessOfProvider(provider), {
+      resetsAt: new Date(resetsAt),
+      named: loginResetsAt !== undefined,
+    });
+  }
+
+  const { loginLimitedUntil, handed, rows, now } = yield* machineOrderOf(
+    userId,
+    deviceId,
+    provider,
+  );
+
+  const passedOver = onLogin ? undefined : cutShort.subscriptionId;
+  const cutShortRow = rows.find((row) => row.id === passedOver);
+
+  const from = onLogin
+    ? MACHINE_LOGIN.NAME
+    : cutShortRow === undefined
+      ? PLAN_NAME[provider]
+      : payerNameOf(provider, rows, cutShortRow);
+
+  // Note that the login heads the order, so a turn cut short past it goes back to it as soon as it is at no limit.
+  if (!onLogin && loginLimitedUntil === undefined) {
+    return { moved: { from, to: MACHINE_LOGIN.NAME } };
+  }
+
+  const next = firstPayerRow(handed, now, passedOver);
+
+  if (next !== undefined) return { moved: { from, to: payerNameOf(provider, rows, next) } };
+
+  const resets = [
+    onLogin ? undefined : loginLimitedUntil,
+    ...handed.flatMap((row) => (row.id === passedOver ? [] : [planLimitResetsAt(row, now)])),
+  ].filter((at) => at !== undefined);
+
+  return { resetsBeside: resets.length === 0 ? undefined : Math.min(...resets) };
 });
 
 /**
@@ -834,9 +1020,11 @@ export const recordedPayer = (
  * (`roomAfterLimit`), as the turn's relaunch on that payer would choose it,
  * which the message then reaches. A runner idle on another credential than
  * a launch would now choose is launched again before it gets here
- * (`staleWarm`). An agent on its starter's API key or on its machine's own
- * login has no plan to ask, and its runner holds what it launched with; one
- * with no payer recorded, from before payers were, is asked as the plan's.
+ * (`staleWarm`). An agent on its starter's API key has no plan to ask, and
+ * its runner holds what it launched with; one with no payer recorded, from
+ * before payers were, is asked as the plan's. A local agent is never refused
+ * here, because its machine's own login pays where nothing else has room,
+ * its turn waiting on that login's reset (`machineTurnPayerOf`).
  */
 export const planStandsAhead = <E, R>(
   userId: string,
@@ -863,13 +1051,17 @@ export const planStandsAhead = <E, R>(
  * where it may: an agent last on its starter's API key needs a credential of
  * its model's provider, the key or a subscription its next launch turns to
  * (`turnPayerOf`); one on its plan is the plan's, which refuses by its own
- * words.
+ * words; and a local agent lacks none, since its machine's own login pays
+ * where the account's credentials do not (`machineTurnPayerOf`).
  */
 export const messageCredentialMissing = /* @__PURE__ */ Effect.fnUntraced(function* (
-  agent: { readonly userId: string; readonly model: string },
+  agent: Pick<Agent, "userId" | "model" | "machine">,
   routing: { readonly payer: AgentPayer | null },
 ): Effect.fn.Return<ModelProvider | undefined, StoreFailure, DatabaseServices> {
-  if (routing.payer !== AGENT_PAYER.API_KEY) return undefined;
+  if (routing.payer !== AGENT_PAYER.API_KEY || agent.machine === AGENT_MACHINE.DEVICE) {
+    return undefined;
+  }
+
   const provider = yield* providerOfModel(agent.model);
 
   return (yield* unconnectedProviders(agent.userId)).has(provider) ? provider : undefined;

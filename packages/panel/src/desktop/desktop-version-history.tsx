@@ -332,7 +332,7 @@ function readerOf(
 
 function LogSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the versions…">
+    <SkeletonRegion label={readingWords("the versions")}>
       <List label={LIST_LABEL.VERSIONS}>
         {LOG_SKELETON.map((row) => (
           <ListRow
@@ -350,7 +350,7 @@ function LogSkeleton(): React.JSX.Element {
 
 function SectionsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the sections it changed…">
+    <SkeletonRegion label={readingWords("the sections it changed")}>
       <List label={LIST_LABEL.SECTIONS}>
         {SECTIONS_SKELETON.map((width) => (
           <ListRow key={width} title={<Skeleton width={width} />} />

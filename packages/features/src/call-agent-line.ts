@@ -1,7 +1,7 @@
 import { MESSAGE_ROLE } from "@repo/wire";
 import { AGENT_PART, agentParts } from "./agent-parts.js";
+import { agentAtWork } from "./agent-status.js";
 import type { AgentStatus, AgentTranscriptMessage } from "./agent-wire.js";
-import { agentStillWriting } from "./task-agents-model.js";
 import { TOOL_STATE } from "./tool-call-block.js";
 import { toolCallView } from "./tool-call-model.js";
 
@@ -33,7 +33,7 @@ export function callAgentLine(
   status: AgentStatus | undefined,
   messages: readonly AgentTranscriptMessage[],
 ): CallAgentLine | undefined {
-  if (status === undefined || !agentStillWriting(status)) return undefined;
+  if (status === undefined || !agentAtWork(status)) return undefined;
   const action = runningAction(messages);
 
   return action === undefined ? {} : { action };

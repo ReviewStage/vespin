@@ -18,7 +18,7 @@
 
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskSeenBy } from "@repo/database/models/workspace-store";
+import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { member } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
@@ -31,15 +31,10 @@ import {
   taskSync,
 } from "@repo/database/sync/tables";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-
-/** The account's membership of the task's workspace, which a live read joins rather than asks. */
-function memberOfTask(userId: string) {
-  return and(eq(member.organizationId, task.organizationId), eq(member.userId, userId));
-}
 
 /**
  * The description marked by its last save, as the open document reads it
@@ -54,8 +49,8 @@ function descriptionStatement(userId: string, taskId: string) {
       queryBuilder
         .select(selection)
         .from(task)
-        .innerJoin(member, memberOfTask(userId))
-        .where(and(eq(task.id, taskId), taskSeenBy(userId))),
+        .innerJoin(member, taskReachedByJoin(userId))
+        .where(eq(task.id, taskId)),
   );
 }
 
@@ -75,8 +70,8 @@ function pagesStatement(userId: string, taskId: string) {
         .select(selection)
         .from(taskPageVersion)
         .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-        .innerJoin(member, memberOfTask(userId))
-        .where(and(eq(taskPageVersion.taskId, taskId), taskSeenBy(userId)))
+        .innerJoin(member, taskReachedByJoin(userId))
+        .where(eq(taskPageVersion.taskId, taskId))
         .groupBy(taskPageVersion.pageId),
   );
 }

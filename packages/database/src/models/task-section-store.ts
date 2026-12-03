@@ -9,7 +9,8 @@ import {
   type TaskSectionWrite,
   taskSectionIconSchema,
 } from "@repo/features/task-section-wire";
-import { and, asc, count, eq, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, or, type SQL, sql } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -55,8 +56,66 @@ const SectionRowSchema = Schema.Struct({
 
 type SectionRow = typeof SectionRowSchema.Type;
 
+/** The two kinds of thing an account keeps in a section: a task, and an agent (a Manager as the sidebar draws it). */
+export const SECTION_ENTRY_KIND = { TASK: "task", AGENT: "agent" } as const;
+
+export type SectionEntryKind = (typeof SECTION_ENTRY_KIND)[keyof typeof SECTION_ENTRY_KIND];
+
+const EntryKindSchema = Schema.Literals(Object.values(SECTION_ENTRY_KIND));
+
+/**
+ * Where one kind's entries and the things they name live. The two entry
+ * tables share every column but the one naming the thing kept, and the two
+ * kinds differ only in how an account reaches that thing, so every
+ * statement below reads this, never a table of its own.
+ */
+interface EntryKindSpec {
+  readonly entry: PgTable;
+  /** The entry table's column naming the thing kept, and the key a row is written under for it. */
+  readonly subjectId: PgColumn;
+  readonly subjectKey: "taskId" | "agentId";
+  readonly userId: PgColumn;
+  readonly sectionId: PgColumn;
+  readonly position: PgColumn;
+  readonly addedAt: PgColumn;
+  /** The thing kept, its id, and the workspace it stands in. */
+  readonly subject: {
+    readonly table: PgTable;
+    readonly id: PgColumn;
+    readonly organizationId: PgColumn;
+  };
+  /** The condition that the account may still see the thing kept. */
+  readonly reachable: (userId: string) => SQL;
+}
+
+const ENTRY_KIND_SPEC: Record<SectionEntryKind, EntryKindSpec> = {
+  [SECTION_ENTRY_KIND.TASK]: {
+    entry: taskSectionEntry,
+    subjectId: taskSectionEntry.taskId,
+    subjectKey: "taskId",
+    userId: taskSectionEntry.userId,
+    sectionId: taskSectionEntry.sectionId,
+    position: taskSectionEntry.position,
+    addedAt: taskSectionEntry.addedAt,
+    subject: { table: task, id: task.id, organizationId: task.organizationId },
+    reachable: taskReachableBy,
+  },
+  [SECTION_ENTRY_KIND.AGENT]: {
+    entry: agentSectionEntry,
+    subjectId: agentSectionEntry.agentId,
+    subjectKey: "agentId",
+    userId: agentSectionEntry.userId,
+    sectionId: agentSectionEntry.sectionId,
+    position: agentSectionEntry.position,
+    addedAt: agentSectionEntry.addedAt,
+    subject: { table: agentTable, id: agentTable.id, organizationId: agentTable.organizationId },
+    reachable: agentVisibleTo,
+  },
+};
+
+/** An entry's row, of either kind: the thing kept, the section it stands in, and where. */
 const EntryRowSchema = Schema.Struct({
-  taskId: Schema.String,
+  subjectId: Schema.String,
   sectionId: Schema.String,
   position: Schema.NullOr(Schema.String),
   addedAt: InstantColumnSchema,
@@ -64,23 +123,18 @@ const EntryRowSchema = Schema.Struct({
 
 type EntryRow = typeof EntryRowSchema.Type;
 
-const AgentEntryRowSchema = Schema.Struct({
-  agentId: Schema.String,
-  sectionId: Schema.String,
-  position: Schema.NullOr(Schema.String),
-  addedAt: InstantColumnSchema,
+const ENTRY_COLUMNS = (spec: EntryKindSpec) => ({
+  subjectId: spec.subjectId,
+  sectionId: spec.sectionId,
+  position: spec.position,
+  addedAt: spec.addedAt,
 });
 
-type AgentEntryRow = typeof AgentEntryRowSchema.Type;
-
-const AGENT_ENTRY_COLUMNS = {
-  agentId: agentSectionEntry.agentId,
-  sectionId: agentSectionEntry.sectionId,
-  position: agentSectionEntry.position,
-  addedAt: agentSectionEntry.addedAt,
-};
-
-const AgentKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
+const EntryKeySchema = Schema.Struct({
+  kind: EntryKindSchema,
+  userId: Schema.String,
+  subjectId: Schema.String,
+});
 
 const SECTION_COLUMNS = {
   id: taskSection.id,
@@ -95,6 +149,29 @@ const SectionKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.Strin
 
 type Written = typeof TxidRowSchema.Type;
 
+/** The condition that a section is the account's own, in a workspace it is still a member of. */
+export function sectionReadableBy(userId: string): SQL | undefined {
+  return and(
+    eq(taskSection.userId, userId),
+    workspaceReachableBy(userId, taskSection.organizationId),
+  );
+}
+
+/**
+ * The condition that an entry of a kind is the account's own, whose thing it
+ * still reaches in its section's own workspace. A statement joins the
+ * section and the thing kept to the entry table beside it.
+ */
+export function entryReadableBy(kind: SectionEntryKind, userId: string): SQL | undefined {
+  const spec = ENTRY_KIND_SPEC[kind];
+
+  return and(
+    eq(spec.userId, userId),
+    eq(spec.subject.organizationId, taskSection.organizationId),
+    spec.reachable(userId),
+  );
+}
+
 /** The account's sections in the workspaces it is a member of. */
 const findSections = SqlSchema.findAll({
   Request: Schema.String,
@@ -104,63 +181,28 @@ const findSections = SqlSchema.findAll({
       db
         .select(SECTION_COLUMNS)
         .from(taskSection)
-        .where(
-          and(
-            eq(taskSection.userId, userId),
-            workspaceReachableBy(userId, taskSection.organizationId),
-          ),
-        )
+        .where(sectionReadableBy(userId))
         .orderBy(asc(taskSection.createdAt), asc(taskSection.id)),
     ),
 });
 
-/** The account's entries whose task it still reaches in its section's own workspace. */
+/** The account's entries of a kind whose thing it still reaches in its section's own workspace. */
 const findEntries = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: Schema.Struct({ kind: EntryKindSchema, userId: Schema.String }),
   Result: EntryRowSchema,
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({
-          taskId: taskSectionEntry.taskId,
-          sectionId: taskSectionEntry.sectionId,
-          position: taskSectionEntry.position,
-          addedAt: taskSectionEntry.addedAt,
-        })
-        .from(taskSectionEntry)
-        .innerJoin(taskSection, eq(taskSection.id, taskSectionEntry.sectionId))
-        .innerJoin(task, eq(task.id, taskSectionEntry.taskId))
-        .where(
-          and(
-            eq(taskSectionEntry.userId, userId),
-            eq(task.organizationId, taskSection.organizationId),
-            taskReachableBy(userId),
-          ),
-        )
-        .orderBy(asc(taskSectionEntry.addedAt), asc(taskSectionEntry.taskId)),
-    ),
-});
+  execute: ({ kind, userId }) => {
+    const spec = ENTRY_KIND_SPEC[kind];
 
-/** The account's agent entries whose agent it may still see in its section's own workspace. */
-const findAgentEntries = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: AgentEntryRowSchema,
-  execute: (userId) =>
-    Database.use((db) =>
+    return Database.use((db) =>
       db
-        .select(AGENT_ENTRY_COLUMNS)
-        .from(agentSectionEntry)
-        .innerJoin(taskSection, eq(taskSection.id, agentSectionEntry.sectionId))
-        .innerJoin(agentTable, eq(agentTable.id, agentSectionEntry.agentId))
-        .where(
-          and(
-            eq(agentSectionEntry.userId, userId),
-            eq(agentTable.organizationId, taskSection.organizationId),
-            agentVisibleTo(userId),
-          ),
-        )
-        .orderBy(asc(agentSectionEntry.addedAt), asc(agentSectionEntry.agentId)),
-    ),
+        .select(ENTRY_COLUMNS(spec))
+        .from(spec.entry)
+        .innerJoin(taskSection, eq(taskSection.id, spec.sectionId))
+        .innerJoin(spec.subject.table, eq(spec.subject.id, spec.subjectId))
+        .where(entryReadableBy(kind, userId))
+        .orderBy(asc(spec.addedAt), asc(spec.subjectId)),
+    );
+  },
 });
 
 /** One of the account's own sections in a workspace it is a member of; nothing for any other id. */
@@ -216,81 +258,44 @@ const lockAccount = SqlSchema.findOneOption({
     ),
 });
 
-/** The task under this id, where the account reaches it in the workspace given; nothing otherwise. */
-const findTaskIn = SqlSchema.findOneOption({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    taskId: Schema.String,
-    organizationId: Schema.String,
-  }),
+/** The thing of a kind under this id, where the account may see it in the workspace given; nothing otherwise. */
+const findSubjectIn = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...EntryKeySchema.fields, organizationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, taskId, organizationId }) =>
-    Database.use((db) =>
+  execute: ({ kind, userId, subjectId, organizationId }) => {
+    const { subject, reachable } = ENTRY_KIND_SPEC[kind];
+
+    return Database.use((db) =>
       db
-        .select({ id: task.id })
-        .from(task)
+        .select({ id: subject.id })
+        .from(subject.table)
         .where(
           and(
-            eq(task.id, taskId),
-            eq(task.organizationId, organizationId),
-            taskReachableBy(userId),
+            eq(subject.id, subjectId),
+            eq(subject.organizationId, organizationId),
+            reachable(userId),
           ),
         )
         .limit(1),
-    ),
+    );
+  },
 });
 
-/** The agent under this id, where the account may see it in the workspace given; nothing otherwise. */
-const findAgentIn = SqlSchema.findOneOption({
-  Request: Schema.Struct({ ...AgentKeySchema.fields, organizationId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, agentId, organizationId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(
-          and(
-            eq(agentTable.id, agentId),
-            eq(agentTable.organizationId, organizationId),
-            agentVisibleTo(userId),
-          ),
-        )
-        .limit(1),
-    ),
-});
-
-/** The account's entry for an agent, whichever section it names. */
-const findAgentEntry = SqlSchema.findOneOption({
-  Request: AgentKeySchema,
-  Result: AgentEntryRowSchema,
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .select(AGENT_ENTRY_COLUMNS)
-        .from(agentSectionEntry)
-        .where(and(eq(agentSectionEntry.userId, userId), eq(agentSectionEntry.agentId, agentId)))
-        .limit(1),
-    ),
-});
-
-/** The account's entry for a task, whichever section it names. */
+/** The account's entry for a thing of a kind, whichever section it names. */
 const findEntry = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: EntryKeySchema,
   Result: EntryRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
+  execute: ({ kind, userId, subjectId }) => {
+    const spec = ENTRY_KIND_SPEC[kind];
+
+    return Database.use((db) =>
       db
-        .select({
-          taskId: taskSectionEntry.taskId,
-          sectionId: taskSectionEntry.sectionId,
-          position: taskSectionEntry.position,
-          addedAt: taskSectionEntry.addedAt,
-        })
-        .from(taskSectionEntry)
-        .where(and(eq(taskSectionEntry.userId, userId), eq(taskSectionEntry.taskId, taskId)))
+        .select(ENTRY_COLUMNS(spec))
+        .from(spec.entry)
+        .where(and(eq(spec.userId, userId), eq(spec.subjectId, subjectId)))
         .limit(1),
-    ),
+    );
+  },
 });
 
 const insertSection = SqlSchema.findAll({
@@ -379,113 +384,67 @@ const deleteSection = SqlSchema.findAll({
     ),
 });
 
-/** The task in a section from now, at the place given or by its instant; an entry standing elsewhere moves here. */
+/** The thing of a kind in a section from now, at the place given or by its instant; an entry standing elsewhere moves here. */
 const putEntry = SqlSchema.findAll({
   Request: Schema.Struct({
-    userId: Schema.String,
-    taskId: Schema.String,
+    ...EntryKeySchema.fields,
     sectionId: Schema.String,
     position: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: TxidRowSchema,
-  execute: ({ userId, taskId, sectionId, position, now }) =>
-    Database.use((db) =>
+  execute: ({ kind, userId, subjectId, sectionId, position, now }) => {
+    const spec = ENTRY_KIND_SPEC[kind];
+
+    return Database.use((db) =>
       db
-        .insert(taskSectionEntry)
-        .values({ userId, taskId, sectionId, position, addedAt: now })
+        .insert(spec.entry)
+        .values({ userId, [spec.subjectKey]: subjectId, sectionId, position, addedAt: now })
         .onConflictDoUpdate({
-          target: [taskSectionEntry.userId, taskSectionEntry.taskId],
+          target: [spec.userId, spec.subjectId],
           set: { sectionId, position, addedAt: now },
         })
         .returning(TXID_RETURNING),
-    ),
+    );
+  },
 });
 
-/** The task's entry given a new place in the section it already stands in, its instant kept; no row where it already stood there. */
+/** The entry given a new place in the section it already stands in, its instant kept; no row where it already stood there. */
 const placeEntry = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, position: Schema.String }),
+  Request: Schema.Struct({ ...EntryKeySchema.fields, position: Schema.String }),
   Result: TxidRowSchema,
-  execute: ({ userId, taskId, position }) =>
-    Database.use((db) =>
+  execute: ({ kind, userId, subjectId, position }) => {
+    const spec = ENTRY_KIND_SPEC[kind];
+
+    return Database.use((db) =>
       db
-        .update(taskSectionEntry)
+        .update(spec.entry)
         .set({ position })
         .where(
           and(
-            eq(taskSectionEntry.userId, userId),
-            eq(taskSectionEntry.taskId, taskId),
-            sql`${taskSectionEntry.position} is distinct from ${position}`,
+            eq(spec.userId, userId),
+            eq(spec.subjectId, subjectId),
+            sql`${spec.position} is distinct from ${position}`,
           ),
         )
         .returning(TXID_RETURNING),
-    ),
+    );
+  },
 });
 
 const deleteEntry = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Request: EntryKeySchema,
   Result: TxidRowSchema,
-  execute: ({ userId, taskId }) =>
-    Database.use((db) =>
-      db
-        .delete(taskSectionEntry)
-        .where(and(eq(taskSectionEntry.userId, userId), eq(taskSectionEntry.taskId, taskId)))
-        .returning(TXID_RETURNING),
-    ),
-});
+  execute: ({ kind, userId, subjectId }) => {
+    const spec = ENTRY_KIND_SPEC[kind];
 
-/** The agent in a section from now, at the place given or by its instant; an entry standing elsewhere moves here. */
-const putAgentEntry = SqlSchema.findAll({
-  Request: Schema.Struct({
-    ...AgentKeySchema.fields,
-    sectionId: Schema.String,
-    position: Schema.NullOr(Schema.String),
-    now: Schema.Date,
-  }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, sectionId, position, now }) =>
-    Database.use((db) =>
+    return Database.use((db) =>
       db
-        .insert(agentSectionEntry)
-        .values({ userId, agentId, sectionId, position, addedAt: now })
-        .onConflictDoUpdate({
-          target: [agentSectionEntry.userId, agentSectionEntry.agentId],
-          set: { sectionId, position, addedAt: now },
-        })
+        .delete(spec.entry)
+        .where(and(eq(spec.userId, userId), eq(spec.subjectId, subjectId)))
         .returning(TXID_RETURNING),
-    ),
-});
-
-/** The agent's entry given a new place in the section it already stands in, its instant kept; no row where it already stood there. */
-const placeAgentEntry = SqlSchema.findAll({
-  Request: Schema.Struct({ ...AgentKeySchema.fields, position: Schema.String }),
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId, position }) =>
-    Database.use((db) =>
-      db
-        .update(agentSectionEntry)
-        .set({ position })
-        .where(
-          and(
-            eq(agentSectionEntry.userId, userId),
-            eq(agentSectionEntry.agentId, agentId),
-            sql`${agentSectionEntry.position} is distinct from ${position}`,
-          ),
-        )
-        .returning(TXID_RETURNING),
-    ),
-});
-
-const deleteAgentEntry = SqlSchema.findAll({
-  Request: AgentKeySchema,
-  Result: TxidRowSchema,
-  execute: ({ userId, agentId }) =>
-    Database.use((db) =>
-      db
-        .delete(agentSectionEntry)
-        .where(and(eq(agentSectionEntry.userId, userId), eq(agentSectionEntry.agentId, agentId)))
-        .returning(TXID_RETURNING),
-    ),
+    );
+  },
 });
 
 /** What one write did: refused, with nothing written, or done, in the transaction it changed rows in, none where it changed none. */
@@ -513,32 +472,31 @@ function sectionOf(row: SectionRow): TaskSection {
   };
 }
 
-/** An entry's row as the wire reads it. */
-function entryOf(row: EntryRow): TaskSectionEntry {
+/** An entry's row as the wire reads it, without the key naming the thing kept. */
+function entryFieldsOf(row: EntryRow) {
   return {
-    taskId: row.taskId,
     sectionId: row.sectionId,
     ...(row.position === null ? undefined : { position: row.position }),
     addedAt: row.addedAt.getTime(),
   };
 }
 
+/** A task entry's row as the wire reads it. */
+function entryOf(row: EntryRow): TaskSectionEntry {
+  return { taskId: row.subjectId, ...entryFieldsOf(row) };
+}
+
 /** An agent entry's row as the wire reads it. */
-function agentEntryOf(row: AgentEntryRow): AgentSectionEntry {
-  return {
-    agentId: row.agentId,
-    sectionId: row.sectionId,
-    ...(row.position === null ? undefined : { position: row.position }),
-    addedAt: row.addedAt.getTime(),
-  };
+function agentEntryOf(row: EntryRow): AgentSectionEntry {
+  return { agentId: row.subjectId, ...entryFieldsOf(row) };
 }
 
 /** The account's sections, oldest made first, and the tasks and agents it keeps in them. */
 export function listTaskSections(userId: string): TaskStoreEffect<TaskSections> {
   return Effect.gen(function* () {
     const sections = yield* findSections(userId);
-    const entries = yield* findEntries(userId);
-    const agentEntries = yield* findAgentEntries(userId);
+    const entries = yield* findEntries({ kind: SECTION_ENTRY_KIND.TASK, userId });
+    const agentEntries = yield* findEntries({ kind: SECTION_ENTRY_KIND.AGENT, userId });
 
     return {
       sections: sections.map(sectionOf),
@@ -577,71 +535,39 @@ function createSection(
 }
 
 /**
- * Puts a task in one of the account's sections, at the place given, or in
- * none; nothing where the section is not the account's or the task is not
- * one it reaches in the section's workspace. A task already in the section
- * keeps the instant it was put there and only moves.
+ * Puts a task or an agent in one of the account's sections, at the place
+ * given, or in none; nothing where the section is not the account's or the
+ * thing is not one it may see in the section's workspace. One already in the
+ * section keeps the instant it was put there and only moves.
  */
-function placeTask(
+function placeEntryOf(
+  kind: SectionEntryKind,
   userId: string,
-  write: Extract<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.PLACE }>,
+  subjectId: string,
+  sectionId: string | null,
+  position: string | undefined,
 ): TaskStoreEffect<Applied> {
   return Effect.gen(function* () {
-    const { taskId, sectionId, position } = write;
+    const key = { kind, userId, subjectId };
 
-    if (sectionId === null) return done(yield* deleteEntry({ userId, taskId }));
+    if (sectionId === null) return done(yield* deleteEntry(key));
     const section = yield* findSection({ userId, id: sectionId });
 
     if (Option.isNone(section)) return REFUSED;
     const organizationId = section.value.organizationId;
 
-    if (Option.isNone(yield* findTaskIn({ userId, taskId, organizationId }))) return REFUSED;
-    const standing = yield* findEntry({ userId, taskId });
+    if (Option.isNone(yield* findSubjectIn({ ...key, organizationId }))) return REFUSED;
+    const standing = yield* findEntry(key);
 
     if (Option.isSome(standing) && standing.value.sectionId === sectionId) {
       if (position === undefined) return UNCHANGED;
 
-      return done(yield* placeEntry({ userId, taskId, position }));
+      return done(yield* placeEntry({ ...key, position }));
     }
 
     const now = yield* DateTime.nowAsDate;
 
-    return done(yield* putEntry({ userId, taskId, sectionId, position: position ?? null, now }));
-  });
-}
-
-/**
- * Puts an agent in one of the account's sections, at the place given, or in
- * none, as `placeTask` puts a task; nothing where the section is not the
- * account's or the agent is not one it may see in the section's workspace.
- */
-function placeAgent(
-  userId: string,
-  write: Extract<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.PLACE_AGENT }>,
-): TaskStoreEffect<Applied> {
-  return Effect.gen(function* () {
-    const { agentId, sectionId, position } = write;
-
-    if (sectionId === null) return done(yield* deleteAgentEntry({ userId, agentId }));
-    const section = yield* findSection({ userId, id: sectionId });
-
-    if (Option.isNone(section)) return REFUSED;
-    const organizationId = section.value.organizationId;
-
-    if (Option.isNone(yield* findAgentIn({ userId, agentId, organizationId }))) return REFUSED;
-    const standing = yield* findAgentEntry({ userId, agentId });
-
-    if (Option.isSome(standing) && standing.value.sectionId === sectionId) {
-      if (position === undefined) return UNCHANGED;
-
-      return done(yield* placeAgentEntry({ userId, agentId, position }));
-    }
-
-    const now = yield* DateTime.nowAsDate;
-
-    return done(
-      yield* putAgentEntry({ userId, agentId, sectionId, position: position ?? null, now }),
-    );
+    return done(yield* putEntry({ ...key, sectionId, position: position ?? null, now }));
   });
 }
 
@@ -708,9 +634,21 @@ function applyWrite(userId: string, write: TaskSectionWrite): TaskStoreEffect<Ap
         Option.isNone(taken) ? UNCHANGED : Option.some(taken.value.txid),
       );
     case TASK_SECTION_WRITE.PLACE:
-      return placeTask(userId, write);
+      return placeEntryOf(
+        SECTION_ENTRY_KIND.TASK,
+        userId,
+        write.taskId,
+        write.sectionId,
+        write.position,
+      );
     case TASK_SECTION_WRITE.PLACE_AGENT:
-      return placeAgent(userId, write);
+      return placeEntryOf(
+        SECTION_ENTRY_KIND.AGENT,
+        userId,
+        write.agentId,
+        write.sectionId,
+        write.position,
+      );
   }
 }
 

@@ -14,6 +14,7 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_HARNESS,
+  RUNNER_PLACE,
   RUNNER_TRANSCRIPTS,
   type RunnerEnd,
   type RunnerEvent,
@@ -233,12 +234,22 @@ function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   return appended;
 }
 
-it.effect(
-  "makes the agent under the service's id on the launch's key, in its checkout on its model, and never posts the key",
-  () =>
+// Note that a host's launch handed a key runs on it, its machine's own sign-in standing aside for it, signed out here.
+it.effect.each([
+  { place: "in a sandbox", env: ENV },
+  {
+    place: "on a host signed out of Cursor",
+    env: { ...ENV, [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST },
+  },
+])(
+  "makes the agent under the service's id on the launch's key, in its checkout on its model, and never posts the key: $place",
+  ({ env }) =>
     Effect.gen(function* () {
       const service = fakeService();
-      const { cursor, write, run } = yield* launch([{ messages: RECORDED_TURN }], service);
+
+      const { cursor, write, run } = yield* launch([{ messages: RECORDED_TURN }], service, env, {
+        signedIn: false,
+      });
 
       yield* write(CONFIG);
       yield* write(message("Read the README.", LINE.FIRST));

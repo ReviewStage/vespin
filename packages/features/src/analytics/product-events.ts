@@ -6,13 +6,13 @@ import {
   type AppSettingId,
 } from "@repo/wire/app-settings";
 import { Option, Schema } from "effect";
+import { readHostVersion } from "../host-wire.js";
 import {
   MIRROR_FAILURE,
   MIRROR_STEP,
   type MirrorFailure,
   type MirrorStep,
 } from "../mirror-steps.js";
-import { parseReleaseVersion } from "./release-version.js";
 
 /**
  * What the desktop may count about its own use, and the one reader both sides
@@ -1651,7 +1651,7 @@ const DEPLOYMENT_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
  * of free text.
  */
 function isProductBuildVersion(value: string): boolean {
-  return parseReleaseVersion(value) !== undefined || DEPLOYMENT_COMMIT_PATTERN.test(value);
+  return readHostVersion(value) !== undefined || DEPLOYMENT_COMMIT_PATTERN.test(value);
 }
 
 const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {

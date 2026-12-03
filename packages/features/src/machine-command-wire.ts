@@ -1,6 +1,6 @@
 import { arrayReadingKnown, itemKind, literalsReadingUnknown } from "@repo/wire";
 import { Effect, Schema as EffectSchema, Option } from "effect";
-import { DEVICE_ARCH, DEVICE_PLATFORM, deviceMachineFields } from "./device-agent-wire.js";
+import { deviceMachineFields, machineSignUpFields } from "./device-agent-wire.js";
 import { RECORDING_FAILURE, RECORDING_LIMITS } from "./recording-wire.js";
 import { MAX_REQUEST_DATA_URL_BYTES } from "./request-body-limit.js";
 import { wireUuidSchema } from "./service-wire.js";
@@ -588,9 +588,7 @@ export type MachineDeviceSettings = typeof machineDeviceSettingsSchema.Type;
 
 export const machineDeviceJoinRequestSchema = EffectSchema.Struct({
   deviceId: wireUuidSchema,
-  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+  ...machineSignUpFields,
   ...deviceMachineFields,
   settings: machineDeviceSettingsSchema,
 });

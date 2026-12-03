@@ -14,7 +14,7 @@ import {
   HostedTerminalClient,
   HostedWorkspaceClient,
 } from "@repo/features";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
 import { type ClientIdentity, clientNamedOnService } from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
@@ -462,11 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           const over = () => {
             const status = agentListed(agentId)?.status;
 
-            return (
-              status !== undefined &&
-              status !== AGENT_STATUS.RUNNING &&
-              status !== AGENT_STATUS.STARTING
-            );
+            return status !== undefined && !agentAtWork(status);
           };
 
           if (over()) return;
