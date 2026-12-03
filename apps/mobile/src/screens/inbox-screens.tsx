@@ -949,8 +949,8 @@ export function threadRouteBar(rail: boolean) {
 
 /**
  * The line under a thread's first message where its earlier messages stand,
- * as the panel's says it: none where the experiment is off or the thread
- * carries every message it holds, and its words gone once every earlier
+ * as the panel's says it: none where the thread carries every message it
+ * holds, and its words gone once every earlier
  * message is read, the first message still standing alone.
  */
 function olderLine(
