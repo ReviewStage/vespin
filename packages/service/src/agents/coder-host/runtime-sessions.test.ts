@@ -20,6 +20,7 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { type LineSender, storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -41,12 +42,14 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { keptAfterResponse } from "../../http/after-response.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -60,6 +63,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { agentChoiceWritten } from "../agent-change.js";
 import { writesToAgent } from "../agent-reach.js";
 import {
   type KeyRefusal,
@@ -536,6 +540,67 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           );
 
           assert.deepEqual(sent, Result.fail(HOSTED_REFUSAL.NOT_PERMITTED));
+        }),
+    );
+
+    it.effect(
+      "a pick of another provider's model answers without ending the old harness's runner, and words sent at once go to the new harness, the runner ended after the answer",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId, workspaceId } = yield* openTeam;
+          yield* setWorkspaceExperiment({
+            organizationId: workspaceId,
+            experiment: EXPERIMENT.HARNESS_SWITCH,
+            on: true,
+            by: owner,
+          });
+          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
+          const { claudeCode, codex, native } = runtimes();
+          const kept = keptAfterResponse();
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: onClaudeCode.conversationId },
+            `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
+            new Date(0),
+          );
+
+          // Note that the pick answers before the old runner is ended, which a slow sandbox once held past the client's deadline.
+          yield* agentChoiceWritten(owner, onClaudeCode, {
+            model: "openai/gpt-5.5",
+            effort: "high",
+          }).pipe(Effect.provide(Layer.merge(native, kept.layer)));
+          const haltedInPick = heard(claudeCode).includes("halt");
+
+          const picked = Option.getOrThrow(yield* readAgent(owner, onClaudeCode.id));
+          const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
+
+          const sent = yield* steerAgent(
+            sessions,
+            storeWriter({ tools: CODER_TOOL_SET }),
+            owner,
+            picked,
+            {
+              text: "Which model are you on now?",
+              clientKey: randomUUID(),
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner },
+            },
+          ).pipe(Effect.provide(Layer.merge(native, kept.layer)));
+
+          yield* kept.run.pipe(Effect.provide(native));
+
+          assert.deepEqual(
+            {
+              haltedInPick,
+              sent,
+              claudeCode: heard(claudeCode),
+              codex: heard(codex),
+            },
+            {
+              haltedInPick: false,
+              sent: STEER_OUTCOME.SENT,
+              claudeCode: ["halt"],
+              codex: ["send"],
+            },
+          );
         }),
     );
   },

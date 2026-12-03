@@ -35,6 +35,7 @@ import {
   SERVER_SWITCH_HISTORY,
   SERVER_SWITCH_REFUSAL,
 } from "../../events/server-events.js";
+import { afterResponse } from "../../http/after-response.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -166,11 +167,6 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
       }
 
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-
-      if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      }
-
       const history = yield* hostedStoreOrUnavailable(historyOf(agent, pending.choice));
 
       const switched: AgentSwitched = {
@@ -203,10 +199,10 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      return history;
+      return { history, sessionId };
     });
 
-    return yield* underDispatchClaim(agent.conversationId, moved).pipe(
+    const applied = yield* underDispatchClaim(agent.conversationId, moved).pipe(
       Effect.tapError(logStoreFailureAmong),
       Effect.catch((failure) => {
         if (failure instanceof DispatchClaimHeld) return Effect.succeed(undefined);
@@ -214,6 +210,22 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return Effect.fail("_tag" in failure ? HOSTED_REFUSAL.UNAVAILABLE : failure);
       }),
     );
+
+    if (applied === undefined) return undefined;
+    const { sessionId } = applied;
+
+    if (sessionId !== undefined) {
+      yield* afterResponse(
+        "switch: the old harness's runner",
+        Effect.flatMap(runnerHalted(agent, from, sessionId), (halted) =>
+          halted
+            ? Effect.void
+            : Effect.logWarning("switch: the old harness's runner was not ended"),
+        ),
+      );
+    }
+
+    return applied.history;
   });
 
 const switchCounted = (
@@ -314,14 +326,6 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   }
 
   const pending: PendingSwitch = { to, choice, account, olderSteps: 0 };
-  const history = yield* switchApplied(agent, from, pending);
-
-  if (history !== undefined) {
-    yield* switchCounted(agent, from, pending, history);
-    const now = yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
-
-    return Option.getOrElse(now, () => agent);
-  }
 
   const kept = writePending(pending);
 
@@ -331,9 +335,11 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  yield* Effect.logInfo(`an agent's switch from ${from} to ${to} waits on its turn`).pipe(
+  yield* Effect.logInfo(`an agent's switch from ${from} to ${to} is picked`).pipe(
     Effect.annotateLogs({ agentId: agent.id }),
   );
+
+  yield* afterResponse("switch: a picked switch", appliedPendingSwitch(agent));
 
   return asSummaryReads(agent, { to, choice });
 });
@@ -368,6 +374,23 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
 
   if (history !== undefined) yield* switchCounted(agent, from, pending.value, history);
 });
+
+export const switchedBeforeSend = (agent: Agent) =>
+  Effect.gen(function* () {
+    yield* appliedPendingSwitch(agent);
+    const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
+
+    if (Option.getOrUndefined(routing)?.pendingSwitch !== null) return Option.none<Agent>();
+
+    return yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.logWarning("switch: a picked switch did not apply before a send", cause),
+        Option.none<Agent>(),
+      ),
+    ),
+  );
 
 export const agentAfterPendingSwitch = (agent: Agent) =>
   appliedPendingSwitch(agent).pipe(

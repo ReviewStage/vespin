@@ -151,7 +151,7 @@ import {
 } from "./agent-change.js";
 import { agentStarterName, controlsAgent, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
-import { queueOnPage } from "./coder-host/agent-queue.js";
+import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,

@@ -22,8 +22,9 @@ import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
 import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
-import { claimNext, sendClaimed, sendQueued, wireQueue } from "./agent-queue.js";
-import { MANAGER_INTRO_KEY } from "./manager-intro.js";
+import { claimNext, sendClaimed, sendQueued } from "./agent-queue.js";
+import { wireQueue } from "./agent-queue-page.js";
+import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { spokenLineMetadata } from "./spoken-line.js";
 
