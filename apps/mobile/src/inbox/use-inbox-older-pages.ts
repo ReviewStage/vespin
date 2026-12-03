@@ -10,9 +10,22 @@ export interface InboxOlderPages {
   readonly reading: boolean;
 }
 
-export function useInboxOlderPages(accountId: string | undefined, shown: boolean): InboxOlderPages {
+/** Which page is out: the newest, or one below a cursor. */
+const PAGE_OUT = {
+  NEWEST: "newest",
+  OLDER: "older",
+} as const;
+
+type PageOut = (typeof PAGE_OUT)[keyof typeof PAGE_OUT];
+
+/** The pages read while `shown`; a newest page read over older rows the list already draws (`drawsOlder`) counts as no page out, as the panel's does. */
+export function useInboxOlderPages(
+  accountId: string | undefined,
+  shown: boolean,
+  drawsOlder = false,
+): InboxOlderPages {
   const acts = useHostActs();
-  const [reading, setReading] = useState(false);
+  const [out, setOut] = useState<PageOut | undefined>(undefined);
 
   const [paged] = useState(() => {
     const ask = inboxOlderPageAsk((page) => acts[ACT_KIND.AGENTS_INBOX_OLDER_PAGE](page));
@@ -22,12 +35,12 @@ export function useInboxOlderPages(accountId: string | undefined, shown: boolean
     const watched: SettledPageAsk<string> = (scope, before) => {
       asked += 1;
       const ours = asked;
-      setReading(true);
+      setOut(before === undefined ? PAGE_OUT.NEWEST : PAGE_OUT.OLDER);
 
       const settle = (refused: boolean) => {
         if (ours !== asked) return;
         failed = refused;
-        setReading(false);
+        setOut(undefined);
       };
 
       return ask(scope, before).then(
@@ -63,6 +76,8 @@ export function useInboxOlderPages(accountId: string | undefined, shown: boolean
   });
 
   useEffect(() => () => paging.show(undefined), [paging]);
+
+  const reading = out === PAGE_OUT.OLDER || (out === PAGE_OUT.NEWEST && !drawsOlder);
 
   return useMemo(() => ({ onAtEnd, onDrawn: paging.onDrawn, reading }), [onAtEnd, paging, reading]);
 }

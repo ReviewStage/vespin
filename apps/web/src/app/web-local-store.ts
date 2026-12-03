@@ -759,6 +759,13 @@ function tabHeld(
 
         return heldTried(() => heldReadLoaded(standing.database, name), undefined);
       }),
+    // Note that a read rewriting part of a kept answer reads it here without noting a load, so its keep is never taken as answered after another tab let the key go.
+    stored: (name) =>
+      Effect.suspend(() =>
+        open()
+          ? heldTried(() => heldReadLoaded(standing.database, name), undefined)
+          : Effect.undefined,
+      ),
     kept: (name, json, bound) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) => {
         if (!writes()) return Effect.void;

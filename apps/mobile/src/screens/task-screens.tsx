@@ -51,6 +51,7 @@ import {
 } from "@repo/features/link-grammar";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
@@ -2625,6 +2626,20 @@ export function ManagerTaskRow({
   );
 }
 
+/** A Manager still on its way, in DMs: its face and name, at work, with nothing to open or offer until the Manager it becomes lands (`pending-managers.ts`). */
+function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
+  const name = agentName(agent);
+
+  return (
+    <TaskRow
+      id={agent.id}
+      name={name}
+      agent={{ kind: KIND_BADGE.MANAGER, face: agent.face, working: true }}
+      at={agent.createdAt}
+    />
+  );
+}
+
 export function DmTaskRow({
   row,
   asking,
@@ -2632,6 +2647,8 @@ export function DmTaskRow({
   readonly row: DmRow<ListedAgent>;
   readonly asking: AgentAsking;
 }) {
+  if (isPendingManager(row.agent)) return <PendingManagerRow agent={row.agent} />;
+
   return row.agent.kind === AGENT_KIND.MANAGER && row.agent.face !== undefined ? (
     <ManagerTaskRow agent={row.agent} asking={asking} needsYou={row.needsYou} unread={row.unread} />
   ) : (

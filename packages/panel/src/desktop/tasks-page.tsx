@@ -104,7 +104,7 @@ export function TasksPage({
   const choose = choices.onView;
 
   // Note that settled tasks past those the list holds are read from the service a page at a time while the view shows them in full, once the list they stand beside is read.
-  const settledPages = useSettledPages(
+  const settled = useSettledPages(
     workspaceId,
     tasks.shown && tasks.listRead && showsSettledInFull(filter, display),
   );
@@ -236,7 +236,8 @@ export function TasksPage({
     filter,
     display,
     onDisplay,
-    settledPages,
+    settledPages: settled.pages,
+    onRetrySettled: settled.onRetry,
     staged,
     chosen: held?.chosenIn(view),
     measured: held?.measuredIn(view),

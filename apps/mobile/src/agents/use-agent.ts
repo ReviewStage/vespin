@@ -40,12 +40,14 @@ import { ACT_KIND } from "@repo/host/acts";
 import type {
   AppHostRead,
   AppManagerChat,
+  AppManagerChatThread,
   AppStateSnapshot,
   AppTranscript,
 } from "@repo/host/app-state";
 import {
   type FollowedAgent,
   selectManagerChat,
+  selectManagerChatThread,
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -483,6 +485,50 @@ export function useManagerChatRetry(agentId: string): () => void {
   }, [acts, agentId]);
 }
 
+/**
+ * One thread of a Manager's chat read on its own (`MANAGER_CHAT_THREAD_READ`),
+ * held while the screen is in front and `root` names one: its root and
+ * replies as the host kept them across a launch (`managerChatThread`, v1),
+ * then as the service answers. `root` may name any message of the thread,
+ * whose thread the service finds by it. None holds nothing.
+ */
+export function useManagerChatThread(
+  agentId: string,
+  root: string | undefined,
+): HeldRead<AppManagerChatThread> {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  useFocusEffect(
+    useCallback(
+      () =>
+        root === undefined
+          ? undefined
+          : follow(
+              () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]({ agentId, root }),
+              () => undefined,
+            ),
+      [acts, follow, agentId, root],
+    ),
+  );
+
+  const select = useMemo(
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
+  );
+
+  return useHeld(select);
+}
+
+export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]({ agentId, root }).catch(
+      refused("Reading the thread again"),
+    );
+  }, [acts, agentId, root]);
+}
+
 function paused(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -777,7 +823,9 @@ export interface PageHtml {
  * it drew (`keeps`, Instant surfaces), a later version, or another read of
  * the same page, leaves the one standing drawn until its own lands, and one
  * that fails leaves it standing, so the page never gives way to a blank
- * read; else every new read starts from nothing, as it always did.
+ * read, and a read of the newest draws the version kept on the phone at
+ * once, the newest taking its place when it lands; else every new read
+ * starts from nothing, as it always did.
  */
 export function usePageHtml(
   taskId: string | undefined,
@@ -792,6 +840,13 @@ export function usePageHtml(
   const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
+  // The page open now and whether it keeps what it drew, which a newest read asked before a version was named still lands on.
+  const opened = useRef({ taskId, pageId, keeps });
+  // The version a newest read drew after a version was named, which no read of an older version the pages follow named before it draws over.
+  const newestDrawn = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    opened.current = { taskId, pageId, keeps };
+  }, [taskId, pageId, keeps]);
   useEffect(() => {
     let current = true;
 
@@ -801,30 +856,74 @@ export function usePageHtml(
     if (!kept) {
       setRead({ reading: true });
       drawnPage.current = undefined;
+      newestDrawn.current = undefined;
     }
 
     standing.current = undefined;
 
     if (taskId === undefined || version === undefined) return;
+    // Whether the live read landed, after which the kept copy is never drawn over it, and whether the kept copy stands drawn, which a failed live read then leaves standing.
+    let landed = false;
+    let keptDrawn = kept;
+
+    const draw = (page: {
+      readonly html: string;
+      readonly title: string;
+      readonly version: number;
+    }) => {
+      standing.current = page.version;
+      drawnPage.current = pageId;
+      setRead({ html: page.html, title: page.title, version: page.version });
+    };
+
+    // Note that a newest read draws the version kept on the phone at once, where the page's task's workspace keeps one, and the newest takes its place at the reader's scroll when it lands.
+    if (keeps && !kept && version === PAGE_NEWEST) {
+      acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, kept: true }).then((answer) => {
+        if (!current || landed || !("page" in answer)) return;
+        keptDrawn = true;
+        draw(answer.page);
+      }, refused("The kept page"));
+    }
+
+    // Note that where it keeps what it drew, a newest read outlives a version named while it was asked, as the pages follow's kept rows name the kept version, and lands unless a later version already stands, so the newest is never dropped for the kept copy.
+    const outlives = () =>
+      keeps &&
+      version === PAGE_NEWEST &&
+      opened.current.keeps &&
+      opened.current.taskId === taskId &&
+      opened.current.pageId === pageId;
+
     const named = version === PAGE_NEWEST ? {} : { version };
     acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, ...named }).then(
       (answer) => {
-        if (!current) return;
+        if (!current) {
+          if (outlives() && "page" in answer && answer.page.version >= (standing.current ?? 0)) {
+            newestDrawn.current = answer.page.version;
+            draw(answer.page);
+          }
 
-        if ("page" in answer) {
-          standing.current = answer.page.version;
-          drawnPage.current = pageId;
-          setRead({
-            html: answer.page.html,
-            title: answer.page.title,
-            version: answer.page.version,
-          });
-        } else if (!kept) setRead({ failed: true });
+          return;
+        }
+
+        landed = true;
+
+        if (!("page" in answer)) {
+          if (!keptDrawn) setRead({ failed: true });
+
+          return;
+        }
+
+        // Note that an older version than the newest already drawn stays undrawn, so the page never steps back while the pages follow catches up.
+        if (answer.page.version < (newestDrawn.current ?? 0)) return;
+
+        if (keeps && version === PAGE_NEWEST) newestDrawn.current = answer.page.version;
+        draw(answer.page);
       },
       (cause: unknown) => {
         refused("The page")(cause);
+        landed = true;
 
-        if (current && !kept) setRead({ failed: true });
+        if (current && !keptDrawn) setRead({ failed: true });
       },
     );
 
@@ -870,6 +969,22 @@ export function useOlderChatPages(
   );
 
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
+}
+
+/** The older replies of the thread `root` names, read on its own, before `before`; none where the thread holds them all. */
+export function useOlderThreadPages(
+  agentId: string,
+  root: string,
+  before: number | undefined,
+): OlderPages | undefined {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (at: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: at }),
+    [acts, agentId, root],
+  );
+
+  return useOlderReads(agentId, before, ask, "An older page of the thread");
 }
 
 function useOlderReads<Before extends string | number>(

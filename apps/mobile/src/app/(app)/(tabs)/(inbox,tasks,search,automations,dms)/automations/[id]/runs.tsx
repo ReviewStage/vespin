@@ -6,7 +6,7 @@ import { AutomationRunsScreen } from "../../../../../../screens/automation-page-
 export { ScreenBoundary as ErrorBoundary } from "../../../../../../screen-boundary.js";
 
 export default function AutomationRunsRoute() {
-  const { id = "" } = useLocalSearchParams<{ id: string }>();
+  const { id = "", workspaceId } = useLocalSearchParams<{ id: string; workspaceId?: string }>();
 
-  return <AutomationRunsScreen automationId={id} />;
+  return <AutomationRunsScreen automationId={id} workspaceId={workspaceId} />;
 }

@@ -1,4 +1,5 @@
 import { READ_MARK, type ReadMark, readsUnread } from "@repo/features/read-mark";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionSectionEdit,
@@ -6,12 +7,18 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { STATUS_TONE } from "@repo/ui";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { useInstantWorkspaceWrites } from "../settings/instant-writes.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { showToast } from "../toast.js";
+
+/** What a look the service refused says, its mark put back as it stood. */
+const LOOK_REFUSED = "Couldn't mark this task as read.";
 
 /**
  * use-task-looks.ts -- what changed since the developer last looked at a task: the open description's sections, and the sidebar's unread tasks.
@@ -181,12 +188,35 @@ export function useTaskLooks(
 
   const taskId = task?.id;
   const activityAt = row?.agents?.activityAt;
-  // Note that a look is sent with `mutate` and no `onError`, quiet whatever comes back, since no person pressed for it, and
+  // Note that a look is quiet on a failure, since no person pressed for it, and
   // its calls alone are held, so a look going out and landing draws nothing: the window's shell and its sidebar hold.
-  const { mutate: markTaskRead } = useMutationCalls(actMutation(ACT_KIND.TASKS_MARK_READ));
+  const { mutateAsync: markTaskRead } = useMutationCalls(actMutation(ACT_KIND.TASKS_MARK_READ));
+  // Note that a refusal, which the host has already taken back over the row, is said only where Instant surfaces is on in the marked task's own workspace, as it last stood for that task, so a look answered after the plan moved to another task still asks its own; it is read through a ref so the look's identity, which the effects below follow, never moves with it.
+  const instantHere = useInstantWorkspaceWrites(task?.workspaceId);
+  const sayRefused = useRef(new Map<string, boolean>());
+
+  if (task !== undefined) sayRefused.current.set(task.id, instantHere);
 
   const lookAtTask = useCallback(
-    (taskId: string, readMark: ReadMark) => markTaskRead({ taskId, readMark }),
+    (taskId: string, readMark: ReadMark) => {
+      markTaskRead({ taskId, readMark }).then(
+        (marked) => {
+          if (marked || sayRefused.current.get(taskId) !== true) return;
+          showToast({
+            replayUnmasked: true,
+            words: LOOK_REFUSED,
+            tone: STATUS_TONE.DANGER,
+            failure: {
+              surface: FAILURE_SURFACE.ACT,
+              act: ACT_KIND.TASKS_MARK_READ,
+              cause: marked,
+              about: { taskId },
+            },
+          });
+        },
+        () => undefined,
+      );
+    },
     [markTaskRead],
   );
 
