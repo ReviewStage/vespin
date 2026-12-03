@@ -23,7 +23,7 @@ import { EXPERIMENT } from "@repo/settings";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -45,6 +45,8 @@ function shellsOf(read: ShellsRead | undefined): TerminalsAnswer | undefined {
 export interface OfferedRunAction {
   readonly action: RunAction;
   readonly runs: boolean;
+  /** Whether its Run or Stop is under way, which its answer settles or a refusal takes back; never under `main`'s behavior, outside Instant surfaces. */
+  readonly pending: boolean;
   readonly onPress: () => void;
 }
 
@@ -105,6 +107,16 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
   const offered = actions.length > 0;
   const shellsKey = [QUERY_ROOT.SHELLS, accountId, agentId];
   const pressing = useRef(new Set<string>());
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const settlePending = (actionId: string) =>
+    setPendingIds((now) => {
+      if (!now.has(actionId)) return now;
+      const next = new Set(now);
+      next.delete(actionId);
+
+      return next;
+    });
 
   const { data: shellsRead, refetch: refetchShells } = useQuery({
     queryKey: shellsKey,
@@ -181,11 +193,21 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     const onPress = () => {
       if (pressing.current.has(action.id)) return;
       pressing.current.add(action.id);
-      void (runs ? stop(action) : run(action)).finally(() => pressing.current.delete(action.id));
+
+      // Note that the press stands pending until its write settles: a Run's once its shells are read again, a Stop's once its answer's shells are laid down, and either at once on a refusal, so the row says how it stands with no gap between.
+      if (instant) setPendingIds((now) => new Set(now).add(action.id));
+
+      void (runs ? stop(action) : run(action)).finally(() => {
+        pressing.current.delete(action.id);
+        settlePending(action.id);
+      });
     };
 
-    return { action, runs, onPress };
+    return { action, runs, pending: instant && pendingIds.has(action.id), onPress };
   };
+
+  // Note that under Instant surfaces the actions are drawn from the held setup at once, each read as not running, and the polled shells lay how each runs over them as they answer.
+  if (instant) return actions.map(offer);
 
   return shells === undefined ? [] : actions.map(offer);
 }

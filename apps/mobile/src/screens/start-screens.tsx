@@ -25,8 +25,9 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
+import { EXPERIMENT } from "@repo/settings";
 import {
   BAR_TITLE,
   type BarMenu,
@@ -716,6 +717,17 @@ export function NewAgentScreen({
   const starting = sheet.starting || closing.starting;
   const skills = useSkillOffer(prompt, setPrompt, { taskId: taskId });
 
+  const instantSelect = useMemo(
+    () =>
+      selectWorkspaceExperiment(
+        startsOn?.workspaceId ?? taskWorkspace,
+        EXPERIMENT.INSTANT_SURFACES,
+      ),
+    [startsOn?.workspaceId, taskWorkspace],
+  );
+
+  const { data: instantStart = false } = useQuery({ ...appStateQuery, select: instantSelect });
+
   const pills = useComposerPills(
     { words: prompt, onWords: setPrompt, pictures },
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
@@ -772,6 +784,15 @@ export function NewAgentScreen({
           startAgent({ prompt: asked, attachments: pictures.files, picked: pick.picked, runsOn }),
         pictures.refusal,
         asked,
+      );
+    }
+
+    // Note that under Instant surfaces a suggestion starts as the plain start does: the sheet closes at once and a refusal is said in the failure notice, since nothing is left open to hand its words back to.
+    if (instantStart) {
+      return closing.go(
+        () => startSuggested(opened.suggestion, asked, pictures.files ?? []),
+        pictures.refusal,
+        opened.suggestion.title ?? asked,
       );
     }
 

@@ -30,11 +30,14 @@ import {
   type PushDeviceStatusAnswer,
   type PushEnvironment,
   type PushNotify,
+  pushDeviceStatusAnswerSchema,
 } from "@repo/features/push-device-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
+import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import Constants from "expo-constants";
 import {
   addPushTokenListener,
@@ -42,6 +45,7 @@ import {
   getDevicePushTokenAsync,
 } from "expo-notifications";
 import { useEffect, useState } from "react";
+import { Settings } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import {
@@ -294,6 +298,43 @@ type UsePushDeviceStandingResult = {
 /** Where the phone's standing is kept among the app's queries, and its "Notify me" writes among its mutations. */
 const PUSH_STANDING_QUERY = "push-device-standing";
 
+/** The defaults key the last standing read is kept under; a new shape takes a new key, never this one. */
+const KEPT_STANDING_KEY = "pushStanding.v1";
+
+/** The last standing the service answered, with the account and token it was read for. */
+const keptStandingSchema = Schema.Struct({
+  accountId: Schema.String,
+  token: Schema.String,
+  standing: pushDeviceStatusAnswerSchema,
+});
+
+/** The standing kept for `accountId`'s phone under `token`; none where nothing readable is kept for them both, which falls back to the service's read. */
+function keptStanding(
+  accountId: string | undefined,
+  token: string | undefined,
+): PushDeviceStatusAnswer | undefined {
+  if (accountId === undefined || token === undefined) return undefined;
+
+  return Option.match(
+    Schema.decodeUnknownOption(keptStandingSchema)(Settings.get(KEPT_STANDING_KEY)),
+    {
+      onNone: () => undefined,
+      onSome: (kept) =>
+        kept.accountId === accountId && kept.token === token ? kept.standing : undefined,
+    },
+  );
+}
+
+/** Keeps `standing` as `accountId`'s phone's under `token`, over whatever was kept before. */
+function keepStanding(accountId: string, token: string, standing: PushDeviceStatusAnswer): void {
+  Settings.set({
+    [KEPT_STANDING_KEY]: Schema.encodeSync(keptStandingSchema)({ accountId, token, standing }),
+  });
+}
+
+// Note that "Notify me" belongs to the account's phone, not to a workspace, so Instant surfaces is asked of any workspace the account is in.
+const SELECT_INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
+
 /**
  * The phone's standing as Settings draws it, none until the service
  * answers, and the "Notify me" choice made from it, as the panel's
@@ -315,20 +356,40 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
     select: (state) => signedInAccountId(state.account),
   });
 
+  const { data: instant = false } = useQuery({
+    ...appStateQuery,
+    select: SELECT_INSTANT_ANYWHERE,
+  });
+
   const queryKey = [PUSH_STANDING_QUERY, accountId, key?.token];
   const mutationKey = [PUSH_STANDING_QUERY, accountId];
+  // Note that under Instant surfaces the section draws at once from the standing kept at the last read, which the read still asks again over.
+  const kept = instant ? keptStanding(accountId, key?.token) : undefined;
 
   // A phone the service does not hold yet, or a read it did not answer, draws no standing.
   const { data: read } = useQuery({
     queryKey,
     enabled: key !== undefined,
     retry: false,
+    initialData: kept,
+    initialDataUpdatedAt: 0,
     queryFn: () =>
       key === undefined
         ? null
         : registeredPushDevice(acts, key)
             .then(() => acts[ACT_KIND.PUSH_DEVICE_STATUS](key))
-            .then((answer) => ("failure" in answer ? null : answer)),
+            .then((answer) => {
+              // Note that under Instant surfaces a read the service refused leaves the standing drawn as it stands, rather than taking the section away.
+              if ("failure" in answer) {
+                return instant
+                  ? (queries.getQueryData<PushDeviceStatusAnswer | null>(queryKey) ?? null)
+                  : null;
+              }
+
+              if (instant && accountId !== undefined) keepStanding(accountId, key.token, answer);
+
+              return answer;
+            }),
   });
 
   const { mutate } = useMutation({
@@ -345,10 +406,15 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
     onSuccess: async (went, notify) => {
       if (!went) return;
       await queries.cancelQueries({ queryKey });
-      queries.setQueryData<PushDeviceStatusAnswer | null>(
+
+      const landed = queries.setQueryData<PushDeviceStatusAnswer | null>(
         queryKey,
         (held) => held && { ...held, notify },
       );
+
+      if (instant && accountId !== undefined && key !== undefined && landed != null) {
+        keepStanding(accountId, key.token, landed);
+      }
     },
   });
 

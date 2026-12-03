@@ -1608,7 +1608,14 @@ const AgentConversation = memo(function AgentConversation({
                       actions: runActions.map((offered) => ({
                         label: runActionMenuLabel(offered.action, offered.runs),
                         symbol: offered.runs ? GLYPH.STOP : GLYPH.RUN,
-                        detail: offered.runs ? RUN_ACTION_WORDS.RUNNING : offered.action.command,
+                        detail: offered.pending
+                          ? offered.runs
+                            ? RUN_ACTION_WORDS.STOPPING
+                            : RUN_ACTION_WORDS.STARTING
+                          : offered.runs
+                            ? RUN_ACTION_WORDS.RUNNING
+                            : offered.action.command,
+                        disabled: offered.pending,
                         onPress: offered.onPress,
                       })),
                     },
