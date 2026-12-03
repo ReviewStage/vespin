@@ -411,11 +411,6 @@ export function ManagerThread({
 
   const sending = chatPage?.sending;
 
-  const ownSending = useMemo(
-    () => new Set((sending ?? []).map((line) => line.clientKey)),
-    [sending],
-  );
-
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
       const sent = sending?.find((each) => each.clientKey === lineId);
@@ -491,7 +486,6 @@ export function ManagerThread({
           empty={empty}
           reveal={reveal}
           older={lacksRoot ? older : undefined}
-          sending={ownSending}
           repository={agent?.repository}
           onOpenLink={openLink}
           onToggle={(item) => setToggles((was) => toggledAt(was, item))}

@@ -375,11 +375,12 @@ function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
 }
 
 /**
- * Tells `onSent` each time a line the reader sent from this device lands as
- * the transcript's newest, on its way (`sending`): never for the lines the
- * transcript opens on or reads in later, a gap's or an older page's among
- * them, wherever they land, nor for an older line of theirs becoming the
- * newest again once a refused one is deleted.
+ * Tells `onSent` each time a line of the reader's lands as the transcript's
+ * newest, as a send of theirs does: where the list lays gaps, only a line
+ * on its way from this device (`sending`), since a gap's page may lay one
+ * they sent elsewhere; never for the lines the transcript opens on, nor for
+ * an older line of theirs becoming the newest again once a refused one is
+ * deleted.
  */
 function useOwnSend(
   items: readonly TranscriptItem[],
@@ -387,7 +388,7 @@ function useOwnSend(
   onSent: () => void,
 ): void {
   const newest = newestOwnLine(items);
-  const going = newest !== undefined && sending?.has(newest) === true;
+  const going = newest !== undefined && (sending === undefined || sending.has(newest));
   // The reader's lines already seen, so the lines the list opens on never count as sent.
   const seen = useRef(new Set(newest === undefined ? [] : [newest]));
   const told = useRef(onSent);
@@ -2970,7 +2971,7 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly older?: OlderPages | undefined;
   /** The reads of the gaps among the rows (`TRANSCRIPT_ITEM.GAP`), each read as the reader scrolls to it; none where the log lays no gap. */
   readonly gaps?: GapReads | undefined;
-  /** The reader's lines on their way from this device, by the id each is drawn under, which alone bring the end into view as they land, as a send does; none where the reader sends nothing here. */
+  /** The reader's lines on their way from this device, by the id each is drawn under, which alone bring the end into view as they land, as a send does, so a line of theirs a gap's or an older page lays in never does; none where the list lays no gap, when every line of theirs that lands as the newest brings it into view. */
   readonly sending?: ReadonlySet<string> | undefined;
   /** A row to scroll into view, such as the call a held approval waits on or the message a link names, each ask a serial of its own so the same row is shown again. */
   readonly reveal?: TranscriptReveal | undefined;
