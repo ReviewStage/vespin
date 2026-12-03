@@ -255,6 +255,15 @@ function RunsBody({
   onOpenSetup,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
+  const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
+
+  const linkedDrawn =
+    runs !== undefined && "runs" in runs && runs.runs.some((run) => run.id === linkedRun);
+
+  // Note that a run linked to that the runs drawn do not reach yet is paged to, a page at a time, as a reader scrolling to it would, until it is drawn or the history's start is.
+  useEffect(() => {
+    if (linkedRun !== undefined && reached !== undefined && !linkedDrawn) onOlder?.();
+  }, [linkedRun, reached, linkedDrawn, onOlder]);
 
   return (
     <ScrollArea>
@@ -372,7 +381,8 @@ export function AutomationRunsScreen({
         end={<PhoneFindButton />}
       />
       <ReplayUnmask>
-        <RunsBody headed={false} {...shown} />
+        {/* Note that a hidden screen stands at no size, which reads as near, so it pages nothing until it is shown. */}
+        <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
       </ReplayUnmask>
     </Fill>
   );
