@@ -10,11 +10,12 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
+import { sha256Hex } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { keepStoredPictures, sha256Hex } from "../../storage/attachment-keeps.js";
+import { keepStoredPictures } from "../../storage/attachment-keeps.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import {
