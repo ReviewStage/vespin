@@ -131,6 +131,10 @@ function answered<A extends WireRecord>(
   );
 }
 
+export function setupUnavailable(): WireRecord {
+  return agentToolRejected(SETUP_TOOL_REFUSAL.UNAVAILABLE);
+}
+
 export function runReadSandboxSetup(
   reach: SetupReach,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {

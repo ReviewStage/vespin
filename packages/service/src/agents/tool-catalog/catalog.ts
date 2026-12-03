@@ -170,6 +170,7 @@ import {
   runEditSandboxSetup,
   runReadSandboxSetup,
   type SetupReach,
+  setupUnavailable,
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -450,8 +451,12 @@ function setupTool<const Name extends string>(
 
     if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
 
-    return Effect.flatMap(askingMember({ kind: AGENT_CALLER.AGENT, agent }), (userId) =>
-      run({ userId, workspaceId: organizationId, repository }, input),
+    return askingMember({ kind: AGENT_CALLER.AGENT, agent }).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.matchEffect({
+        onFailure: () => Effect.succeed(setupUnavailable()),
+        onSuccess: (userId) => run({ userId, workspaceId: organizationId, repository }, input),
+      }),
     );
   };
 
