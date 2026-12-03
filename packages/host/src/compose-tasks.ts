@@ -504,6 +504,12 @@ function pageSourceLines(html: string): CodeLines {
   return html.split("\n").map((text) => (text === "" ? [] : [{ text }]));
 }
 
+/** What a move reads of the host as it is asked: whether the account is a member where it lands, and the workspace the task stood in, none where the list does not hold it. */
+interface MoveRead {
+  readonly member: boolean;
+  readonly from: string | undefined;
+}
+
 interface RelationSide {
   readonly kind: TaskRelationKind;
   readonly added: boolean;
@@ -2644,16 +2650,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     refused: (failure): TasksSetRepositoryAnswer => ({ failure }),
   });
 
+  // Note that a move reads where the task stood as it was asked (`from`), since a task moved to its own workspace moves nothing, and its blocks stay.
   const moved = taskChanged({
-    keys: ({ taskId }: TasksMoveParams & { readonly member: boolean }) => {
+    keys: ({ taskId, workspaceId, from }: TasksMoveParams & MoveRead) => {
       const listed = view.tasks.find((row) => row.id === taskId);
+
+      if (from === workspaceId) return [taskId];
 
       return [taskId, ...(listed?.blockedBy ?? []), ...(listed?.blocks ?? [])];
     },
     drawn:
-      ({ taskId, workspaceId, member }) =>
+      ({ taskId, workspaceId, member, from }) =>
       (row) => {
-        if (row.id !== taskId) return blocksLeft(row, taskId);
+        if (row.id !== taskId) return from === workspaceId ? {} : blocksLeft(row, taskId);
 
         if (!member) return ROW_GONE;
 
@@ -3151,6 +3160,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       read: (read) =>
         Effect.sync(() => ({
           ...read,
+          from: view.tasks.find((row) => row.id === read.taskId)?.workspaceId,
           member:
             view.workspacesStatus !== TASKS_READ.READY ||
             view.workspaces.some((workspace) => workspace.id === read.workspaceId),

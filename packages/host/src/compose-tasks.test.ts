@@ -366,6 +366,30 @@ it.effect(
 );
 
 it.effect(
+  "a task moved to the workspace it already stands in leaves the blocks of the tasks blocked with it, as the service does",
+  () =>
+    Effect.gen(function* () {
+      const billing = { ...task(BILLING, "Billing export", "# Billing", 20), blockedBy: [INVITES] };
+
+      const invites = {
+        ...task(INVITES, "Teammate invitations", "# Invites", 10),
+        blocks: [BILLING],
+      };
+
+      const service = fakeService([billing, invites]);
+      service.writeGate = yield* Deferred.make<void>();
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* Effect.forkChild(call("TASKS_MOVE", { taskId: BILLING, workspaceId: PERSONAL.id }));
+      yield* settled;
+
+      assert.deepEqual(last()?.tasks.find((row) => row.id === INVITES)?.blocks, [BILLING]);
+    }),
+);
+
+it.effect(
   "a task started waiting on a task the host does not hold is not drawn blocked, as the service counts no blocker it cannot reach",
   () =>
     Effect.gen(function* () {
