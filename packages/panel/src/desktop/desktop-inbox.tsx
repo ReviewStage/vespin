@@ -769,6 +769,7 @@ function ListInbox({
                       failed={failed}
                       reading={reading}
                       readingOlder={olderPages?.reading}
+                      onRetryOlder={olderPages?.onRetry}
                       empty={listedRows.length === 0}
                       alone={columns.shown === INBOX_COLUMNS.LIST}
                       filteredOut={filteredOut ? choices : undefined}
@@ -867,6 +868,9 @@ export function startedThreads(
         text: begun.text,
         ...(begun.attachments.length === 0 ? undefined : { attachments: begun.attachments }),
         clientKey: begun.clientKey,
+        ...(begun.instantIn === undefined
+          ? undefined
+          : { from: { itemId: item.id, ...begun.instantIn } }),
       })
         .catch(
           (): AgentInboxMessagedView => ({

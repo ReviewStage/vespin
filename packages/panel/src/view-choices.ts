@@ -1,5 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type ViewChoiceLiveRow,
   viewChoiceOf,
@@ -8,12 +9,15 @@ import {
 import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { STATUS_TONE } from "@repo/ui";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Option } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
+import { useInstantAccountWrites, useInstantWorkspaceWrites } from "./settings/instant-writes.js";
+import { showToast } from "./toast.js";
 import { appStateIn, selectAccount, useAppStateSlice } from "./use-app-state.js";
 import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 
@@ -48,6 +52,9 @@ export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly choose: (value: ViewChoiceValue<Key> | null, settled?: () => void) => void;
 }
 
+/** What a choice the service refused says, once the host has put the one before it back. */
+const CHOICE_REFUSED = "Couldn't keep that choice. Try again.";
+
 /** No choices, one list for every draw. */
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 
@@ -79,6 +86,10 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
   const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const rows = read.data ?? NO_CHOICES;
+  // Note that a workspace's choice asks that workspace's experiment, and the account's own, which names none, asks whether any of its workspaces has it on.
+  const instantAccount = useInstantAccountWrites();
+  const instantWorkspace = useInstantWorkspaceWrites(workspaceId ?? undefined);
+  const sayRefused = workspaceId === null ? instantAccount : instantWorkspace;
 
   // Note that choices the device kept from an earlier launch are drawn at once but are not the account's answer: a change made over them waits for the service's, as one made before any read does, so a kept choice another device has since changed is never written back.
   const client = useQueryClient();
@@ -101,14 +112,25 @@ export function useViewChoice<Key extends ViewChoiceKey>(
       if (workspaceId === undefined) return;
       const write = viewChoiceWrite(rows, key, workspaceId, value, crypto.randomUUID());
 
-      if (settled === undefined) {
-        writing.mutate(write);
+      // Note that a refusal the service answers comes back as an answer, which the host has already taken back over the read, so it is said here.
+      const answered = (answer: Awaited<ReturnType<typeof writing.mutateAsync>>) => {
+        if (!sayRefused || !("failure" in answer)) return;
+        showToast({
+          replayUnmasked: true,
+          words: CHOICE_REFUSED,
+          tone: STATUS_TONE.DANGER,
+          failure: { surface: FAILURE_SURFACE.ACT, act: ACT_KIND.VIEW_CHOICE_WRITE, cause: answer },
+        });
+      };
 
-        return;
-      }
-
-      // Note that the write is followed by its promise rather than a callback of the press's, which the library drops once the surface that pressed it goes, so `settled` is told either way.
-      writing.mutateAsync(write).then(settled, settled);
+      // Note that each write is followed by its own promise rather than a callback of the press's, which the library drops for a call a newer one replaced or once the surface that pressed it goes, so every refusal is said and `settled` is told either way; a failure is the press's own toast.
+      writing.mutateAsync(write).then(
+        (answer) => {
+          answered(answer);
+          settled?.();
+        },
+        () => settled?.(),
+      );
     },
   };
 }

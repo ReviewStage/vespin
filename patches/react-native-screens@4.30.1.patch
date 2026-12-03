@@ -1,5 +1,5 @@
 diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
-index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d67972e52ee9 100644
+index c435fdd1dab11f39dc78367860e8f568c953ea8c..e23254942d6e853a7a7f8177959103653ee4cd21 100644
 --- a/ios/RNSBarButtonItem.mm
 +++ b/ios/RNSBarButtonItem.mm
 @@ -151,7 +151,7 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
@@ -11,6 +11,19 @@ index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d679
      return;
    }
  
+@@ -345,7 +345,11 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+ - (void)setBadgeFromConfig:(NSDictionary *)badgeObj
+ {
+   if (@available(iOS 26.0, *)) {
+-    UIBarButtonItemBadge *badge = [UIBarButtonItemBadge badgeWithString:badgeObj[@"value"]];
++    // Vespin: an empty badge is the system's indicator, its background alone with no words, as an
++    // unread mark stands, rather than a string badge holding nothing.
++    NSString *value = badgeObj[@"value"];
++    UIBarButtonItemBadge *badge = value.length == 0 ? [UIBarButtonItemBadge indicatorBadge]
++                                                    : [UIBarButtonItemBadge badgeWithString:value];
+     NSDictionary *style = badgeObj[@"style"];
+     if (style) {
+       id colorObj = style[@"color"];
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..9f649e8ed792fb69029d7dd1bd5646d28f17676f 100644
 --- a/ios/RNSScreen.mm
@@ -265,7 +278,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479485f716d 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..3a54822a1dc9c230fee88237bb4582d1d06d3b09 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -130,6 +130,7 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -390,6 +403,36 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+diff --git a/ios/helpers/image/RNSImageLoadingHelper.mm b/ios/helpers/image/RNSImageLoadingHelper.mm
+index c979ad3bc8cac1a82f291cef1aabfdd2bbbcba4b..1b8dfcbf9c0c55f2f3ee9c861e9b542aa219edf5 100644
+--- a/ios/helpers/image/RNSImageLoadingHelper.mm
++++ b/ios/helpers/image/RNSImageLoadingHelper.mm
+@@ -13,6 +13,25 @@
+   RCTImageSource *imageSource = [RCTConvert RCTImageSource:jsonImageSource];
+   RCTAssert(imageSource != nil, @"[RNScreens] Expected nonnil image source");
+ 
++  // Vespin: a picture already on this device is read at once, at the size its source asks, rather than through the
++  // image loader's callback, because a bar menu's action takes its image only before UIKit builds the menu around it,
++  // so an image set later never drew there (a workspace's photo in the folded iPhone Duo's switcher).
++  NSURL *url = imageSource.request.URL;
++  if (url.isFileURL) {
++    UIImage *image = [UIImage imageWithContentsOfFile:url.path];
++    CGSize size = imageSource.size;
++    if (image != nil && size.width > 0 && size.height > 0) {
++      UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
++      format.scale = imageSource.scale > 0 ? imageSource.scale : UIScreen.mainScreen.scale;
++      UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
++      image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *_Nonnull context) {
++        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
++      }];
++    }
++    imageLoadingCompletionBlock([RNSImageLoadingHelper handleRenderingModeForImage:image isTemplate:isTemplate]);
++    return;
++  }
++
+ #if !defined(NDEBUG) // We're in debug mode here
+   if (imageSource.packagerAsset) {
+     // We use `+ [RCTConvert UIImage:]` only in debug mode, because it is deprecated, however
 diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
 index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
 --- a/ios/tabs/host/RNSTabsHostComponentView.mm
@@ -414,6 +457,40 @@ index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105
      } else
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
      {
+diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
+--- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
+--- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
 diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
 index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37d385bdd7 100644
 --- a/lib/typescript/types.d.ts
@@ -435,6 +512,23 @@ index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37
      /**
       * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
       *
+diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
+index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
+--- a/src/components/helpers/prepareHeaderBarButtonItems.ts
++++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
+@@ -48,7 +48,11 @@ const prepareMenu = (
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`,
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
+       };
+     }),
+   };
 diff --git a/src/fabric/ModalScreenNativeComponent.ts b/src/fabric/ModalScreenNativeComponent.ts
 index 1633ff0f123543e159d3eee451c73e978f6dbd77..c24764d17d7e9fa4908fbe86e8f0c20d755a3a00 100644
 --- a/src/fabric/ModalScreenNativeComponent.ts
@@ -480,54 +574,3 @@ index 3ec38fa0c19fc3aa444394e22737d23d4220e978..58cdcfd65a8bcf4cca643128b9fa4cf3
    /**
     * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
     *
-diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
-index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
---- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
-+++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
-@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
-         xcassetName,
-         imageSource,
-         templateSource,
--        menuId: `${currentPath}-${index}-${side}`
-+        // Vespin: the id carries the action's title as well as its place, because native
-+        // hands back only the id, which is looked up in the items as they stand at the tap.
-+        // A tap on a menu still open from before an update (Stop, where Run now stands)
-+        // otherwise ran the new item at the same place; now it matches nothing.
-+        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
-       };
-     })
-   };
-diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
-index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
---- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
-+++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
-@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
-         xcassetName,
-         imageSource,
-         templateSource,
--        menuId: `${currentPath}-${index}-${side}`
-+        // Vespin: the id carries the action's title as well as its place, because native
-+        // hands back only the id, which is looked up in the items as they stand at the tap.
-+        // A tap on a menu still open from before an update (Stop, where Run now stands)
-+        // otherwise ran the new item at the same place; now it matches nothing.
-+        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
-       };
-     })
-   };
-diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
-index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
---- a/src/components/helpers/prepareHeaderBarButtonItems.ts
-+++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
-@@ -48,7 +48,11 @@ const prepareMenu = (
-         xcassetName,
-         imageSource,
-         templateSource,
--        menuId: `${currentPath}-${index}-${side}`,
-+        // Vespin: the id carries the action's title as well as its place, because native
-+        // hands back only the id, which is looked up in the items as they stand at the tap.
-+        // A tap on a menu still open from before an update (Stop, where Run now stands)
-+        // otherwise ran the new item at the same place; now it matches nothing.
-+        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
-       };
-     }),
-   };

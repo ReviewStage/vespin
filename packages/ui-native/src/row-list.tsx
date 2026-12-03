@@ -264,6 +264,8 @@ type RowListProps = {
         readonly narrowing: ListNarrowing;
         /** The rows it draws of those, where folds hide some; every row where none is handed. */
         readonly shown?: readonly string[] | undefined;
+        /** The rows that count as landed once they join these, wherever the order stands them, such as Home's Unread; none where order alone tells. */
+        readonly rising?: readonly string[] | undefined;
       }
     | undefined;
   readonly children: ReactNode;
@@ -418,6 +420,7 @@ export function RowList({
     newAbove?.keys,
     newAbove?.narrowing ?? NO_NARROWING,
     newAbove?.shown,
+    newAbove?.rising,
   );
 
   const holds = holdsRows || newAbove !== undefined;
@@ -654,7 +657,7 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
  * the system shows a row once, and a page of older rows that drew none where
  * the reader stands moves nothing that would show it again.
  */
-function RunEnd({
+export function RunEnd({
   onAtEnd,
   children,
 }: {

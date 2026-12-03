@@ -294,6 +294,7 @@ import {
   usePullRequestWrites,
   WritePlaceProvider,
 } from "./pull-request-writes.js";
+import { repeatKeys } from "./repeat-keys.js";
 import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import {
   THREAD_REVEAL_WORDS,
@@ -653,6 +654,9 @@ function Checks({
   checks: readonly PullRequestCheck[];
   live: boolean;
 }): React.JSX.Element {
+  // Note that a check is keyed by its App and name, so one read again in another place keeps its row.
+  const keys = repeatKeys(checks, (check) => [check.app, check.name]);
+
   const counts = CHECK_ORDER.flatMap((state) => {
     const count = checks.filter((check) => check.state === state).length;
 
@@ -668,7 +672,7 @@ function Checks({
       ) : (
         <CheckList>
           {checks.map((check, at) => (
-            <CheckRow key={`${at}`} pictures={pictures} check={check} live={live} />
+            <CheckRow key={keys[at]} pictures={pictures} check={check} live={live} />
           ))}
         </CheckList>
       )}

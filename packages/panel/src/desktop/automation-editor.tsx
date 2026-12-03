@@ -2526,7 +2526,7 @@ export function AutomationEditor({
       ? Promise.resolve<AutomationView>({ failure: AUTOMATION_CALL_FAILURE.NOT_FOUND })
       : writes.toggle(automation.id, enabled);
 
-  const deletion = useAutomationDeletion(automation?.id, (automationId) =>
+  const deletion = useAutomationDeletion(automation?.id, workspace?.id, (automationId) =>
     placeLeave.pass(() => onDeleted(automationId)),
   );
 
@@ -2547,6 +2547,8 @@ export function AutomationEditor({
     linkedRun,
     runs: runs.read,
     onOlder: runs.loadOlder,
+    olderFailed: runs.olderFailed,
+    onRetryOlder: runs.retryOlder,
     onRetry: runs.reload,
     onOpenAgent,
     onOpenSetup: openSetup,

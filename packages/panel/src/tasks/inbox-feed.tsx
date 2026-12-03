@@ -290,9 +290,12 @@ type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
 
 /** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread (`marksDrawn`); elsewhere the page read again puts it back, as before. */
-function threadWriteRefused(marksDrawn: boolean, words: string) {
-  return (answer: ThreadWriteAnswer, asked: { readonly thread?: string | undefined }) => {
-    if (!marksDrawn || asked.thread === undefined || !("failure" in answer)) return;
+function threadWriteRefused(marksDrawn: (agentId: string) => boolean, words: string) {
+  return (
+    answer: ThreadWriteAnswer,
+    asked: { readonly agentId: string; readonly thread?: string | undefined },
+  ) => {
+    if (asked.thread === undefined || !marksDrawn(asked.agentId) || !("failure" in answer)) return;
 
     showToast({
       replayUnmasked: true,
@@ -303,7 +306,7 @@ function threadWriteRefused(marksDrawn: boolean, words: string) {
   };
 }
 
-function useFeedActs(marks: InboxReadMarks, marksDrawn: boolean): FeedActs {
+function useFeedActs(marks: InboxReadMarks, marksDrawn: (agentId: string) => boolean): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.MARK_REFUSED),
@@ -2236,6 +2239,7 @@ function OpenedFeed({
     threads,
     pending: threadsPending,
     marksDrawn,
+    instant,
     older: olderThreads,
     olderFailed,
   } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
@@ -2257,11 +2261,13 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
+  // Note that with Instant surfaces on, the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
+  const holds = landed || instant;
   const held = useRef<FeedOrder | undefined>(undefined);
 
   const ordered = useMemo(
-    () => feedOrder(landed ? held.current : undefined, entries),
-    [landed, entries],
+    () => feedOrder(holds ? held.current : undefined, entries),
+    [holds, entries],
   );
 
   const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
@@ -2280,7 +2286,7 @@ function OpenedFeed({
   }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
-    held.current = landed ? ordered.order : undefined;
+    held.current = holds ? ordered.order : undefined;
     heldListed.current = { list, keys: listed.held };
   });
 

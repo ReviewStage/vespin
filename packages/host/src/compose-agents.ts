@@ -98,6 +98,10 @@ import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
+import {
+  PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
@@ -105,7 +109,10 @@ import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
+import {
+  type WorkspaceToolsAnswer,
+  workspaceToolsAnswerSchema,
+} from "@repo/features/workspace-tools-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
@@ -113,9 +120,7 @@ import {
   declaredEither,
   declaredWrite,
   type EntityPool,
-  ephemeral,
   type FieldChange,
-  NOT_KEPT,
   type Refused,
   ROW_GONE,
   type RowKind,
@@ -168,6 +173,11 @@ import {
 } from "./agent-followers-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
+  AGENT_TOOLS_KIND,
+  type DefaultMachinePick,
+  defaultMachineSet,
+} from "./agent-tools-writes.js";
+import {
   type AppAccountPreferences,
   type AppInboxRead,
   type AppTranscript,
@@ -191,7 +201,7 @@ import {
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { besidePool } from "./fetch-beside.js";
+import { besidePool, besidePoolByKey } from "./fetch-beside.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import {
   type AccountHeld,
@@ -200,7 +210,14 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { gatedKept, type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  keptNested,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -226,6 +243,7 @@ import {
   keptInboxOlder,
   type OlderPageRead,
 } from "./inbox-older-kept.js";
+import { inboxStarts } from "./inbox-starts.js";
 import { threadPageOf } from "./inbox-threads-laid.js";
 import {
   AgentPictureKey,
@@ -261,6 +279,7 @@ import {
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
+  keptAgentPublished,
   type PullRequestListing,
   type PullRequestParts,
   pullRequestRefusals,
@@ -298,6 +317,12 @@ import {
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
+
+/** The changes to a pull request that move the member's viewed marks. */
+const VIEWED_ACTIONS: ReadonlySet<string> = new Set([
+  PULL_REQUEST_ACTION.MARK_FILE_VIEWED,
+  PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED,
+]);
 
 const AGENT_QUEUED_WRITE = {
   START: "agents.start",
@@ -410,7 +435,10 @@ export interface AgentsDependencies extends AccountGateDependencies {
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
-  agentListed?: (agentId: string) => AgentSummary | undefined;
+  /** The agent the task list holds under `agentId`, with its workspace where the list names it. */
+  agentListed?: (
+    agentId: string,
+  ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
   openedOutside?: (agentId: string) => Effect.Effect<void>;
   inboxNamed?: (
     taskIds: readonly string[],
@@ -552,12 +580,6 @@ function isKeptImage(src: string): boolean {
   return image?.source === GITHUB_IMAGE_SOURCE.FILE && isCommitSha(image.ref);
 }
 
-/**
- * Whether Instant surfaces is on in the workspace of `agentId`'s task, as the
- * task list holds it, which its transcript keeps more across a launch behind
- * (`keptTranscripts`); off where the list holds neither the agent nor its
- * task, as for an agent opened from outside it, which keeps as it did before.
- */
 /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
 function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean {
   const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
@@ -565,6 +587,20 @@ function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean 
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
 }
 
+/** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, as the task list holds it, which its chat and its threads keep their older pages behind; off where the list holds it not. */
+function managerInstant(dependencies: AgentsDependencies, agentId: string): boolean {
+  const workspaceId = dependencies.agentListed?.(agentId)?.workspaceId;
+
+  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+}
+
+/**
+ * Whether Instant surfaces is on in the workspace of `agentId`'s task, as the
+ * task list holds it, behind which its transcript keeps more across a launch
+ * (`keptTranscripts`) and its tools and origin are kept at all; off where the
+ * list holds neither the agent nor its task, as for an agent opened from
+ * outside it or a Manager, which keeps as it did before.
+ */
 function transcriptInstant(dependencies: AgentsDependencies, agentId: string): boolean {
   const taskId = dependencies.agentListed?.(agentId)?.taskId;
 
@@ -647,9 +683,7 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptTranscripts(dependencies.held, (agentId) =>
-              transcriptInstant(dependencies, agentId),
-            ),
+          : keptTranscripts(dependencies.held, (agentId) => transcriptInstant(dependencies, agentId)),
       denied: transcriptDenied,
     });
 
@@ -756,6 +790,8 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_ORIGIN_FOLLOW),
+      held: dependencies.held,
+      instant: (agentId) => transcriptInstant(dependencies, agentId),
     });
 
     const followers = yield* heldAgentFollowers({
@@ -815,6 +851,7 @@ export function composeAgents(
         dependencies.kernel.emit,
         AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
       ),
+      instant: (agentId) => managerInstant(dependencies, agentId),
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -836,6 +873,7 @@ export function composeAgents(
         liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
       ),
       held: dependencies.keptManagerThreads,
+      // Note that the threads are the account's, across every workspace it is in, and belong to none, so they are held behind Instant surfaces on in any of them.
       instant: () => dependencies.instantSurfaces?.() === true,
     });
 
@@ -865,6 +903,7 @@ export function composeAgents(
               ),
             ),
           // Note that the threads are read paged only behind Instant surfaces, so with it off each moved item's thread comes whole as before.
+          // Note that one read answers the account's items across every workspace it is in, paged or whole alike, and an item of a workspace it is off in could be laid as before only by reading its thread again by itself, so the read pages behind Instant surfaces on in any of them.
           pagesThreads: () => dependencies.instantSurfaces?.() === true,
           thread: (account) => (itemId) =>
             asked(client.liveRead(INBOX_THREAD_READ, { userId: account, id: itemId }, {})),
@@ -910,6 +949,9 @@ export function composeAgents(
       ask: (agentId) => asked(client.pullRequest(agentId)),
       listings: dependencies.pullRequestListings ?? Effect.succeed(Stream.empty),
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_PULL_REQUEST_FOLLOW),
+      // Note that an agent's published line is kept by the workspace of its task, as its transcript is, so an agent the list holds not keeps as before.
+      kept: dependencies.held === undefined ? undefined : keptAgentPublished(dependencies.held),
+      instantOf: (agentId) => transcriptInstant(dependencies, agentId),
     });
 
     const { pullRequests } = dependencies;
@@ -1083,17 +1125,42 @@ function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
   };
 }
 
-const KEPT_REPLY_BUTTONS = 200;
+/** How many agents keep their reply buttons across a launch, the oldest kept let go first. */
+const KEPT_REPLY_BUTTON_AGENTS = 200;
 
+/** How many reply buttons each agent keeps, the earliest kept let go first. */
+const KEPT_REPLY_BUTTONS_EACH = 20;
+
+/**
+ * Each agent's reply buttons last read, kept by the agent and within it by
+ * the button (`keptNested`). Note that the read is named anew
+ * (`replyButtons`), since the one keyed by both ids (`replyButton`) kept
+ * another shape.
+ */
 function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
-  return keptHeld(store, {
-    read: "replyButton",
+  return keptNested(store, {
+    read: "replyButtons",
     version: 1,
-    entries: KEPT_REPLY_BUTTONS,
-    keyOf: ({ agentId, buttonId }: ReplyButtonKey) => JSON.stringify([agentId, buttonId]),
+    entries: KEPT_REPLY_BUTTON_AGENTS,
+    each: KEPT_REPLY_BUTTONS_EACH,
+    outerOf: ({ agentId }: ReplyButtonKey) => agentId,
+    innerOf: ({ buttonId }: ReplyButtonKey) => buttonId,
     schema: replyButtonViewSchema,
-    keptOf: (view: ReplyButtonView) => view,
-    rowsOf: (view): ReplyButtonView => view,
+  });
+}
+
+/** How many agents keep their tools across a launch, the oldest kept let go first. */
+const KEPT_WORKSPACE_TOOLS = 50;
+
+function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToolsAnswer> {
+  return keptHeld(store, {
+    read: "workspace-tools",
+    version: 1,
+    entries: KEPT_WORKSPACE_TOOLS,
+    keyOf: (agentId: string) => agentId,
+    schema: workspaceToolsAnswerSchema,
+    keptOf: (tools: WorkspaceToolsAnswer) => tools,
+    rowsOf: (tools): WorkspaceToolsAnswer => tools,
   });
 }
 
@@ -1106,7 +1173,12 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
-      kept: ephemeral(NOT_KEPT.PENDING),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : gatedKept(keptWorkspaceTools(dependencies.held), (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -1115,7 +1187,11 @@ function fetchedReads(
         Effect.map(asked(client.workspaceTools(agentId)), (answer) =>
           "failure" in answer ? Option.none() : Option.some(answer),
         ),
-      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
+      tell: yield* besidePoolByKey(
+        dependencies.pool,
+        AGENT_TOOLS_KIND,
+        liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
+      ),
     });
 
     const modelsAsked = Effect.suspend(() =>
@@ -1220,6 +1296,12 @@ function composed(
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
   const asked = askedOf(dependencies, http);
 
+  // Note that the answer is laid on the agent's tools before the write stands down, so the read already tells the service's default.
+  const defaultMachine = ({ agentId, machineId }: DefaultMachinePick) =>
+    Effect.tap(asked(client.setDefaultMachine(agentId, machineId)), (answer) =>
+      "failure" in answer ? Effect.void : tools.answered(agentId, answer),
+    );
+
   /**
    * A follower write, drawn over its Manager's followers at once where a
    * window holds them and Instant surfaces is on in their workspace, held to
@@ -1270,12 +1352,37 @@ function composed(
 
   const olderUnanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-  /** The page of a thread's messages older than `before`, read behind Instant surfaces alone, as no window asks for one with it off. */
+  /**
+   * Whether Instant surfaces is on in the workspace of the inbox item `itemId`,
+   * as the task list holds its task, or else its agent. Note that an item
+   * whose task and agent the list holds not reads it as on in any of the
+   * account's workspaces, as before, since the window asks for its thread's
+   * older page only where it is on in the item's workspace
+   * (`useThreadOlder`).
+   */
+  const itemInstant = (itemId: string): boolean => {
+    const item =
+      dependencies.pool.row(INBOX_THREAD, itemId) ??
+      dependencies.pool.row(INBOX_ITEM, itemId) ??
+      older.heldNow(itemId);
+
+    const workspaceId =
+      (item?.taskId === null || item?.taskId === undefined
+        ? undefined
+        : dependencies.tasksListed?.([item.taskId])[0]?.workspaceId) ??
+      (item === undefined ? undefined : dependencies.agentListed?.(item.agentId)?.workspaceId);
+
+    return workspaceId === undefined
+      ? dependencies.instantSurfaces?.() === true
+      : dependencies.instantIn?.(workspaceId) === true;
+  };
+
+  /** The page of a thread's messages older than `before`, read behind Instant surfaces in the item's workspace alone, as no window asks for one with it off. */
   const threadOlder = (itemId: string, before: string) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
 
-      if (!gate() || userId === undefined || dependencies.instantSurfaces?.() !== true) {
+      if (!gate() || userId === undefined || !itemInstant(itemId)) {
         return olderUnanswered;
       }
 
@@ -1330,6 +1437,7 @@ function composed(
 
       if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
 
+      // Note that All's older pages are the account's, across every workspace it is in, so they are read through the keep behind Instant surfaces on in any of them, and each item is kept and drawn back only where it is on in its own workspace (`inbox-older-kept.ts`).
       // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before All pages on past them (`inbox-older-kept.ts`).
       if (dependencies.instantSurfaces?.() === true) {
         const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
@@ -1979,6 +2087,14 @@ function composed(
     };
   };
 
+  const threadStarts = inboxStarts({
+    pool: dependencies.pool,
+    send: (request) => asked(client.startInboxThread(request)),
+    confirm: accountWide.confirm,
+    tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
+    now: () => kernel.now(),
+  });
+
   const inboxWrites =
     dependencies.inboxKeeping === INBOX_KEEPING.LEAN
       ? inboxWritesOn(INBOX_THREAD, threadItemOf)
@@ -1988,7 +2104,15 @@ function composed(
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
     PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
-    PULL_REQUESTS_ACTION: ({ request, ...key }) => asked(pullRequests.action(key, request)),
+    // Note that a mark GitHub took asks the viewed marks again, so what is kept of them across a launch is the mark as changed.
+    PULL_REQUESTS_ACTION: ({ request, ...key }) =>
+      Effect.tap(asked(pullRequests.action(key, request)), (answer) =>
+        VIEWED_ACTIONS.has(request.action) &&
+        "outcome" in answer &&
+        answer.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE
+          ? repositoryParts.viewedWritten(key)
+          : Effect.void,
+      ),
     PULL_REQUESTS_GITHUB_IMAGE: ({ workspaceId, repository, src }) => {
       const call = pullRequests.githubImage({ workspaceId, repository }, src);
 
@@ -2011,9 +2135,12 @@ function composed(
         dependencies.accountId,
       ),
     ),
-    AGENTS_SET_DEFAULT_MACHINE: ({ agentId, machineId }) =>
-      Effect.tap(asked(client.setDefaultMachine(agentId, machineId)), (answer) =>
-        "failure" in answer ? Effect.void : tools.answered(agentId, answer),
+    // Note that the agent's default is drawn at once where Instant surfaces is on in its task's workspace, and waits on the service where the list holds neither.
+    AGENTS_SET_DEFAULT_MACHINE: (pick) =>
+      Effect.suspend(() =>
+        transcriptInstant(dependencies, pick.agentId)
+          ? dependencies.pool.write(defaultMachineSet(defaultMachine), pick)
+          : defaultMachine(pick),
       ),
     AGENTS_LIST: ({ taskId, includeArchived }) => asked(client.list(taskId, includeArchived)),
     AGENTS_WORKSPACE_LIST: (listed) => asked(client.listWorkspace(listed)),
@@ -2103,13 +2230,14 @@ function composed(
     }),
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
+    // Note that a mark or a reminder on a Manager's thread is written over the threads held behind Instant surfaces on in that Manager's workspace, and as before elsewhere.
     AGENTS_MARK_READ: declaredEither(
-      ({ thread }) => thread !== undefined && dependencies.instantSurfaces?.() === true,
+      ({ agentId, thread }) => thread !== undefined && managerInstant(dependencies, agentId),
       threadWritten.marked,
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: declaredEither(
-      () => dependencies.instantSurfaces?.() === true,
+      ({ agentId }) => managerInstant(dependencies, agentId),
       threadWritten.reminded,
       declaredWrite(dependencies.pool, remindedThread),
     ),
@@ -2161,10 +2289,13 @@ function composed(
     AGENTS_INBOX_CLOSE: inboxWrites.close,
     AGENTS_INBOX_TAKE_BACK: inboxWrites.takeBack,
     AGENTS_INBOX_MESSAGE: inboxWrites.message,
-    AGENTS_INBOX_START: (start) =>
-      Effect.tap(asked(client.startInboxThread(start)), (answer) =>
-        accountWide.confirm("failure" in answer ? undefined : answer.txid),
-      ),
+    // Note that a start from an item's box, where Instant surfaces is on in its workspace, is drawn beside that item while it is out and waits across a relaunch (`inbox-starts.ts`); any other is sent and answered as the service answers it.
+    AGENTS_INBOX_START: ({ from, ...start }) =>
+      from !== undefined && dependencies.instantIn?.(from.workspaceId) === true
+        ? threadStarts.start({ ...start, from })
+        : Effect.tap(asked(client.startInboxThread(start)), (answer) =>
+            accountWide.confirm("failure" in answer ? undefined : answer.txid),
+          ),
     AGENTS_INBOX_READ_STATE: inboxWrites.readState,
     AGENTS_INBOX_REMIND: inboxWrites.remind,
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
@@ -2385,6 +2516,7 @@ function composed(
   };
 
   const reset = Effect.gen(function* () {
+    yield* threadStarts.reset;
     yield* transcriptSlice.end;
     yield* holders.end;
     yield* repositoryChapters.end;
@@ -2447,7 +2579,7 @@ function composed(
     acts,
     modelsMoved: models.wake(() => true),
     instantMoved,
-    lifetime: Effect.void,
+    lifetime: threadStarts.watch,
     open,
     openInbox,
     reset,
@@ -2461,6 +2593,12 @@ function composed(
         ),
       forgotten: queues.refusedForgotten,
     },
-    queueable: [anyWrite(started), anyWrite(renamed), anyWrite(pinned), ...inboxWrites.queueable],
+    queueable: [
+      anyWrite(started),
+      anyWrite(renamed),
+      anyWrite(pinned),
+      ...inboxWrites.queueable,
+      threadStarts.queueable,
+    ],
   };
 }

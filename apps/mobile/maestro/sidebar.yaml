@@ -27,11 +27,11 @@ onFlowComplete:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-landscape
-      # A task picked on Tasks stands on the sidebar's own selection, its status ring, title, counts and time each in the selection's one ink (`SELECTION_INK`): white on the focused fill, so a mark left in its own ink, or in the tint the fill is drawn in, reads as gone.
+      # A task picked on Home stands on the sidebar's own selection, its status ring, title, counts and time each in the selection's one ink (`SELECTION_INK`): white on the focused fill, so a mark left in its own ink, or in the tint the fill is drawn in, reads as gone.
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - tapOn: "Weekly digest email"
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd

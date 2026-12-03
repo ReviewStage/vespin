@@ -33,6 +33,7 @@ import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
 import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
+import { useWithPendingManagers } from "./pending-managers.js";
 import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
@@ -113,7 +114,7 @@ function NewManagerCard({
 }: {
   tasks: SidebarTasksControl;
   asking: RefObject<() => void>;
-  onOpen: (agentId: string) => void;
+  onOpen: (agentId: string, home?: string) => void;
 }): React.JSX.Element {
   const newManager = useNewManagerDialog({ tasks, onOpen });
   asking.current = newManager.ask;
@@ -135,7 +136,10 @@ export function useManagerTops(
   taskAgentPins: readonly TaskAgentPin[],
   sectioned: ReadonlySet<string>,
 ): ManagerTops {
-  const { listed, managers } = useListedManagers(tasks);
+  const held = useListedManagers(tasks);
+  const { listed } = held;
+  // Note that a Manager still on its way stands among them as Starting, sorted as the one it becomes is.
+  const managers = useWithPendingManagers(tasks.workspace?.id, held.managers);
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const sorting = useManagerSort(tasks.workspace?.id, staged);
 
@@ -171,7 +175,7 @@ export function SidebarManagers({
   newSection:
     | { readonly ref: RefObject<HTMLButtonElement | null>; readonly onAsk: () => void }
     | undefined;
-  onOpen: (agentId: string) => void;
+  onOpen: (agentId: string, home?: string) => void;
 }): React.JSX.Element | null {
   const { listed, managers, sorted, sorting } = tops;
   const askNewManager = useRef<() => void>(() => undefined);

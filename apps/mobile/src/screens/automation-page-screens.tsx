@@ -71,7 +71,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
 import { automationRoute, automationRunsRoute } from "../automations/automation-routes.js";
 import {
@@ -84,6 +84,7 @@ import {
   useAutomationActs,
   useAutomationMaker,
   useAutomationRuns,
+  useOlderRuns,
   useWorkspaceAutomations,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
@@ -364,7 +365,7 @@ function AutomationDetail({
               <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
             )}
           </ListSection>
-          <RecentRuns automationId={automation.id} now={now} />
+          <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>
       </Screen>
       <ConfirmAsk
@@ -419,9 +420,11 @@ function AutomationRunRow({
 
 function RecentRuns({
   automationId,
+  workspaceId,
   now,
 }: {
   readonly automationId: string;
+  readonly workspaceId: string | undefined;
   readonly now: number;
 }) {
   const read = useAutomationRuns(automationId);
@@ -456,7 +459,7 @@ function RecentRuns({
               symbol={GLYPH.HISTORY}
               detail={String(runs.length)}
               goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(onOwnTab(automationRunsRoute(automationId)))}
+              onPress={() => router.push(onOwnTab(automationRunsRoute(automationId, workspaceId)))}
             />
           ) : null}
         </>
@@ -465,15 +468,31 @@ function RecentRuns({
   );
 }
 
-export function AutomationRunsScreen({ automationId }: { readonly automationId: string }) {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const listed = useWorkspaceAutomations(chosen?.id);
+export function AutomationRunsScreen({
+  automationId,
+  workspaceId,
+}: {
+  readonly automationId: string;
+  /** The workspace the automation stands in, as the route that pushed this page named it; none pages nothing. */
+  readonly workspaceId: string | undefined;
+}) {
+  const listed = useWorkspaceAutomations(workspaceId);
   const read = useAutomationRuns(automationId);
   const openAgent = useOpenRunAgent();
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
+  // Note that a route naming a workspace that does not list the automation pages nothing, since the host gates by the workspace it is handed.
+  const owned = listed.rows?.some((each) => each.id === automationId) === true;
+  const older = useOlderRuns(automationId, owned ? workspaceId : undefined, runs?.at(-1)?.id);
+  const loadOlder = older.load;
+
+  const atEnd = useCallback(
+    (reached: boolean) => {
+      if (reached) loadOlder?.();
+    },
+    [loadOlder],
+  );
 
   return (
     <>
@@ -499,9 +518,16 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
         ) : (
           <SettingsForm>
             <ListSection title={name} count={runs.length}>
-              <RowForEach data={runs} keyOf={runKey}>
+              <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
                 {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
               </RowForEach>
+              {older.failed ? (
+                <FailedReadRow
+                  label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+                  act={TRY_AGAIN_WORDS}
+                  onPress={older.retry}
+                />
+              ) : null}
             </ListSection>
           </SettingsForm>
         )}

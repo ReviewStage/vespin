@@ -74,11 +74,13 @@ import {
   type LongPressGroup,
   LongPressMenu,
   ROW_ACTION_TONE,
+  ROW_HEAD_LOOK,
   ROW_TEST_ID,
   type RowAction,
   type RowFold,
   RowFrame,
   RowHead,
+  type RowHeadLook,
   type RowSubmenu,
   type RowSwipe,
   RowTime,
@@ -133,17 +135,40 @@ const LINE_PART = "· ";
 /** What an agent row's long-press menu opens its pull request with. */
 const OPEN_PULL_REQUEST = "Open pull request";
 
-/** How a press-through row's words read: the attention ink for what waits on you, or the body's ink for a place or an act, as the panel's quiet New agent and New sub-task stand. */
+/** How a press-through row's words read: the attention ink for what waits on you, the body's ink for a place or an act, as the panel's quiet New agent and New sub-task stand, or the muted ink for an add that ends a group, as Home's Add task does. */
 export const LINK_ROW_TONE = {
   PLAIN: "plain",
   ATTENTION: "attention",
+  QUIET: "quiet",
 } as const;
 
 export type LinkRowTone = (typeof LINK_ROW_TONE)[keyof typeof LINK_ROW_TONE];
 
+/** Where a press-through row stands: among a list's rows, its glyph past the unread dot's column, or among Home's, its glyph on the task rows' 24 pt column at the margin, as Home's Automations and Add task rows stand. */
+export const LINK_ROW_LOOK = {
+  LIST: "list",
+  HOME: "home",
+} as const;
+
+type LinkRowLook = (typeof LINK_ROW_LOOK)[keyof typeof LINK_ROW_LOOK];
+
+/** Each look's row head (`ROW_HEAD_LOOK`). */
+const LINK_HEAD_LOOK = {
+  [LINK_ROW_LOOK.LIST]: ROW_HEAD_LOOK.LIST,
+  [LINK_ROW_LOOK.HOME]: ROW_HEAD_LOOK.HOME,
+} as const satisfies Record<LinkRowLook, RowHeadLook>;
+
+/** The text style each look's glyph is drawn at, so it grows with Dynamic Type: a list's at its muted line's, and Home's at its title's, as a place's row stands its glyph, nearer the task rows' 24 pt marks beside it. */
+const LINK_GLYPH_STYLE = {
+  [LINK_ROW_LOOK.LIST]: TYPE_ROLE.ROW_LINE,
+  [LINK_ROW_LOOK.HOME]: TYPE_ROLE.ROW_TITLE,
+} as const satisfies Record<LinkRowLook, (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE]>;
+
 /** The ink a press-through row's words and glyph stand in. */
 function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   if (tone === LINK_ROW_TONE.ATTENTION) return colors.ATTENTION;
+
+  if (tone === LINK_ROW_TONE.QUIET) return colors.TEXT_MUTED;
 
   return colors.TEXT_BODY;
 }
@@ -710,6 +735,8 @@ type LinkRowProps = {
   readonly onPress: () => void;
   /** What its long press holds, in the panel's right-click menu's groups for what it opens, such as a page's Copy link; none for a row that acts rather than opens, such as New agent. */
   readonly menu?: readonly LongPressGroup[] | undefined;
+  /** How its lead and words stand (`LINK_ROW_LOOK`): a list's row where none is given. */
+  readonly look?: LinkRowLook | undefined;
 };
 
 /**
@@ -727,12 +754,24 @@ export function LinkRow({
   disabled: off = false,
   onPress,
   menu,
+  look: rowLook = LINK_ROW_LOOK.LIST,
 }: LinkRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const ink = linkInk(colors, tone);
+  const look = LINK_HEAD_LOOK[rowLook];
+
+  // Note that Home's look stands no unread dot's column, its glyph on the task rows' column at the margin, as a task's row stands its ring.
+  const dot = look === ROW_HEAD_LOOK.LIST;
+
+  const placement = rowPlacement(colors, inset, {
+    dot,
+    column: look.column,
+    vertical: look.vertical,
+  });
+
   // Note that a held row stands its place in the list on the frame around its menu, as `RowFrame` does, since the menu wraps the button.
-  const placed = menu === undefined ? rowPlacement(colors, inset) : [];
+  const placed = menu === undefined ? placement : [];
 
   const button = (
     <SwiftUIButton
@@ -749,9 +788,11 @@ export function LinkRow({
       {/* Note that the shape stands on the row's own stack, the button's label, so a press on the row's blank run past its words still goes, since a borderless button answers only where its label is hit. */}
       <HStack modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}>
         <RowHead
+          look={look}
+          dot={dot}
           unread={false}
           faded={false}
-          lead={<LeadGlyph symbol={symbol} ink={ink} />}
+          lead={<LeadGlyph symbol={symbol} ink={ink} textStyle={LINK_GLYPH_STYLE[rowLook]} />}
           title={label}
           ink={ink}
           end={detail === undefined ? null : <EndWords words={detail} />}
@@ -763,9 +804,33 @@ export function LinkRow({
   if (menu === undefined) return button;
 
   return (
-    <HStack modifiers={rowPlacement(colors, inset)}>
+    <HStack modifiers={placement}>
       <LongPressMenu groups={menu}>{button}</LongPressMenu>
     </HStack>
+  );
+}
+
+/**
+ * The row that ends a group of Home's and adds to it, as Home ends a
+ * section with + Add task, as Reminders ends a list with New Reminder: the
+ * system's + on the task rows' column (`LINK_ROW_LOOK.HOME`) and its words
+ * in the muted ink, so it reads as an act rather than a row of the group.
+ */
+export function AddRow({
+  label,
+  onPress,
+}: {
+  readonly label: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <LinkRow
+      symbol={GLYPH.ADD}
+      label={label}
+      tone={LINK_ROW_TONE.QUIET}
+      onPress={onPress}
+      look={LINK_ROW_LOOK.HOME}
+    />
   );
 }
 

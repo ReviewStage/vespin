@@ -19,9 +19,7 @@ appId: dev.vespin.ios
 # regular one, with no photo beside it, and heads the sidebar in a landscape
 # iPad's, heard as the workspace and who shares it.
 - runFlow:
-    file: subflows/show-sidebar.yaml
-- assertVisible:
-    id: "workspace-switcher"
+    file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
 - takeScreenshot: workspace-inbox
 - runFlow:
@@ -49,7 +47,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertNotVisible: "Weekly digest email"
 # The choice outlives a relaunch, as the phone keeps it.
 - stopApp

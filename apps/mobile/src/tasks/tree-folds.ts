@@ -5,7 +5,7 @@ import {
 } from "@repo/features/task-tree-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import { openedTasksBounded, VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { deviceFold, useDeviceFold } from "../device-folds.js";
 
 const FOLD = {
@@ -24,6 +24,8 @@ export interface TreeHold {
   readonly setFolded: (group: TaskTreeGroup, folded: boolean) => void;
   readonly tasksFolded: boolean;
   readonly setTasksFolded: (folded: boolean) => void;
+  readonly unreadFolded: boolean;
+  readonly setUnreadFolded: (folded: boolean) => void;
   readonly opened: ReadonlySet<string>;
   readonly toggleParent: (taskId: string) => void;
 }
@@ -43,6 +45,7 @@ export function useTreeHold(): TreeHold {
   const [sections, changeSections] = useDeviceFold(FOLD.SECTIONS, NONE);
   const [groups, changeGroups] = useDeviceFold(FOLD.GROUPS, NONE);
   const [opened, changeOpened] = useDeviceFold(FOLD.OPENED, NONE);
+  const [unreadFolded, setUnreadFolded] = useState(false);
   const openedSet = useMemo(() => new Set(opened), [opened]);
   const keepTasks = (shut: boolean) => changeTasks(() => shut);
 
@@ -93,6 +96,8 @@ export function useTreeHold(): TreeHold {
     setFolded,
     tasksFolded: tasks,
     setTasksFolded: keepTasks,
+    unreadFolded,
+    setUnreadFolded,
     opened: openedSet,
     toggleParent: (taskId) =>
       changeOpened((ids) => openedTasksBounded(pressed(taskId, !ids.includes(taskId))(ids))),

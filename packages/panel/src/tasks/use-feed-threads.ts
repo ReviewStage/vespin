@@ -4,7 +4,11 @@
 
 import { MANAGER_THREADS_PAGE, type ManagerThreadView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import {
+  selectExperimentInAnyWorkspace,
+  workspaceExperimentOnIn,
+} from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -18,6 +22,15 @@ import { useWorkspaceExperiment } from "../workspace-experiments.js";
 /** Whether Instant surfaces is on in any workspace the account is in, for a feed that lists every workspace's. */
 const INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
 
+/** The workspaces Instant surfaces is on in, which a Manager's thread marks are drawn at once in. */
+function selectInstantWorkspaces(state: AppStateSnapshot): readonly string[] {
+  return state.tasks.workspaces
+    .filter((workspace) =>
+      workspaceExperimentOnIn(state, workspace.id, EXPERIMENT.INSTANT_SURFACES),
+    )
+    .map((workspace) => workspace.id);
+}
+
 /** No Manager thread, before the threads read lands. */
 const NO_THREADS: readonly ManagerThreadView[] = [];
 
@@ -25,8 +38,10 @@ const NO_THREADS: readonly ManagerThreadView[] = [];
 export interface FeedThreads {
   readonly threads: readonly ManagerThreadView[];
   readonly pending: boolean;
-  /** Whether the host draws a thread's mark and reminder at once as writes over the threads, which a refusal takes back: where Instant surfaces is on in any workspace, as the host holds the account's threads, every workspace's. */
-  readonly marksDrawn: boolean;
+  /** Whether the host draws a mark and a reminder on a thread of the Manager `agentId` at once as writes over the threads, which a refusal takes back: where Instant surfaces is on in that Manager's workspace, as the host asks. */
+  readonly marksDrawn: (agentId: string) => boolean;
+  /** Whether Instant surfaces is on where the feed is about (`workspaceId`, a Manager feed's own workspace, or any workspace for the feed of every workspace's). */
+  readonly instant: boolean;
   readonly older: (() => void) | undefined;
   /** Whether the last read of the page older than the threads failed, which `older` asks again. */
   readonly olderFailed: boolean;
@@ -63,6 +78,18 @@ export function useFeedThreads(
   const instantAnywhere = useQuery({ ...appStateQuery, select: INSTANT_ANYWHERE }).data === true;
 
   const instant = gatedIn === undefined ? instantAnywhere : instantHere;
+  const instantWorkspaces = useQuery({ ...appStateQuery, select: selectInstantWorkspaces }).data;
+
+  const marksDrawn = useCallback(
+    (agentId: string) => {
+      const managerWorkspace = managerWorkspaces.get(agentId);
+
+      return (
+        managerWorkspace !== undefined && instantWorkspaces?.includes(managerWorkspace) === true
+      );
+    },
+    [managerWorkspaces, instantWorkspaces],
+  );
 
   const page = instant ? heldValue(held) : read.data;
   const pending = instant ? held.standing === HELD_STANDING.NEVER : read.isPending;
@@ -112,7 +139,8 @@ export function useFeedThreads(
   return {
     threads,
     pending,
-    marksDrawn: instantAnywhere,
+    marksDrawn,
+    instant,
     older: before === undefined ? undefined : readBefore,
     olderFailed: before !== undefined && failedAt === before,
   };

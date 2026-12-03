@@ -14,7 +14,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 # Note that the row is reached through `open-row.yaml`, since an iPad's
 # Tasks list is a column beside the page and a scroll at the window's middle
 # never moves it, and the row stands below the column's fold.

@@ -1057,11 +1057,17 @@ export const tasksPageParamsSchema = EffectSchema.Struct({
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 
-/** One page of a task as a client drawing it whole asks for it: at the version it names, or at the newest where it names none, as a link opens a page. */
+/**
+ * One page of a task as a client drawing it whole asks for it: at the
+ * version it names, or at the newest where it names none, as a link opens a
+ * page. `kept` asks for the version the host keeps of it alone, never the
+ * service, so a page draws at once from the disk while its newest is read.
+ */
 export const tasksPageHtmlParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   pageId: EffectSchema.NonEmptyString,
   version: EffectSchema.optionalKey(pageVersionNumberSchema),
+  kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** A page frame's read of one version, as the window's process hears it: the version with its HTML, or that the service did not answer. */

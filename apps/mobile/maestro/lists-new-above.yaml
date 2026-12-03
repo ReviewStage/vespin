@@ -22,7 +22,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Weekly digest email"
 # Read down to Launch checklist: tasks landing above leave it where it stood,
 # and "↑ N new" stands over the list's top.

@@ -1,5 +1,6 @@
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { ListRowFold, ListRowNest } from "@repo/ui";
@@ -7,6 +8,7 @@ import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { createContext, memo, useContext, useMemo, useRef } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { PendingManagerRow } from "../entities/pending-manager-row.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
@@ -233,6 +235,8 @@ function SidebarAgentEntryRow({
   const groups = useContext(SidebarAgentGroupsContext);
   const { agent, depth } = entry;
 
+  if (isPendingManager(agent)) return <PendingManagerRow agent={agent} place={place} nest={nest} />;
+
   return isManager(agent) ? (
     <SidebarManagerRow
       agent={agent}
@@ -316,7 +320,10 @@ export function AgentRun({
           : (from, zone, at) => {
               const entry = pressed.current[from];
 
-              if (entry !== undefined) onDropOut(entry.agent, zone, at);
+              // Note that a Manager still on its way names no Manager yet, so it is dropped nowhere.
+              if (entry !== undefined && !isPendingManager(entry.agent)) {
+                onDropOut(entry.agent, zone, at);
+              }
             },
       onCarried,
     },

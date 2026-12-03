@@ -1101,6 +1101,10 @@ export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
     { follow: place },
   );
 
+/** An agent's page, by the agent, kept across a launch, which a Manager's Settings reads its instructions from under Instant surfaces. */
+export const shownAgentQuery = (agentId: string | undefined) =>
+  liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
+
 /** The channels of a workspace's Slack team, by the workspace. */
 export const slackChannelsQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.SLACK_CHANNELS, oneId(workspaceId));
@@ -1167,6 +1171,13 @@ export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOL
 
 /** Ask a person's page again, as what the list holds of theirs moves. */
 export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);
+
+/** Ask an agent's page again, as a write to it that the read does not carry lands. */
+export const shownAgentRetryMutation = () => actMutation(ACT_KIND.AGENTS_SHOWN_RETRY);
+
+/** Try again on a workspace's Slack channels. */
+export const slackChannelsRetryMutation = () =>
+  actMutation(ACT_KIND.WORKSPACE_SLACK_CHANNELS_RETRY);
 
 /** Try again on a member's machines. */
 export const personMachinesRetryMutation = () =>
