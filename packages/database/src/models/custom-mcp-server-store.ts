@@ -16,7 +16,7 @@ import {
   type CustomMcpAuth,
   type CustomMcpStatus,
 } from "@repo/features/custom-mcp-wire";
-import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -352,4 +352,142 @@ export function completeCustomMcpSignIn(
 /** The sign-in that carries this state ended, so its callback settles it no more. */
 export function endCustomMcpSignIn(state: string): CustomMcpEffect<void> {
   return endRow(state);
+}
+
+const ConnectedRowSchema = Schema.Struct({
+  ...HeldRowSchema.fields,
+  tools: Schema.Unknown,
+});
+
+/** One server an agent may be handed: connected, its credential sealed, and the tools it last listed. */
+export interface ConnectedCustomMcpServer extends HeldCustomMcpServer {
+  readonly tools: unknown;
+}
+
+const findConnected = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, name: Schema.optionalKey(Schema.String) }),
+  Result: ConnectedRowSchema,
+  execute: ({ userId, name }) =>
+    Database.use((db) =>
+      db
+        .select({ ...HELD_COLUMNS, tools: server.tools })
+        .from(server)
+        .where(
+          and(
+            eq(server.userId, userId),
+            eq(server.status, CUSTOM_MCP_STATUS.CONNECTED),
+            name === undefined ? undefined : eq(server.name, name),
+          ),
+        )
+        .orderBy(asc(server.name)),
+    ),
+});
+
+/** The row still connected and holding the credential a call read, so a write after the call never lands on a newer sign-in's. */
+function sameConnection(id: string, read: string | null) {
+  return and(
+    eq(server.id, id),
+    eq(server.status, CUSTOM_MCP_STATUS.CONNECTED),
+    sql`${server.sealedCredential} is not distinct from ${read}`,
+  );
+}
+
+const ReadCredentialSchema = Schema.NullOr(Schema.String);
+
+const keepTools = SqlSchema.void({
+  Request: Schema.Struct({
+    id: Schema.String,
+    read: ReadCredentialSchema,
+    tools: Schema.Unknown,
+    at: Schema.Date,
+  }),
+  execute: ({ id, read, tools, at }) =>
+    Database.use((db) =>
+      db.update(server).set({ tools, toolsListedAt: at }).where(sameConnection(id, read)),
+    ),
+});
+
+const keepGrant = SqlSchema.void({
+  Request: Schema.Struct({
+    id: Schema.String,
+    read: ReadCredentialSchema,
+    at: Schema.Date,
+    ...SealedRequestFields,
+  }),
+  execute: ({ id, read, at, ...sealed }) =>
+    Database.use((db) =>
+      db
+        .update(server)
+        .set({ ...sealed, updatedAt: at })
+        .where(sameConnection(id, read)),
+    ),
+});
+
+const expireRow = SqlSchema.void({
+  Request: Schema.Struct({ id: Schema.String, read: ReadCredentialSchema, at: Schema.Date }),
+  execute: ({ id, read, at }) =>
+    Database.use((db) =>
+      db
+        .update(server)
+        .set({ status: CUSTOM_MCP_STATUS.EXPIRED, updatedAt: at })
+        .where(sameConnection(id, read)),
+    ),
+});
+
+function connectedOf(row: typeof ConnectedRowSchema.Type): ConnectedCustomMcpServer {
+  const { tools, ...held } = row;
+
+  return { ...heldOf(held), tools };
+}
+
+/** The member's connected servers in name order, each an agent of theirs may be handed. */
+export function listConnectedCustomMcpServers(
+  userId: string,
+): CustomMcpEffect<readonly ConnectedCustomMcpServer[]> {
+  return Effect.map(findConnected({ userId }), (rows) => rows.map(connectedOf));
+}
+
+/** The member's connected server of that name; none where they keep none connected. */
+export function readConnectedCustomMcpServer(
+  userId: string,
+  name: string,
+): CustomMcpEffect<ConnectedCustomMcpServer | undefined> {
+  return Effect.map(findConnected({ userId, name }), (rows) =>
+    rows[0] === undefined ? undefined : connectedOf(rows[0]),
+  );
+}
+
+/** One write after a call to a connected server: the row, and the credential the call read from it, which the write requires still stand. */
+export interface CustomMcpConnection {
+  readonly id: string;
+  readonly sealed: SealedCustomMcpCredential | undefined;
+}
+
+function readOf(connection: CustomMcpConnection) {
+  return { id: connection.id, read: connection.sealed?.sealedCredential ?? null };
+}
+
+/** The tools a server listed during a call, kept for the agents it is handed, unless its member connected it again since. */
+export function keepCustomMcpTools(
+  connection: CustomMcpConnection,
+  kept: { readonly tools: unknown; readonly at: Date },
+): CustomMcpEffect<void> {
+  return keepTools({ ...readOf(connection), ...kept });
+}
+
+/** A connected OAuth server's grant, refreshed, sealed again, unless another call refreshed it or its member signed in again since. */
+export function keepCustomMcpGrant(
+  connection: CustomMcpConnection,
+  sealed: SealedCustomMcpCredential,
+  at: Date,
+): CustomMcpEffect<void> {
+  return keepGrant({ ...readOf(connection), at, ...sealed });
+}
+
+/** A connected OAuth server whose grant no longer refreshes, which no agent is handed until its member signs in again; unless its grant changed since it was read. */
+export function expireCustomMcpServer(
+  connection: CustomMcpConnection,
+  at: Date,
+): CustomMcpEffect<void> {
+  return expireRow({ ...readOf(connection), at });
 }

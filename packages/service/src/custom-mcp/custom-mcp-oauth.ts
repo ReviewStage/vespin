@@ -185,3 +185,69 @@ export function completeSignIn(
     }),
   );
 }
+
+/** The state a refresh carries, which no authorization address is built with, since a refresh opens no browser. */
+const NO_STATE = "refresh";
+
+/** Why a grant did not refresh. */
+export const REFRESH_FAILURE = {
+  /** The grant no longer refreshes: the authorization server answered, and the member signs in again. */
+  SIGN_IN_AGAIN: "sign-in-again",
+  /** The authorization server was not reached, so nothing says the grant is gone; a later call asks again. */
+  UNREACHABLE: "unreachable",
+} as const;
+
+export type RefreshFailure = (typeof REFRESH_FAILURE)[keyof typeof REFRESH_FAILURE];
+
+/**
+ * A server's grant refreshed: the credential with its new grant, and the
+ * grant's access token; or why not, telling a grant that no longer
+ * refreshes from an authorization server that was not reached.
+ */
+export function refreshGrant(
+  credential: CustomMcpOAuthCredential,
+  url: string,
+): Effect.Effect<Result.Result<CompletedSignIn, RefreshFailure>> {
+  return Effect.map(authorized(credential, url, NO_STATE, undefined), (answered) => {
+    if (Result.isFailure(answered)) {
+      const unreached =
+        answered.failure === CUSTOM_MCP_ADD_FAILURE.UNREACHABLE ||
+        answered.failure === CUSTOM_MCP_ADD_FAILURE.BLOCKED_ADDRESS;
+
+      return Result.fail(unreached ? REFRESH_FAILURE.UNREACHABLE : REFRESH_FAILURE.SIGN_IN_AGAIN);
+    }
+
+    const refreshed = answered.success.held.credential;
+    const token = Option.getOrUndefined(decodeAccessToken(refreshed.tokens));
+
+    // Note that `auth` answers a redirect where the grant would not refresh, as it begins a new sign-in in its place.
+    return answered.success.answer === AUTHORIZED && token !== undefined
+      ? Result.succeed({ credential: refreshed, accessToken: token.access_token })
+      : Result.fail(REFRESH_FAILURE.SIGN_IN_AGAIN);
+  });
+}
+
+const decodeLifetime = Schema.decodeUnknownOption(
+  Schema.Struct({ access_token: Schema.String, expires_in: Schema.optionalKey(Schema.Number) }),
+);
+
+/** How long before a grant's own expiry it is refreshed, so a call never goes out on one about to lapse. */
+const REFRESH_AHEAD_MS = 60_000;
+
+/** The grant's access token where it still stands at `now`; none where it lapsed, or the server holds none. */
+export function standingAccessToken(
+  credential: CustomMcpOAuthCredential,
+  now: number,
+): string | undefined {
+  const grant = Option.getOrUndefined(decodeLifetime(credential.tokens));
+
+  if (grant === undefined) return undefined;
+
+  if (grant.expires_in === undefined || credential.issuedAt === undefined) {
+    return grant.access_token;
+  }
+
+  const lapses = credential.issuedAt + grant.expires_in * 1000 - REFRESH_AHEAD_MS;
+
+  return now < lapses ? grant.access_token : undefined;
+}
