@@ -28,6 +28,7 @@ import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { writtenLine } from "../../testing/runner-rig.js";
 import {
   readCursorConfig,
   runnerSandboxApi,
@@ -259,30 +260,17 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
         const agent = started.value.agent;
         const http = fakeHttpClientLayer(() => assert.fail("a local launch reaches no network"));
 
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(http));
+
         // Note that the machines are provided innermost, so the Mac's machine answers rather than the fake sandbox's.
         const sessions = yield* cursorSessions({ userId, ...OPTIONS }).pipe(
-          Effect.provide(
-            agentMachinesLayer({ run: (effect) => Effect.runPromise(effect) }).pipe(
-              Layer.provide(http),
-            ),
-          ),
+          Effect.provide(machines),
           Effect.provide(services(runnerSandboxApi())),
         );
 
-        const clientKey = randomUUID();
-        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* writer.writeAwaitingLine(
-          { userId, conversationId: agent.conversationId },
-          { text: "Fix the invitations.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
-          Effect.succeed(true),
-        );
-
-        const opened = yield* sessions.open({
-          conversationId: agent.conversationId,
-          turn: "typed" as const,
-          message: "Fix the invitations.",
-          lineId: sentLineId(clientKey),
-        });
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
 
         assert.deepEqual(opened, {
           outcome: SESSION_SEND_OUTCOME.FAILED,

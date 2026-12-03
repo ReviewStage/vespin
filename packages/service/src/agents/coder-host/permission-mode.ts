@@ -49,8 +49,9 @@ export function permissionModeOf(agent: Pick<Agent, "permissionMode">): AgentPer
  * access, which a config without one means, so a launch on it writes the
  * config it wrote before modes. Any other mode is refused by name where the
  * harness does not take it (`HARNESS_SPEC`'s `modes`, as Cursor takes no Ask,
- * having nobody to ask) or the machine's runner reads no mode (a Mac whose
- * host never said it does), since either would run it with full access.
+ * having nobody to ask), or where the machine's runner reads no mode (a Mac
+ * whose host never said it does, which an update mends), since either would
+ * run it with full access.
  */
 export function launchModeOn(
   agent: Pick<Agent, "permissionMode">,
@@ -61,7 +62,11 @@ export function launchModeOn(
 
   if (mode === AGENT_PERMISSION_MODE.FULL_ACCESS) return Effect.succeed(undefined);
 
-  return runtimeTakesMode(harness, mode) && layout.permissionModes
+  if (!runtimeTakesMode(harness, mode)) {
+    return Effect.fail(new LaunchRefused({ reason: "permission mode", modeRefused: true }));
+  }
+
+  return layout.permissionModes
     ? Effect.succeed({ permissionMode: RUNNER_MODE_OF[mode] })
     : Effect.fail(new LaunchRefused({ reason: "permission mode", modesUnsupported: true }));
 }
@@ -87,15 +92,17 @@ export function launchAllowedCommands(
 
 /**
  * The mode a new agent starts on: the one its Start names, else its
- * starter's default, where its harness takes that mode; full access
- * otherwise, and on an automation's agent, whose turns no member watches
- * to answer an ask.
+ * starter's default, as its harness takes it (`modeTakenOn`: a mode it lacks
+ * becomes its strictest short of full access, never full access); none
+ * where it has no such mode, which the Start refuses. Full access where
+ * neither names a mode, and on an automation's agent, whose turns no member
+ * watches to answer an ask.
  */
 export function startingPermissionMode(
   runtime: ConversationRuntime,
   chosen: AgentPermissionMode | undefined,
   automated: boolean,
-): AgentPermissionMode {
+): AgentPermissionMode | undefined {
   const mode = automated ? undefined : chosen;
 
   return mode === undefined ? AGENT_PERMISSION_MODE.FULL_ACCESS : modeTakenOn(runtime, mode);
