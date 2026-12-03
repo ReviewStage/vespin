@@ -601,9 +601,9 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
 }
 
 /**
- * The held reads' kept answers over `standing`: read and let go while the
- * database is open, by every tab of the account, and written only while
- * this tab writes. A write that fails is logged and left, as SQLite's is,
+ * The held reads' kept answers over `standing`: read and let go while it
+ * and the rows' store (`rows`) stand open, by every tab of the account, and
+ * written only while this tab writes. A write that fails is logged and left, as SQLite's is,
  * since each answer stands alone and the one before it still reads whole.
  * Note that any tab lets an answer go, because a thing deleted in a tab
  * that does not write must not be drawn from the store again, and a delete
@@ -613,8 +613,15 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
  * or by a tab that loaded the key after it went, whose answer came after
  * the load, is kept, and anything else is not.
  */
-function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange, tab: string): HeldKeptStore {
-  const writes = () => standing.writes && standing.open;
+function tabHeld(
+  standing: Standing,
+  rows: Standing,
+  keyRange: typeof IDBKeyRange,
+  tab: string,
+): HeldKeptStore {
+  // Note that the held reads stand only while the rows' store does, because the rows' store closing is a sign-out or a delete, after which no account data is kept.
+  const open = () => standing.open && rows.open;
+  const writes = () => standing.writes && open();
   /** When this tab last loaded each read's key, so an answer it keeps later is known to come after. */
   const loads = new Map<string, Map<string, number>>();
 
@@ -627,7 +634,7 @@ function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange, tab: string):
   return {
     loaded: (name) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) => {
-        if (!standing.open) return Effect.undefined;
+        if (!open()) return Effect.undefined;
         loadedAt(name.read, name.key, at);
 
         return heldTried(() => heldReadLoaded(standing.database, name), undefined);
@@ -648,7 +655,7 @@ function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange, tab: string):
       }),
     forgotten: (name) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) => {
-        if (!standing.open) return Effect.void;
+        if (!open()) return Effect.void;
 
         return heldTried(() => heldReadDeleted(standing.database, name, { at, tab }), undefined);
       }),
@@ -822,22 +829,21 @@ export function webLocalStore({
           yield* Effect.tryPromise({ try: () => hashKept(database, hash), catch: failed });
         }
 
-        // Note that a held reads' database that will not open leaves them unkept, as they were before the tab kept any, rather than the rows with them.
-        const held = yield* openedFor(
-          databases,
-          heldName,
-          HELD_DATABASE_VERSION,
-          heldUpgraded,
-        ).pipe(
-          Effect.flatMap((opened) => standingOver(opened, lock.granted)),
-          Effect.map((heldStanding) => tabHeld(heldStanding, keyRange, crypto.randomUUID())),
-          Effect.catch((failure) =>
-            Effect.as(
-              Effect.logWarning(`the held reads' store did not open: ${failure._tag}`),
-              undefined,
-            ),
-          ),
-        );
+        // Note that a held reads' database that will not open leaves them unkept, as they were before the tab kept any, rather than the rows with them, and that none opens once the rows' store was deleted under this tab, which would make it again.
+        const held = !standing.open
+          ? undefined
+          : yield* openedFor(databases, heldName, HELD_DATABASE_VERSION, heldUpgraded).pipe(
+              Effect.flatMap((opened) => standingOver(opened, lock.granted)),
+              Effect.map((heldStanding) =>
+                tabHeld(heldStanding, standing, keyRange, crypto.randomUUID()),
+              ),
+              Effect.catch((failure) =>
+                Effect.as(
+                  Effect.logWarning(`the held reads' store did not open: ${failure._tag}`),
+                  undefined,
+                ),
+              ),
+            );
 
         return {
           rows: tabRows(standing, keyRange, hash),

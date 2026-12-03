@@ -656,7 +656,7 @@ them when you sign out. The draft's pictures are held only in the app's
 memory, so they're gone once the app quits. It sends none of it to us
 until you start the task.
 
-Transcripts and pictures you open are held in memory only.
+Pictures you open are held in memory only.
 
 ### Spotlight and Handoff on your iPhone
 
