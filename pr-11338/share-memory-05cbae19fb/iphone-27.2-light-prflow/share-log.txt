@@ -1,0 +1,6 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "dev.vespin.ios.share""
+Timestamp               Ty Process[PID:TID]
+2026-12-03 18:07:25.895 Df ShareExtension[21324:d837fd] [dev.vespin.ios.share:gate] cold start 4430 ms
+2026-12-03 18:07:29.045 Df ShareExtension[21324:d837fd] [dev.vespin.ios.share:gate] peak footprint 100.2 MB at settled
+Child process terminated with signal 15: Terminated

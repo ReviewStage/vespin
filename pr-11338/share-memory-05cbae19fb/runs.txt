@@ -1,0 +1,4 @@
+iphone-27.2-light-4pics | cold start 4229 ms | peak footprint 109.7 MB at settled | poll peak 114 MB | poll first sample 1.5 MB | flow: Assert that id: share-field is visible... FAILED
+iphone-27.2-dark-4pics | cold start 4760 ms | peak footprint 114.7 MB at settled | poll peak 114 MB | poll first sample 1.7 MB | flow: Assert that id: share-field is visible... FAILED
+iphone-27.2-light-prflow | cold start 4430 ms | peak footprint 100.2 MB at settled | poll peak 113 MB | poll first sample 1.9 MB | flow: Assert that id: share-field is visible... FAILED
+attempt1-iphone-27.2-light-4pics | cold start 10037 ms | peak footprint 102.3 MB at settled | poll peak 109 MB | poll first sample 1.8 MB | flow: Assert that id: share-field is visible... FAILED
