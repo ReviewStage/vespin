@@ -1,5 +1,3 @@
-// offer-tree.ts -- what an `@` offers as the plain tree the pill field's native list draws (`PillFieldModule.swift`'s offer list), and the presses it sends back: each row's words and mark, each group's header, a narrowed list's way back, and the inks, the tree naming the words it answers, so the field stands it on the keystroke and never acts on a row older than its words.
-
 import { useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -8,7 +6,6 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { type PreviewLook, type PreviewNode, suggestionMark } from "./row-preview-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 
-/** What an `@` offers for the words after it, as the composer hands it to the field: those words, its groups, what stands where nothing is offered, and a narrowed list's way back. */
 export interface OfferSource {
   readonly query: string;
   readonly groups: readonly MentionSuggestionGroup[];
@@ -16,13 +13,11 @@ export interface OfferSource {
   readonly crumb: MentionCrumb | undefined;
 }
 
-/** A glyph by its catalog's name or the system's. */
 interface OfferGlyph {
   readonly asset?: string | undefined;
   readonly system?: string | undefined;
 }
 
-/** One row of the native list: its words, its mark, and whether a press narrows the list rather than naming it, which its chevron says. */
 interface OfferRow {
   readonly id: string;
   readonly title: string;
@@ -31,17 +26,14 @@ interface OfferRow {
   readonly mark: PreviewNode;
 }
 
-/** What the pill field's native list draws for an `@` word, as one JSON string: the words it answers, its groups, its way back, and its inks. */
 interface OfferTree {
   readonly query: string;
   readonly groups: readonly {
     readonly title?: string | undefined;
     readonly rows: readonly OfferRow[];
   }[];
-  /** A narrowed list's way back: its words, the kind's mark, and what VoiceOver hears it as. */
   readonly crumb?: { readonly title: string; readonly mark: PreviewNode } | undefined;
   readonly empty?: string | undefined;
-  /** The glyphs its rows end and its way back leads with. */
   readonly chevron: OfferGlyph;
   readonly back: OfferGlyph;
   readonly inks: {
@@ -51,7 +43,6 @@ interface OfferTree {
   };
 }
 
-/** What the native list sends back: a row pressed, by its group's place and its id, or the way back, each with the words its tree answered. */
 const OFFER_PRESS = { PICK: "pick", BACK: "back" } as const;
 
 export type OfferPress =
@@ -63,13 +54,11 @@ export type OfferPress =
     }
   | { readonly kind: typeof OFFER_PRESS.BACK; readonly query: string };
 
-/** What a field of pills is handed to offer an `@`'s list natively: the trees, and where its presses go. */
 export interface FieldOffer {
   readonly trees: OfferTrees;
   readonly onPress: (press: OfferPress) => void;
 }
 
-/** A press as the native field sends it, read; none where it names no press this side knows. */
 export function offerPressOf(told: {
   readonly kind: string;
   readonly query: string;
@@ -85,14 +74,12 @@ export function offerPressOf(told: {
   return { kind: OFFER_PRESS.PICK, query: told.query, group: told.group, id: told.id };
 }
 
-/** A glyph as the native list reads it. */
 function offerGlyph(glyph: Parameters<typeof glyphImage>[0]): OfferGlyph {
   const image = glyphImage(glyph);
 
   return "assetName" in image ? { asset: image.assetName } : { system: image.systemName };
 }
 
-/** What `source` offers as the native list's tree, its marks drawn in `look`. Note that a narrowed list's one group stands with no header, since its way back names it. */
 function offerTree(source: OfferSource, look: PreviewLook, selected: string): OfferTree {
   const { crumb } = source;
 
@@ -119,13 +106,11 @@ function offerTree(source: OfferSource, look: PreviewLook, selected: string): Of
   };
 }
 
-/** The trees the native field takes, as JSON: what the `@` word offers, and what a bare `@` offers; none where nothing is. */
 export interface OfferTrees {
   readonly offer: string | undefined;
   readonly bare: string | undefined;
 }
 
-/** The trees of what the `@` word offers and of what a bare `@` offers, as the JSON the native field takes. */
 export function useOfferTrees(
   current: OfferSource | undefined,
   bare: OfferSource | undefined,
@@ -159,12 +144,6 @@ export function useOfferTrees(
   return { offer, bare: held };
 }
 
-/**
- * Acts on a press the native list sent back, against what was offered for
- * the same words: a row's pick by its group and id, or the way back. Note
- * that a press whose words no longer match what is offered is let go, since
- * the native list holds a press until a tree answering its words lands.
- */
 export function offerPressed(
   press: OfferPress,
   offered: (OfferSource & { readonly pick: (group: string, id: string) => void }) | undefined,
