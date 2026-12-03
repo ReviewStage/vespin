@@ -39,19 +39,25 @@ env:
             id: "workspace-switcher"
           leftOf:
             id: "workspace-switcher"
-# Note that the folded iPhone Duo's switcher is the bar's own menu, which
-# carries no id (`stackBarSwitcher`), so the title is placed by what the
-# switcher is heard as there.
+# Note that on the folded iPhone Duo the switcher is the side rail's own
+# menu, which carries no id (`stackBarSwitcher`) and stands in the rail
+# under the clock (y 179, x 399), so the large title stands above it, on
+# the layout margin (y 27, x 20). Below and left of it matched the rail's
+# own tab item of the same name (y 534, x 396) instead, so the rest passed
+# blind and the scroll failed on a title that had collapsed (run
+# 47147058862). The title is held left of the rail's Home item, whose
+# leading edge every rail item shares, so no rail item counts; the bar's
+# own element names the title only by id, which `text` never matches.
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
     commands:
       - assertVisible:
           text: "${TITLE}"
-          below:
+          above:
             text: "Workspace: .*"
           leftOf:
-            text: "Workspace: .*"
+            id: "home-tab"
 - takeScreenshot: ${SHOT}-rest
 - scroll
 - scroll
@@ -68,19 +74,17 @@ env:
             id: "workspace-switcher"
           leftOf:
             id: "workspace-switcher"
-# Note that the folded iPhone Duo's switcher is the bar's own menu, which
-# carries no id (`stackBarSwitcher`), so the title is placed by what the
-# switcher is heard as there.
+# The folded iPhone Duo places it as at rest.
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
     commands:
       - assertNotVisible:
           text: "${TITLE}"
-          below:
+          above:
             text: "Workspace: .*"
           leftOf:
-            text: "Workspace: .*"
+            id: "home-tab"
 # and the title still stands somewhere, so one gone outright fails. Note
 # that the tab bar's item keeps the tab's name too, so this holds only that
 # the words did not vanish, never where they stand.

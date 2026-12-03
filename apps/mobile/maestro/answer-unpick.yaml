@@ -159,8 +159,8 @@ env:
 # Note that an iPad's picked list row stands selected beside the thread, and
 # its own Approve with it, so a selected Approve is looked for in the dock
 # alone there, right of the dock's +, which the list column never reaches
-# (run 47147058862, both themes: the dock's Approve let go, the row's stayed
-# selected).
+# (run 47147058862, both themes: the dock's Approve let go at x 371, right
+# of its + at 359, while the row's stayed selected at x 76).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
