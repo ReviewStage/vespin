@@ -185,7 +185,7 @@ import {
 import { useAgentEndLine } from "../agents/use-agent-end-line.js";
 import { useAgentOrigin } from "../agents/use-agent-origin.js";
 import { useAgentPorts } from "../agents/use-agent-ports.js";
-import { useAgentRun } from "../agents/use-agent-run.js";
+import { RUN_PRESS, useAgentRun } from "../agents/use-agent-run.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
@@ -1622,14 +1622,15 @@ const AgentConversation = memo(function AgentConversation({
                       actions: runActions.map((offered) => ({
                         label: runActionMenuLabel(offered.action, offered.runs),
                         symbol: offered.runs ? GLYPH.STOP : GLYPH.RUN,
-                        detail: offered.pending
-                          ? offered.runs
+                        detail:
+                          offered.pending === RUN_PRESS.STOP
                             ? RUN_ACTION_WORDS.STOPPING
-                            : RUN_ACTION_WORDS.STARTING
-                          : offered.runs
-                            ? RUN_ACTION_WORDS.RUNNING
-                            : offered.action.command,
-                        disabled: offered.pending,
+                            : offered.pending === RUN_PRESS.RUN
+                              ? RUN_ACTION_WORDS.STARTING
+                              : offered.runs
+                                ? RUN_ACTION_WORDS.RUNNING
+                                : offered.action.command,
+                        disabled: offered.pending !== undefined,
                         onPress: offered.onPress,
                       })),
                     },
