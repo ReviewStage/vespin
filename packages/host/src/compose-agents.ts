@@ -89,7 +89,11 @@ import {
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
 import { INBOX_THREADS, LIVE_READ, type LiveRead } from "@repo/features/live-wire";
-import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_PAGING,
+  MANAGER_CHAT_READ,
+  MANAGER_CHAT_THREAD_READ,
+} from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
@@ -241,7 +245,11 @@ import {
   type HeldSlice,
   heldSlice,
 } from "./live-collection.js";
-import { type HeldManagerChats, heldManagerChats } from "./manager-chat-follow.js";
+import {
+  type HeldManagerChats,
+  heldManagerChats,
+  ManagerChatThreadKey,
+} from "./manager-chat-follow.js";
 import {
   type HeldManagerThreads,
   heldManagerThreads,
@@ -394,6 +402,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   instantIn?: (workspaceId: string) => boolean;
   reader?: () => InboxReader | undefined;
   drawsGaps?: boolean;
+  /** Whether the windows read a Manager chat's threads on their own (`ReadsThreadsApart`). */
+  threadsApart?: boolean;
   inboxKeeping?: InboxKeeping;
   taskListKinds?: TaskListKinds;
   keptWords?: KeptWords;
@@ -774,6 +784,9 @@ export function composeAgents(
               id: agentId,
               userId,
               ...(before === undefined ? undefined : { before: String(before) }),
+              ...(dependencies.threadsApart === true
+                ? { [MANAGER_CHAT_PAGING.QUERY]: MANAGER_CHAT_PAGING.TOP }
+                : undefined),
             },
             poll ? { after } : undefined,
           ),
@@ -784,6 +797,24 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
       held: dependencies.held,
       drawsGaps: dependencies.drawsGaps === true,
+      threadsApart: dependencies.threadsApart === true,
+      sealThread: ({ agentId, root, userId, before }, poll, after) =>
+        asked(
+          client.liveRead(
+            MANAGER_CHAT_THREAD_READ,
+            {
+              id: agentId,
+              root,
+              userId,
+              ...(before === undefined ? undefined : { before: String(before) }),
+            },
+            poll ? { after } : undefined,
+          ),
+        ),
+      tellThreads: liveTold(
+        dependencies.kernel.emit,
+        AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
+      ),
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -2018,6 +2049,8 @@ function composed(
         return { landed: rows !== undefined };
       }),
     AGENTS_MANAGER_CHAT_OLDER: ({ agentId, before }) => managerChats.older(agentId, before),
+    AGENTS_MANAGER_CHAT_THREAD_OLDER: ({ agentId, root, before }) =>
+      managerChats.threads.older(new ManagerChatThreadKey({ agentId, root }), before),
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (read) =>
         Effect.tap(
@@ -2154,6 +2187,12 @@ function composed(
     AGENTS_MANAGER_CHAT_FOLLOW: {
       hold: ({ agentId }) => managerChats.hold(agentId),
       retry: ({ agentId }) => managerChats.retry(agentId),
+    },
+    AGENTS_MANAGER_CHAT_THREAD_FOLLOW: {
+      hold: ({ agentId, root }) =>
+        managerChats.threads.hold(new ManagerChatThreadKey({ agentId, root })),
+      retry: ({ agentId, root }) =>
+        managerChats.threads.retry(new ManagerChatThreadKey({ agentId, root })),
     },
     AGENTS_MANAGER_THREADS_FOLLOW: {
       hold: () => managerThreadsHold.hold,

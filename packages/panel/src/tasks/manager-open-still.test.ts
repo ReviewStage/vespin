@@ -35,7 +35,12 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxRead, AppManagerChat, AppManagerChats } from "@repo/host/app-state";
+import type {
+  AppInboxRead,
+  AppManagerChat,
+  AppManagerChats,
+  AppManagerChatThread,
+} from "@repo/host/app-state";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
   createMemoryHistory,
@@ -282,15 +287,26 @@ const roots: Root[] = [];
  * launch before kept them, each frame its chat draws kept in `frames`, and
  * each older page asked for, by where it was asked before, in `older`.
  */
-async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
+async function openKept(
+  chat: AppManagerChat,
+  asks: readonly InboxItem[],
+  beside?: { readonly root: string; readonly thread?: AppManagerChatThread | undefined },
+) {
   const frames: Frame[] = [];
   const older: number[] = [];
+  const threadOlder: number[] = [];
 
   fakeActs({
     act: (request) => {
       // Note that an older page the service could not read comes back as its answer, as `managerChats.older` answers it.
       if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) {
         older.push(request.payload.before);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
+      }
+
+      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) {
+        threadOlder.push(request.payload.before);
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
       }
@@ -309,6 +325,13 @@ async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
       [LIVE_READ.MANAGER_CHAT]: chatSlice(chat, true),
       [LIVE_READ.INBOX_ITEMS]: itemsSlice(asks, true),
+      ...(beside?.thread === undefined
+        ? undefined
+        : {
+            [LIVE_READ.MANAGER_CHAT_THREAD]: {
+              [MANAGER.id]: { [beside.root]: { rows: beside.thread, kept: true } },
+            },
+          }),
     },
   );
 
@@ -320,6 +343,8 @@ async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
   });
 
   const held = new ManagerPagesHeld();
+
+  if (beside !== undefined) held.of(MANAGER.id).besideThread.setState(() => beside.root);
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const root = createRootRoute();
   const places = createRoute({ getParentRoute: () => root, id: "places" });
@@ -363,7 +388,7 @@ async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
   });
   await settleQueries();
 
-  return { container, frames, older };
+  return { container, frames, older, threadOlder };
 }
 
 /** The words of the row drawn for the chat's `seq`th message in `frame`. */
@@ -896,4 +921,225 @@ test("an agent's log with an older page out leaves the reader's wheel to the gap
     [top, gap.before],
     "the second turn reads the gap, not the page already out",
   );
+});
+
+/**
+ * How many replied in each of the Chief of Staff's 30 newest threads, as his
+ * Mac kept them on Dec 3, newest first: counts alone, read from the kept
+ * Manager threads, never their words.
+ */
+const CHIEF_THREAD_REPLIES = [
+  1, 37, 9, 4, 1, 3, 2, 8, 5, 8, 0, 0, 5, 8, 16, 9, 41, 47, 2, 2, 12, 0, 1, 6, 30, 7, 11, 98, 23,
+  22,
+] as const;
+
+/** The words a thread's summary counts `count` replies in, as the chat says them. */
+function repliesSaid(count: number): string {
+  return count === 1 ? "1 reply" : `${String(count)} replies`;
+}
+
+test("a Chief of Staff's chat, read by its own messages, opens on a full screen of them from one page, each thread's summary on its row from the first frame, asking for no older page", async () => {
+  standLong();
+
+  // Note that his kept page of 50 messages held none of the chat's own; read by them, a page holds 30, each summarizing its thread.
+  const messages = CHIEF_THREAD_REPLIES.map((count, at): ManagerChatLiveMessage => {
+    const seq = 400 - at * 10;
+    const message = said(seq);
+
+    return count === 0
+      ? message
+      : {
+          ...message,
+          thread: {
+            count,
+            lastAt: seq * 1_000 + 500,
+            repliers: [
+              {
+                kind: MANAGER_CHAT_AUTHOR.PERSON,
+                userId: TEAMMATE.userId,
+                name: TEAMMATE.name,
+                firstAt: seq * 1_000 + 100,
+              },
+            ],
+            asked: [],
+          },
+        };
+  });
+
+  const { frames, older } = await openKept({ messages, before: 110 }, []);
+  const first = frames[0] ?? assert.fail("the chat draws");
+
+  // Note that jsdom lays nothing out, so the log draws as many rows as fill its 900 px at their estimate, the page holding every one.
+  assert.equal(
+    first.held.size,
+    CHIEF_THREAD_REPLIES.length,
+    "the first frame holds the whole page",
+  );
+  assert.ok(
+    first.rows.length >= 8,
+    `the first frame fills the view: ${String(first.rows.length)} rows`,
+  );
+
+  for (const row of first.rows) {
+    const at = messages.findIndex((message) => message.clientKey === row.key);
+    const count = CHIEF_THREAD_REPLIES[at] ?? 0;
+
+    if (count > 0) {
+      assert.ok(
+        row.words.includes(repliesSaid(count)),
+        `${row.key} says its thread's replies first`,
+      );
+    }
+  }
+
+  assert.deepEqual(older, [], "no page is read above the drawn rows as the chat opens");
+
+  // The Manager writes a new message in the chat: it lands under the rows drawn.
+  lay(() => ({
+    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: [said(401), ...messages], before: 110 }),
+  }));
+  await settleQueries();
+
+  assertStill(frames);
+});
+
+test("a thread opened beside the chat, its root older than the chat's pages read, takes its root from the thread's own read and reads no page above the chat's drawn rows", async () => {
+  standLong();
+  const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
+  const root = said(50);
+  const replies = [said(52), said(51)].map((reply) => ({ ...reply, threadRoot: root.id }));
+
+  const { container, older } = await openKept({ messages: top, before: 110 }, [], {
+    root: root.id,
+    thread: { messages: replies, root },
+  });
+
+  assert.match(container.textContent ?? "", /Step 50\./u, "the thread's root stands in its pane");
+  assert.deepEqual(older, [], "no page of the chat is read above its drawn rows to find the root");
+});
+
+test("a thread never opened before, its root older than the chat's pages read, reads no page above the chat's drawn rows while its own read answers", async () => {
+  standLong();
+  const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
+  const root = said(50);
+  const replies = [said(52), said(51)].map((reply) => ({ ...reply, threadRoot: root.id }));
+
+  const { container, older } = await openKept({ messages: top, before: 110 }, [], {
+    root: root.id,
+  });
+
+  // The thread's own read answers a moment later, its root on its oldest page.
+  lay(() => ({
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      [MANAGER.id]: { [root.id]: { rows: { messages: replies, root } } },
+    },
+  }));
+  await settleQueries();
+
+  assert.match(container.textContent ?? "", /Step 50\./u, "the thread's root stands in its pane");
+  assert.deepEqual(older, [], "no page of the chat is read above its drawn rows to find the root");
+});
+
+test("a long thread opened beside the chat draws its root over its newest replies at once, the replies between a gap read only as the reader turns the wheel", async () => {
+  const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
+  const root = said(50);
+  const replies = [said(99), said(98)].map((reply) => ({ ...reply, threadRoot: root.id }));
+
+  const {
+    container,
+    frames,
+    older,
+    threadOlder: asked,
+  } = await openKept({ messages: top, before: 110 }, [], {
+    root: root.id,
+    thread: { messages: replies, before: 98, root },
+  });
+
+  assert.match(container.textContent ?? "", /Step 50\./u, "the root stands at once");
+  assert.match(container.textContent ?? "", /Step 99\./u, "over the newest replies");
+  assert.match(container.textContent ?? "", /Earlier messages/u, "the replies between are a gap");
+  assert.deepEqual([older, asked], [[], []], "nothing is read as the thread opens");
+  assertStill(frames);
+
+  const logs = [...container.querySelectorAll("[role='log']")];
+  const thread = logs.at(-1) ?? assert.fail("the thread's log stands");
+
+  await act(async () => {
+    thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  assert.deepEqual(asked, [98], "the reader's wheel reads the replies under the newest page held");
+});
+
+test("a drawn row's thread summary holds as the reader's threads land a delivery later from what an earlier launch kept, saying fewer replies", async () => {
+  standLong();
+  const root = said(58);
+
+  const summarized: ManagerChatLiveMessage = {
+    ...root,
+    thread: {
+      count: 38,
+      lastAt: 58_900,
+      repliers: [
+        {
+          kind: MANAGER_CHAT_AUTHOR.PERSON,
+          userId: TEAMMATE.userId,
+          name: TEAMMATE.name,
+          firstAt: 58_100,
+        },
+      ],
+      asked: [],
+    },
+  };
+
+  const messages = said_(60, 31).map((message) => (message.seq === 58 ? summarized : message));
+  const { frames } = await openKept({ messages, before: 31 }, []);
+
+  assert.match(
+    wordsOf(frames.at(-1), 58) ?? "",
+    /38 replies/u,
+    "the row says its thread's replies from its first frame",
+  );
+
+  // Note that the reader's threads, kept at an earlier moment than the chat, land a delivery later and say 37.
+  lay(() => ({
+    [LIVE_READ.MANAGER_THREADS]: {
+      [READER.userId]: {
+        kept: true,
+        rows: {
+          threads: [
+            {
+              agentId: MANAGER.id,
+              rootId: root.id,
+              rootSeq: 58,
+              latestSeq: 95,
+              replyCount: 37,
+              managerTitle: MANAGER.title,
+              managerFace: null,
+              lastActivityAt: 59_800,
+              unread: false,
+              readThrough: null,
+              markedUnread: false,
+              remindAt: null,
+              remindThrough: null,
+              root: { ...root, agentId: MANAGER.id },
+              replies: [],
+              askedEarlier: [],
+            },
+          ],
+        },
+      },
+    },
+  }));
+  await settleQueries();
+
+  assert.match(
+    wordsOf(frames.at(-1), 58) ?? "",
+    /38 replies/u,
+    "a kept answer never takes a reply off the row",
+  );
+  assertStill(frames);
 });

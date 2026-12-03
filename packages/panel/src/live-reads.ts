@@ -344,6 +344,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_HISTORY_FOLLOW, { taskId: String(taskId) }),
   [LIVE_READ.MANAGER_CHAT]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.MANAGER_CHAT_THREAD]: ([agentId = "", root = ""]) =>
+    askAct(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW, {
+      agentId: String(agentId),
+      root: String(root),
+    }),
   [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
@@ -484,6 +489,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.TRANSCRIPT,
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
+  LIVE_READ.MANAGER_CHAT_THREAD,
   LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
@@ -921,6 +927,10 @@ export const historyQuery = (taskId: string | undefined) =>
 export const managerChatQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT, agentId === undefined ? undefined : [agentId]);
 
+/** One thread of a Manager's chat, by the agent and the message it stands on, which its tab holds while it shows: its root and newest replies. */
+export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
+
 /** One task's pages, by its place; none offers Try again, since the host reads them again on its own. */
 export const pagesQuery = (place: PagePlace | undefined) =>
   liveReadQuery(LIVE_READ.PAGES, place === undefined ? undefined : [PAGE_OWNER.TASK, place.taskId]);
@@ -1200,6 +1210,10 @@ export const historyRetryMutation = () => actMutation(ACT_KIND.TASKS_HISTORY_RET
 
 /** A Manager's chat read again, as its failed read's Try again asks. */
 export const managerChatRetryMutation = () => actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_RETRY);
+
+/** Try again on one thread of a Manager's chat. */
+export const managerChatThreadRetryMutation = () =>
+  actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY);
 
 /** Try again on a workspace's skills. */
 export const installedSkillsRetryMutation = () => actMutation(ACT_KIND.INSTALLED_SKILLS_RETRY);

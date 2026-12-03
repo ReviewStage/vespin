@@ -47,6 +47,7 @@ import {
   MANAGER_CHAT_TOP_PAGE,
 } from "@repo/features/manager-chat-live";
 import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { chatAskLiveStatements } from "../../inbox/inbox-store.js";
@@ -83,15 +84,29 @@ function chatSpan(before: string, paging: string): PageSpan {
     : { from: beforeOf(before), limit: MANAGER_CHAT_PAGE + 1, summarized: false };
 }
 
-/** A page of the thread under `root` before `before`: the root and its replies. */
-function threadSpan(root: string, before: string): PageSpan {
+/**
+ * A page of the thread `message` stands in, before `before`: its replies,
+ * and its root apart from them, which every page carries. Note that the read
+ * may name any message of the thread, the root or a reply, as a link to a
+ * reply names it alone, so the thread is the one the message stands in, read
+ * from the chat itself.
+ */
+function threadSpans(agentId: string, message: string, before: string) {
+  const named = alias(managerChatMessage, "named");
+
+  const root = sql`coalesce((
+    select coalesce(${named.threadRoot}, ${named.id}) from ${managerChatMessage} as ${sql.identifier("named")}
+    where ${named.agentId} = ${agentId} and ${named.id} = ${message}
+  ), ${message})`;
+
   return {
-    from: and(
-      or(eq(managerChatMessage.id, root), eq(managerChatMessage.threadRoot, root)),
-      beforeOf(before),
-    ),
-    limit: MANAGER_CHAT_THREAD_PAGE + 1,
-    summarized: false,
+    replies: {
+      from: and(eq(managerChatMessage.threadRoot, root), beforeOf(before)),
+      limit: MANAGER_CHAT_THREAD_PAGE + 1,
+      summarized: false,
+    } satisfies PageSpan,
+    // Note that the root carries its thread's summary, the service's word on the whole thread, which a reader holding only the newest replies counts it by.
+    root: { from: eq(managerChatMessage.id, root), limit: 1, summarized: true } satisfies PageSpan,
   };
 }
 
@@ -208,9 +223,27 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     [TOPIC.ACCOUNT, userId],
   ],
   statements: ({ userId, id, root, before }) => {
-    const span = threadSpan(root, before);
+    const spans = threadSpans(id, root, before);
 
-    return { messages: messagesStatement(userId, id, span), ...asksStatements(userId, id, span) };
+    const replies = queryBuilder
+      .select({ id: managerChatMessage.id })
+      .from(managerChatMessage)
+      .where(and(eq(managerChatMessage.agentId, id), spans.replies.from))
+      .orderBy(desc(managerChatMessage.seq))
+      .limit(spans.replies.limit);
+
+    // Note that the asks are read over the page's replies and its root alike, so the root's stands however many replies its thread holds.
+    const asked: PageSpan = {
+      from: or(inArray(managerChatMessage.id, replies), spans.root.from),
+      limit: spans.replies.limit + 1,
+      summarized: false,
+    };
+
+    return {
+      messages: messagesStatement(userId, id, spans.replies),
+      root: messagesStatement(userId, id, spans.root),
+      ...asksStatements(userId, id, asked),
+    };
   },
   admit: admitManager,
 });
