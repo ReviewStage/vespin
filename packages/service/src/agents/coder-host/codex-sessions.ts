@@ -85,7 +85,7 @@ import {
 import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { codexCommandRoute } from "./harness-commands.js";
-import { launchPermissionMode } from "./permission-mode.js";
+import { launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
   type RunnerServices,
@@ -296,12 +296,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         return yield* new LaunchRefused({ reason: "no codex" });
       }
 
-      // Note that a device whose runner reads no mode would run one that asks with full access, so it is refused rather than run unasked.
-      const mode = launchPermissionMode(agent);
-
-      if (mode !== undefined && !layout.permissionModes) {
-        return yield* new LaunchRefused({ reason: "permission mode", modesUnsupported: true });
-      }
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CODEX);
 
       const effort = effortOf(agent.effort);
       const speed = speedKeysOf(agent);
