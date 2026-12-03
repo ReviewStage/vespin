@@ -910,13 +910,15 @@ export const runCursor = Effect.fn("agent-runner/runCursor")(function* (
 ) {
   const { config } = context;
   const onHost = runsOnHost(context.env);
-  const apiKey = onHost ? undefined : context.env[RUNNER_ENV.CURSOR_API_KEY];
+  const handed = context.env[RUNNER_ENV.CURSOR_API_KEY];
+  // Note that a key a host's launch was handed pays ahead of the machine's own sign-in, which stood aside for it at its limit.
+  const apiKey = handed === undefined || handed === "" ? undefined : handed;
 
-  if (!onHost && (apiKey === undefined || apiKey === "")) {
+  if (!onHost && apiKey === undefined) {
     return ended(RUNNER_END.FAILED, NO_KEY);
   }
 
-  if (onHost && !(yield* machineSignedIn(config.sdk))) {
+  if (onHost && apiKey === undefined && !(yield* machineSignedIn(config.sdk))) {
     return ended(RUNNER_END.FAILED, CURSOR_SIGNED_OUT_DETAIL);
   }
 

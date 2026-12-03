@@ -43,6 +43,7 @@ import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
 import {
+  handedOnHost,
   harnessEnvOf,
   installedSkillsPath,
   type LaunchContext,
@@ -106,6 +107,9 @@ import { type LaunchTrace, launchTrace, RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
 const CLAUDE_CODE_MCP_STARTUP_WAIT = "CLAUDE_CODE_MCP_STARTUP_WAIT_MS";
+
+/** Claude Code's switch that keeps Anthropic's credentials out of the commands, hooks, and stdio servers it starts. */
+const CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
 const PROMPT_CACHE_TTL = {
   MAIN: "CLAUDE_CODE_PROMPT_CACHE_TTL",
@@ -302,6 +306,8 @@ function queryOptions(
       ...toolEnvOf(env),
       [RUNNER_ENV.BEARER]: undefined,
       [CLAUDE_CODE_MCP_STARTUP_WAIT]: "0",
+      // Note that a credential handed on a host is the real one, with no firewall to swap it in, so the agent's own commands never inherit it.
+      ...(handedOnHost(env) ? { [CLAUDE_CODE_SUBPROCESS_ENV_SCRUB]: "1" } : undefined),
       [PROMPT_CACHE_TTL.MAIN]: config.promptCacheHour === true ? "1h" : undefined,
       [PROMPT_CACHE_TTL.ALL]: undefined,
       ...(config.promptCacheHour === true

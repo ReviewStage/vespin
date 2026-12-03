@@ -14,6 +14,7 @@ import {
   keyRemovalWords,
   keyStanding,
   keysOf,
+  MACHINE_SIGN_IN_FIRST,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
   planDownWords,
@@ -1379,7 +1380,9 @@ function KeyRow({
 /**
  * A harness's card: its header, whose Add adds a plan or a key, then its
  * plans and its keys in the order new turns try them, each dragged by its
- * grip or moved from its ⋯. Each row ends in its press, its steps opening
+ * grip or moved from its ⋯, and, for a harness a member's machine runs, a
+ * line saying its agents there use the machine's own sign-in first
+ * (`MACHINE_SIGN_IN_FIRST`). Each row ends in its press, its steps opening
  * under it while `open` names it, an add's under the header. The focus goes
  * back to Add as an add's steps go.
  */
@@ -1414,6 +1417,7 @@ function HarnessCredentials({
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
+  const machineFirst = MACHINE_SIGN_IN_FIRST[provider];
   const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
 
   // Note that the focus goes back to the row's press wherever the steps' going left it on nothing, and again once a credential they kept draws in its place, since the keys the host lays can land a draw after the steps go.
@@ -1532,6 +1536,7 @@ function HarnessCredentials({
           })}
         />
       )}
+      {machineFirst === undefined ? null : <SettingsLine>{machineFirst}</SettingsLine>}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>
