@@ -20,8 +20,9 @@ import { WebSocket } from "ws";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { RELAY_UPGRADE_STATUS, type RelayCredential } from "../http/relay-upgrade.js";
 import type { VoiceFrame, VoiceSocket } from "../http/socket.js";
-import { type HostedFetch, hostedFetch } from "../orpc/handler.js";
+import type { HostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { liveProcedures } from "./live-procedures.js";
 import {
   answerLiveSocket,
@@ -122,7 +123,7 @@ it.layer(getTestDB())("the live socket", (it) => {
           const context = yield* Effect.context<SqlClient.SqlClient | Database>();
 
           const answerer = {
-            fetch: hostedFetch({
+            fetch: hostedFetchAsClient({
               live: liveProcedures({
                 resolveUserId: bearerUserId,
                 workspaces: yield* fakeWorkspaceSeams,

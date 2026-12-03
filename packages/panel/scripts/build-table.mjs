@@ -152,8 +152,13 @@ export function panelDefines(highlightWorkerText) {
  * (`src/app-platform.ts`'s `assetBase`), each as the directory it is copied
  * from and the path under that base it is served at: the clip Settings ›
  * Voice plays for each voice (`voices/<voice>.m4a`), so the bundle carries
- * none of their bytes.
+ * none of their bytes, and the script that draws the loading frame's mark as
+ * dots (`boot/boot-mark.js`, `@repo/ui`'s), which the window's and the tab's
+ * documents load before the bundle.
  */
 export function panelStaticDirectories() {
-  return [{ from: path.join(panelRoot, "voices"), to: "voices" }];
+  return [
+    { from: path.join(panelRoot, "voices"), to: "voices" },
+    { from: path.dirname(panelRequire.resolve("@repo/ui/boot/boot-mark.js")), to: "boot" },
+  ];
 }

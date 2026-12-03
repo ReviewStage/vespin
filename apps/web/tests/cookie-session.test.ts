@@ -17,6 +17,7 @@ import {
   type UserIdResolver,
 } from "@repo/service/http/http-effect";
 import { ANY_METHOD } from "@repo/service/route";
+import { namedAsClient } from "@repo/service/testing/hosted-client";
 import { openWorkspacePlugin } from "@repo/service/testing/workspace-plugin";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { Effect, Layer, Option } from "effect";
@@ -65,7 +66,7 @@ const { OWN_ORIGIN } = vi.hoisted(() => {
 
 /**
  * The web runtime's layer names a database, so building it needs a
- * connection string; this one is never dialed, as in `route-effect.test.ts`.
+ * connection string; this one is never dialed.
  */
 const PLACEHOLDER_DATABASE_URL = "postgresql://route:effect@127.0.0.1:5432/app";
 
@@ -133,10 +134,10 @@ function accountRoute(resolveUserId: UserIdResolver) {
   );
 }
 
-/** What a route answered one request with: its status and its JSON body. */
+/** What a route answered one request with, sent as a current build's (`hosted-client.ts`): its status and its JSON body. */
 const answered = (route: ReturnType<typeof routeFromHttpRouter>, request: Request) =>
   Effect.promise(async () => {
-    const response = await route.fetch(request);
+    const response = await route.fetch(namedAsClient(request));
     // SAFETY: every route here answers JSON; the test compares it as the wire value it is.
     const body = (await response.json()) as WireBoundaryInput;
 

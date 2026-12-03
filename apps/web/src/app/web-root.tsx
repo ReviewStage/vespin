@@ -17,10 +17,11 @@
  * Query client, as the desktop's window draws it.
  *
  * Until the panel draws, the tab shows the loading frame app.html stands in
- * the root element, which the root's first render replaces; where the frame
- * draws its mark as moving dots (`public/boot-mark.js`), it is lifted out of
- * the root over the panel instead and told to leave, so its dots and ground
- * fade out together to the panel. A tab that can draw nothing takes the frame down and
+ * the root element (`@repo/ui`'s `BootFrame`, the one the desktop's window
+ * draws), which the root's first render replaces; where the frame draws its
+ * mark as moving dots, it is lifted out of the root over the panel instead
+ * and told to leave (`liftBootFrame`), so its dots and ground fade out
+ * together to the panel. A tab that can draw nothing takes the frame down and
  * says so with Reload in its place, so it is never left looking as though the
  * panel were still coming, nor blank. The panel stands in an error boundary
  * that does the same for a render that throws.
@@ -39,6 +40,7 @@ import { QueryProvider, queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { TaskListCollectionsProvider } from "@repo/panel/task-list-collections";
 import { followAppState } from "@repo/panel/use-app-state";
+import { liftBootFrame } from "@repo/ui/boot-frame";
 import { ErrorBoundary, RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
@@ -72,9 +74,6 @@ export interface WebAppOptions {
 /** What a tab whose panel could not be drawn says over its Reload. */
 const TAB_FAILED = "This page could not be shown.";
 
-/** The loading frame as app.html and `public/boot-mark.js` name it: the frame, the mark it says is drawing, and the event that sends it away. */
-const BOOT_FRAME = { SELECTOR: ".boot-frame", LIVE: "live", LEAVE: "boot-frame-leave" } as const;
-
 /** Reload's press for the tab: the page read again from the start, its host, its first read, and every chunk among it. */
 function reloadTab(): void {
   location.reload();
@@ -87,20 +86,6 @@ function reloadTab(): void {
 function reportCaught(cause: unknown): void {
   console.error("The tab's panel failed to render.", cause);
   reportError(cause);
-}
-
-/**
- * Lifts the loading frame out of `rootElement`, over the panel about to draw
- * there, and sends it away, where its mark is drawing as moving dots; a frame
- * with no such mark is left for the root's first render to replace. Note that
- * the frame takes itself down once it has faded.
- */
-function liftLoadingFrame(rootElement: HTMLElement): void {
-  const frame = rootElement.querySelector<HTMLElement>(BOOT_FRAME.SELECTOR);
-
-  if (frame?.dataset.bootMark !== BOOT_FRAME.LIVE) return;
-  document.body.append(frame);
-  frame.dispatchEvent(new Event(BOOT_FRAME.LEAVE));
 }
 
 /** The app as drawn: closing it takes the panel down and drains the host. */
@@ -190,7 +175,7 @@ export async function mountWebApp(
     return undefined;
   }
 
-  liftLoadingFrame(rootElement);
+  liftBootFrame(rootElement);
   const router = createPanelRouter(tabHistory, queryClient);
   const root = createRoot(rootElement, { onCaughtError: reportCaught });
   root.render(

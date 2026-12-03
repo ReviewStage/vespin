@@ -59,6 +59,7 @@ import type {
   AppInboxFoundPlaces,
   AppInboxItems,
   AppInboxRead,
+  AppInboxStarts,
   AppThisMacHosts,
   AppWorkspacePhotos,
   SessionReplayState,
@@ -129,12 +130,18 @@ export interface HostOperator {
   agentAccountInboxFollow(): Effect.Effect<void>;
   /** The account inbox let go: nothing more is heard of it until it is followed again. */
   agentAccountInboxUnfollow(): Effect.Effect<void>;
+  /** The Manager chat threads the account is in, held for main's notices until let go, told on their live follow's slice as a window's hold tells them. */
+  managerThreadsHold(): Effect.Effect<void>;
+  /** Main's hold on the Manager chat threads let go. */
+  managerThreadsUnhold(): Effect.Effect<void>;
   /** What waits across the followed account, or why there is none, each time it moves. */
   onAccountInboxChanged(listener: (answer: AgentAccountInboxAnswerView) => void): () => void;
   /** Every inbox item the account reaches, whole, each time the host's read of them for the session moves. */
   onInboxItemsChanged(listener: (read: AppInboxRead) => void): () => void;
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
   onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
+  /** The Inbox thread starts still on their way, whole, each time one is asked, answered, or laid back from a launch before. */
+  onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
   /** The account's preferences row, whole, each time the host's read of it for the session moves or a write is drawn over it. */
   onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
   onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
@@ -321,6 +328,8 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW, {})),
     agentAccountInboxUnfollow: () =>
       fire(client.call(GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW, {})),
+    managerThreadsHold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD, {})),
+    managerThreadsUnhold: () => fire(client.call(GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD, {})),
     onAccountInboxChanged: (listener) =>
       on(
         GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED,
@@ -357,6 +366,16 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
         GATEWAY_EVENT.INBOX_FOUND_CHANGED,
         // Note that the places are the host's own, handed over in this process, so they are passed on as built, as the older items are.
         (payload) => (isRecord(payload) ? answered<AppInboxFoundPlaces>(payload) : undefined),
+        listener,
+      ),
+    onInboxStartsChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.INBOX_STARTS_CHANGED,
+        // Note that the starts are the host's own, handed over in this process, so they are passed on as built, as the found places are.
+        (payload) =>
+          isRecord(payload) && Array.isArray(payload.starts)
+            ? answered<AppInboxStarts>(payload)
+            : undefined,
         listener,
       ),
     onSettingsChanged: (listener) =>

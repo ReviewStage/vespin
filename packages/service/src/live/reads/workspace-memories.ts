@@ -149,7 +149,18 @@ export const workspaceMemoriesRead = bindLiveRead(WORKSPACE_MEMORIES_READ, {
             and(
               eq(memory.organizationId, workspaceId),
               // Note that a memory kept for one Manager alone is read only where that Manager is named, never among the workspace's.
-              managerId === "" ? isNull(memory.managerId) : eq(memory.managerId, managerId),
+              managerId === ""
+                ? isNull(memory.managerId)
+                : and(
+                    eq(memory.managerId, managerId),
+                    // Note that a Manager's own memories reach only a reader who may read that Manager, so a member's Chief of Staff's stay theirs.
+                    exists(
+                      queryBuilder
+                        .select({ id: agentTable.id })
+                        .from(agentTable)
+                        .where(and(eq(agentTable.id, managerId), agentVisibleTo(userId))),
+                    ),
+                  ),
               workspaceReachableBy(userId, workspaceId),
             ),
           ),

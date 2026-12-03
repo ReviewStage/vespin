@@ -1,4 +1,4 @@
-# notification-ask.yaml -- the Inbox's notification ask allowed: its first row, says why, its Turn On Notifications raising iOS's prompt, and, once allowed, the row gone.
+# notification-ask.yaml -- the Inbox's notification ask allowed: its first row, says why, its Turn on notifications raising iOS's prompt, and, once allowed, the row gone.
 #
 # Signed in against the stubbed account service (`-authServer stub`), since a
 # fixture run stands for a phone that allowed notifications and asks nothing.
@@ -19,10 +19,10 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000
-- assertVisible: "Turn On Notifications"
+- assertVisible: "Turn on notifications"
 - waitForAnimationToEnd
 - takeScreenshot: notification-ask
-- tapOn: "Turn On Notifications"
+- tapOn: "Turn on notifications"
 # Note that the prompt is answered only where it still stands, since a
 # simulator's Maestro may answer a system alert by itself; either way the row
 # must be gone once allowed, which is what the flow checks.

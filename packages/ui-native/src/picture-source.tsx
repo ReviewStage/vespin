@@ -2,7 +2,14 @@
 
 import { Predicate } from "effect";
 import { Image, type ImageSource } from "expo-image";
-import { type ComponentRef, createContext, type ReactNode, type Ref, useContext } from "react";
+import {
+  type ComponentRef,
+  createContext,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useRef,
+} from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 
 /** A picture the platform's image loader reads from the service: its address, which names it by its ids alone, and the headers its read carries. */
@@ -25,8 +32,12 @@ export type PictureCache = (typeof PICTURE_CACHE)[keyof typeof PICTURE_CACHE];
 
 /** What a page hears of the pictures it draws, by the address each is read from. */
 export interface PictureEvents {
-  /** A picture drew, from where its bytes came. */
-  readonly shown: (uri: string, cache: PictureCache) => void;
+  /**
+   * A picture drew, from where its bytes came: as the loader read it, or,
+   * where `loadedAt` is given, as it was drawn into its view, the loader having read
+   * it at that `performance.now()`.
+   */
+  readonly shown: (uri: string, cache: PictureCache, loadedAt?: number) => void;
   /** A picture could not be read, as one the service refused under a header that ran out. */
   readonly failed: (uri: string) => void;
 }
@@ -88,7 +99,12 @@ const styles = StyleSheet.create({
  * already in hand, such as a picture a message on its way carries, which
  * must never be written to disk; and it decodes it at the size it stands at; it tells the page's ears
  * (`usePictureEvents`) as it draws, from where its bytes came, and where it
- * could not be read, and hands its own size in pixels to `onSize`.
+ * could not be read, and hands its own size in pixels to `onSize`. Note
+ * that it tells them once the picture is drawn into its view (`onDisplay`), with
+ * when the loader read it (`onLoad`), since expo-image fits the picture to
+ * its box on the main thread between the two; and that a picture drawn in
+ * a row a list holds just past the window counts as drawn too, as it counted
+ * as read before, since the view is drawn whether or not it is scrolled to.
  */
 export function LoaderImage({
   source,
@@ -106,6 +122,10 @@ export function LoaderImage({
   const events = usePictureEvents();
   const uri = pictureUri(source);
 
+  const loaded = useRef<{ readonly cache: PictureCache; readonly at: number } | undefined>(
+    undefined,
+  );
+
   return (
     <View ref={drawn} collapsable={false} style={[styles.box, style]}>
       <Image
@@ -116,7 +136,12 @@ export function LoaderImage({
         style={StyleSheet.absoluteFill}
         onLoad={(event) => {
           onSize?.(event.source.width, event.source.height);
-          events?.shown(uri, event.cacheType);
+          loaded.current = { cache: event.cacheType, at: performance.now() };
+        }}
+        onDisplay={() => {
+          const read = loaded.current;
+
+          if (read !== undefined) events?.shown(uri, read.cache, read.at);
         }}
         onError={() => events?.failed(uri)}
         accessible={false}

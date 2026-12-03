@@ -1,15 +1,3 @@
-/**
- * coding-agent.ts -- the shots' canned coding agents on the "Teammate invitations" plan: a finished one with its transcript, pull request, and changes, a second still at work, and the models they run on.
- *
- * Throwaway (`README.md`). The finished agent, "Add teammate invitations",
- * ran on Claude Opus 5.5 at high effort: it read the plan, kept a to-do
- * list, handed a search to a subagent, wrote the migration and the invite
- * route, ran the members tests, checked the developer's local database on
- * their Mac (`run_on_mac`, so "On your Mac" draws), and opened #214 with its
- * checks passing. Every id is a UUID and every model id is one AI Gateway's
- * catalog lists. Spread {@link codingAgentAnswers} into a shot's answers.
- */
-
 import type {
   CodingAgentChangesAnswerView,
   CodingAgentDefaultAnswer,
@@ -33,7 +21,6 @@ import {
 } from "./plan-document";
 import { NEVER, type ShotAnswers } from "./shot-spec";
 
-/** The catalog ids the agents run on, as AI Gateway's catalog spells them. */
 export const MODEL = {
   OPUS: "anthropic/claude-opus-5.5",
   SONNET: "anthropic/claude-sonnet-5.5",
@@ -42,22 +29,17 @@ export const MODEL = {
   GPT_55: "openai/gpt-5.5",
 } as const;
 
-/** The cursor the one page of a transcript ends on. */
 const READ_THROUGH = "1:0";
 
-/** The cursor a reader starts from. */
 const START = "0:0";
 
-/** The subagent the finished agent handed a search to, by eve's id for the call. */
 export const DELEGATE_CALL_ID = "call_7mQ2rWd9";
 
-/** The turn ids, one per agent. */
 const TURN_ID = {
   AGENT: "a4c6e8f0-1b3d-4f5a-8c7e-9d0b1c2d3e4f",
   AGENT_2: "b5d7f901-2c4e-4a6b-9d8f-0e1c2d3e4f50",
 } as const;
 
-/** The models the menus offer, in the catalog's order. */
 export function shotModels(): CatalogModel[] {
   return [
     {
@@ -83,7 +65,6 @@ export function shotModels(): CatalogModel[] {
   ];
 }
 
-/** The plan's two agents, in the order started: the finished one, then the one at work. */
 export function shotAgents(): CodingAgentSummary[] {
   return [
     {
@@ -113,7 +94,6 @@ export function shotAgents(): CodingAgentSummary[] {
   ];
 }
 
-/** One finished tool call, as the SDK stores its part. */
 function toolPart(
   tool: string,
   toolCallId: string,
@@ -123,7 +103,6 @@ function toolPart(
   return { type: `tool-${tool}`, toolCallId, state: "output-available", input, output };
 }
 
-/** A command the sandbox ran, answered as eve's bash tool answers. */
 function bash(
   toolCallId: string,
   command: string,
@@ -138,7 +117,6 @@ function bash(
   );
 }
 
-/** The to-do list as the agent left it: every item done. */
 const TODOS = [
   "Add `state` to memberships with a `pending` value",
   "POST /invites: create the pending membership and mail the link",
@@ -180,7 +158,6 @@ const TEST_OUTPUT = [
   "      Tests  15 passed (15)",
 ].join("\n");
 
-/** The finished agent's transcript: its brief, then the one turn that did the work. */
 export function shotAgentMessages(): CodingAgentMessage[] {
   return [
     {
@@ -283,7 +260,6 @@ export function shotAgentMessages(): CodingAgentMessage[] {
   ];
 }
 
-/** The subagent's own transcript, under the finished agent. */
 function shotWorkerMessages(): CodingAgentMessage[] {
   return [
     {
@@ -309,7 +285,6 @@ function shotWorkerMessages(): CodingAgentMessage[] {
   ];
 }
 
-/** The agent still at work: its task, and the first steps of its turn. */
 function shotRunningMessages(): CodingAgentMessage[] {
   return [
     {
@@ -338,7 +313,6 @@ function shotRunningMessages(): CodingAgentMessage[] {
   ];
 }
 
-/** One page of a transcript read past `after`: everything at the start, then nothing more. */
 function transcriptPage(
   agentId: string,
   after: string,
@@ -385,7 +359,6 @@ function transcriptPage(
     };
   }
   if (agentId === SHOT_ID.AGENT_2) {
-    // The running agent's hold never lets go once its page is read.
     if (!first) return NEVER;
     return {
       messages: shotRunningMessages(),
@@ -398,7 +371,6 @@ function transcriptPage(
   return undefined;
 }
 
-/** What the finished agent published: its branch and #214, open, its checks passing. */
 export function shotPullRequest(agentId: string): CodingAgentPullRequestAnswerView {
   if (agentId === SHOT_ID.AGENT_2) {
     return {
@@ -432,7 +404,6 @@ export function shotPullRequest(agentId: string): CodingAgentPullRequestAnswerVi
   };
 }
 
-/** One changed file with its patch. */
 function changed(
   path: string,
   status: "added" | "modified",
@@ -443,7 +414,6 @@ function changed(
   return { path, previousPath: null, status, additions, deletions, patch, omitted: null };
 }
 
-/** #214's files, the totals the pull request names; E's shot may replace them with a fuller set. */
 export function shotChanges(): CodingAgentChangesAnswerView {
   return {
     pullRequest: {
@@ -483,7 +453,6 @@ export function shotChanges(): CodingAgentChangesAnswerView {
   };
 }
 
-/** The finished agent and its sibling as one plan's answers: list, transcripts, pull requests, changes, models, and the default. */
 export function codingAgentAnswers(): ShotAnswers {
   const list: CodingAgentListAnswer = { agents: shotAgents() };
   const models: CodingAgentModelsAnswer = { models: shotModels() };

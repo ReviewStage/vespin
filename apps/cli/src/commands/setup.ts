@@ -1,15 +1,3 @@
-/**
- * setup.ts -- `vespin setup show`, `edit`, and `actions` (`setup-actions.ts`): the workspace's cloud sandbox setup, its install script, each repository's setup script, and each repository's run actions, as Settings › Cloud environment reads and saves them.
- *
- * `show` reads the setup through `workspaceSandboxSetup.read` for the
- * workspace the command acts in; `--repo` narrows it to one repository's
- * setup script, named in any casing. `edit` replaces the install script
- * whole through `workspaceSandboxSetup.putInstall`, or with `--repo` that
- * repository's setup script through `putRepository`, from `-F <file|->`; an
- * empty script removes it. Who may save, and what a repository's name may
- * be, are the service's to say.
- */
-
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import { Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
@@ -25,12 +13,10 @@ const repoFlag = Flag.String("repo").pipe(
   ),
 );
 
-/** When a script was last saved, as a person reads it. */
 function savedWords(updatedAt: number): string {
   return `saved ${new Date(updatedAt).toISOString()}`;
 }
 
-/** One repository's setup script, as `show --repo` prints it: none where no script is saved under that name in any casing, the name read as the service reads it, trimmed. */
 function repositoryScriptJson(setup: WorkspaceSandboxSetupAnswer, named: string) {
   const repository = named.trim();
   const lowered = repository.toLowerCase();
@@ -39,7 +25,6 @@ function repositoryScriptJson(setup: WorkspaceSandboxSetupAnswer, named: string)
   return found ?? { repository, script: null, updatedAt: null };
 }
 
-/** Each repository's setup script, as a person reads them. */
 function scriptLines(setup: WorkspaceSandboxSetupAnswer): string[] {
   if (setup.setups.length === 0) return ["No repository setup scripts."];
 
@@ -50,7 +35,6 @@ function scriptLines(setup: WorkspaceSandboxSetupAnswer): string[] {
   ]);
 }
 
-/** The whole setup, as a person reads it: the install script, then each repository's scripts and run actions. */
 function setupLines(setup: WorkspaceSandboxSetupAnswer): string[] {
   const install =
     setup.install === null
@@ -150,7 +134,6 @@ const editCommand = Command.make(
   ]),
 );
 
-/** The setup group: show, edit, and actions. */
 export const setupCommand = Command.make("setup").pipe(
   Command.withDescription(
     "Print or write the workspace's cloud sandbox setup: its install script, each repository's setup script, and its run actions",

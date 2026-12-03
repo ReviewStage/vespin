@@ -28,7 +28,11 @@ import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device-agent-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import {
+  type InstalledSkillDraft,
+  type InstalledSkillSummary,
+  SKILL_DRAFT_KIND,
+} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import {
@@ -122,12 +126,10 @@ const ACCOUNT: AccountSnapshot = {
 /** An admin of the service, read, so Admin stands rather than waiting on the read. */
 const ADMIN_ACCESS = { admin: true } as const;
 
-/** The account's own experiments the staged pages stand behind: Skills', Rewind restores files', Turn changes', and Goals'. Memory's is its workspaces' (`tasks-fixture.ts`). */
+/** The account's own experiments the staged pages stand behind: Rewind restores files', Turn changes', and Computer use's. Memory's is its workspaces' (`tasks-fixture.ts`). */
 const STAGED_EXPERIMENTS = {
-  [EXPERIMENT.SKILLS]: true,
   [EXPERIMENT.REWIND_FILES]: true,
   [EXPERIMENT.TURN_CHANGES]: true,
-  [EXPERIMENT.GOALS]: true,
   [EXPERIMENT.COMPUTER_USE]: true,
 } as const;
 
@@ -438,7 +440,75 @@ function skillContent(id: string) {
     "",
   ].join("\n");
 
-  return { id, skillFile, files: [{ path: "SKILL.md", bytes: skillFile.length }] };
+  // Note that a skill read from GitHub carries a script beside it, as one installed before skills kept their SKILL.md alone does.
+  const script =
+    skill.source.type === INSTALLED_SKILL_SOURCE.GITHUB
+      ? [{ path: "scripts/merged.sh", bytes: 412 }]
+      : [];
+
+  return { id, skillFile, files: [{ path: "SKILL.md", bytes: skillFile.length }, ...script] };
+}
+
+/** The skills the fixture's pasted source holds, each with the words a draft of it fills in. */
+const SOURCE_SKILLS = [
+  {
+    name: "frontend-design",
+    description: "Lay out a screen from the team's design tokens.",
+    path: "skills/frontend-design",
+    instructions:
+      "# Frontend design\n\nRead `tokens.css` first, and lay the screen out on its spacing scale.",
+    leftOut: 2,
+  },
+  {
+    name: "changelog",
+    description: "Write a changelog entry from the commits since the last tag.",
+    path: "skills/changelog",
+    instructions: "# Changelog\n\nList the commits since the last tag under their kinds.",
+    leftOut: 0,
+  },
+] as const;
+
+/** What Create skill's Fill drafts of a source: the skill chosen, or the one its line names, filled in; else the source's skills to choose from. */
+function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
+  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
+  const found = SOURCE_SKILLS.find((each) => each.name === named);
+
+  if (found === undefined) {
+    return {
+      kind: SKILL_DRAFT_KIND.CHOOSE,
+      owner: "acme",
+      repo: "agent-skills",
+      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({ name, description, path })),
+    };
+  }
+
+  return {
+    kind: SKILL_DRAFT_KIND.DRAFT,
+    form: {
+      name: found.name,
+      description: found.description,
+      modelInvocable: true,
+      instructions: found.instructions,
+    },
+    leftOut: found.leftOut,
+  };
+}
+
+/** A skill Create skill made in the scope asked, or Edit saved over its own, as the service answers it. */
+function writtenSkill(
+  id: string,
+  name: string,
+  description: string,
+  scope: InstalledSkillSummary["scope"] | undefined,
+) {
+  const held = skills(WORKSPACE.ACME);
+  const base = held.find((each) => each.id === id) ?? held.find((each) => each.scope === scope);
+
+  if (base === undefined) return { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED };
+
+  return {
+    skill: { ...base, id, name, description, source: { type: INSTALLED_SKILL_SOURCE.TEXT } },
+  };
 }
 
 /* ----- Settings › Memory ----- */
@@ -927,6 +997,16 @@ const ANSWERS: StagedAnswers = {
     includedMicroUsd: 10_000_000,
     owedMicroUsd: 2_400_000,
   }),
+  // The same $12.40 by member: three of Acme's team, Priya none, and a drive's fill that was no member's.
+  [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
+    live: true,
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, amountMicroUsd: 6_100_000 },
+      { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000 },
+      { userId: FIXTURE_PERSON.THEO.userId, amountMicroUsd: 1_800_000 },
+      { userId: null, amountMicroUsd: 250_000 },
+    ],
+  }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };
@@ -940,6 +1020,12 @@ const ANSWERS: StagedAnswers = {
     runActionsAnswer(repository, actions),
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
+  // Note that Create skill's paste is drafted, and its writes answered, as the service would, though nothing here moves.
+  [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
+    writtenSkill(skillId(9), form.name, form.description, scope),
+  [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>
+    writtenSkill(id, form.name, form.description, undefined),
   // The command-line tool installed on this Mac, as Settings' MCP page's Install asks, without running the install script: a fixture run reaches no network and installs nothing.
   [ACT_KIND.CLI_INSTALL]: () => ({
     outcome: CLI_INSTALL_OUTCOME.INSTALLED,

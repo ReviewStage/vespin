@@ -27,16 +27,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { afterPaint } from "../../after-paint.js";
 import { joinRefs } from "../../join-refs.js";
 import { offsetWithin } from "../../offset-within.js";
-import {
-  ROVING_REACH,
-  type RovingReach,
-  reachedKey,
-  rovingItemIn,
-  rovingStopsOf,
-} from "../roving-keys/roving-keys.js";
+import { type RovingReach, reachedKey, rovingItemIn } from "../roving-keys/roving-keys.js";
 
 /**
  * virtual-rows.tsx -- a long run of rows in a scroller of the caller's, drawing only those near the view, anchored to its first or, as a log's, its last.
@@ -117,10 +112,7 @@ import {
  *
  * A list of several runs, a list's groups each one, holds each while it
  * stands (`useVirtualRuns`), so a row any of them leaves undrawn is brought
- * in by its key alone. A walk over runs and items drawn whole beside them,
- * as Home's Inbox and Recent are one walk, reads each run's every row where
- * its block stands among the items (`reachAcrossRuns`), so a key goes on
- * to the row after the last one drawn rather than to the next list.
+ * in by its key alone.
  *
  * Where it is asked to (`holdsFocus`), as a list walked by the keyboard
  * is, a row holding the keyboard stays drawn wherever the run is scrolled,
@@ -380,93 +372,6 @@ export function reachInRun(
     }
 
     return handle.bringIn(key, (row) => rovingItemIn(row)?.focus());
-  };
-}
-
-/** One stop of a walk across runs: a run's row by its key, drawn or not, or an item drawn whole beside the runs. */
-type WalkStop =
-  | { readonly run: VirtualRowsHandle; readonly key: string }
-  | { readonly item: HTMLElement };
-
-/** Every stop of the walk `box` holds, in the order it stands: each run's every row where its block stands, and each item drawn whole. */
-function walkStopsOf(box: HTMLElement): WalkStop[] {
-  return rovingStopsOf(box, ".ui-virtual-rows").flatMap((each): WalkStop[] => {
-    const run = RUNS.get(each);
-
-    if (run !== undefined) return run.keys().map((key) => ({ run, key }));
-    const block = each.closest(".ui-virtual-rows");
-
-    // Note that a run's rows drawn are counted with its block, which comes before them.
-    return block !== null && RUNS.has(block) && box.contains(block) ? [] : [{ item: each }];
-  });
-}
-
-/** Whether `stop` is the item in hand. */
-function holdsHand(stop: WalkStop, item: HTMLElement): boolean {
-  if ("item" in stop) return stop.item === item;
-  const block = item.closest(".ui-virtual-rows");
-
-  const key = item
-    .closest(`[${VIRTUAL_ROW_KEY_ATTRIBUTE}]`)
-    ?.getAttribute(VIRTUAL_ROW_KEY_ATTRIBUTE);
-
-  return block !== null && RUNS.get(block) === stop.run && key === stop.key;
-}
-
-/** Takes the focus to `stop`'s item, its row brought in where it is not drawn; answers whether it could. */
-function focusStop(stop: WalkStop): boolean {
-  if ("item" in stop) {
-    stop.item.focus();
-
-    return true;
-  }
-
-  const drawn = stop.run.rowElement(stop.key);
-  const item = drawn === undefined ? undefined : rovingItemIn(drawn);
-
-  if (item !== undefined) {
-    item.focus();
-
-    return true;
-  }
-
-  return stop.run.bringIn(stop.key, (row) => rovingItemIn(row)?.focus());
-}
-
-/**
- * What a walk over runs of rows and items drawn whole beside them hands
- * its walk (`useRovingKeys`' `reach`), as Home's rows are its Inbox's run
- * and Recent's rows: a key goes on to the item it reaches among every run's
- * rows, drawn or not, and the items between them, in the order they stand,
- * wrapping at either end, a row not drawn brought in. A box that stands in
- * the walk, a run's, is read with its rows wherever it is scrolled to,
- * though it draws none of them.
- */
-export function reachAcrossRuns(
-  box: RefObject<HTMLElement | null>,
-): (from: HTMLElement | undefined, to: RovingReach) => boolean {
-  return (from, to) => {
-    const root = box.current;
-
-    if (root === null) return false;
-    const stops = walkStopsOf(root);
-    const at = from === undefined ? -1 : stops.findIndex((stop) => holdsHand(stop, from));
-    const last = stops.length - 1;
-
-    const index =
-      to === ROVING_REACH.FIRST
-        ? 0
-        : to === ROVING_REACH.LAST
-          ? last
-          : at < 0
-            ? undefined
-            : to === ROVING_REACH.NEXT
-              ? (at + 1) % stops.length
-              : (at + last) % stops.length;
-
-    const stop = index === undefined ? undefined : stops[index];
-
-    return stop === undefined ? false : focusStop(stop);
   };
 }
 
@@ -778,35 +683,73 @@ export function VirtualRows({
     [holdBlock, blockRef],
   );
 
-  // How often the scroller, or the box that moves the run, has been sized anew, which can move what stands above the rows.
+  // The run's place in the scroller as last read, so a read that finds the block where it stood draws nothing.
+  const marginRead = useRef(margin);
+
+  // Reads where the rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`), and lays the run by it where it moved, through `lay`.
+  const placeBlock = useCallback(
+    (lay: (at: number) => void) => {
+      const element = block.current;
+      const box = scroller.current;
+
+      if (element === null || box === null) return;
+      const at = Math.round(offsetWithin(element, box));
+
+      if (at === marginRead.current) return;
+      marginRead.current = at;
+      lay(at);
+    },
+    [scroller],
+  );
+
+  // How often the run has been drawn again for its scroller's size: as it first finds its scroller, and as it is sized while a run anchored to its end waits to open.
   const [sized, setSized] = useState(0);
+  // The observer that reads the block's place once a layout is done, which the rows' moving asks for again (below).
+  const watching = useRef<ResizeObserver | null>(null);
   // Note that the run draws again as it first finds its scroller, because the scroller is the caller's, whose ref is set only after the run's own layout effects, and the virtualizer takes it as it draws.
+  // Note that where the block stands is read once the layout that moved it is done, in the observer's callback, never mid-commit as the rows change or on a scroll's draw,
+  // because reading it then lays the whole window out again, once for every run whose rows moved. The observer hears the scroller, the box that moves the run, and the
+  // block sized anew, and the block observed anew as the rows move, which a run moved past another without a size changing needs. A place that moved is drawn before the
+  // frame is painted (`flushSync`), as the commit that moved the block would have drawn it.
   useEffect(() => {
     const box = scroller.current;
 
     if (box === null) return;
     setSized((count) => count + 1);
-    const heard = new ResizeObserver(() => setSized((count) => count + 1));
+
+    const heard = new ResizeObserver(() => {
+      placeBlock((at) => flushSync(() => setMargin(at)));
+
+      if (fromEnd && !opened.current) setSized((count) => count + 1);
+    });
+
     heard.observe(box);
     const shifting = shiftedBy?.current;
 
     if (shifting !== undefined && shifting !== null) heard.observe(shifting);
-
-    return () => heard.disconnect();
-  }, [scroller, shiftedBy]);
-  // The rows' block stands below whatever the scroller draws above it, its padding among it (`scrollMargin`).
-  // Note that it is read only as the rows or the scroller's size change, never on a scroll's
-  // draw, because reading where the block stands lays the whole log out again mid-frame; and
-  // the rows are the steady keys, because a caller hands its keys anew on each delivery of
-  // app state, which would read it on every one though no row moved.
-  useLayoutEffect(() => {
     const element = block.current;
-    const box = scroller.current;
 
-    if (element === null || box === null) return;
-    const at = Math.round(offsetWithin(element, box));
-    setMargin((was) => (was === at ? was : at));
-  }, [steady, sized, scroller]);
+    if (element !== null) heard.observe(element);
+    watching.current = heard;
+
+    return () => {
+      watching.current = null;
+      heard.disconnect();
+    };
+  }, [scroller, shiftedBy, placeBlock, fromEnd]);
+  // Note that the block is read before the screen is drawn as the run is first drawn and as it first finds its scroller, so its first frame lays the rows where they stand.
+  useLayoutEffect(() => {
+    placeBlock(setMargin);
+  }, [sized, placeBlock]);
+  // As the rows move, the block is observed anew, which the observer answers once the layout is done, so a run whose list moved it past another is read where it now stands.
+  useLayoutEffect(() => {
+    const heard = watching.current;
+    const element = block.current;
+
+    if (heard === null || element === null || steady.length === 0) return;
+    heard.unobserve(element);
+    heard.observe(element);
+  }, [steady]);
   const bringing = useRef<Bringing | undefined>(undefined);
 
   const rowElement = useCallback(

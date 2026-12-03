@@ -2,6 +2,7 @@
 
 import {
   Circle,
+  Group,
   HStack,
   Image,
   Menu,
@@ -33,6 +34,8 @@ import {
   menuIndicator,
   monospacedDigit,
   offset,
+  onAppear,
+  onDisappear,
   onTapGesture,
   padding,
   redacted,
@@ -49,7 +52,7 @@ import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect, useMemo, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
 import { font } from "./font.js";
@@ -404,7 +407,7 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
  * opened it and
  * when, by their face, and its reviewers' faces, each wearing where they
  * stand, as the panel's people line draws them, then its labels filled with their colors, scrolling
- * sideways where they run past the row, then where they may be changed
+ * sideways where they run past the row, one to a line past the accessibility sizes, then where they may be changed
  * "+ Reviewer" and "+ Label", each a menu, as the panel's pickers, then its branches on a line of
  * their own, the one it merges into first, and the lines it adds and
  * removes after them, as the panel's header counts them, then GitHub's sentence of
@@ -441,6 +444,10 @@ export function PullRequestHead({
       {BRANCH_ARROW}
     </Text>
   );
+
+  const labelChips = labels.map((label) => (
+    <LabelChip key={label.name} name={label.name} color={label.color} />
+  ));
 
   const pickerChips = pickers.map((picker) => (
     <FieldChip key={picker.label} label={picker.label} symbol={GLYPH.ADD} menu={picker.menu} />
@@ -521,13 +528,14 @@ export function PullRequestHead({
           <HeadReviewers reviewers={reviewers} />
         </HStack>
       )}
-      {labels.length === 0 ? null : (
+      {/* Note that past the accessibility sizes the labels stand one to a line, as the chips over them do, where a row scrolling sideways stood its second label cut at the page's edge. */}
+      {labels.length === 0 ? null : large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT}>
+          {labelChips}
+        </VStack>
+      ) : (
         <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={SPACE.TIGHT}>
-            {labels.map((label) => (
-              <LabelChip key={label.name} name={label.name} color={label.color} />
-            ))}
-          </HStack>
+          <HStack spacing={SPACE.TIGHT}>{labelChips}</HStack>
         </ScrollView>
       )}
       {/* Note that the pickers stand together on a line of their own under who opened it and its labels, a plus before each word, as the panel's header stands "+ Reviewer" and "+ Label" after what they edit. */}
@@ -601,7 +609,33 @@ type MarkRowProps = {
   readonly count?: RowCount | undefined;
   /** Whether what it counts is still read, so its end, where nothing says it yet, stands as the system's placeholder where it will, as the checks' count does while they are read. */
   readonly reading?: boolean | undefined;
+  /** Told on each draw while the system shows the row, such as a conversation's earlier entries, which ask for their page as the reader scrolls to them; none where nothing hears it. */
+  readonly onShown?: (() => void) | undefined;
 };
+
+/**
+ * `children` told shown (`onShown`) on each draw while the system shows
+ * them, as `RowList`'s run end is told. Note that it tells again on each
+ * draw, because the system shows a row once, and a page laid under it
+ * while it stands moves nothing that would show it again.
+ */
+function ShownRow({
+  onShown,
+  children,
+}: {
+  readonly onShown: () => void;
+  readonly children: ReactElement;
+}) {
+  const [shown, show] = useState(false);
+
+  useEffect(() => {
+    if (shown) onShown();
+  });
+
+  const modifiers = useMemo(() => [onAppear(() => show(true)), onDisappear(() => show(false))], []);
+
+  return <Group modifiers={modifiers}>{children}</Group>;
+}
 
 /** What a row counts at its end, as the panel's tab counts it: a glyph saying how what it counts went where one does, and the count, both in its tone; heard as `heard`. */
 export type RowCount = {
@@ -677,6 +711,7 @@ export function MarkRow({
   pushes,
   count,
   reading = false,
+  onShown,
 }: MarkRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
@@ -722,7 +757,7 @@ export function MarkRow({
     />
   );
 
-  return (
+  const framed = (
     <RowFrame
       id={id}
       row={row}
@@ -738,6 +773,8 @@ export function MarkRow({
       }}
     />
   );
+
+  return onShown === undefined ? framed : <ShownRow onShown={onShown}>{framed}</ShownRow>;
 }
 
 /**

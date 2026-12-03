@@ -2,11 +2,18 @@
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { AccountButton, type BarAccount, WorkspaceSwitcher } from "@repo/ui-native";
+import {
+  AccountButton,
+  type BarAccount,
+  useColors,
+  useSideRail,
+  WorkspaceSwitcher,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { useCallback } from "react";
+import { type ReactElement, useCallback } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
+import { railSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
 /** What the photo is heard as: where it goes, as the gear it replaced was. */
@@ -46,13 +53,16 @@ export const SETTINGS_ROUTE = {
   /** Send feedback, as Settings' About and the iPad's Help menu open it. */
   FEEDBACK: "/settings/feedback",
   SKILLS: "/settings/skills",
-  /** One skill's file, by the `skill` and `name` it is pushed with. */
+  /** One skill's file, by the `skill` and `name` it is pushed with, and Edit in its bar where pushed `editable`. */
   SKILL: "/settings/skill",
-  /** Add skill's paste. */
-  SKILL_ADD: "/settings/skill-add",
+  /** A skill written anew from Create skill, or one the reader manages edited (`?skill=` its id). */
+  SKILL_EDIT: "/settings/skill-edit",
   /** The workspace the app works in, as the workspace switcher's Manage opens it. */
   WORKSPACE: "/settings/workspace",
 } as const;
+
+/** The `editable` a skill's page is pushed with where the reader may change the skill, which stands Edit in its bar. */
+export const EDITABLE = "true";
 
 export type SettingsRoute = (typeof SETTINGS_ROUTE)[keyof typeof SETTINGS_ROUTE];
 
@@ -93,16 +103,21 @@ export function useSettingsAccount(): BarAccount | undefined {
  * split view: the workspace switcher, whose list holds the account and
  * opens Settings, as Notion's one workspace button does, on every tab, since
  * each acts on the chosen workspace; the account's photo, opening Settings,
- * only before the account's workspaces are read. A split view
- * stands the switcher in its list column's bar instead
+ * only before the account's workspaces are read. Where the window stands
+ * a side rail, as the folded iPhone Duo's, the switcher stands in the bar's
+ * trailing items instead (`useRailSwitcher`), so it draws nothing here. A
+ * split view stands the switcher in its list column's bar instead
  * (`screens/app-sidebar.tsx`).
  */
 export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
   const account = useSettingsAccount();
+  const rail = useSideRail();
 
   const lead =
     switcher !== undefined ? (
-      <WorkspaceSwitcher {...switcher} />
+      rail ? undefined : (
+        <WorkspaceSwitcher {...switcher} />
+      )
     ) : account !== undefined ? (
       <AccountButton {...account} />
     ) : undefined;
@@ -114,4 +129,18 @@ export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherPr
       <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>
     </Stack.Toolbar>
   );
+}
+
+/**
+ * The workspace switcher as the bar's own menu, for a tab root's trailing
+ * `Stack.Toolbar` to lead with where the window stands a side rail, as the
+ * folded iPhone Duo's, whose rail keeps a bar's trailing items alone
+ * (`railSwitcher`); none in every other window, where `SettingsBarButton`
+ * leads the bar with it, or before the workspaces are read.
+ */
+export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {
+  const rail = useSideRail();
+  const colors = useColors();
+
+  return rail && switcher !== undefined ? railSwitcher(switcher, colors.ATTENTION) : null;
 }

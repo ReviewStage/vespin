@@ -3,10 +3,12 @@
  *
  * Every function is an effect over the ambient `SqlClient`, keyed by the
  * workspace, so no workspace reads, replaces, or removes another's
- * variables; who may call each is the caller's to check. A value goes in
- * sealed (`provider-key-seal.ts`'s `sealWorkspaceVariable`) and comes out
- * opened only through `openWorkspaceEnvironment`, which opens every value
- * with the ring it is handed; the list hands a config's sealed value back
+ * variables; who may call each is the caller's to check, but for
+ * `openWorkspaceConfigsFor`, which holds its reader's membership in its own
+ * statement. A value goes in sealed (`provider-key-seal.ts`'s
+ * `sealWorkspaceVariable`) and comes out opened only through
+ * `openWorkspaceEnvironment`, which opens every value with the ring it is
+ * handed, and `openWorkspaceConfigsFor`, a member's configs alone; the list hands a config's sealed value back
  * for its caller to open, and never a secret's. Setting a name that stands
  * replaces its value, and a set never turns a secret into a config.
  */
@@ -24,6 +26,7 @@ import {
   openWorkspaceVariable,
   type SealedWorkspaceVariable,
 } from "./provider-key-seal.js";
+import { workspaceReachableBy } from "./workspace-store.js";
 
 type EnvironmentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -120,6 +123,25 @@ const findSealed = SqlSchema.findAll({
         .select({ name: variable.name, ...sealedColumns })
         .from(variable)
         .where(eq(variable.organizationId, organizationId))
+        .orderBy(asc(variable.name)),
+    ),
+});
+
+const findConfigsReached = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
+  Result: SealedSchema,
+  execute: ({ organizationId, userId }) =>
+    Database.use((db) =>
+      db
+        .select({ name: variable.name, ...sealedColumns })
+        .from(variable)
+        .where(
+          and(
+            eq(variable.organizationId, organizationId),
+            eq(variable.secret, false),
+            workspaceReachableBy(userId, organizationId),
+          ),
+        )
         .orderBy(asc(variable.name)),
     ),
 });
@@ -231,6 +253,41 @@ export function removeWorkspaceVariable(
 ): EnvironmentEffect<boolean> {
   return Effect.map(deleteRow({ organizationId, name }), (rows) => rows.length > 0);
 }
+
+/**
+ * Each config of the workspace opened with the ring, by name in name order, for a reader
+ * who is a member of it as the values are read: none for one who is not,
+ * since the membership stands in the very statement that reads them, and
+ * never a secret's. A value the ring cannot open is left out and logged by
+ * its name alone.
+ */
+/** A config's name and its value opened. */
+export interface OpenedConfig {
+  readonly name: string;
+  readonly value: string;
+}
+
+export const openWorkspaceConfigsFor = /* @__PURE__ */ Effect.fnUntraced(function* (
+  ring: KeyRing,
+  organizationId: string,
+  userId: string,
+): Effect.fn.Return<readonly OpenedConfig[], StoreFailure, DatabaseServices> {
+  const rows = yield* findConfigsReached({ organizationId, userId });
+  const configs: OpenedConfig[] = [];
+
+  for (const row of rows) {
+    const opened = openWorkspaceVariable(ring, { organizationId, name: row.name }, row);
+
+    if (Result.isFailure(opened)) {
+      yield* Effect.logWarning(`The workspace variable ${row.name} cannot be opened.`);
+      continue;
+    }
+
+    configs.push({ name: row.name, value: Redacted.value(opened.success) });
+  }
+
+  return configs;
+});
 
 /**
  * Every variable of the workspace opened with the ring, by name, for an

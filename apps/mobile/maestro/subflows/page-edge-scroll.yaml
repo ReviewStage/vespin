@@ -5,8 +5,10 @@
 # lands on a text view taller than the window can hold, which then scrolls
 # its own words while the page stands still; whether it did depended on
 # where the page stood, so the steps after it passed in one appearance and
-# failed in the other. Note too that each drag starts at the window's
-# middle or above it, clear of a keyboard standing over its foot, and that
+# failed in the other. Note too that each drag starts above the window's
+# middle, clear of a keyboard standing over its foot and of the bar over it,
+# which a short window, the folded iPhone Duo's, stands at about 47% of its
+# height, where a drag from the middle moved nothing (77c03c1's run), and that
 # each swipe's points are written out whole, because Maestro reads a swipe's
 # percentages as numbers when it loads the flow, before any `${}` in them is
 # filled in.
@@ -38,7 +40,7 @@ env:
             notVisible: "${ELEMENT}"
           commands:
             - swipe:
-                start: "2%, 50%"
-                end: "2%, 25%"
+                start: "2%, 40%"
+                end: "2%, 15%"
                 duration: 800
             - waitForAnimationToEnd

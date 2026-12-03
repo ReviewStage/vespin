@@ -49,6 +49,7 @@ import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { CODER_REFUSAL } from "./bounds.js";
 import { permissionModeOf } from "./permission-mode.js";
+import { asSummaryReads, type PendingChoice } from "./switch-pending.js";
 
 /**
  * status.ts -- where a coding agent stands, read from its newest turn.
@@ -79,6 +80,12 @@ export interface AgentStanding {
   /** Where the agent's first launch stands while its boot record does (`@repo/features/agent-boot`); unsaid reads as none. */
   readonly boot?: BootPhase | undefined;
 }
+
+/** The agent its status is read for: a full read or a list line, or a read that already says when it started and whether blank. */
+type StatusAgent =
+  | Agent
+  | Pick<AgentLine, "createdAt" | "brief">
+  | { readonly createdAt: Date; readonly blank: boolean };
 
 /** Whether an agent was started blank, as a full read or a list line says it. */
 export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
@@ -115,6 +122,26 @@ export function agentStatusOf(
   standing: AgentStanding,
 ): AgentStatus {
   return agentStatusAt(statusTurnOf(turn), statusStandingOf(standing));
+}
+
+/**
+ * Where the agent stands now, read whole: its newest turn, where its first
+ * launch stands, and whether it was started blank. Note that every service
+ * reader holding the agent reads its status through here, so a task's
+ * summary, an automation's run, and a tool's answer each say what the
+ * agent's own summary says.
+ */
+export function statusOfStanding(
+  agent: StatusAgent,
+  standing: Pick<AgentTurnStanding, "turn" | "boot">,
+  now: number,
+): AgentStatus {
+  return agentStatusOf(standing.turn, {
+    createdAt: agent.createdAt,
+    now,
+    blank: "blank" in agent ? agent.blank : startedBlank(agent),
+    boot: standing.boot,
+  });
 }
 
 /**
@@ -217,9 +244,10 @@ export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]]
 /**
  * The failures the service settles a turn with itself, each read as the
  * wire's word for it whatever the turn's detail says: the sweep's
- * (`reconcile.ts`), a runner a newer launch replaced, and a session that
- * ended for good. A turn past its cap reads as one that ran out of time,
- * as an abandoned one does. Every failure word neither here nor the
+ * (`reconcile.ts`), a runner a newer launch replaced, a session that
+ * ended for good, and a Manager's turn that said nothing to the person
+ * whose message opened it (`manager-turn-end.ts`). A turn past its cap
+ * reads as one that ran out of time, as an abandoned one does. Every failure word neither here nor the
  * model's reads as `other`.
  */
 export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
@@ -231,6 +259,7 @@ export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[]
   [TURN_FAILURE.LINE_UNTAKEN, AGENT_FAILURE.LINE_UNTAKEN],
   [TURN_FAILURE.PLAN_LIMIT, AGENT_FAILURE.PLAN_LIMIT],
   [TURN_FAILURE.REFUSAL, AGENT_FAILURE.REFUSAL],
+  [TURN_FAILURE.NO_REPLY, AGENT_FAILURE.NO_REPLY],
 ];
 
 /** The host that lost a failed turn's run, by the name its turn records; nothing for any other turn. */
@@ -345,6 +374,8 @@ export interface AgentTurnStanding {
   readonly turn: AgentLatestTurn | undefined;
   /** The provider's own harness its conversation runs on; none on the retired runtime, and where the read named none. */
   readonly runtime?: NativeAgentRuntime | undefined;
+  /** A switch to another provider's harness waiting on its turn (`switch-pending.ts`), which the summary answers as the model and harness it runs on; none where none waits, and where the read named none. */
+  readonly pending?: PendingChoice | undefined;
   /** Whether its sandbox stands open (`openSandboxesOfReached`); none where the read named none. */
   readonly sandboxOpen?: boolean | undefined;
   /** Where its first launch stands while its boot record does (`agentBootsOf`); none where it has none or the read named none. */
@@ -423,13 +454,16 @@ export function summaryDevices(
 
 /** What every read of one agent says of it but its task, its status read at `now`, its owner, the task it stands on, the agents started from it where any was, and the Mac it runs on where `macs` holds it. */
 function summaryFields(
-  agent: AgentLine,
+  line: AgentLine,
   standing: AgentTurnStanding,
   now: number,
   names: ReadonlyMap<string, string>,
   continuedBy: readonly AgentStartedFromIt[],
   macs: ReadonlyMap<string, Device>,
 ): Omit<AgentSummary, "id" | "taskId"> {
+  // A switch waiting on the turn under way reads as done, so the chip shows the model picked at once.
+  const agent = asSummaryReads(line, standing.pending);
+  const runtime = standing.pending?.to ?? standing.runtime;
   const starter = names.get(agent.userId);
   const mac = macOf(agent, macs);
 
@@ -448,22 +482,20 @@ function summaryFields(
     ...(agent.contextWindow === CONTEXT_WINDOW.STANDARD
       ? { contextWindow: agent.contextWindow }
       : undefined),
-    ...(standing.runtime === undefined ? undefined : { runtime: standing.runtime }),
+    ...(runtime === undefined ? undefined : { runtime }),
     title: agent.title,
     ...(agent.kind === AGENT_KIND.MANAGER ? { kind: AGENT_KIND.MANAGER } : undefined),
     ...(agent.kind === AGENT_KIND.MANAGER && agent.face != null ? { face: agent.face } : undefined),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.managerRole != null
+      ? { managerRole: agent.managerRole }
+      : undefined),
     // Note that only a local agent says where it runs, so a sandboxed agent's summary is as it was.
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     createdAt: agent.createdAt.getTime(),
-    status: agentStatusOf(standing.turn, {
-      createdAt: agent.createdAt,
-      now,
-      blank: startedBlank(agent),
-      boot: standing.boot,
-    }),
+    status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,
     ...(turn === undefined ? undefined : { turn }),
     brief: agent.brief,
@@ -568,7 +600,7 @@ export function pageAccounts(agent: Agent): readonly string[] {
     : summaryAccounts(agent);
 }
 
-/** One agent as its own page reads it, its status read at `now`, with the agents started from it, the Mac it runs on, and every repository it works in, its own first. */
+/** One agent as its own page reads it, its status read at `now`, with the agents started from it, the Mac it runs on, every repository it works in, its own first, and a Manager's instructions. */
 export function agentPage(
   agent: Agent,
   standing: AgentTurnStanding,
@@ -590,5 +622,8 @@ export function agentPage(
     repository: agent.repository,
     repositories,
     ...(agent.branch === null ? undefined : { branch: agent.branch }),
+    ...(agent.kind === AGENT_KIND.MANAGER && agent.instructions != null && agent.instructions !== ""
+      ? { instructions: agent.instructions }
+      : undefined),
   };
 }

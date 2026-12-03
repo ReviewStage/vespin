@@ -13,24 +13,17 @@
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  experimentOn,
-  experimentsIn,
-  NO_EXPERIMENTS,
-} from "@repo/settings";
+import { type ExperimentChoices, experimentsIn, NO_EXPERIMENTS } from "@repo/settings";
 import {
   settingsPageExperimentStands,
   settingsPageWaitsOnWorkspaces,
   settingsSubNamed,
   settingsViewNamed,
 } from "@repo/settings/settings-views";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useKeptChoice } from "./desktop/chosen-workspace.js";
 import {
-  appStateIn,
   appStateQuery,
   selectInboxOn,
   selectListedTasks,
@@ -68,24 +61,6 @@ export const UNREAD_ROUTE_ACCESS: RouteAccess = {
   listed: undefined,
   inbox: true,
 };
-
-/** The window's access by the document `client` holds now, for a route's `beforeLoad`, which cannot wait a render. */
-export function routeAccessNow(client: QueryClient): RouteAccess {
-  const state = appStateIn(client);
-  const access = state?.access;
-  const workspaces = state === undefined ? NO_WORKSPACES : selectWorkspaces(state);
-
-  return {
-    // A reloaded Admin address waits on an access still being read rather than being refused.
-    admin: access === undefined || access.pending === true || access.admin === true,
-    experiments: state?.settings?.experiments ?? NO_EXPERIMENTS,
-    experimentsRead: state?.settings !== undefined,
-    workspaces,
-    // Note that a reading off the state alone lists the first workspace, as the window does with none kept.
-    listed: stepOf(workspaces[0]),
-    inbox: state === undefined || selectInboxOn(state),
-  };
-}
 
 /** The step a workspace's address names it by: its slug, or its id where an older service answered none. */
 function stepOf(workspace: GateWorkspace | undefined): string | undefined {
@@ -192,14 +167,6 @@ export function settingsSubRouteStands(page: string, sub: string): boolean {
   const view = settingsViewNamed(page);
 
   return view !== undefined && settingsSubNamed(view, sub) !== undefined;
-}
-
-/** Whether a task's version history stands: it is the description's, so only while the workspace its address names has Descriptions on, which waits on the reader's workspaces while they are unread. */
-export function versionHistoryRouteStands(access: RouteAccess, workspace: string): boolean {
-  return (
-    access.workspaces.length === 0 ||
-    experimentOn(experimentsAt(workspace, access), EXPERIMENT.DESCRIPTIONS)
-  );
 }
 
 /** Whether the Inbox stands: under one of the reader's workspaces, while the account keeps one. */

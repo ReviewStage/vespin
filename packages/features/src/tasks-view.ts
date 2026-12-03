@@ -69,8 +69,8 @@ import {
   taskCreateRequestSchema,
   taskFileRefusalSchema,
   taskFileRequestSchema,
-  taskFileTextSchema,
-  taskFileWindowSchema,
+  type taskFileTextSchema,
+  taskManagerRefSchema,
   taskNumberSchema,
   taskPrioritySchema,
   taskPullRequestsSchema,
@@ -91,6 +91,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -149,8 +150,6 @@ export const HOST_LIVE = {
   CATCHING_UP: "catching-up",
 } as const;
 
-export type HostLive = (typeof HOST_LIVE)[keyof typeof HOST_LIVE];
-
 /**
  * One task's description as the host holds it for the windows that opened it
  * (`LIVE_READ.HELD_TASK`): the task with its text as last read or
@@ -189,12 +188,40 @@ export const tasksViewSchema = EffectSchema.Struct({
   pendingTasks: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   listStatus: tasksReadSchema,
   /**
-   * Whether the task list's lists have been drawn, as they are from the
-   * list's first drawing, from disk or followed live: what a reader waiting
-   * on the list's agents or pull requests reads, since the lists themselves
-   * reach a window on their own channel. Absent before the first drawing.
+   * What failed beneath the list's read where it stands failed, as the
+   * first read of a run of them that went unanswered said, so the window
+   * that shows it reports a read that got no answer, as one a Mac waking
+   * from sleep sends before its network is back, as the network's failure
+   * rather than the app's (`shown-failure.ts`). Only beside `FAILED`.
+   */
+  listFailure: EffectSchema.optionalKey(failureFactsSchema),
+  /**
+   * Whether the task list's lists have been drawn, its agents among them,
+   * from disk or followed live: what a reader waiting on the list's agents
+   * or pull requests reads, since the lists themselves reach a window on
+   * their own channel. Absent before the first drawing that holds every
+   * agent, as while the tasks a launch kept are drawn and their agents
+   * still fill in behind them.
    */
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
+  /**
+   * Whether the service answered the task list this session, so what it
+   * lists, its agents and pull requests among them, is the service's word
+   * rather than what the device kept from an earlier session: what a
+   * surface reads before it says a thing the list does not name is gone
+   * (`@repo/host/held-read`'s `taskListStanding`). Absent before the first
+   * answer, as while the list stands drawn from disk, and once the session
+   * ends.
+   */
+  listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
+   * Whether the device holds a kept list it is still drawing, its tasks and
+   * agents together, so a surface draws neither a reading line nor a
+   * skeleton for the moment it takes: the list stands at once with the rows
+   * the device kept. Only while the list is not yet `READY`, and only where
+   * Instant surfaces is on in one of the account's workspaces.
+   */
+  listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
@@ -386,18 +413,22 @@ export const tasksSetRepositoryParamsSchema = EffectSchema.Struct({
 
 export type TasksSetRepositoryParams = typeof tasksSetRepositoryParamsSchema.Type;
 
-/** Whether a change of where a task stands names its status, its priority, its assignee, or any of them. */
+/** Whether a change of where a task stands names its status, its priority, its assignee, its Manager, or any of them. */
 function namesAStanding(params: {
   status?: unknown;
   priority?: unknown;
   assigneeId?: unknown;
+  managerAgentId?: unknown;
 }): boolean {
   return (
-    params.status !== undefined || params.priority !== undefined || params.assigneeId !== undefined
+    params.status !== undefined ||
+    params.priority !== undefined ||
+    params.assigneeId !== undefined ||
+    params.managerAgentId !== undefined
   );
 }
 
-/** Setting where a task stands, how much it matters, who it is assigned to (null for no one), or any of them, as the window asks it. */
+/** Setting where a task stands, how much it matters, who it is assigned to (null for no one), the Manager it is under (null for none), or any of them, as the window asks it. */
 export const tasksSetStandingParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   status: EffectSchema.optionalKey(taskStatusSchema),
@@ -405,6 +436,9 @@ export const tasksSetStandingParamsSchema = EffectSchema.Struct({
   assigneeId: EffectSchema.optionalKey(EffectSchema.NullOr(taskAssigneeIdSchema)),
   /** The name the window knows the member assigned by, which the host draws them by until the list carries them; never sent to the service. */
   assigneeName: EffectSchema.optionalKey(EffectSchema.String),
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
+  /** The Manager as the window knows it, its name and face, which the host draws it by until the list carries it; never sent to the service. */
+  manager: EffectSchema.optionalKey(taskManagerRefSchema),
   /** With a move to Done or Canceled the member confirmed, whether the task's running agents are stopped and archived with it. */
   stopAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(EffectSchema.makeFilter(namesAStanding));
@@ -713,27 +747,53 @@ const repositoryPlaceFields = {
   repository: githubRepositoryFullNameSchema,
 };
 
+/** The task whose repository's files a window holds, and the repository it names now, none where it names none, which keeps a read of one repository apart from the next the task names. */
+const taskReadPlaceFields = {
+  taskId: EffectSchema.NonEmptyString,
+  repository: EffectSchema.optionalKey(repositoryPlaceFields.repository),
+};
+
+/** Every path of a repository, held by a window while it lists them (`LIVE_READ.REPOSITORY_PATHS`), and read again at once on its Try again: the task whose repository it is, or the workspace and the repository where no task names it. */
+export const repositoryPathsFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct(taskReadPlaceFields),
+  EffectSchema.Struct(repositoryPlaceFields),
+]);
+
+export type RepositoryPathsFollow = typeof repositoryPathsFollowSchema.Type;
+
+/** A folder's path from the root, the root's empty. */
+const folderPathFields = { path: taskTreeRequestSchema.fields.path };
+
+/** One folder of a repository, held by a window while its tree lists it (`LIVE_READ.REPOSITORY_FOLDER`), and read again at once on its Try again. */
+export const repositoryFolderFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...taskReadPlaceFields, ...folderPathFields }),
+  EffectSchema.Struct({ ...repositoryPlaceFields, ...folderPathFields }),
+]);
+
+export type RepositoryFolderFollow = typeof repositoryFolderFollowSchema.Type;
+
+/** A file's path, and the commit it is read at, or none for the head of the default branch. */
+const filePathFields = {
+  path: taskFileRequestSchema.fields.path,
+  ref: taskFileRequestSchema.fields.ref,
+};
+
+/** One file of a repository whole, held by a window while it draws it (`LIVE_READ.REPOSITORY_FILE`), and read again at once on its Try again. */
+export const repositoryFileFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...taskReadPlaceFields, ...filePathFields }),
+  EffectSchema.Struct({ ...repositoryPlaceFields, ...filePathFields }),
+]);
+
+export type RepositoryFileFollow = typeof repositoryFileFollowSchema.Type;
+
 /**
- * A window of a file of a repository, as the File tab asks the host for it:
- * the task whose repository it is, or the workspace and the repository
- * where no task names it, the path, and the window's first and last line.
+ * One file of a repository as a window holds it whole: its text, and the
+ * commit it was read at where GitHub named one, so lines picked from it are
+ * pinned to the text drawn; or why it is not shown.
  */
-export const tasksFileParamsSchema = EffectSchema.Union([
-  EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString, ...taskFileRequestSchema.fields }),
-  EffectSchema.Struct({ ...repositoryPlaceFields, ...taskFileRequestSchema.fields }),
-]);
-
-export type TasksFileParams = typeof tasksFileParamsSchema.Type;
-
-/** The File tab's read, as the window hears it: the window as the service read it, the whole text read raw, why the file is not shown, or that the service did not answer. */
-export const tasksFileAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ file: taskFileWindowSchema }),
-  EffectSchema.Struct({ text: taskFileTextSchema }),
-  taskFileRefusalSchema,
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
-]);
-
-export type TasksFileAnswer = typeof tasksFileAnswerSchema.Type;
+export type RepositoryFileAnswer =
+  | { readonly text: typeof taskFileTextSchema.Type; readonly commit?: string }
+  | typeof taskFileRefusalSchema.Type;
 
 /**
  * One folder of a repository, as the File tab's tree or an `@` list asks
@@ -924,6 +984,18 @@ export const tasksRevisionParamsSchema = EffectSchema.Struct({
   seq: descriptionRevisionSeqSchema,
 });
 
+/**
+ * A restore of one revision, as the window hears it: whether it went, and
+ * the revision it took the place of where it wrote one and the history held
+ * names it, which an Undo puts back; none where it changed nothing, as a
+ * restore of the text already standing does, or the history held does not
+ * reach it.
+ */
+export const tasksRestoreAnswerSchema = EffectSchema.Struct({
+  restored: EffectSchema.Boolean,
+  replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
+});
+
 /** The version history's read of one revision, as the window hears it: the revision beside the one before it, or that the service did not answer. */
 export const tasksRevisionAnswerSchema = EffectSchema.Union([
   descriptionRevisionAnswerSchema,
@@ -987,11 +1059,17 @@ export const tasksPageParamsSchema = EffectSchema.Struct({
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 
-/** One page of a task as a client drawing it whole asks for it: at the version it names, or at the newest where it names none, as a link opens a page. */
+/**
+ * One page of a task as a client drawing it whole asks for it: at the
+ * version it names, or at the newest where it names none, as a link opens a
+ * page. `kept` asks for the version the host keeps of it alone, never the
+ * service, so a page draws at once from the disk while its newest is read.
+ */
 export const tasksPageHtmlParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   pageId: EffectSchema.NonEmptyString,
   version: EffectSchema.optionalKey(pageVersionNumberSchema),
+  kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** A page frame's read of one version, as the window's process hears it: the version with its HTML, or that the service did not answer. */
@@ -1130,6 +1208,12 @@ export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenReposi
 export type TasksWorkspaceTokenRepositorySetParams =
   typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
 
+/** A repository the workspace's GitHub App installation reaches, checked or unchecked for the workspace, as setup's Connect GitHub asks it. */
+export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
+
+export type TasksWorkspaceAppRepositorySetParams =
+  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
+
 /** A workspace's token repositories, as the window hears them after a read, an add, or a removal: as they then stand, or why there are none. */
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([
   workspaceTokenRepositoriesAnswerSchema,
@@ -1147,6 +1231,8 @@ export const tasksWorkspaceDeleteParamsSchema = workspaceDeleteRequestSchema;
 
 /** An invitation, as the window asks for it: the workspace, the address, and the role. */
 export const tasksWorkspaceInviteParamsSchema = workspaceInviteRequestSchema;
+
+export type TasksWorkspaceInviteParams = typeof tasksWorkspaceInviteParamsSchema.Type;
 
 /** A pending invitation canceled, as the window asks it: the workspace and the invitation. */
 export const tasksWorkspaceInvitationCancelParamsSchema = workspaceInvitationCancelSchema;

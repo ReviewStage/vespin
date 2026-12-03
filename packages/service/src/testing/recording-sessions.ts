@@ -60,20 +60,3 @@ export function recordingSessions(refusing = false) {
 
   return { sent, sessions, sessionsFor: () => Effect.succeed(sessions) };
 }
-
-/** The words of a message sent to a session. */
-function sentText(message: SessionMessage["message"]): string {
-  if (!Array.isArray(message)) return message;
-
-  return message.map((part) => (part.type === "text" ? part.text : "")).join("\n");
-}
-
-/** The words the session was sent, in order. */
-export function sentTo(
-  agentSessions: ReturnType<typeof recordingSessions>,
-  sessionId: string,
-): string[] {
-  return agentSessions.sent
-    .filter((each) => each.sessionId === sessionId)
-    .map((each) => sentText(each.message.message));
-}

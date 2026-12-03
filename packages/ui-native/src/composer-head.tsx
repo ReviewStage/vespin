@@ -16,7 +16,14 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { Avatar, AvatarPhoto, HarnessMark, MANAGER_FACE_SEAT, ManagerFace } from "./marks.js";
+import {
+  Avatar,
+  AvatarPhoto,
+  FileTypeMark,
+  HarnessMark,
+  MANAGER_FACE_SEAT,
+  ManagerFace,
+} from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
@@ -188,7 +195,7 @@ const SUGGESTION_HEIGHT = PRESS_SIZE + 6;
  * glyph, so the names line up whatever leads them: the mark of the entity
  * it names, as the chip a pick writes leads with it (`ChipMark`), a
  * person's photo or letters, a task's status ring in its tone, an agent's
- * harness or a Manager's face, a pull request's state, a thread's ask; else its kind's glyph in
+ * harness or a Manager's face, a file's type, a pull request's state, a thread's ask; else its kind's glyph in
  * the muted ink. It is never heard, since the name beside it is.
  */
 function SuggestionMark({
@@ -209,6 +216,8 @@ function SuggestionMark({
           <Avatar name={mark.name} picture={mark.picture} size={size} />
         </ZStack>
       );
+    case CHIP_MARK.FILE:
+      return <FileTypeMark asset={mark.asset} size={size} />;
     case CHIP_MARK.HARNESS:
       return <HarnessMark provider={mark.harness} size={size} />;
     case CHIP_MARK.MANAGER:

@@ -29,6 +29,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
+import { clearOf, useColors } from "./tokens/colors.js";
 import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 /** The room a docked bar takes above the screen's bottom safe area before it is measured, in points: a bare field's, with its gap. */
@@ -88,6 +89,14 @@ export const BAR_HEAD_INSET = {
   top: SPACE.TIGHT + 2,
 } as const;
 
+/**
+ * How far the dock's backing fades in from clear over its top: from the gap
+ * the content leaves over the dock (`SPACE.ROW`, which the room it is told
+ * holds), into the dock by a few points, so the newest row stands clear of it
+ * and the fade never reads as a hard edge.
+ */
+const BACKING_FADE = { ABOVE: SPACE.ROW, INTO: SPACE.TIGHT * 2 } as const;
+
 /** The most of the window's height above the keyboard what heads a bar takes before it scrolls inside the bar, so the content under the bar stays in reach at the largest text sizes and with the keyboard up. */
 const HEAD_SHARE = 0.35;
 
@@ -99,6 +108,21 @@ const styles = StyleSheet.create({
   // A dock's content takes the screen, the bar floating over its foot.
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
+  // What the dock stands on across the screen's width: the ground, under the fade over its top.
+  backing: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: BACKING_FADE.INTO,
+    bottom: 0,
+  },
+  backingFade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: -BACKING_FADE.ABOVE,
+    height: BACKING_FADE.ABOVE + BACKING_FADE.INTO,
+  },
   // The bar's column, as wide as the dock and no wider than the reading width a wide window centers its content at.
   column: { width: "100%" },
   // What stands over a bar in a glass of its own, apart from it, across the bar's column, insetting its own content as far as the bar stands in, so a row that scrolls sideways is never cut at the bar's edge.
@@ -108,7 +132,7 @@ const styles = StyleSheet.create({
 });
 
 /** How tall the system's keyboard stands, in points, as it begins to rise and to fall; none while it is down. Note that it starts from the keyboard standing as it mounts, so a piece drawn while the keyboard is up, such as a composer's head a refused send adds, reads it at once rather than at the keyboard's next move. */
-function useKeyboardHeight(): number {
+export function useKeyboardHeight(): number {
   const [height, setHeight] = useState(() =>
     Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0,
   );
@@ -355,6 +379,32 @@ interface DockProps {
   readonly bar: ReactNode;
 }
 
+/**
+ * What the dock's bar and what stands over it, such as an agent's row of
+ * capsules, stand on: the screen's ground across its width from a little
+ * over the dock's top to its foot, fading in from clear at its top, as the
+ * system's bottom scroll edge stands under a bar, so the content scrolling
+ * under the dock never shows between the capsules, under them, or through
+ * the composer's glass. It takes no touch, so a row the fade stands over
+ * still takes a press.
+ */
+function DockBacking() {
+  const ground = useColors().GROUND;
+
+  return (
+    <>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.backingFade,
+          { backgroundImage: `linear-gradient(to bottom, ${clearOf(ground)}, ${ground})` },
+        ]}
+      />
+      <View pointerEvents="none" style={[styles.backing, { backgroundColor: ground }]} />
+    </>
+  );
+}
+
 /** The bar's column at the dock's foot, at the reading width in a wide window. */
 function DockColumn({
   bar,
@@ -418,6 +468,7 @@ export function GlassDock({ children, bar }: DockProps) {
         </DockKeyboard>
         {/* Note that the docked view is never flattened away, since the native dock lifts its last child, which must be this view and not whatever the bar mounts first. */}
         <View style={styles.docked} collapsable={false}>
+          <DockBacking />
           <DockInset value={inset}>
             <DockColumn bar={bar} onRoom={measure} />
           </DockInset>

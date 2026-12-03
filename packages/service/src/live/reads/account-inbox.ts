@@ -30,7 +30,6 @@ import { LIVE_POLL } from "@repo/features/live-wire";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
-import { TASKLESS_LIVE, tasklessLiveParam } from "../../agents/taskless-reads.js";
 import { accountInboxLiveStatements, accountInboxTaskIds } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
@@ -93,9 +92,8 @@ function failedRunsStatement(userId: string) {
  * few seconds and every member would read again for nothing: the rare
  * change the inbox shows of either, a task's assignee or an agent's title,
  * shows at the hold's end. The items on no task, a Manager's, it carries
- * only to a build that reads one (`tasklessLiveParam`).
- * The query's `ACCOUNT_INBOX_REPOSITORYLESS`
- * changes nothing, since it asked only for items of agents with no task.
+ * too. The query's `ACCOUNT_INBOX_REPOSITORYLESS`
+ * changes nothing, since it asked only for items of agents with no repository.
  *
  * To an ask that names `ACCOUNT_INBOX_OUTSIDE` past no digest it carries
  * the task list's rows of each task it names that the live list holds not
@@ -122,9 +120,8 @@ export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
     ]),
   ],
   topics: ({ userId }) => [[TOPIC.ACCOUNT_INBOX, userId]],
-  serve: (_params, query, request) =>
+  serve: (_params, query) =>
     Effect.map(Clock.currentTimeMillis, (now) => ({
-      taskless: tasklessLiveParam(request),
       liveSince: String(now - TASK_LIVE_WINDOW_MILLIS),
       // Note that the param binds the query's word where the ask is carried them, and empty otherwise, as a text the query leaves out is bound.
       outsideCarried:
@@ -133,8 +130,8 @@ export const accountInboxRead = bindLiveRead(ACCOUNT_INBOX_READ, {
           ? ACCOUNT_INBOX_OUTSIDE.CARRY
           : "",
     })),
-  statements: ({ userId, taskless, liveSince, outsideCarried }) => ({
-    ...accountInboxLiveStatements(userId, { taskless: taskless === TASKLESS_LIVE.CARRIED }),
+  statements: ({ userId, liveSince, outsideCarried }) => ({
+    ...accountInboxLiveStatements(userId),
     failedRuns: failedRunsStatement(userId),
     ...inboxOutsideStatements(
       userId,

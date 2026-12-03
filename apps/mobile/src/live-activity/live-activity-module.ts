@@ -1,5 +1,5 @@
 /**
- * live-activity-module.ts -- the app's native Live Activity module (`modules/live-activity/`) as JavaScript reads it: the tokens it hands on, an activity's end, the phone it sends a background token and the Stop button's stop beside, a fixture's activity, a voice call's activity and its presses, the Inbox widget drawn again, and iOS's background time.
+ * live-activity-module.ts -- the app's native Live Activity module (`modules/live-activity/`) as JavaScript reads it: the tokens it hands on, an activity's end, the phone it sends a background token beside, a fixture's activity, a voice call's activity and its presses, the Inbox widget drawn again, and iOS's background time.
  *
  * The module is the app's own, autolinked from `modules/`, so it stands in
  * every build of the app, and is required here as Expo's local modules are.
@@ -30,7 +30,7 @@ type LiveActivityEvents = {
 declare class LiveActivityModule extends NativeModule<LiveActivityEvents> {
   /** Starts an activity on the phone from a content state's JSON, as a fixture run does. */
   startFixture(contentState: string): Promise<void>;
-  /** Keeps the phone the service holds, as JSON (`KeptPhone`), so an update token iOS hands while the app is in the background, and a Stop pressed on the activity, are sent from Swift at once; none forgets it. */
+  /** Keeps the phone the service holds, as JSON (`KeptPhone`), so an update token iOS hands while the app is in the background is sent from Swift at once; none forgets it. */
   keepPhone(phone: string | null): void;
   /** Ends every activity of the app's at once. */
   endAll(): Promise<void>;
@@ -46,6 +46,8 @@ declare class LiveActivityModule extends NativeModule<LiveActivityEvents> {
   beginBackgroundTask(name: string): number;
   /** Gives back background time `beginBackgroundTask` answered; iOS ends one whose time ran out itself, so ending it again only logs that it is gone. */
   endBackgroundTask(identifier: number): void;
+  /** How many seconds iOS still keeps the app running, as large as a number holds while the app is in the foreground. */
+  backgroundTimeRemaining(): Promise<number>;
 }
 
 /** The module. */

@@ -2,11 +2,10 @@
 
 import { font, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
-import { StyleSheet } from "react-native";
 import { NativeText } from "./native-text.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What stands between the words and the reason. */
 const SEPARATOR = " · ";
@@ -39,12 +38,12 @@ export function MetaReasonText({ reason }: { readonly reason: ThreadReason }) {
   );
 }
 
-/** A reason after a React Native line's words, such as a Manager thread's summary or the rule over its replies, drawn as `MetaReasonText` draws it. */
+/** A reason after a React Native line's words, such as a Manager thread's summary or the rule over its replies, drawn as `MetaReasonText` draws it, at the size of the line it follows. */
 export function MetaReason({ reason }: { readonly reason: ThreadReason }) {
   const colors = useColors();
 
   return (
-    <NativeText style={[styles.reason, { color: colors.TEXT_MUTED }]}>
+    <NativeText style={{ color: colors.TEXT_MUTED }}>
       {SEPARATOR}
       <NativeText
         style={{
@@ -57,7 +56,3 @@ export function MetaReason({ reason }: { readonly reason: ThreadReason }) {
     </NativeText>
   );
 }
-
-const styles = StyleSheet.create({
-  reason: { fontSize: ROLE_SIZE.TIME },
-});

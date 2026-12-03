@@ -43,7 +43,7 @@ import {
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
 // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { type InboxAt, listedInboxChoice } from "../inbox-route.js";
+import { listedInboxChoice } from "../inbox-route.js";
 import {
   agentPageLinks,
   inboxItemPlace,
@@ -61,7 +61,6 @@ import {
   settingsPageRouteStands,
   settingsSubRouteStands,
   useRouteAccess,
-  versionHistoryRouteStands,
   workspaceRouteStands,
 } from "../route-gates.js";
 import type { TaskListRows } from "../task-list-collections.js";
@@ -94,13 +93,6 @@ export const NARROW_BACK = {
 } as const;
 
 type NarrowBack = (typeof NARROW_BACK)[keyof typeof NARROW_BACK];
-
-/** What a place a narrow room stands another in the place of opens it with: the listed workspace's address step, the Inbox's door, which stands it in the step's place where told to, and whether the account keeps an Inbox for it to open. */
-interface NarrowInsteadDoors {
-  readonly workspace: string;
-  readonly openInbox: (at: InboxAt, replace?: boolean) => void;
-  readonly inbox: boolean;
-}
 
 /** A route of the panel's tree, by its id. */
 
@@ -187,8 +179,6 @@ export interface PlaceDeclaration {
   readonly links: (held: PlaceLinks) => readonly LinkAtHand[];
   /** Which of its panes stands over another as a step of its own, and in which rooms, which its way back steps back from (`narrow-backs.ts`); none where none does. */
   readonly narrowBack: NarrowBack | undefined;
-  /** What a narrow room stands in its place where the window would stand on it, the doors it opens with handed over; none where it stands there as in any room. */
-  readonly narrowInstead: ((doors: NarrowInsteadDoors) => void) | undefined;
   /** The product surfaces it counts as opened, a version history by the task its address names, a task by what its step holds. */
   readonly surfaces: (params: PlaceParams, shown: PlaceShown) => readonly OpenSurface[];
   /** The draft its step edits, by the id its address names, which every step of it naming that id shares, so a move between them leaves no page and asks nothing (`place-leave.ts`); none where each step is a page of its own. */
@@ -352,7 +342,6 @@ export const ROUTED_PLACE = {
       return [stepLink(place, LINK_THING.SETTINGS, slug)];
     },
     narrowBack: NARROW_BACK.NARROW_ROOM,
-    narrowInstead: undefined,
     surfaces: () => [{ surface: PRODUCT_SURFACE.SETTINGS }],
     draft: noDraft,
   },
@@ -385,7 +374,6 @@ export const ROUTED_PLACE = {
       ];
     },
     narrowBack: undefined,
-    narrowInstead: undefined,
     surfaces: () => [{ surface: PRODUCT_SURFACE.ADMIN }],
     draft: noDraft,
   },
@@ -405,7 +393,6 @@ export const ROUTED_PLACE = {
         ? [stepLink({ kind: LINK_DESTINATION.BOARD }, LINK_THING.BOARD, listed)]
         : under(),
     narrowBack: undefined,
-    narrowInstead: undefined,
     surfaces: () => [{ surface: PRODUCT_SURFACE.BOARD }],
     draft: noDraft,
   },
@@ -441,7 +428,6 @@ export const ROUTED_PLACE = {
       ];
     },
     narrowBack: undefined,
-    narrowInstead: undefined,
     surfaces: (params) => [{ surface: PRODUCT_SURFACE.PERSON, of: params.userId }],
     draft: noDraft,
   },
@@ -485,7 +471,6 @@ export const ROUTED_PLACE = {
       return [stepLink(list, LINK_THING.AUTOMATIONS, listed)];
     },
     narrowBack: NARROW_BACK.NARROW_ROOM,
-    narrowInstead: undefined,
     surfaces: () => [{ surface: PRODUCT_SURFACE.AUTOMATIONS }],
     // An automation's setup, its runs, and a run share its editor and what is written in it.
     draft: (params) => params.automationId,
@@ -493,8 +478,7 @@ export const ROUTED_PLACE = {
   VERSION_HISTORY: {
     routes: ["/version-history"],
     claims: everyAddress,
-    gate: (params, access) =>
-      params.workspace === undefined || versionHistoryRouteStands(access, params.workspace),
+    gate: everyAddress,
     // Note that a version history is passed over once its task is deleted, as the task's own step is.
     stillThere: (_params, _search, there) =>
       there.historyTask === undefined || there.taskStands(there.historyTask),
@@ -517,7 +501,6 @@ export const ROUTED_PLACE = {
     // Note that a history whose task is not yet bound for offers the place under it, as it stands until its task opens.
     links: (held) => (held.tasks.boundFor === undefined ? held.under() : versionLinks(held)),
     narrowBack: NARROW_BACK.NARROW_ROOM,
-    narrowInstead: undefined,
     surfaces: (_params, { historyTask }) =>
       historyTask === undefined
         ? []
@@ -547,7 +530,6 @@ export const ROUTED_PLACE = {
       return agentId === undefined ? under() : agentPageLinks(listed, agentId);
     },
     narrowBack: undefined,
-    narrowInstead: undefined,
     surfaces: (params) => [{ surface: PRODUCT_SURFACE.AGENT, of: params.agentId }],
     draft: noDraft,
   },
@@ -583,7 +565,6 @@ export const ROUTED_PLACE = {
     },
     links: ({ under }) => under(),
     narrowBack: NARROW_BACK.PANE,
-    narrowInstead: undefined,
     surfaces: (_params, { taskStep, columnKnown }) => taskSurfaces(taskStep, columnKnown),
     draft: noDraft,
   },
@@ -602,11 +583,6 @@ export const ROUTED_PLACE = {
     named: () => undefined,
     links: ({ listed }) => [stepLink({ kind: LINK_DESTINATION.HOME }, LINK_THING.HOME, listed)],
     narrowBack: undefined,
-    // A phone has no Home: wherever the window would stand on it, the Inbox's list takes its step in place (`mobile-bar.tsx`), so Back never lands on a Home that would only leave again.
-    // Note that an account keeping no Inbox stands on Home instead, since the Inbox's route would only send it back.
-    narrowInstead: ({ workspace, openInbox, inbox }) => {
-      if (inbox) openInbox({ workspace, narrowed: undefined }, true);
-    },
     surfaces: () => [{ surface: PRODUCT_SURFACE.HOME }],
     draft: noDraft,
   },
@@ -628,7 +604,6 @@ export const ROUTED_PLACE = {
     // It has no link of the reader's to offer, so the tab keeps the address it was opened at.
     links: () => [],
     narrowBack: undefined,
-    narrowInstead: undefined,
     surfaces: () => [],
     draft: noDraft,
   },
@@ -693,7 +668,6 @@ export const ROUTED_PLACE = {
       return [withinLink(item, LINK_THING.INBOX_ITEM, listed), inbox];
     },
     narrowBack: NARROW_BACK.EVERY_ROOM,
-    narrowInstead: undefined,
     surfaces: () => [{ surface: PRODUCT_SURFACE.INBOX }],
     draft: noDraft,
   },

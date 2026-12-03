@@ -15,7 +15,14 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
+# Note that the group is scrolled to, since an iPhone's Home stands
+# Automations and Unread over it, which leave Billing export under the tab
+# bar or past a short window's foot.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Billing export"
 - assertVisible: "Following, [0-9]+"
 - assertVisible: "Billing export"
 - waitForAnimationToEnd
@@ -32,6 +39,13 @@ appId: dev.vespin.ios
 - takeScreenshot: following-chip
 - tapOn:
     id: "following-chip"
+# Note that a sheet opened at half height is drawn up first, since on the
+# folded Duo its Unfollow row, and the assignee's words on it, stood below
+# the window (run 46871980527, light and dark).
+- runFlow:
+    when:
+      notVisible: "You're the assignee"
+    file: subflows/full-sheet.yaml
 - assertVisible: "Let agents here use my machines"
 - assertVisible: "You're the assignee"
 - waitForAnimationToEnd
@@ -42,10 +56,17 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- tapOn: "Billing export"
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Billing export"
 - tapOn:
     id: "following-chip"
+- runFlow:
+    when:
+      notVisible: "Unfollow"
+    file: subflows/full-sheet.yaml
 - assertVisible: "Unfollow"
 - assertNotVisible: "You're the assignee"
 - waitForAnimationToEnd

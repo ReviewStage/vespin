@@ -1,6 +1,5 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import { agentBootsOf } from "@repo/database/models/agent-boot-store";
-import { pauseAgentQueue } from "@repo/database/models/agent-queue-store";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { agentBootsOf, pauseQueueForStop } from "@repo/database/models/agent-boot-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -18,7 +17,6 @@ import type { TaskStandingAgent } from "@repo/database/models/task-store";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
@@ -40,12 +38,12 @@ import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, routedSessions, sessionsRouter } from "./runtime-sessions.js";
 import {
   type AgentTurnStanding,
-  agentStatusOf,
   agentSummary,
-  startedBlank,
+  statusOfStanding,
   summaryAccounts,
   summaryDevices,
 } from "./status.js";
+import { pendingChoiceOf } from "./switch-pending.js";
 
 /**
  * stop.ts -- the one Stop: the harness's cancel of a coding agent's turn under way, then the row's stamp.
@@ -74,25 +72,21 @@ import {
  * stands and, for one that names its workspace, the vCPUs its sandbox opens
  * with.
  */
-export const standingsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const standingsReached = /* @__PURE__ */ Effect.fnUntraced(function* (
   conversationIds: readonly string[],
   booting: readonly {
     readonly id: string;
     readonly conversationId: string;
     readonly organizationId?: string;
   }[] = [],
-): Effect.fn.Return<
-  (conversationId: string) => AgentTurnStanding,
-  HostedRefusal,
-  DatabaseServices
-> {
-  const turns = yield* hostedStoreOrUnavailable(latestTurnsOfReached(conversationIds));
-  const runtimes = yield* hostedStoreOrUnavailable(nativeRuntimesOfReached(conversationIds));
-  const sandboxes = yield* hostedStoreOrUnavailable(openSandboxesOfReached(conversationIds));
-  const boots = yield* hostedStoreOrUnavailable(agentBootsOf(booting.map((agent) => agent.id)));
+): Effect.fn.Return<(conversationId: string) => AgentTurnStanding, StoreFailure, DatabaseServices> {
+  const turns = yield* latestTurnsOfReached(conversationIds);
+  const runtimes = yield* nativeRuntimesOfReached(conversationIds);
+  const sandboxes = yield* openSandboxesOfReached(conversationIds);
+  const boots = yield* agentBootsOf(booting.map((agent) => agent.id));
 
-  const vcpusOfWorkspace = yield* hostedStoreOrUnavailable(
-    workspaceSandboxVcpusOf(booting.flatMap((agent) => agent.organizationId ?? [])),
+  const vcpusOfWorkspace = yield* workspaceSandboxVcpusOf(
+    booting.flatMap((agent) => agent.organizationId ?? []),
   );
 
   const vcpusOf = new Map(
@@ -113,12 +107,19 @@ export const standingsOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return (conversationId) => ({
     turn: turns.get(conversationId),
-    runtime: runtimes.get(conversationId),
+    runtime: runtimes.get(conversationId)?.runtime,
+    pending: pendingChoiceOf(runtimes.get(conversationId)?.pendingSwitch),
     sandboxOpen: sandboxes.has(conversationId),
     boot: bootOf.get(conversationId),
     sandboxVcpus: vcpusOf.get(conversationId),
   });
 });
+
+/** Where each of the agents' conversations named stands now (`standingsReached`), a store that could not be read refused as unavailable. */
+export const standingsOf = (
+  conversationIds: readonly string[],
+  booting: Parameters<typeof standingsReached>[1] = [],
+) => hostedStoreOrUnavailable(standingsReached(conversationIds, booting));
 
 /** The agents started from each of the agents named, as the account reads them, by the id of the agent each was started from. */
 export const continuedByOf = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -158,16 +159,9 @@ export const summaryOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 export const statusOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
 ): Effect.fn.Return<AgentSummary["status"], HostedRefusal, DatabaseServices> {
-  const { turn, boot } = (yield* standingsOf([agent.conversationId], [agent]))(
-    agent.conversationId,
-  );
+  const standing = (yield* standingsOf([agent.conversationId], [agent]))(agent.conversationId);
 
-  return agentStatusOf(turn, {
-    createdAt: agent.createdAt,
-    now: yield* Clock.currentTimeMillis,
-    blank: startedBlank(agent),
-    boot,
-  });
+  return statusOfStanding(agent, standing, yield* Clock.currentTimeMillis);
 });
 
 /** Whether the turn is one a Stop has something to stop: still running, with the runtime's id to name, and no Stop on it yet. */
@@ -249,8 +243,9 @@ export const canceledTurn = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* hostedStoreOrUnavailable(cancelAgentWakeup(agent.id));
   // Every Stop, the developer's, a Continue's, another agent's, or a rewind's, pauses what is queued behind the
   // turn, so nothing more goes until Resume. Note that it pauses before the cancel goes out, because the turn's
-  // end may land before the harness answers it, and would hand on a queue not yet paused.
-  yield* hostedStoreOrUnavailable(pauseAgentQueue(agent.id, QUEUE_PAUSE.STOPPED));
+  // end may land before the harness answers it, and would hand on a queue not yet paused. A first launch handing
+  // its queue off ends there, as one still booting ends once its machine is up, rather than lapsing into a failure.
+  yield* hostedStoreOrUnavailable(pauseQueueForStop(agent.id, yield* DateTime.nowAsDate));
   // A turn past its deadline has nothing to stop, and is reaped first (`reconcile.ts`).
   yield* reconciledBeforeWrite(agent);
   const turn = (yield* standingsOf([agent.conversationId]))(agent.conversationId).turn;
@@ -424,20 +419,12 @@ export const everyStopsForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
  * every one first, so a refusal cancels nobody's work.
  */
 const stopsForGood = /* @__PURE__ */ Effect.fnUntraced(function* (agent: Agent) {
-  const { turn, boot } = (yield* standingsOf([agent.conversationId], [agent]))(
-    agent.conversationId,
-  );
-
-  const status = agentStatusOf(turn, {
-    createdAt: agent.createdAt,
-    now: yield* Clock.currentTimeMillis,
-    blank: startedBlank(agent),
-    boot,
-  });
+  const standing = (yield* standingsOf([agent.conversationId], [agent]))(agent.conversationId);
+  const status = statusOfStanding(agent, standing, yield* Clock.currentTimeMillis);
 
   if (status === AGENT_STATUS.STARTING) return false;
 
-  return status !== AGENT_STATUS.RUNNING || stoppable(turn);
+  return status !== AGENT_STATUS.RUNNING || stoppable(standing.turn);
 });
 
 /**
@@ -459,12 +446,7 @@ const standingTurns = /* @__PURE__ */ Effect.fnUntraced(function* (
   return agents.map((agent) => {
     const turn = turns.get(agent.conversationId);
 
-    const status = agentStatusOf(turn, {
-      createdAt: agent.createdAt,
-      now,
-      blank: agent.blank,
-      boot: boots.get(agent.id)?.phase,
-    });
+    const status = statusOfStanding(agent, { turn, boot: boots.get(agent.id)?.phase }, now);
 
     return { agent, turn, status };
   });

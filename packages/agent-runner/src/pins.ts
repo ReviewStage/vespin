@@ -1,244 +1,141 @@
-/**
- * pins.ts -- what a coding agent's sandbox pins of Claude Code, Codex, and Cursor's SDK: their versions and where the image puts them, read by the image, the sessions, and the protocol generator alike.
- *
- * The image (`apps/web/agent-image/Dockerfile`, which
- * `tools/oxlint/vespin/guards/agent-pins.ts` holds to these) installs
- * exactly these, the sessions (`claude-code-sessions.ts`,
- * `codex-sessions.ts`) point the runner at the paths, the runner bundles
- * the same Agent SDK (this package's `package.json`), and Codex's
- * app-server protocol types are generated from the same Codex
- * (`scripts/generate-codex-protocol.mjs`). A bump moves them together.
- * What a device fetches or carries of its own, a host's Node, and the
- * Claude Code, Codex, and GitHub CLI every host, and the Cursor SDK every Mac, keeps for its agents to
- * run on the box itself, is an `AgentToolPin` checked by size, digest, and
- * signature where it has one before it is kept (`@repo/host`'s
- * `localAgentTool`). Erasable syntax alone, so Node runs the generator over
- * it as it stands.
- */
-
-/** The unprivileged user the harness runs as, which a sandbox makes as the Sandbox SDK makes a user (`sandbox-machine.ts`). */
 export const AGENT_USER = "agent";
 
-/**
- * Where an agent saves a file the service reads back, a screenshot it shows or a
- * page it posts: a folder each launch makes `agent`'s and world-readable,
- * since the service reads a file as the sandbox's default user, who reads no
- * folder private to `agent`.
- */
 export const SHARED_FILES_DIRECTORY = "/tmp/shared";
 
-/**
- * Playwright as the image installs it, where every user of every machine
- * reaches it: the package and its `playwright` command under `/usr/local`,
- * on every PATH and in `NODE_PATH`'s usual root, and its browsers inside its
- * own playwright-core, Playwright's hermetic install, rather than in the
- * cache of the user who built the image, whose home the cloud's `agent`
- * does not read. Each Playwright looks in
- * its own package for its browsers only where `PLAYWRIGHT_BROWSERS_PATH` is
- * `0`, so the runner hands both harnesses' commands that in the cloud alone
- * (`SANDBOX_TOOL_ENV`, `launch.ts`'s `toolEnvOf`), which also has a
- * repository's own Playwright install its browsers in its own
- * `node_modules`, which the agent writes, rather than in a shared folder it
- * may not. A host's agents keep the machine's own Playwright settings. `BROWSERS` is where npm's global install puts them, which the
- * image checks and our own browser reads.
- */
 export const PLAYWRIGHT_PIN = {
   VERSION: "1.64.1",
   PREFIX: "/usr/local",
   BROWSERS: "/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers",
 } as const;
 
-/**
- * Our own browser in an agent's sandbox, as its start (`@repo/service`'s
- * `browser/sandbox-browser.ts`) runs it: Chromium's DevTools port and the X
- * display Xvfb draws it on. It runs as the sandbox's default user, and a
- * stop of the sandbox keeps the browser's profile on its disk.
- */
 export const SANDBOX_BROWSER_PIN = {
-  /** Chromium's DevTools port on the sandbox's loopback, as its `--remote-debugging-port` flag names it. */
   DEVTOOLS_PORT: 9333,
-  /** The program Xvfb runs as, and the display its first argument names. */
   XVFB: "Xvfb",
   DISPLAY: 77,
 } as const;
 
-/**
- * What every command a harness runs in the cloud is handed of the image's
- * tools: each Playwright's browsers in its own package, and the image's global
- * modules on `NODE_PATH`, so a script's `require("playwright")` resolves from
- * any folder (`PLAYWRIGHT_PIN`).
- */
 export const SANDBOX_TOOL_ENV = {
   PLAYWRIGHT_BROWSERS_PATH: "0",
   NODE_PATH: `${PLAYWRIGHT_PIN.PREFIX}/lib/node_modules`,
 } as const;
 
-/**
- * The directory the image installs our own tools under, only root writing
- * it. Note that a persistent sandbox resumes from its own snapshot of the
- * image it was made from, so one made before the product's rename holds them
- * under `SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME`, which each launch links this
- * name to (`sandbox-machine.ts`'s launch).
- */
 export const SANDBOX_TOOLS_DIRECTORY = "/opt/agent";
 
-/** Where a sandbox made before the rename holds our tools, read through `SANDBOX_TOOLS_DIRECTORY`'s link and never written. */
 export const SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME = "/opt/luke";
 
-/** Where a sandbox keeps the runner's unit (`RUNNER_UNIT`): the image's, which each launch installs the deploy's over (`apps/web/agent-image/Dockerfile`). */
 export const RUNNER_DIRECTORY = `${SANDBOX_TOOLS_DIRECTORY}/agent-runner`;
 
-/**
- * The runner as one unit, every file of it named once: its bundle and each
- * file the bundle loads from beside itself, as its build leaves them in
- * `dist/`. Sentry's profiler binary is the one for the sandbox's x64 glibc
- * Linux on Node 24, ABI 137 (`scripts/profiler-binary.mjs`). The image's
- * context holds the unit in a folder of its own, the web build ships it the
- * same way beside each function that opens a sandbox
- * (`apps/web/scripts/agent-image.ts`), and each cloud launch installs it
- * whole over `RUNNER_DIRECTORY` (`@repo/service`'s `sandbox-machine.ts`), so
- * no file of it comes from another build than the bundle, whatever disk the
- * sandbox resumed on.
- */
 export const RUNNER_UNIT = {
   BUNDLE: "agent-runner.mjs",
   PROFILER: "sentry_cpu_profiler-linux-x64-glibc-137.node",
 } as const;
 
-/**
- * The Claude Agent SDK, pinned exactly, and the `claude` binary its
- * platform package carries (the SDK's own `claudeCodeVersion`), so
- * installing the one installs the other. Installed as root in a directory
- * only root writes; the binary is the Linux x86-64 build, the Vercel
- * sandbox's architecture.
- */
 export const CLAUDE_CODE_PIN = {
   SDK_VERSION: "0.3.332",
   VERSION: "2.1.332",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/claude-agent-sdk`,
-  /** The binary, under `DIRECTORY`. */
   BINARY: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
-  /** Where the image links the binary as `claude`. */
   LINK: "/usr/local/bin/claude",
 } as const;
 
-/** The binary's whole path, which the runner hands the SDK, since the bundled SDK cannot find it on its own. */
 export const CLAUDE_EXECUTABLE = `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY}`;
 
-/**
- * Codex, pinned exactly, installed as root under a prefix only root writes.
- * Its `CODEX_HOME` is in `agent`'s home, on the sandbox's persisted disk, so
- * the threads it keeps there outlive a stop.
- */
 export const CODEX_PIN = {
-  VERSION: "0.172.0",
+  VERSION: "0.173.0",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/codex`,
-  /** Where the image links the binary as `codex`. */
   LINK: "/usr/local/bin/codex",
   HOME: `/home/${AGENT_USER}/.codex`,
 } as const;
 
-/**
- * Cursor's TypeScript SDK, pinned exactly, with the platform package npm
- * installs beside it on the sandbox's Linux x86-64 (`@cursor/sdk-linux-x64`:
- * its tree-sitter bindings and the `rg` its search tools run), installed as
- * root under a prefix only root writes. The runner imports the SDK from
- * here rather than bundling it, so the SDK finds that package beside itself
- * as it looks for it (`CURSOR_SDK_ENTRY`). It needs Node 22.13 or later.
- */
 export const CURSOR_SDK_PIN = {
-  VERSION: "1.5.2",
+  VERSION: "1.5.3",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/cursor-sdk`,
-  /** The SDK's ES module entry, under `DIRECTORY`. */
   ENTRY: "node_modules/@cursor/sdk/dist/esm/index.js",
 } as const;
 
-/** The SDK's entry's whole path, which the service names in a Cursor launch's config (`sdk`). */
 export const CURSOR_SDK_ENTRY = `${CURSOR_SDK_PIN.DIRECTORY}/${CURSOR_SDK_PIN.ENTRY}`;
 
-/**
- * A binary a local agent's Mac or host fetches once and keeps (`@repo/host`'s
- * `localAgentTool`), checked before anything in it is kept: an archive at a
- * pinned address, its exact size and SHA-256, and what of it is kept. A bump
- * moves every field together, its digest and size read off the release
- * itself.
- */
-export interface AgentToolPin {
-  /** The folder it is kept under, beside the other tools. */
-  readonly NAME: string;
-  /** The folder under `NAME` this release is kept in. */
-  readonly VERSION: string;
-  /**
-   * The archive by its https address: a gzipped tar, or a zip where only a
-   * Mac fetches it, which macOS's own tar reads alike.
-   */
+export interface AgyBuild {
   readonly ARCHIVE: string;
-  /** The archive's SHA-256, in hex: what decides whether anything of it is kept. */
-  readonly SHA256: string;
-  /** The archive's exact size; an answer past it is refused as it arrives. */
   readonly BYTES: number;
-  /** The archive's folder the kept build is. */
+  readonly SHA512: string;
+}
+
+// Before bumping, run by hand on a billed Gemini key and a free-tier key, never in CI:
+// - Every workspace tool, `send_to_user` and `chat_send` among them, reaches the model, and a tool call lands on our server.
+// - Each model accepts each effort we offer, and agy's `configOptions` still list them.
+// - Compare the words and code agy gives for a free-tier key on Neon (429, limit 0), a revoked key, an unrestricted key, and a 402 with `gemini-moments.ts`'s readers.
+// - `usage` is per-turn or cumulative, and thought tokens are inside output or not.
+// - A cancel mid-tool-call ends with `cancelled` and settles open permission requests.
+// - A tool call past 180 s: agy's timeout and its words.
+// - A session loads after a restart.
+// - A plan launch from a sealed login file works, and removing the file gives `-32000`.
+// - A GIF and a 1.5 MB PNG in a prompt are accepted.
+export const AGY_PIN = {
+  VERSION: "1.5.21",
+  BUILD: "6662629461196800",
+  MANIFEST: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests",
+  MEMBER: "antigravity",
+  DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,
+  BINARY: "agy",
+  LINK: "/usr/local/bin/agy",
+  LOGIN_FILES: {
+    TOKEN: "antigravity-oauth-token",
+    AUTH_STATE: "cache/acp-auth-state.json",
+  },
+  BUILDS: {
+    x64: {
+      ARCHIVE:
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.21-6662629461196800/linux-x64/cli_linux_x64.tar.gz",
+      BYTES: 104_333_765,
+      SHA512:
+        "bc704c0539f15dcf6f9b0661a68a2a5c18d63ef5e87061b677200e0c2f44cb93ab8920fd3db609cd54b061559620734955112fdc64900ddaa7c48ad621dc06ae",
+    },
+    arm64: {
+      ARCHIVE:
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.21-6662629461196800/linux-arm/cli_linux_arm64.tar.gz",
+      BYTES: 95_026_676,
+      SHA512:
+        "1a8bba2c2a1397b614be1df2101c5dad3f238a56332831ff464079ddafa1e893f6b5a68fb05a0f316e50ae4b5297acba93c1ddef230bcfe1192d23c14c49623d",
+    },
+  } satisfies Record<string, AgyBuild>,
+} as const;
+
+export const AGY_FOLDER = {
+  IN_HOME: ".gemini/antigravity-cli",
+  SESSIONS: ["conversations", "brain"],
+} as const;
+
+export interface AgentToolPin {
+  readonly NAME: string;
+  readonly VERSION: string;
+  readonly ARCHIVE: string;
+  readonly SHA256: string;
+  readonly BYTES: number;
   readonly ROOT: string;
-  /** The paths under `ROOT` kept, their layout kept. */
   readonly MEMBERS: readonly string[];
-  /** The executable, under the kept folder. */
   readonly BINARY: string;
-  /**
-   * The Developer ID team the binary is signed by, as read off the pinned
-   * release, which macOS's own `codesign` must verify and name before the
-   * build is kept; none where the release is not signed so, and its digests
-   * alone decide.
-   */
   readonly TEAM?: string;
-  /**
-   * The SHA-256 of each kept file that runs on the device, by its path under
-   * the kept folder, read off the pinned release: the kept build is answered only while each still matches, since anything of
-   * the developer's could have written it since its archive was checked.
-   */
   readonly FILES?: Readonly<Record<string, string>>;
-  /**
-   * The files under the kept folder `codesign` checks against `TEAM`, where
-   * the build that runs is not `BINARY` itself; `BINARY` alone where absent.
-   */
   readonly SIGNED?: readonly string[];
-  /**
-   * Further archives the kept build is made of, each kept whole under a
-   * folder of its own inside it, as npm lays a package's dependencies out
-   * beside it; none for a tool that is one archive.
-   */
   readonly PARTS?: readonly AgentToolPart[];
 }
 
-/** One more archive of a tool's kept build (`AgentToolPin.PARTS`), checked by its own size and digest before anything of it is kept. */
 export interface AgentToolPart {
-  /** The archive by its https address, a gzipped tar. */
   readonly ARCHIVE: string;
   readonly SHA256: string;
   readonly BYTES: number;
-  /** The archive's folder kept, whole. */
   readonly ROOT: string;
-  /** Where under the kept build it is kept. */
   readonly INTO: string;
 }
 
-/**
- * A tool's builds for a host (`apps/host`), one per architecture it runs on,
- * by Node's `process.arch` names (`@repo/features/device-agent-wire`'s
- * `DEVICE_ARCH`), each decided by its digest.
- */
 export interface LinuxToolPins {
   readonly x64: AgentToolPin;
   readonly arm64: AgentToolPin;
 }
 
-/** The Node release a host's daemon runs on, the one the runner's bundle targets (`node24`). */
 const NODE_VERSION = "24.22.1";
 
-/**
- * The Node a host's daemon runs on, as nodejs.org keeps its Linux builds,
- * which the host's release carries (`apps/host/scripts/package.ts`) rather
- * than fetches.
- */
 export const NODE_LINUX_PINS: LinuxToolPins = {
   x64: {
     NAME: "node",
@@ -262,10 +159,6 @@ export const NODE_LINUX_PINS: LinuxToolPins = {
   },
 };
 
-/**
- * The Node a Mac's `vespin-host` runs on, the same release as a Linux host's,
- * which a Mac's release carries (`apps/host/scripts/package.ts --os darwin`).
- */
 export const NODE_MAC_PIN: AgentToolPin = {
   NAME: "node",
   VERSION: NODE_VERSION,
@@ -277,26 +170,13 @@ export const NODE_MAC_PIN: AgentToolPin = {
   BINARY: "bin/node",
 };
 
-/**
- * The Agent SDK release every host's own Claude Code is, and the Codex,
- * Cursor SDK, and GitHub CLI releases beside it, each written out in its pins
- * below rather than read off `CLAUDE_CODE_PIN`, `CODEX_PIN`, and
- * `CURSOR_SDK_PIN`, so a bump fails the
- * repository check (`tools/oxlint/vespin/guards/agent-pins.ts`) until each
- * pin's address, size, and digests are read off the new release too.
- */
 const HOST_CLI_VERSION = {
   CLAUDE_CODE: "0.3.332",
-  CODEX: "0.172.0",
-  CURSOR_SDK: "1.5.2",
+  CODEX: "0.173.0",
+  CURSOR_SDK: "1.5.3",
   GH: "2.103.3",
 } as const;
 
-/**
- * Claude Code on a Mac host, This Mac's among them: the macOS arm64 build of
- * the very Agent SDK the runner pins (`CLAUDE_CODE_PIN.SDK_VERSION`), as npm
- * keeps it, signed by Anthropic.
- */
 export const CLAUDE_CODE_MAC_PIN: AgentToolPin = {
   NAME: "claude",
   VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
@@ -310,50 +190,32 @@ export const CLAUDE_CODE_MAC_PIN: AgentToolPin = {
   FILES: { claude: "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f" },
 };
 
-/**
- * Codex on a Mac host: the sandbox's release (`CODEX_PIN.VERSION`), as npm
- * keeps its macOS arm64 package, signed by OpenAI, its build's folder kept
- * whole, so the binary finds its `codex-path` tools and its resources beside
- * it.
- */
 export const CODEX_MAC_PIN: AgentToolPin = {
   NAME: "codex",
   VERSION: HOST_CLI_VERSION.CODEX,
   ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-darwin-arm64.tgz`,
-  SHA256: "49db4f169ecb69222b4bc20748e3b71eb8d8310dc497560b4ee3262cb076de51",
-  BYTES: 160_466_396,
+  SHA256: "43c3ae2fe6a79054c6f89588653abe3c132d33ba688ac81d129d30dfbdbef9ff",
+  BYTES: 142_846_956,
   ROOT: "package/vendor/aarch64-apple-darwin",
   MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
   BINARY: "bin/codex",
   TEAM: "2DC432GLL2",
   FILES: {
-    "bin/codex": "f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6",
-    "bin/codex-code-mode-host": "0694f0e5c606a0015786cb94fb527b9526b4d892574cf5ba0e6bc7618cbc0d9d",
-    "codex-path/rg": "80a40205d7e4bf50a9ea1d533972e175f0b9a81d7a411d0401ea6a9271251551",
+    "bin/codex": "c1b28ffe0db1902e6b4e0c8c7df8c028cd0f4509e248ed13e0008bd3923df6f2",
+    "bin/codex-code-mode-host": "755edf56bbeae75078388b6d23bd4bf9520ae200b26a1f73116d02a98f1b3d40",
+    "codex-path/rg": "f0d01b6dcf3c9999cb153cc184889dbee2f5a35600113158662ab59f343fab58",
   },
 };
 
-/** Where npm keeps a package's archive, by its name and the archive's own file name. */
 const npmArchive = (name: string, file: string): string =>
   `https://registry.npmjs.org/${name}/-/${file}`;
 
-/**
- * Cursor's SDK on a Mac host: the sandbox's release (`CURSOR_SDK_PIN.VERSION`),
- * as npm keeps it, kept as the SDK's own package folder with what npm would
- * install beside it under its `node_modules`: the macOS arm64 platform
- * package, signed by Cursor (its `rg`, its sandbox, and its tree-sitter
- * bindings), and the SDK's dependencies and its `zod` peer at the releases
- * the sandbox's install resolves. The runner imports the SDK's entry
- * (`BINARY`) from here, so the SDK finds every one of them beside itself as
- * it looks for them. The SDK reads the Mac's own Cursor sign-in, which its
- * `Cursor.auth.login()` keeps at `~/.cursor/sdk/auth.json`.
- */
 export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
   NAME: "cursor-sdk",
   VERSION: HOST_CLI_VERSION.CURSOR_SDK,
   ARCHIVE: npmArchive("@cursor/sdk", `sdk-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`),
-  SHA256: "9decca492a2cfa1974670501dd3716174c1090ab7a01d047f1ebc37abf98ff57",
-  BYTES: 5_229_143,
+  SHA256: "27bc558a3b37d2679d75c35fc829d630403e194dbc609eac1c8640398acf86c1",
+  BYTES: 5_240_268,
   ROOT: "package",
   MEMBERS: ["package.json", "dist"],
   BINARY: "dist/esm/index.js",
@@ -363,15 +225,15 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox",
   ],
   FILES: {
-    "dist/esm/index.js": "74e1ba15c22c39672ca8ffd272cbab651d84feceb047dd49b802c57259331ea5",
+    "dist/esm/index.js": "a17db93a7db8102150095f2cc7f8cfcd8c534512d84360f6af69286ce30805c3",
     "node_modules/@cursor/sdk-darwin-arm64/bin/rg":
-      "2542d784f76324d63635e9aeaea9955bf367e9ae6f2cef4fb8adfae93793d6d9",
+      "6dea65bc2d5e8221c9660771aba6df18f256624149ede73fcde5c5ba416bfd55",
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox":
-      "feff659dbefbe674cdf2a26b7680ac42bb9d001fefef12999bce418801266ba2",
+      "ce8d8d8a8606e1a69f194472a087c326a8763beca4ee2bc73d94515b5a16c552",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter/binding.node":
-      "231acbae51eae85b67f42eaeb26dba3367e935581a77e6c876f8555a1a657348",
+      "47ef1a0763a7d32f95a3dbe23a6d5f5d5c288a754282bbe53c46aa7db75be480",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter-bash/binding.node":
-      "5eed390dd90de22ea88292a17ab4b4ddf2021ef0c54d58bc1f87f9b8010682ed",
+      "bcc0a13adf2e32d9ab047aa45a7b18807720b7d504965ff82cb5786265ba0b86",
   },
   PARTS: [
     {
@@ -379,8 +241,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
         "@cursor/sdk-darwin-arm64",
         `sdk-darwin-arm64-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`,
       ),
-      SHA256: "86e713a37a83c1dda5348d1010724206e87eea9de489765974071c9f17bbdb48",
-      BYTES: 3_524_335,
+      SHA256: "7c875b91946b8feaeb307742aef92d9794d456345e101a3b764fda2fa818346d",
+      BYTES: 3_524_338,
       ROOT: "package",
       INTO: "node_modules/@cursor/sdk-darwin-arm64",
     },
@@ -408,7 +270,6 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
   ],
 };
 
-/** GitHub's CLI on a Mac host, as cli/cli's release keeps its macOS arm64 build, a zip, signed by GitHub. */
 export const GH_MAC_PIN: AgentToolPin = {
   NAME: "gh",
   VERSION: HOST_CLI_VERSION.GH,
@@ -422,7 +283,6 @@ export const GH_MAC_PIN: AgentToolPin = {
   FILES: { "bin/gh": "5f8d7527e2bdf584249b030cdd1550c91d75e8afb40aa3c11573d416817a1260" },
 };
 
-/** Claude Code on a Linux host: the glibc Linux builds of the very Agent SDK the runner pins, as npm keeps them. */
 export const CLAUDE_CODE_LINUX_PINS: LinuxToolPins = {
   x64: {
     NAME: "claude",
@@ -448,49 +308,43 @@ export const CLAUDE_CODE_LINUX_PINS: LinuxToolPins = {
   },
 };
 
-/**
- * Codex on a Linux host: the sandbox's release, as npm keeps its Linux
- * packages, static musl builds, each build's folder kept whole, so the
- * binary finds its `codex-path` tools and its own bubblewrap beside it.
- */
 export const CODEX_LINUX_PINS: LinuxToolPins = {
   x64: {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-x64.tgz`,
-    SHA256: "48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7",
-    BYTES: 174_429_086,
+    SHA256: "5e39afd7defd0a5b685fa2f44768a9d6df2ea758eb5e77a28acdf8e2cc465137",
+    BYTES: 157_470_258,
     ROOT: "package/vendor/x86_64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
+      "bin/codex": "fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63",
       "bin/codex-code-mode-host":
-        "1800682c85429ff546b23a1aa96b5c1405fe74ac6743690d89d6dc5cfaf3b4f1",
+        "ce6427e9edfadc3bf1fbc0c60b4724eff534e4dabd1193185897c87ce5838da8",
       "codex-path/rg": "e62198eb19b136b88c330af83647b5a962cb99b6b1f066758568f12de1974849",
-      "codex-resources/bwrap": "512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425",
+      "codex-resources/bwrap": "da9054d94cd60449bc998be430706ccd9d3fb8a1fcde0df86cbf134150e2848a",
     },
   },
   arm64: {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-arm64.tgz`,
-    SHA256: "426f39a5b6200ae6706a137a141912c8ebbdbdfc62021999d681c1fd39928a2a",
-    BYTES: 178_904_250,
+    SHA256: "76d632d9a13ff76b37c88ec220d8601da26f23ac6aee4ca698d87c7f92f2994c",
+    BYTES: 159_893_168,
     ROOT: "package/vendor/aarch64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "28c24ad7fb3bf29c95cd66a12e72d2219f06170efefae8b02002ceb50e2866b9",
+      "bin/codex": "873b852e63cd9f3b0fb7da3f7429c74ab5fd8a5b0fb84f8d227f517da031415a",
       "bin/codex-code-mode-host":
-        "1d3fe18a94191af82b5d58af3441b04016f8256501f309388f2a05a011b90bd7",
+        "27b20a221a2a90f86771caa3d7a0856134ab7ccd8a6415a597bb78683200ac86",
       "codex-path/rg": "e36d0eb52e70696bdf1781392722e05a21bb91d3b7b762ef5ec20e5df2ec687b",
-      "codex-resources/bwrap": "f5065eb8b9ddd9c89cac0ce79ed1aafab5841c7d9c3e73674c94724d6bf8f7c0",
+      "codex-resources/bwrap": "0d784834f1674ff02aee25b42f2cbcfd27c5305863806cd6475d0eac8e33c378",
     },
   },
 };
 
-/** GitHub's CLI on a Linux host, as cli/cli's release keeps its static Linux builds. */
 export const GH_LINUX_PINS: LinuxToolPins = {
   x64: {
     NAME: "gh",

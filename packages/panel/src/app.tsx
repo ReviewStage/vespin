@@ -114,6 +114,7 @@ import {
 } from "./tasks/use-description-editing.js";
 import { NewTaskShownContext } from "./tasks/use-new-task.js";
 import { ListedPullRequests, OpenLinkProvider } from "./tasks/use-open-link.js";
+import { useRefusedStartsKept } from "./tasks/use-task-inbox.js";
 import { useOpenWorkspaceGitHub } from "./tasks/use-task-relation-writes.js";
 import { useTasksTab } from "./tasks/use-tasks-tab.js";
 import { useTerminalsOwner } from "./tasks/use-terminal-session.js";
@@ -131,7 +132,6 @@ import {
   selectAppSettingsView,
   selectRun,
   selectSessionReplay,
-  selectSettingsHeld,
   selectSharesUsageData,
   selectTasks,
   useAppStateSlice,
@@ -350,7 +350,6 @@ function AppWindow(): React.JSX.Element {
   const unseenAgents =
     useQuery({ ...appStateQuery, select: selectUnseenAgents }).data ?? NO_UNSEEN_AGENTS;
 
-  const settingsHeld = useQuery({ ...appStateQuery, select: selectSettingsHeld }).data === true;
   // A picture, and each read keyed by no account, is read as the account signed in, so the window lets go of every one it read once that account changes, and of every write it would undo, which is its presser's own.
   const accountKey = windowAccountOf(account);
   const queryClient = useQueryClient();
@@ -363,6 +362,8 @@ function AppWindow(): React.JSX.Element {
   useTerminalsOwner(accountKey);
   // So are the toasts: another account signing in empties the stack.
   useToastsOwner(accountKey);
+  // A thread start a launch before left waiting that the service refused is kept as Not delivered whatever page stands.
+  useRefusedStartsKept();
   // A draft is its account's: the window reads the unsent words of the one signed in alone.
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
   // So are the description words a task was left with: another account signing in lets go of them.
@@ -833,15 +834,18 @@ function AppWindow(): React.JSX.Element {
   useVisualViewport();
 
   /**
-   * The report that the window has painted, made once, on the first snapshot
-   * that carries settings.
+   * The report that the window has painted and hears the links it is handed,
+   * made once, on its first frame drawn, which main shows the window on. Note
+   * that it is the app's to make, not the root's, because a window whose first
+   * read failed draws its Reload in the app's place and hears no link.
    */
+  const drawn = run !== undefined;
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current || !settingsHeld) return;
+    if (opened.current || !drawn) return;
     opened.current = true;
     appBridge().notifyReady();
-  }, [settingsHeld]);
+  }, [drawn]);
 
   // Escape closes the nearest thing open, a sign-in waiting on the browser first (`window-escape.ts`).
   useWindowEscape(signIn.signInWait === undefined ? undefined : signIn.cancelSignIn);
@@ -982,12 +986,11 @@ function AppWindow(): React.JSX.Element {
     [settingsPlace.listed, settingsBack],
   );
 
-  // Nothing is drawn over a state the window has not been told, nor over a
-  // runtime that could not answer for the settings every row reads.
   // The body says a capture run as the stage does, for what is drawn at the body's end beside the stage (base.css).
   useCaptureOnBody(run?.captureMode === true);
 
-  if (run === undefined || !settingsHeld) return <div />;
+  // Note that the window's root draws the app only over its first state read, which the host's bootstrap wrote its settings into, so this stands only for a surface drawn with no state at all.
+  if (run === undefined) return <div />;
 
   return (
     <OpenSettingsProvider value={openSettings}>

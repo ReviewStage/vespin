@@ -14,19 +14,31 @@ import {
   INTEGRATION_STATUS,
   type IntegrationStatus,
   integrationLabelUnread,
+  integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
+  NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
 import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { confirmWrite, followTakingRows, restarting, type TxWait } from "./live-follow.js";
+import type { LiveReadUnanswered } from "./live-read-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /**
@@ -68,18 +80,13 @@ import type { WindowFocus } from "./window-focus.js";
 /** An integration account as the pool holds it, by its row's id, every write to it a change of its fields. */
 const INTEGRATION = fieldKind((row: IntegrationLiveRow) => row.id);
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface IntegrationsUnanswered {
-  readonly failure: string;
-}
-
 export interface IntegrationsFollowDependencies {
   /** The account's integration rows sealed for `userId`, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<IntegrationStatusesLiveAnswer | IntegrationsUnanswered>;
+  ) => Effect.Effect<IntegrationStatusesLiveAnswer | LiveReadUnanswered>;
   /** Where GitHub stands for the account signed in, or why there is no answer. */
   readonly github: Effect.Effect<IntegrationStatusView>;
   /** Every sign-in under way settled by the service, what it settles written to the rows. */
@@ -91,6 +98,23 @@ export interface IntegrationsFollowDependencies {
   /** The sync engine's pool, which the held integrations stand in while they are followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppIntegrations) => void;
+  /** Where the account keeps its integrations last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on, behind which the kept integrations are drawn and written; none keeps none. */
+  readonly instant?: ExperimentOn | undefined;
+}
+
+/** The account's integrations last read kept in `store`, under the account, whole: a status for each provider and its connected accounts, never a credential, which no answer carries. */
+function keptIntegrations(store: HeldKeptStore): HeldKept<string, IntegrationStatusesAnswer> {
+  return keptHeld(store, {
+    read: "integrations",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: integrationStatusesAnswerSchema,
+    keptOf: (answer: IntegrationStatusesAnswer) => answer,
+    rowsOf: (kept): IntegrationStatusesAnswer => kept,
+  });
 }
 
 /** The account's integrations the windows hold, by the account, and what the host does for them. */
@@ -197,13 +221,20 @@ function followIntegrations(
 
     const draw = () => {
       if (!taken || beside === undefined || github === undefined) return;
-      const rows = connections.rows();
-      answers.answered(integrationStatusesOfLive(rows, beside.offered, beside.multiple, github));
+      const { offered, multiple } = beside;
+      const githubNow = github;
+
+      const drawnWith = (rows: readonly IntegrationLiveRow[]) =>
+        integrationStatusesOfLive(rows, offered, multiple, githubNow);
+
+      // Note that what is kept is the service's rows alone, never a rename still standing over them.
+      answers.answered(drawnWith(connections.rows()), () => drawnWith(connections.synced()));
       askPending();
       askLabels();
     };
 
     const connections: HeldRows<IntegrationLiveRow> = yield* dependencies.pool.stand(INTEGRATION, {
+      kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(draw),
       confirmation: () => {
         const handed = txWait;
@@ -254,7 +285,9 @@ function followIntegrations(
             if ("failure" in answer) {
               gone ||= answer.failure === LIVE_SIGNED_OUT.failure;
 
-              return { failure: answer.failure, gone };
+              const { failure, cause } = answer;
+
+              return cause === undefined ? { failure, gone } : { failure, cause, gone };
             }
 
             const next = { offered: answer.offered, multiple: answer.multiple };
@@ -286,7 +319,7 @@ function followIntegrations(
         const first = yield* sealed(false);
 
         if ("failure" in first) {
-          answers.unanswered();
+          answers.unanswered("cause" in first ? first.cause : undefined);
 
           return !gone;
         }
@@ -344,6 +377,11 @@ export function heldIntegrations(
           }),
         ),
       tell: dependencies.tell,
+      kept: gatedKept(
+        dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
+        // Note that the account's integrations belong to the account, not to any one workspace, so they are kept behind Instant surfaces on in any of the account's workspaces.
+        () => dependencies.instant?.() === true,
+      ),
     });
 
     return {

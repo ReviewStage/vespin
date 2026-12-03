@@ -656,24 +656,6 @@ const writeLineSettled = SqlSchema.findAll({
     ),
 });
 
-const findLineSettled = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: Schema.Struct({ exitCode: Schema.NullOr(Schema.Number) }),
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .select({ exitCode: deviceAgentLine.exitCode })
-        .from(deviceAgentLine)
-        .where(
-          and(
-            eq(deviceAgentLine.id, id),
-            eq(deviceAgentLine.userId, userId),
-            isNotNull(deviceAgentLine.settledAt),
-          ),
-        ),
-    ),
-});
-
 const insertRequest = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -963,29 +945,6 @@ const writeGoneSettled = SqlSchema.void({
     ),
 });
 
-const writeAgentLaunchesSettled = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String, now: Schema.Date }),
-  execute: ({ userId, agentId, now }) =>
-    Database.use((db) =>
-      db
-        .update(deviceAgentLine)
-        .set({
-          settledAt: now,
-          exitCode: null,
-          claimedAt: sql`coalesce(${deviceAgentLine.claimedAt}, ${now}::timestamptz)`,
-          sealedSecrets: null,
-        })
-        .where(
-          and(
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.agentId, agentId),
-            eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
-            isNull(deviceAgentLine.settledAt),
-          ),
-        ),
-    ),
-});
-
 const deleteExpiredRequests = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, before: Schema.Date }),
   execute: ({ userId, before }) =>
@@ -1199,14 +1158,6 @@ export function settleDeviceAgentLine(
   );
 }
 
-/** A line's exit code once its Mac settled it, null for one settled with none; nothing while it waits or runs. */
-export function deviceAgentLineSettlement(
-  userId: string,
-  id: string,
-): DeviceAgentEffect<Option.Option<{ readonly exitCode: number | null }>> {
-  return findLineSettled({ userId, id });
-}
-
 /**
  * The ids of the account's launch lines to the device given that are still
  * open, claimed or not, with no stop queued after them and their agent still
@@ -1266,21 +1217,6 @@ export function settleGoneDeviceAgentLaunches(
   deviceIds: readonly string[],
 ): DeviceAgentEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeGoneSettled({ userId, deviceIds, now }));
-}
-
-/**
- * Settles the launches still open of one of the account's agents, on
- * whichever Mac, as a gone device's are settled (`settleGoneDeviceAgentLaunches`),
- * for an agent moved off its Mac (`coder-host/move.ts`), so the place it
- * moved to never reads a launch on the old one as its runner still live.
- */
-export function settleMovedDeviceAgentLaunches(
-  userId: string,
-  agentId: string,
-): DeviceAgentEffect<void> {
-  return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    writeAgentLaunchesSettled({ userId, agentId, now }),
-  );
 }
 
 /**

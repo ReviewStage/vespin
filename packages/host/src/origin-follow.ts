@@ -1,11 +1,12 @@
 import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import type { AgentOrigin } from "@repo/features/agent-wire";
+import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { Effect, Option, type Scope } from "effect";
+import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
+import { gatedKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 
 /**
  * origin-follow.ts -- the run of an automation that started each agent whose tab the windows hold, followed over the service's held poll and told whole on its app-state slice.
@@ -15,8 +16,14 @@ import { pushLive } from "./live-push.js";
  * carries no prompt. The tab holds the run by the agent's id, and the host
  * follows it while any window holds it and a while after (`heldSlice`), so
  * opening the tab again reads nothing. Nothing moves the run once the
- * agent is made, so its follow answers once and is held quiet after.
+ * agent is made, so its follow answers once and is held quiet after. Where
+ * Instant surfaces is on in the agent's workspace, each agent's origin last
+ * read is kept on the account's disk (`held-kept.ts`), so its tab draws the
+ * run at once on a launch while the read asks again.
  */
+
+/** How many agents keep their origin across a launch, the oldest kept let go first. */
+const KEPT_ORIGINS = 200;
 
 /** A read the service did not answer, as the client and the gate tell it. */
 interface OriginUnanswered {
@@ -36,11 +43,10 @@ export interface OriginFollowDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppAgentOrigins) => void;
-}
-
-/** A refusal that names nothing the account reaches, after which the read is followed no longer. */
-function goneAfter(failure: string): boolean {
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
+  /** Where the account keeps each agent's origin last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in `agentId`'s workspace, behind which its origin is kept; off keeps nothing, as before. */
+  readonly instant: (agentId: string) => boolean;
 }
 
 /** Follows `agentId`'s origin live until let go, each change told through `answers`: null for an agent no run started, and unanswered where a row is off its own shape. */
@@ -51,19 +57,27 @@ function followOrigin(
 ): Effect.Effect<void> {
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
+  /** Whether that account still stands signed in behind an open gate. */
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+  // Whether the last seal was refused as the agent gone or out of the account's reach, which under Instant surfaces lets its kept origin go.
+  let denied = false;
 
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) =>
-            "failure" in sealed
-              ? { failure: sealed.failure, gone: goneAfter(sealed.failure) }
-              : sealed,
-          )
+        ? Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) => {
+            denied = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+            return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
+          })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.origin),
-    publish: (rows) =>
+    publish: (rows, cause) =>
       Effect.sync(() => {
+        if (rows === undefined && denied && dependencies.instant(agentId)) {
+          return answers.refused(cause);
+        }
+
         const origin = rows === undefined ? undefined : agentOriginOfLive(rows);
 
         if (origin === undefined) return answers.unanswered();
@@ -84,6 +98,21 @@ export function heldAgentOrigins(
   dependencies: OriginFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_ORIGINS, string>({
+    kept:
+      dependencies.held === undefined
+        ? NOT_STORED
+        : gatedKept(
+            keptHeld(dependencies.held, {
+              read: "agent-origin",
+              version: 1,
+              entries: KEPT_ORIGINS,
+              keyOf: (agentId: string) => agentId,
+              schema: Schema.NullOr(agentOriginSchema),
+              keptOf: (origin: AgentOrigin | null) => origin,
+              rowsOf: (origin): AgentOrigin | null => origin,
+            }),
+            dependencies.instant,
+          ),
     empty: NO_AGENT_ORIGINS,
     path: (agentId) => [agentId],
     gate: dependencies.gate,

@@ -74,6 +74,7 @@ import {
   TURN_STATUS,
 } from "../../core.js";
 import { heldUntil } from "../../http/held-read.js";
+import { withGeminiModels } from "../../providers/gemini-models.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
 import { queueOnPage } from "./agent-queue.js";
 import { CODER } from "./bounds.js";
@@ -87,6 +88,7 @@ import {
   launchStoppedOf,
   launchUnstartedOf,
   statusClockEdge,
+  statusOfStanding,
 } from "./status.js";
 import { usageOfTurns } from "./usage.js";
 
@@ -260,7 +262,13 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     const turn = turns.get(target.conversationId);
     const bootRow = Option.getOrUndefined(booted);
     const standing = { createdAt, now, blank, boot: bootRow?.phase };
-    const status = agentStatusOf(turn, standing);
+
+    const status = statusOfStanding(
+      { createdAt, blank: blank === true },
+      { turn, ...standing },
+      now,
+    );
+
     const runStartedAt = agentRunStartedAt(turn, { createdAt });
 
     // Note that a failed first launch is said by its boot, so it names no turn that never started; an agent that never started otherwise still does.
@@ -641,7 +649,8 @@ const withUsage = (
     const priced = usageOfTurns(rows, offered);
     // Note that the payer rides on the usage, because the one line that draws a price is the one that says who paid.
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, offered);
+    // Note that Gemini's windows are read from its pinned list, which the catalog leaves Google out of, whoever is offered its models.
+    const context = contextOf(held, routing, withGeminiModels(offered, true));
 
     return {
       ...page,

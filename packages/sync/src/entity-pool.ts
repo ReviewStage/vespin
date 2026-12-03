@@ -51,7 +51,14 @@
  * it goes on standing and waits, its caller answered at once with what the
  * declaration says it hears meanwhile; a write that may wait asked while
  * others wait waits behind them, so the service takes them in the order
- * asked. The waiting writes are sent again one at a time, oldest first, as
+ * asked. For the same reason a waiting write is sent again only once every
+ * earlier write on its keys still in flight is answered, and one sent at
+ * once that comes back unanswered waits ahead of any later write on its
+ * keys already waiting. A write that cannot wait, asked behind one still
+ * waiting on its keys, is held until that one reaches the service or is
+ * let go, so a take-back never lands ahead of the write it takes back; it
+ * is never kept, so a quit while it is held leaves only the write it would
+ * have taken back to be laid back. The waiting writes are sent again one at a time, oldest first, as
  * `resend` asks and each time one is laid behind them, until one is still
  * unanswered; one the service took already under its key
  * (`Written.settled`) stands down at once, and one it refused is taken back
@@ -61,7 +68,10 @@
  * takes it, and never sent. One whose declaration holds its
  * caller (`QueuedWrite.holds`) answers it only once it is sent again, as a
  * start whose outcome its window draws does. At most `QUEUE_BOUND` wait;
- * past them a write unanswered is taken back. They are handed out to be
+ * past them a write unanswered is taken back, but for one laid back from the
+ * store (`requeue`), which waits however many do, so laying them back sends
+ * nothing, and one asked behind a write still waiting on its keys, which
+ * waits behind it rather than going ahead. They are handed out to be
  * kept (`queued`) and laid back over the rows (`requeue`) in a form of the
  * declaration's own, which names nothing of how they are kept.
  *
@@ -78,10 +88,10 @@
  * A read may be kept (`PoolRead.kept`), where the pool has a store
  * (`PoolOptions.store`): each time it answers, the store is handed, in one
  * call, the synced rows of it that moved since its last answer, the keys it
- * holds, and its cursor (`KeptAnswer`), cut to its bound where it names one.
- * Past a whole answer, an unbounded read hands it only the keys whose row
- * or holding moved since (`unreported`), in work as large as the change
- * rather than the read. Only the service's rows reach the store, never a
+ * holds, and its cursor (`KeptAnswer`), cut to the rows it keeps and its
+ * bound where it names them. Past a whole answer, a read that names neither
+ * hands it only the keys whose row or holding moved since (`unreported`),
+ * in work as large as the change rather than the read. Only the service's rows reach the store, never a
  * write drawn over them, and a kept read's scope closing tells it nothing,
  * so quitting never empties it. As a kept read first stands, it answers
  * from what the store holds of it (`RowsStore.loaded`), before the service
@@ -107,8 +117,15 @@
  * same transaction as its rows, as a mark of the collection's
  * (`SyncedCollection.mark`), rather than to the rows store, which hears
  * nothing of it.
+ *
+ * A kind may name the fields its reads filter by (`RowKind.indexed`), each
+ * indexed on its collection as the collection is made: in memory, and,
+ * where the kind is kept on disk, in its database too, as TanStack's
+ * persistence mirrors a collection's index, so a read by one of them finds
+ * its rows by the index rather than by reading every row kept.
  */
 
+import { BasicIndex } from "@tanstack/db";
 import {
   Deferred,
   Effect,
@@ -124,6 +141,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { type Ephemeral, keptOf } from "./read-keeping.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -150,12 +168,17 @@ export interface StoredKind {
   readonly version: number;
 }
 
+/** A field a kind's rows are indexed by, read off the row as its collection's index reads it. */
+type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
+
 /** A kind of row, as the client that reads it declares it. */
 export interface RowKind<Row extends object, Change> {
   /** The row's key, its entity id. */
   readonly key: (row: Row) => string;
   /** That its rows are kept on disk whole where the store has the account's database open; none keeps them in memory alone. */
   readonly stored?: StoredKind;
+  /** The fields its reads filter its rows by, each indexed on its collection, and in its database where it is kept on disk; none indexes nothing. */
+  readonly indexed?: readonly IndexedField<Row>[];
   /**
    * The row as `change` leaves it: a row, `ROW_GONE`, or `undefined` to leave
    * it alone; `row` is none where no read has answered the key.
@@ -216,11 +239,20 @@ export interface KeptRead<Row> {
   readonly name: string;
   readonly kind: string;
   readonly workspace?: string | undefined;
+  /** Keeps only the rows it passes, read as the read answers, before any bound cuts them; none keeps every row. */
+  readonly keeps?: (row: Row) => boolean;
   /** Keeps only the first rows, in the read's order, whose `size`s sum within `within`; none keeps every row. */
   readonly bound?: {
     readonly size: (row: Row) => number;
     readonly within: number;
   };
+  /**
+   * The row the store hands back must read as, the kind's row as it
+   * is now: where any does not, as one kept at another shape, the store's
+   * copy is passed over as though it kept none, cursor and all, and the
+   * read waits on the service. None takes every row as it was kept.
+   */
+  readonly row?: Schema.Top;
 }
 
 /** A synced row as the store is handed it, by its key. */
@@ -305,9 +337,10 @@ export interface PoolRead<Row, Change = unknown> {
   /**
    * That the read's answers are kept on disk, where the pool has a store:
    * only the service's rows, never a write drawn over them, and nothing as
-   * its scope closes, so quitting never empties the store.
+   * its scope closes, so quitting never empties the store; or that it keeps
+   * nothing, and why (`read-keeping.ts`), which every read declares.
    */
-  readonly kept?: KeptRead<Row>;
+  readonly kept: KeptRead<Row> | Ephemeral;
   /**
    * That the read answers every row of its kind the account reaches, so on
    * a kind kept on disk (`RowKind.stored`) its whole answer replaces what is
@@ -569,7 +602,7 @@ export interface EntityPool {
    * Lays `entries` over the rows as writes waiting for the service, behind
    * those waiting already, each by the declaration among `writes` its name
    * names; one no declaration names, or whose input no longer reads, is
-   * dropped.
+   * dropped, and removed from the store's outbox.
    */
   readonly requeue: (
     entries: readonly QueuedEntry[],
@@ -609,18 +642,27 @@ interface Standing<Change> {
   readonly laidBack: boolean;
 }
 
-/** Where one write stands: answered once the service answered it, and dropped once nothing of it stands drawn. */
+/**
+ * Where one write stands: answered once the service answered it, or at once
+ * where it is laid to wait; reached once the service answered it and not
+ * while it still waits, or once nothing of it stands; dropped once nothing
+ * of it stands drawn; and the earlier turns on its keys, let go once it is
+ * dropped.
+ */
 interface Turn {
   readonly answered: Deferred.Deferred<void>;
+  readonly reached: Deferred.Deferred<void>;
   readonly dropped: Deferred.Deferred<void>;
+  before: readonly Turn[];
 }
 
-/** How one more attempt of a waiting write ended: kept, refused and taken back, still unanswered, or let go unsent because its account is gone. */
+/** How one more attempt of a waiting write ended: kept, refused and taken back, still unanswered, let go unsent because its account is gone, or left unsent behind an earlier write on its keys laid ahead of it to wait. */
 const RETRIED = {
   KEPT: "kept",
   REFUSED: "refused",
   UNANSWERED: "unanswered",
   LET_GO: "let-go",
+  BEHIND: "behind",
 } as const;
 
 type Retried = (typeof RETRIED)[keyof typeof RETRIED];
@@ -628,6 +670,8 @@ type Retried = (typeof RETRIED)[keyof typeof RETRIED];
 /** One write waiting for the service: as it is kept, one more attempt of it, and its letting go. */
 interface Waiting {
   readonly entry: QueuedEntry;
+  /** The write's turn on its keys, so a later write on them can tell it still waits. */
+  readonly turn: Turn;
   readonly retried: Effect.Effect<Retried>;
   readonly letGo: Effect.Effect<void>;
 }
@@ -836,7 +880,7 @@ function unreported<Row extends object, Change>(
   if (keys.some((key) => standingOver(rows, key))) rows.heard();
 
   for (const holding of rows.reads) {
-    if (holding.read.kept === undefined || holding.reportsWhole) continue;
+    if (keptOf(holding.read.kept) === undefined || holding.reportsWhole) continue;
 
     for (const key of keys) holding.unreported.add(key);
   }
@@ -881,6 +925,22 @@ function patchedAndDrawn<Row extends object, Change>(
 
     return Effect.as(redrawn(holdersOf(rows.reads, written), written), written);
   });
+}
+
+/** Whether `turn` comes after `on` on its keys, directly or through the turns between them still standing. */
+function dependsOn(turn: Turn, on: Turn): boolean {
+  const seen = new Set<Turn>();
+  const left = [...turn.before];
+
+  for (let each = left.pop(); each !== undefined; each = left.pop()) {
+    if (each === on) return true;
+
+    if (seen.has(each)) continue;
+    seen.add(each);
+    left.push(...each.before);
+  }
+
+  return false;
 }
 
 /** Waits for each turn given to reach the point `of` names. */
@@ -1109,15 +1169,17 @@ function loadedFrom<Row extends object, Change>(
   holding: Holding<Row, Change>,
   store: RowsStore,
 ): Effect.Effect<KeptLoad | undefined> {
-  const kept = holding.read.kept;
+  const kept = keptOf(holding.read.kept);
 
   if (kept === undefined) return Effect.undefined;
 
   return Effect.flatMap(
     store.loaded({ read: kept.name, kind: kept.kind, workspace: kept.workspace }),
     (load) => {
-      if (load === undefined) return Effect.undefined;
-      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names.
+      // Note that a copy holding a row of another shape is passed over whole, since a row with no key would refuse the collection and one read past its cursor would lack what moved.
+      if (load === undefined || (kept.row !== undefined && !load.rows.every(Schema.is(kept.row))))
+        return Effect.undefined;
+      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
       const keyed = new Map(load.rows.map((row) => [rows.kind.key(row as Row), row as Row]));
       const synced = rows.synced.held();
       holding.reported = keyed;
@@ -1135,9 +1197,10 @@ function loadedFrom<Row extends object, Change>(
   );
 }
 
-/** The first of `rows`, in order, whose sizes sum within the bound; every row where `kept` names none. */
-function cut<Row>(kept: KeptRead<Row>, rows: readonly Row[]): readonly Row[] {
-  const { bound } = kept;
+/** The first of `rows` `kept` keeps, in order, whose sizes sum within the bound; every row it keeps where it names none. */
+function cut<Row>(kept: KeptRead<Row>, all: readonly Row[]): readonly Row[] {
+  const { bound, keeps } = kept;
+  const rows = keeps === undefined ? all : all.filter(keeps);
 
   if (bound === undefined) return rows;
   let used = 0;
@@ -1156,8 +1219,9 @@ function cut<Row>(kept: KeptRead<Row>, rows: readonly Row[]): readonly Row[] {
  * is taken: the synced rows of its cut that moved since it last answered, the
  * keys the cut holds, and its cursor, which the read keeps whole even where
  * the cut leaves rows out, since the read alone knows whether it can follow
- * on past it from what was kept. An unbounded read past a whole answer
- * (`reportsWhole`) reads only its keys that moved since (`unreportedOf`).
+ * on past it from what was kept. An unbounded read that keeps every row,
+ * past a whole answer (`reportsWhole`), reads only its keys that moved since
+ * (`unreportedOf`).
  */
 function reported<Row extends object, Change>(
   rows: KindRows<Row, Change>,
@@ -1167,7 +1231,7 @@ function reported<Row extends object, Change>(
 ): KeptAnswer {
   const named = { read: kept.name, kind: kept.kind, workspace: kept.workspace, cursor };
 
-  if (kept.bound === undefined && !holding.reportsWhole) {
+  if (kept.bound === undefined && kept.keeps === undefined && !holding.reportsWhole) {
     return { ...named, ...unreportedOf(rows, holding) };
   }
 
@@ -1288,10 +1352,12 @@ function stood<Row extends object, Change>(
       ),
     ),
     ({ holding, load }): HeldRows<Row, Change> => {
+      const keptRead = keptOf(read.kept);
+
       const marked =
-        read.kept === undefined
+        keptRead === undefined
           ? undefined
-          : keptCursors(rows.synced, read.kept)[read.kept.workspace ?? NO_WORKSPACE];
+          : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
       const stored = rows.synced.kept ? marked : load?.cursor;
 
@@ -1302,7 +1368,7 @@ function stood<Row extends object, Change>(
           // Note that each branch commits at once and answers the draws it owes, so a kept answer is read before any other read is drawn and another answer can land.
           const committed = (): Effect.Effect<readonly string[]> => {
             const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
-            const mark = cursorMark(rows.synced, read.kept, how);
+            const mark = cursorMark(rows.synced, keptRead, how);
 
             if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, mark);
 
@@ -1317,10 +1383,9 @@ function stood<Row extends object, Change>(
 
           return Effect.suspend(() => {
             const drawn = committed();
-            const { kept } = read;
 
-            if (rowsStore === undefined || kept === undefined || rows.synced.kept) return drawn;
-            const answer = reported(rows, holding, kept, how);
+            if (rowsStore === undefined || keptRead === undefined || rows.synced.kept) return drawn;
+            const answer = reported(rows, holding, keptRead, how);
 
             // Note that the store is told before any read is drawn, so it hears answers in the order they were taken, and uninterruptibly with the draws, so neither its baseline nor the reads fall behind the commit.
             return Effect.uninterruptible(Effect.andThen(rowsStore.answered(answer), drawn));
@@ -1425,7 +1490,9 @@ function confirmedOn<Row extends object, Change, Answer>(
 
 /**
  * The waiting writes sent again, one at a time, oldest first, until one is
- * still unanswered; each refused runs `replayRefused`.
+ * still unanswered; each refused runs `replayRefused`. One left behind an
+ * earlier write on its keys laid ahead of it stays, and the round goes on
+ * from the oldest.
  */
 function resent(queue: Queue): Effect.Effect<void> {
   return queue.lock.withPermits(1)(
@@ -1437,6 +1504,13 @@ function resent(queue: Queue): Effect.Effect<void> {
         const retried = yield* next.retried;
 
         if (retried === RETRIED.UNANSWERED) return;
+
+        // Note that a write left behind goes again only once another stands ahead of it, so a round never turns on one it cannot send.
+        if (retried === RETRIED.BEHIND) {
+          if (queue.waiting[0] === next) return;
+          continue;
+        }
+
         yield* movedTo(
           queue,
           queue.waiting.filter((each) => each !== next),
@@ -1515,12 +1589,14 @@ function written<Row extends object, Change, Input, Answer>(
     // Note that the write is kept before it takes its turn on its keys, so a store that waits never lets a later write take the turn ahead of it.
     yield* keep;
 
+    const before = [...new Set(keys.flatMap((key) => rows.lastWrites.get(key) ?? []))];
+
     const turn: Turn = {
       answered: yield* Deferred.make<void>(),
+      reached: yield* Deferred.make<void>(),
       dropped: yield* Deferred.make<void>(),
+      before,
     };
-
-    const before = [...new Set(keys.flatMap((key) => rows.lastWrites.get(key) ?? []))];
 
     for (const key of keys) rows.lastWrites.set(key, turn);
 
@@ -1529,25 +1605,43 @@ function written<Row extends object, Change, Input, Answer>(
       adopted(rows, keys);
     });
 
+    // Note that a turn dropped lets go of the turns before it, so the turns of a session never chain back to its first write.
     const drop = Effect.suspend(() => {
       for (const key of keys) if (rows.lastWrites.get(key) === turn) rows.lastWrites.delete(key);
+      turn.before = [];
 
       return movedBy(rows, keys, () => {
         rows.standing = rows.standing.filter((each) => each !== write);
         unadopted(rows, keys);
       });
-    }).pipe(Effect.ensuring(Deferred.succeed(turn.dropped, undefined)));
+    }).pipe(
+      Effect.ensuring(
+        Effect.andThen(
+          Deferred.succeed(turn.reached, undefined),
+          Deferred.succeed(turn.dropped, undefined),
+        ),
+      ),
+    );
 
     // Note that each attempt asks the declaration anew, so one sent again reads the host as it stands then.
     const attempt = (waited: boolean) =>
       Effect.suspend(() => declaration.send(input, { key, waited }));
 
+    // Note that a write that cannot wait goes only once every earlier write on its keys reached the service, one still waiting among them, so a take-back never lands ahead of the write it takes back; one that may wait goes once they are answered, as it waits behind those still waiting on its keys rather than being sent.
     const sent = Effect.gen(function* () {
       yield* drawnOn;
-      yield* awaitEach(before, (each) => each.answered);
+      yield* awaitEach(before, (each) => (entry === undefined ? each.reached : each.answered));
+
+      // Note that a write that may wait, behind one on its keys laid to wait meanwhile, waits behind it rather than being sent ahead of it.
+      if (plan !== undefined && entry !== undefined && behindWaiting()) {
+        return { behind: { plan, entry } } as const;
+      }
 
       return yield* attempt(false);
-    }).pipe(Effect.ensuring(Deferred.succeed(turn.answered, undefined)));
+    });
+
+    const answeredNow = Deferred.succeed(turn.answered, undefined);
+    const reachedNow = Deferred.succeed(turn.reached, undefined);
 
     // Note that every read showing the keys is waited on at once, so the write stands until the slowest carries it.
     const settled = (kept: Written<Change, Answer>) =>
@@ -1590,6 +1684,33 @@ function written<Row extends object, Change, Input, Answer>(
         yield* drop;
       });
 
+    /**
+     * Waits for every earlier turn on the write's keys to be answered, and
+     * answers whether none of them waits ahead of it then. Note that it looks
+     * again each time the queue moves, because a turn it waits on may be
+     * held behind one laid to wait ahead of it meanwhile, and the replay
+     * holding the queue's lock must step aside for that one rather than wait.
+     */
+    const answeredAhead = Effect.scoped(
+      Effect.gen(function* () {
+        const moved = yield* PubSub.subscribe(queue.moves);
+
+        for (;;) {
+          if (behindWaiting()) return false;
+
+          const answered = yield* Effect.raceFirst(
+            Effect.as(
+              awaitEach(before, (each) => each.answered),
+              true,
+            ),
+            Effect.as(PubSub.take(moved), false),
+          );
+
+          if (answered) return !behindWaiting();
+        }
+      }),
+    );
+
     /** What a caller the write holds hears once it is sent again: the service's answer, its refusal, or, let go, what it hears meanwhile. */
     const heard = yield* Deferred.make<Answer>();
 
@@ -1603,7 +1724,11 @@ function written<Row extends object, Change, Input, Answer>(
 
         const waiting: Waiting = {
           entry: kept,
+          turn,
           retried: Effect.gen(function* () {
+            // Note that an earlier write on its keys still in flight is waited on, so the service takes them in the order asked; one that came back unanswered was laid ahead of this one, which then goes behind it.
+            if (!(yield* answeredAhead)) return RETRIED.BEHIND;
+
             // Note that the account is read again just before the send, because the session may move with no word to the pool, and a write is never carried under another's credential.
             if (queue.options?.holder?.() !== askedAs) {
               yield* letGo;
@@ -1622,6 +1747,7 @@ function written<Row extends object, Change, Input, Answer>(
               return RETRIED.REFUSED;
             }
 
+            yield* reachedNow;
             yield* unkeep;
             yield* FiberSet.run(queue.confirming, settled(answered));
             yield* Deferred.succeed(heard, answered.answer);
@@ -1631,10 +1757,18 @@ function written<Row extends object, Change, Input, Answer>(
           letGo,
         };
 
-        return movedTo(queue, [...queue.waiting, waiting]);
+        // Note that a write laid behind those waiting goes ahead of any later write on its keys already waiting, as one sent at once that came back unanswered, so the older is never sent again over the newer.
+        const ahead = queue.waiting.findIndex((each) => dependsOn(each.turn, turn));
+
+        return movedTo(
+          queue,
+          ahead === -1 ? [...queue.waiting, waiting] : queue.waiting.toSpliced(ahead, 0, waiting),
+        );
       });
 
     const room = () => queue.waiting.length < QUEUE_BOUND;
+    // Note that a write behind one still waiting on its keys never goes ahead of it, so the older is never sent again over the newer.
+    const behindWaiting = () => queue.waiting.some((each) => dependsOn(turn, each.turn));
 
     // Note that a kept write answers before its reads carry it, standing on in a fiber of the pool's; a refused one answers once it is taken back, on the service's word where it gave one; one unanswered that may wait answers at once that it waits, or, holding its caller, once it is sent again.
     return yield* Effect.uninterruptibleMask((restore) =>
@@ -1645,10 +1779,15 @@ function written<Row extends object, Change, Input, Answer>(
             ? restore(Deferred.await(heard))
             : Effect.succeed(waiting.queued(input));
 
-        if (plan !== undefined && entry !== undefined && room()) {
+        // Note that a write laid back from the store waits past the bound too, so laying the store back, as a launch opens, never waits on a send, and so does one behind a write waiting on its keys.
+        if (
+          plan !== undefined &&
+          entry !== undefined &&
+          (restored !== undefined || behindWaiting() || room())
+        ) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
-            yield* Deferred.succeed(turn.answered, undefined);
+            yield* answeredNow;
             yield* waits(entry, plan.queued(input));
 
             if (restored === undefined) yield* FiberSet.run(queue.confirming, resent(queue));
@@ -1657,36 +1796,67 @@ function written<Row extends object, Change, Input, Answer>(
           }
         }
 
-        const answered = yield* Effect.onExit(restore(sent), (exit) =>
-          Exit.isSuccess(exit) ? Effect.void : Effect.andThen(drop, unkeep),
-        );
+        // Note that a write sent at once answers its turn only once it is laid behind those waiting where it came back unanswered, so a later write on its keys waiting there never wakes ahead of it.
+        const laid = { now: false };
 
-        if ("refused" in answered) {
-          if (answered.unanswered === true && plan !== undefined && entry !== undefined && room()) {
-            yield* waits(entry, plan.queued(input));
+        return yield* Effect.gen(function* () {
+          const answered = yield* Effect.onExit(restore(sent), (exit) =>
+            Exit.isSuccess(exit) ? Effect.void : Effect.andThen(drop, unkeep),
+          );
 
-            return yield* heardAs(plan);
+          if ("behind" in answered) {
+            const { plan: waiting, entry: kept } = answered.behind;
+            yield* waits(kept, waiting.queued(input));
+            laid.now = true;
+            yield* answeredNow;
+            // Note that the waiting writes are sent again at once, as for a write laid behind them as it is asked, because this one was never sent and the service may answer it now.
+            yield* FiberSet.run(queue.confirming, resent(queue));
+
+            return yield* heardAs(waiting);
           }
 
-          yield* takenBack(answered);
+          if ("refused" in answered) {
+            if (
+              answered.unanswered === true &&
+              plan !== undefined &&
+              entry !== undefined &&
+              room()
+            ) {
+              yield* waits(entry, plan.queued(input));
+              laid.now = true;
+              yield* answeredNow;
+
+              return yield* heardAs(plan);
+            }
+
+            yield* takenBack(answered);
+            yield* unkeep;
+
+            return answered.refused;
+          }
+
           yield* unkeep;
+          yield* FiberSet.run(queue.confirming, settled(answered));
 
-          return answered.refused;
-        }
-
-        yield* unkeep;
-        yield* FiberSet.run(queue.confirming, settled(answered));
-
-        return answered.answer;
+          return answered.answer;
+        }).pipe(
+          Effect.ensuring(
+            Effect.andThen(
+              answeredNow,
+              Effect.suspend(() => (laid.now ? Effect.void : reachedNow)),
+            ),
+          ),
+        );
       }),
     );
   });
 }
 
-/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped. */
+/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped from `outbox` too, so it is not kept to be dropped again at every launch. */
 function requeued(
   entries: readonly QueuedEntry[],
   writes: readonly AnyWrite[],
+  outbox: OutboxStore | undefined,
   rewritten: <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
     input: Input,
@@ -1705,16 +1875,17 @@ function requeued(
     entries,
     (entry) => {
       const named = byName.get(entry.name);
+      const dropped = outbox === undefined ? Effect.void : outbox.removed(entry);
 
-      if (named === undefined) return Effect.void;
+      if (named === undefined) return dropped;
 
       return named((declaration) => {
         const plan = declaration.queue;
 
-        if (plan === undefined) return Effect.void;
+        if (plan === undefined) return dropped;
         const input = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(entry.input));
 
-        return input === undefined ? Effect.void : rewritten(declaration, input, entry.key);
+        return input === undefined ? dropped : rewritten(declaration, input, entry.key);
       });
     },
     { discard: true },
@@ -1790,6 +1961,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           Scope.provide(place.scope)(
             Effect.gen(function* () {
               const synced = yield* syncedCollection(kind.key, place.keep);
+
+              for (const field of kind.indexed ?? []) {
+                synced.collection.createIndex(field, { indexType: BasicIndex });
+              }
+
               // Note that every kind holds its drawn rows in a collection, made once with it, wherever its rows are held, so a screen whose query lays the writes over the kind's rows itself reads one overlay, as a phone whose database would not open reads its kind from memory.
               const drawn = yield* syncedCollection(kind.key);
 
@@ -1871,7 +2047,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),
       requeue: (entries, writes) =>
-        requeued(entries, writes, (declaration, input, key) =>
+        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, key) =>
           Effect.asVoid(
             Effect.flatMap(rowsOf(declaration.kind), (rows) =>
               written(rows, queue, declaration, input, key),

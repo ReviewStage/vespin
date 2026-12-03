@@ -1,15 +1,16 @@
 /**
- * shown-failure.ts -- what Sentry is told of a failure the app showed a person: a log line for every one, and an issue besides for one nothing named shown online unless its call got no answer or the service refused this build, each carrying where it was shown, its code, its cause, the ids it was about, and the app's state, never the words a person wrote.
+ * shown-failure.ts -- what Sentry is told of a failure the app showed a person: a log line for every one, and an issue besides for one nothing named nor reported shown online unless its call got no answer or the service refused this build, each carrying where it was shown, its code, its cause, the ids it was about, and the app's state, never the words a person wrote.
  *
  * The panel hands every failure it shows here (`@repo/panel/failure-report`),
  * an error toast and a failure drawn in place of what could not be read
  * alike. Each becomes one Sentry log line, searchable by every attribute
  * below: at `warn` for a refusal something named, such as a limit or a
- * refusal the service or the host worded, or for any failure shown while the
- * machine had no network, of a call that got no answer, or while the service
- * refused this build as older than it serves, and at `error` for anything
- * else. One nothing named, shown while online, not of a call that got no
- * answer, and not while the build was refused, becomes an issue besides,
+ * refusal the service or the host worded, for one already reported where it
+ * happened, or for any failure shown while the machine had no network, of a
+ * call that got no answer, or while the service refused this build as older
+ * than it serves, and at `error` for anything else. One nothing named nor
+ * reported, shown while online, not of a call that got no answer, and not
+ * while the build was refused, becomes an issue besides,
  * grouped by where it was shown and its code rather than by its stack, since
  * one surface shows the same failure from many paths.
  *
@@ -82,8 +83,6 @@ export const FAILURE_SURFACE = {
   AGENT_REWIND: "agent.rewind",
   /** A `/clear` the service did not take: the agent's harness was not started on a fresh session. */
   AGENT_CLEAR: "agent.clear",
-  /** A move the service did not take: the agent still runs where it ran. */
-  AGENT_MOVE: "agent.move",
   AGENT_SEND: "agent.send",
   AGENT_SERVERS: "agent.servers",
   AGENT_START: "agent.start",
@@ -363,8 +362,17 @@ export const FAILURE_CONDITION = {
   CONFLICT: "conflict",
 } as const;
 
-/** Whether a failure was a refusal something named, which is expected, or anything else. */
-export const FAILURE_KIND = { REFUSED: "refused", UNEXPECTED: "unexpected" } as const;
+/**
+ * Whether a failure was a refusal something named, which is expected; one
+ * already reported where it happened, such as a turn the service's sweep
+ * failed and reported itself (`reconcile.ts`), which is the app's but
+ * opens no second issue here; or anything else.
+ */
+export const FAILURE_KIND = {
+  REFUSED: "refused",
+  REPORTED: "reported",
+  UNEXPECTED: "unexpected",
+} as const;
 
 export type FailureKind = (typeof FAILURE_KIND)[keyof typeof FAILURE_KIND];
 
@@ -802,8 +810,9 @@ export function failureAboutOf<Payload>(payload: Payload): FailureAbout {
 
 /**
  * Sends Sentry a failure the app showed: a log line, at `warn` for a refusal
- * something named, a failure shown offline, a failure of a call that got
- * no answer, or one shown while the service refused this build, and at
+ * something named, a failure already reported where it happened, a failure
+ * shown offline, a failure of a call that got no answer, or one shown while
+ * the service refused this build, and at
  * `error` for anything else, and for anything else an issue besides, grouped
  * by where it was shown and its code. Answers the issue's event id, where it
  * opened one, and the trace both went in. Note that a failure shown while the
@@ -827,7 +836,7 @@ export function sendShownFailure(
     sentry.getCurrentScope().getPropagationContext().traceId;
 
   if (
-    report.kind === FAILURE_KIND.REFUSED ||
+    report.kind !== FAILURE_KIND.UNEXPECTED ||
     !report.state.online ||
     report.state.updateNeeded === true ||
     unansweredOf(facts)

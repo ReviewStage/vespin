@@ -189,7 +189,7 @@ function lazySessionReplay(): AppPlatform["applySessionReplay"] {
  * the system the browser names, `userAgentData`'s where it has one and the
  * older `platform` where it does not.
  */
-export function browserCommandKey(browser: SystemNaming = navigator): CommandKey {
+function browserCommandKey(browser: SystemNaming = navigator): CommandKey {
   const system = browser.userAgentData?.platform ?? browser.platform;
 
   return /^(?:mac|iphone|ipad|ipod)/iu.test(system) ? COMMAND_KEY.META : COMMAND_KEY.CONTROL;

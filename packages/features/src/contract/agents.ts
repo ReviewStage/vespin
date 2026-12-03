@@ -27,6 +27,7 @@ import {
   approvalAnswerRequestSchema,
 } from "../agent-approval-wire.js";
 import {
+  AGENT_BOUNDS,
   AGENT_LIST_QUERY,
   AGENT_WORKSPACE_QUERY,
   agentAnswerSchema,
@@ -35,6 +36,7 @@ import {
   agentChatHoldSchema,
   agentDeleteAnswerSchema,
   agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
   agentListAnswerSchema,
   agentMoveRequestSchema,
   agentPageAnswerSchema,
@@ -71,8 +73,8 @@ import {
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 import { MESSAGE_REFUSALS } from "./messages.js";
 
-/** A change names a model, an effort, and a window, a title, an archive, or a pin, at most, so a body past this is no change. */
-const CHOICE_BODY_BYTES = 4_096;
+/** A change names a model, an effort, and a window, a title, an archive, a pin, or a Manager's instructions at JSON's widest escape, at most, so a body past this is no change. */
+const CHOICE_BODY_BYTES = 4_096 + 6 * AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS;
 
 /** A reminder is one instant or none, and room for the keys around it, so a body past this sets none. */
 const REMIND_BODY_BYTES = 1_024;
@@ -250,7 +252,7 @@ const archivedQuery = EffectSchema.optionalKey(EffectSchema.String);
 /**
  * One change of an agent (PATCH): its title, its archive, its pin, the
  * reader's read mark, its MCP servers, its permission mode, a Manager's
- * face, or its model and effort, tried in that order.
+ * face or instructions, or its model and effort, tried in that order.
  */
 const agentChangeRequestSchema = EffectSchema.Union([
   agentRenameRequestSchema,
@@ -260,6 +262,7 @@ const agentChangeRequestSchema = EffectSchema.Union([
   agentServersRequestSchema,
   agentPermissionModeRequestSchema,
   agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
   modelChoiceSchema,
 ]);
 
@@ -309,7 +312,7 @@ export const agentsContract = {
     )
     .input(exactBodyInput(idParams, agentStartRequestSchema))
     .output(EffectSchema.flip(startAnswerSchema)),
-  /** A Manager made in the workspace the body names, where it has the Managers experiment on, or the one a retry under the same key already made: refused as not permitted where the experiment is off. */
+  /** A Manager made in the workspace the body names, or the one a retry under the same key already made. */
   createManager: declaredProcedure
     .errors(refuses(...START_REFUSALS))
     .meta(bodyCap(MANAGER_CREATE_BODY_BYTES))
@@ -429,11 +432,10 @@ export const agentsContract = {
     .input(idParams)
     .output(EffectSchema.flip(agentAnswerSchema)),
   /**
-   * One agent moved between the cloud and one of its starter's own devices
-   * in the same agent (`coder-host/move.ts`), its transcript kept with a mark
-   * where it moved; refused while the agent works, for one on no harness,
-   * for the place it already runs at, and for a device that is not the
-   * starter's own, standing.
+   * Refused for every agent as not permitted: Move agents was removed, and
+   * the procedure stands only for released builds that still offer it, which
+   * say they could not move the agent. It goes once `HOSTED_API_FLOOR`
+   * passes every such build.
    */
   move: declaredProcedure
     .errors(

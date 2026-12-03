@@ -15,19 +15,8 @@ import {
   type PictureOmission,
 } from "./conversation-picture-wire.js";
 
-/**
- * agent-pictures-model.ts -- the pictures an agent's transcript names, read from its stored calls: the set a `show_media` call showed, the pictures an integration's call answered, and the screenshots a `browser` call took, each by the id the service kept it under.
- *
- * The service keeps a picture beside the transcript and writes its id in the
- * stored output in the bytes' place (`coder-host/show-media.ts`,
- * `browser/browser-tool.ts`), so what is read here is ids, sizes, and
- * words; the bytes are read apart, through the window's picture cache. A
- * picture the service did not keep is named by why, with its size.
- */
-
 const OMISSIONS: ReadonlySet<string> = new Set(Object.values(PICTURE_OMISSION));
 
-/** The kinds of block an MCP tool answers that can carry a picture. */
 const PICTURE_BLOCK = { IMAGE: "image", RESOURCE: "resource" } as const;
 
 function isOmission(value: UnparsedWireValue): value is PictureOmission {
@@ -36,15 +25,12 @@ function isOmission(value: UnparsedWireValue): value is PictureOmission {
 
 const readKeptPicture = Schema.decodeUnknownOption(keptPictureSchema);
 
-/** A kept picture as a stored output names it, or nothing for a value that is not one. */
 function keptPictureOf(value: UnparsedWireValue): KeptPicture | undefined {
   return Option.getOrUndefined(readKeptPicture(value));
 }
 
-/** One picture of a set an agent showed: what it was kept as, once the call answered, and its words. */
 export interface ShownPicture {
   readonly picture: KeptPicture | undefined;
-  /** The file's name without its directory or extension, which the viewer saves it by where it has no caption. */
   readonly name: string;
   readonly caption: string;
 }
@@ -56,20 +42,12 @@ function fileName(path: string): string {
   return dot > 0 ? base.slice(0, dot) : base;
 }
 
-/**
- * A `show_media` call's input as a list of pictures: one given bare, a path
- * with no list around it, is read as a list of that one, as the service
- * shows it and the transcript draws it. Note that this is read here rather
- * than in the schema, because the schema is what the model is shown and a
- * list is what it should send.
- */
 export function asPictureList(input: UnparsedWireValue): UnparsedWireValue {
   return isRecord(input) && input.images === undefined && input.path !== undefined
     ? { images: [input] }
     : input;
 }
 
-/** The pictures a `show_media` call showed, in order: each as the call asked for it, and as it was kept where the call answered. */
 export function shownPicturesOf(
   input: UnparsedWireValue,
   output: UnparsedWireValue,
@@ -86,7 +64,6 @@ export function shownPicturesOf(
   });
 }
 
-/** A picture an integration's call answered: kept, or named by why it was not. */
 export type CalledPicture =
   | { readonly kept: true; readonly picture: KeptPicture; readonly name: string }
   | {
@@ -96,7 +73,6 @@ export type CalledPicture =
       readonly name: string;
     };
 
-/** What a block names in a picture's place: the block itself, or a resource's own record. */
 function pictureHolder(block: WireRecord): WireRecord | undefined {
   if (block.type === PICTURE_BLOCK.IMAGE) return block;
 
@@ -105,13 +81,10 @@ function pictureHolder(block: WireRecord): WireRecord | undefined {
   return undefined;
 }
 
-/** What a browser call's screenshot is named by, before its place among the call's: `screenshot-1`. */
 const SCREENSHOT_NAME = "screenshot";
 
-/** The step a browser call's screenshot answers. */
 const SCREENSHOT_ACTION = "screenshot";
 
-/** A picture as a holder names it: kept, or not kept and why with its size; nothing where it names neither. */
 function calledPicture(holder: WireRecord, name: string): CalledPicture | undefined {
   const picture = keptPictureOf(holder.picture);
 
@@ -124,7 +97,6 @@ function calledPicture(holder: WireRecord, name: string): CalledPicture | undefi
   return undefined;
 }
 
-/** The screenshots a browser call took that the transcript names, in the order its steps took them. */
 function screenshotsOf(output: UnparsedWireValue): readonly CalledPicture[] {
   if (!isRecord(output) || !Array.isArray(output.steps)) return [];
   const found: CalledPicture[] = [];
@@ -139,10 +111,8 @@ function screenshotsOf(output: UnparsedWireValue): readonly CalledPicture[] {
   return found;
 }
 
-/** What a computer call's window is named by where its answer names no app. */
 const WINDOW_NAME = "window";
 
-/** The window a computer call read and the transcript names, under the app's name; nothing for a call that read none. */
 function windowOf(output: UnparsedWireValue): readonly CalledPicture[] {
   if (!isRecord(output) || !isRecord(output.kept)) return [];
 
@@ -154,17 +124,10 @@ function windowOf(output: UnparsedWireValue): readonly CalledPicture[] {
   return called === undefined ? [] : [called];
 }
 
-/** The step a browser call's recording answers once stopped and kept. */
 const STOP_RECORDING_ACTION = "stop_recording";
 
-/** What a browser call's recording is named by where it has no caption, before its place among the call's: `recording-1`. */
 const RECORDING_NAME = "recording";
 
-/**
- * The videos a browser call recorded and the transcript kept, in the order
- * its steps stopped them, each with the caption it was stopped with; nothing
- * for any other call, or a recording not kept.
- */
 export function recordedVideosOf(
   tool: string,
   output: UnparsedWireValue,
@@ -184,16 +147,6 @@ export function recordedVideosOf(
   return found;
 }
 
-/**
- * The pictures a call answered, in order: a browser call's screenshots,
- * each named by its place (`screenshot-1`); a computer call's window, named
- * by its app; an integration's pictures, each
- * named after the remote tool that answered it (`extract_images-1`), or the
- * call's own name where it names none; a coding agent's own tool's
- * pictures its runner kept beside the transcript (`runnerKept`, the part's
- * `pictures`), named after the call the same way; nothing for an output that
- * is none of these, as every other call's is.
- */
 export function calledPicturesOf(
   tool: string,
   input: UnparsedWireValue,
@@ -206,7 +159,6 @@ export function calledPicturesOf(
 
   const named = isRecord(input) && isWireString(input.remoteTool) ? input.remoteTool : tool;
 
-  // Note that a runner's kept pictures stand in its answer's words as `[image]` alone, so they are the call's whole set.
   if (runnerKept.length > 0) {
     return runnerKept.map((picture, index) => ({
       kept: true,
@@ -230,28 +182,19 @@ export function calledPicturesOf(
   return found;
 }
 
-/** Escapes the characters that would end a picture's words or address early, as the description editor writes a picture (`picture-node.ts`). */
 function escaped(words: string, ends: RegExp): string {
   return words.replace(ends, "\\$&");
 }
 
-/** A picture's line in a description's text: its words as its alt text, and the description's own address for it. */
 export function taskPictureLine(words: string, address: string): string {
   return `![${escaped(words, /[\\[\]]/gu)}](${escaped(address, /[\\()]/gu)})`;
 }
 
-/** A picture's line added to a description's text: the text as it then stands, and exactly what was added to it, which Undo takes back out. */
 export interface PictureAddition {
   readonly text: string;
   readonly added: string;
 }
 
-/**
- * The description's text with a picture's line at its end, a paragraph of its own.
- * Note that the text before it is kept byte for byte, because a trailing
- * space is a Markdown line break and a blank line is the developer's own;
- * only the line breaks the paragraph needs are added.
- */
 export function withPictureLine(text: string, line: string): PictureAddition {
   const breaks = text === "" || text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
   const added = `${breaks}${line}\n`;
@@ -259,7 +202,6 @@ export function withPictureLine(text: string, line: string): PictureAddition {
   return { text: `${text}${added}`, added };
 }
 
-/** Whether the addition found at `at` still stands as a paragraph of its own: its line opening the text or after a blank line, and ending the text or a line. */
 function standsAlone(text: string, at: number, added: string): boolean {
   const lineAt = at + (added.length - added.replace(/^\n+/u, "").length);
   const end = at + added.length;
@@ -269,12 +211,6 @@ function standsAlone(text: string, at: number, added: string): boolean {
   return opens && closes;
 }
 
-/**
- * The description's text with an addition taken back out, as Undo takes back Add
- * to description: its last occurrence still standing as a paragraph of its own,
- * exactly; nothing where none does. Note that a line the developer moved
- * into their words, or wrote straight under, is theirs now, and is left.
- */
 export function withoutPictureLine(text: string, added: string): string | undefined {
   for (let at = text.lastIndexOf(added); at >= 0; at = text.lastIndexOf(added, at - 1)) {
     if (standsAlone(text, at, added)) return `${text.slice(0, at)}${text.slice(at + added.length)}`;

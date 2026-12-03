@@ -12,6 +12,8 @@
     "./task-status-marks": "./src/generated/task-status-marks.ts",
     "./task-status-symbols": "./src/generated/task-status-symbols.ts",
     "./product-mark-symbol": "./src/generated/product-mark-symbol.ts",
+    "./file-type-ink": "./src/generated/file-type-ink.ts",
+    "./file-type-icon-art": "./src/generated/file-type-icon-art.ts",
     "./assets-directory": "./scripts/assets-directory.mjs",
     "./dmg-window": "./scripts/dmg-window.mjs",
     "./every-lucide-symbol": {
@@ -26,6 +28,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "devDependencies": {
+    "@pierre/trees": "1.0.0-beta.6",
     "@types/node": "catalog:",
     "typescript": "catalog:"
   }

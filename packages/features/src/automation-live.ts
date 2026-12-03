@@ -1,7 +1,14 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { agentStatusAt, type StatusTurn, statusClockEdge } from "./agent-status.js";
+import { BOOT_PHASE } from "./agent-boot.js";
 import {
+  agentStatusAt,
+  type StatusStanding,
+  type StatusTurn,
+  statusClockEdge,
+} from "./agent-status.js";
+import {
+  AGENT_BRIEF,
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentRunsOnRequest,
@@ -35,29 +42,22 @@ import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { automationWebhookPath, HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 
-/**
- * automation-live.ts -- a workspace's automations and runs, and one automation's runs, as the host follows them over the service's held poll: the statements the service answers, the rows they deliver, and the list and the histories as the held reads answer them, built from the rows at an instant.
- *
- * A run's agent's status turns on the clock (`agent-status.ts`), so
- * the reader builds each at the instant it reads, and again at
- * `automationsGraceEdge` or `automationRunsGraceEdge`, the next instant the
- * clock alone moves one. A webhook automation is answered with the address
- * its caller posts to on the service the reader reaches, as the held read's
- * client answers it. The rows come in no order, so the reader orders.
- */
-
-/** The agent a run started as its row delivers it, and what its status is read from; null throughout where it started none, or it is gone. */
 const runAgentFields = {
   agentId: EffectSchema.NullOr(EffectSchema.String),
   agentTitle: EffectSchema.NullOr(EffectSchema.String),
   agentCreatedAt: EffectSchema.NullOr(countedNumber),
+  /** What the agent was handed as its first message, which its status reads before its first turn; blank where the run started none, and absent from a statement before it was carried. */
+  agentBrief: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.PROMPT),
+  ),
+  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`); null for every other agent, and absent from a statement before it was carried. A phase this build does not know reads as starting, a boot still under way. */
+  agentBootPhase: EffectSchema.optionalKey(
+    EffectSchema.NullOr(literalsReadingUnknown(Object.values(BOOT_PHASE), BOOT_PHASE.STARTING)),
+  ),
   ownKey: EffectSchema.NullOr(EffectSchema.Boolean),
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
   cancelRequested: EffectSchema.NullOr(EffectSchema.Boolean),
-  // Note that the five columns below are read by the status rule of a desktop released before
-  // the turn record, and by nothing of this build: carried until the next desktop release is the
-  // oldest in use, then dropped with the service's statement. `awaitingLineAt` is always null.
   turnQueuedAt: EffectSchema.NullOr(countedNumber),
   turnSettledAt: EffectSchema.NullOr(countedNumber),
   turnLeaseUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
@@ -66,7 +66,6 @@ const runAgentFields = {
   failureWord: EffectSchema.NullOr(agentFailureSchema),
 };
 
-/** One run as its row delivers it. */
 const runLiveRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   firing: automationFiringReadSchema,
@@ -77,13 +76,11 @@ const runLiveRowSchema = EffectSchema.Struct({
   ...runAgentFields,
 });
 
-/** Latest fired first, and by id among those fired at one instant, as the held history orders runs. */
 const LATEST_FIRED = [
   ["firedAt", ORDER.DESC],
   ["id", ORDER.DESC],
 ] as const;
 
-/** One automation as its row delivers it, its newest run's columns beside it, null where it has run none. */
 const automationLiveRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   userId: EffectSchema.String,
@@ -93,27 +90,20 @@ const automationLiveRowSchema = EffectSchema.Struct({
   enabled: EffectSchema.Boolean,
   trigger: automationTriggerReadSchema,
   action: automationActionSchema,
-  /** The limits it once ran under, which nothing reads; a service still sends them for the builds before it that require them. */
   guards: EffectSchema.optionalKey(automationGuardsSchema),
   nextRunAt: EffectSchema.NullOr(countedNumber),
   organizationId: EffectSchema.NullOr(EffectSchema.String),
-  /** Whose it is; a scope this build does not know reads as personal, the narrower. */
   scope: literalsReadingUnknown(Object.values(AUTOMATION_SCOPE), AUTOMATION_SCOPE.PERSONAL),
   repositories: EffectSchema.Array(EffectSchema.String),
-  /** The task's repository, which an automation with none of its own works in, as the held read reads it. */
   taskRepository: EffectSchema.NullOr(EffectSchema.String),
-  /** Where a run lands; a kind this build does not know reads as a new agent each run. */
   targetKind: literalsReadingUnknown(Object.values(AUTOMATION_TARGET), AUTOMATION_TARGET.NEW_AGENT),
   targetAgentId: EffectSchema.NullOr(EffectSchema.String),
   archiveSuccessful: EffectSchema.Boolean,
   slackDelivery: EffectSchema.Boolean,
-  /** The suggestion it was made from, as any text, since a row may hold a preset this release does not know. */
   preset: EffectSchema.NullOr(EffectSchema.String),
-  /** The machine its runs start on, as any text, and a device's id beside it; absent from a service before them. */
   runsOnMachine: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOnDeviceId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
-  /** When it was last changed, never by a run; absent from a service before it. */
   updatedAt: EffectSchema.optionalKey(countedNumber),
   mine: EffectSchema.Boolean,
   runId: EffectSchema.NullOr(EffectSchema.String),
@@ -125,13 +115,6 @@ const automationLiveRowSchema = EffectSchema.Struct({
   ...runAgentFields,
 });
 
-/**
- * A workspace's automations as its Automations page follows them: one part,
- * every automation of the workspace under `?workspaceId=` the account may
- * read, each with its newest run, newest made first. The service refuses an
- * empty workspace as `invalid-request`, and answers `unavailable` where its
- * deployment's Realtime is misconfigured.
- */
 export const AUTOMATIONS_READ = liveRead({
   name: LIVE_READ.AUTOMATIONS,
   path: HOSTED_SERVICE_PATH.LIVE_AUTOMATIONS,
@@ -149,12 +132,6 @@ export const AUTOMATIONS_READ = liveRead({
   },
 });
 
-/**
- * A workspace's runs as its Runs tab follows them: one part, the newest
- * runs of every automation of the workspace under `?workspaceId=` the
- * account may read, each with the automation it is a run of, latest fired
- * first, on the terms the automations are.
- */
 export const AUTOMATION_WORKSPACE_RUNS_READ = liveRead({
   name: LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
   path: HOSTED_SERVICE_PATH.LIVE_AUTOMATION_WORKSPACE_RUNS,
@@ -173,12 +150,6 @@ export const AUTOMATION_WORKSPACE_RUNS_READ = liveRead({
   },
 });
 
-/**
- * One automation's runs as its history follows them: one part, the newest
- * runs of the automation under `?id=`, latest fired first, woken on the
- * topic of the workspace it stands in, which the service reads it by. The
- * service answers `not-found` for an automation the account does not read.
- */
 export const AUTOMATION_RUNS_READ = liveRead({
   name: LIVE_READ.AUTOMATION_RUNS,
   path: HOSTED_SERVICE_PATH.LIVE_AUTOMATION_RUNS,
@@ -202,18 +173,22 @@ export type AutomationWorkspaceRunsLiveRows = typeof AUTOMATION_WORKSPACE_RUNS_R
 
 type RunAgentRow = EffectSchema.Struct<typeof runAgentFields>["Type"];
 
-/** The newest turn as the status rule reads it; none where the agent has none. */
 function turnOf(row: RunAgentRow): StatusTurn | undefined {
   return row.turnId === null || row.turnStatus === null
     ? undefined
     : { status: row.turnStatus, cancelRequested: row.cancelRequested === true };
 }
 
-/**
- * A run's agent as the wire says it, its status read at `now` and why it
- * failed where it did, and finished where a later run went to the same
- * agent (`handedOnRuns`); none where the run started none.
- */
+/** The agent's Start as the status rule reads it: when, whether it was started blank, and where its boot stands. */
+function standingOf(row: RunAgentRow, createdAt: number, now: number): StatusStanding {
+  return {
+    createdAt,
+    now,
+    blank: row.agentBrief === AGENT_BRIEF.BLANK,
+    boot: row.agentBootPhase,
+  };
+}
+
 function runAgentOf(
   row: RunAgentRow,
   now: number,
@@ -223,7 +198,7 @@ function runAgentOf(
 
   const status = handedOn
     ? AGENT_STATUS.COMPLETED
-    : agentStatusAt(turnOf(row), { createdAt: row.agentCreatedAt, now });
+    : agentStatusAt(turnOf(row), standingOf(row, row.agentCreatedAt, now));
 
   const failureReason =
     status === AGENT_STATUS.FAILED && row.failureWord !== null ? row.failureWord : undefined;
@@ -237,14 +212,12 @@ function runAgentOf(
   };
 }
 
-/** The next instant past `now` the clock alone moves a run's agent; none where only a row moves it. */
 function clockEdgeOf(row: RunAgentRow, now: number): number | undefined {
   if (row.agentCreatedAt === null) return undefined;
 
-  return statusClockEdge(turnOf(row), { createdAt: row.agentCreatedAt, now });
+  return statusClockEdge(turnOf(row), standingOf(row, row.agentCreatedAt, now));
 }
 
-/** The earliest of the edges given; none where there is none. */
 function earliest(edges: readonly (number | undefined)[]): number | undefined {
   const standing = edges.filter((edge): edge is number => edge !== undefined);
 
@@ -252,13 +225,10 @@ function earliest(edges: readonly (number | undefined)[]): number | undefined {
 }
 
 /**
- * The runs, latest fired first, whose agent a later run went to. Note that a
- * same-agent automation hands every run to one agent, whose newest turn is
- * its latest run's work, so the agent's status is said on that run alone,
- * and an earlier one reads as finished, rather than every run it ever took
- * reading as at work.
+ * The runs whose agent a later run took up again, newest first in, which
+ * read as completed: the agent's own status is the newest run's to say.
  */
-function handedOnRuns(
+export function handedOnRuns(
   rows: readonly { readonly id: string; readonly agentId: string | null }[],
 ): ReadonlySet<string> {
   const taken = new Set<string>();
@@ -274,7 +244,6 @@ function handedOnRuns(
   return handedOn;
 }
 
-/** One automation's newest run as the list says it; none where it has run none. */
 function lastRunOf(
   row: typeof automationLiveRowSchema.Type,
   now: number,
@@ -299,7 +268,6 @@ function lastRunOf(
   };
 }
 
-/** A webhook automation with the address its caller posts to, on the service at `serviceBaseUrl`; any other as it came. */
 export function withWebhookUrl(
   serviceBaseUrl: string,
   automation: AutomationSummary,
@@ -309,7 +277,6 @@ export function withWebhookUrl(
   return { ...automation, webhookUrl: `${serviceBaseUrl}${automationWebhookPath(automation.id)}` };
 }
 
-/** The machine a row names, as the held list answers it: null where it names none, or one this release does not know. */
 function runsOnOfRow(row: {
   readonly runsOnMachine?: string | null;
   readonly runsOnDeviceId?: string | null;
@@ -327,11 +294,6 @@ function runsOnOfRow(row: {
   return null;
 }
 
-/**
- * A workspace's automations as the held list answers them through a client
- * of the service at `serviceBaseUrl`, as the live rows stand at `now`:
- * newest made first, each with its newest run.
- */
 export function automationsOfLiveRows(
   rows: AutomationsLiveRows,
   now: number,
@@ -372,7 +334,6 @@ export function automationsOfLiveRows(
   );
 }
 
-/** An automation's runs as the held history answers them, as the live rows stand at `now`: latest fired first, an agent's status said on the latest run it took. */
 export function automationRunsOfLiveRows(
   rows: AutomationRunsLiveRows,
   now: number,
@@ -391,7 +352,6 @@ export function automationRunsOfLiveRows(
   }));
 }
 
-/** A workspace's runs as the Runs tab reads them, newest first, each run's agent read at `now` and said on the latest run it took. */
 export function automationWorkspaceRunsOfLiveRows(
   rows: AutomationWorkspaceRunsLiveRows,
   now: number,
@@ -411,12 +371,10 @@ export function automationWorkspaceRunsOfLiveRows(
   }));
 }
 
-/** The next instant past `now` the clock alone moves the automations' newest runs; none where only a row moves them. */
 export function automationsGraceEdge(rows: AutomationsLiveRows, now: number): number | undefined {
   return earliest(rows.automations.map((row) => clockEdgeOf(row, now)));
 }
 
-/** The next instant past `now` the clock alone moves an automation's runs; none where only a row moves them. */
 export function automationRunsGraceEdge(
   rows: AutomationRunsLiveRows,
   now: number,
@@ -424,7 +382,6 @@ export function automationRunsGraceEdge(
   return earliest(rows.runs.map((row) => clockEdgeOf(row, now)));
 }
 
-/** The next instant past `now` the clock alone moves a workspace's runs; none where only a row moves them. */
 export function automationWorkspaceRunsGraceEdge(
   rows: AutomationWorkspaceRunsLiveRows,
   now: number,

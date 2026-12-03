@@ -1,0 +1,14 @@
+# turnstile: enable repairs
+name: Turnstile fix
+on:
+  repository_dispatch:
+    types: [known-broken-fix]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  fix:
+    uses: withturnstile/agentic-mq-fix/.github/workflows/fix.yml@v2
+    with:
+      node-version: "24"
+      setup: corepack enable && ./scripts/bootstrap.sh

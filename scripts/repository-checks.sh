@@ -163,6 +163,11 @@ pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/function-rewrites.ts --che
 pnpm --dir "$APP_REPO_ROOT/packages/settings" exec tsx scripts/shortcuts-docs.ts --check
 node "$APP_REPO_ROOT/apps/docs/scripts/style-check.mjs"
 
+# Every launch in an iOS Maestro flow is waited out for half a minute or more,
+# since launchApp answers before the app stands in front, and a loaded
+# runner's app stood its first words some 21 seconds after it.
+node "$APP_REPO_ROOT/scripts/maestro-launch-waits.mjs"
+
 # Each workspace's TypeScript project references are written from the
 # workspaces its package.json names; --check fails where one no longer
 # matches, since a missing reference reads that package's source again.
@@ -177,9 +182,9 @@ node "$APP_REPO_ROOT/packages/brand/scripts/generate-surface-shared.mjs" --check
 # ProviderMark into @repo/ui-native's assets; --check fails if one drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/native-provider-marks.ts --check
 
-# The working mark's lap and a Manager's typing dots play on frames written
-# from their geometry into @repo/ui's loop-frames.css; --check fails if they
-# drifted.
+# The working mark's lap and a Manager's typing dots play on
+# frames written from their geometry into @repo/ui's loop-frames.css;
+# --check fails if they drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loop-frames.ts --check
 
 # The iOS app's Manager faces are the desktop's, each character at rest and
@@ -207,8 +212,14 @@ pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.
 
 # The loopback sign-in page the desktop and the CLI serve is @repo/ui's
 # AuthPage, rendered with its sheet, face, and favicon into
-# @repo/credentials' generated module; --check fails if it drifted.
+# @repo/features' generated module, which the preview pages draw too;
+# --check fails if it drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
+
+# The loading frame the web's app.html and the desktop's renderer index.html
+# draw before the panel is @repo/ui's BootFrame, written into both by its
+# script; --check fails if either drifted from it.
+pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
 
 # The constants clients build /api/ URLs from are the other half of that
 # table: a path constant can outlive its route and nothing fails until
@@ -545,7 +556,8 @@ fi
 # pins against what is installed, the probes' committed fixtures
 # against their own leak guards, the lint rules' baselines against the files
 # they name, the catalog against `@repo/ui`'s components, the panel's launch
-# bundle, and the site's page heads and Tailwind entries. Each was a test that
+# bundle, the site's page heads and Tailwind entries, and the workflows'
+# runners, held to GitHub's free standard labels. Each was a test that
 # read the repository, which root AGENTS.md's "Testing" leaves to a check
 # (`tools/oxlint/vespin/repository-guard.ts`); several load the module whose
 # constants they compare, so they run under the tsx loader.
@@ -555,7 +567,7 @@ fi
 # prose, comments, identifiers, user-facing words, and file names. A British
 # spelling is refused as a word or as one part of an identifier, but where the
 # name belongs to an outside spec or API (ARIA's `labelledby`, the Web Audio
-# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`, Slack's emoji names such as `grey_heart`) or the value is already stored or on the wire (a `"cancelled"`
+# `AnalyserNode`, Foundation's `NSUserCancelledError`, Swift's `Task.isCancelled`, UIKit's `touchesCancelled`, Slack's emoji names such as `grey_heart`) or the value is already stored or on the wire (a `"cancelled"`
 # status, the `tasks.colourCode` kind), which keeps the spelling it shipped with.
 # Migrations, the generated Codex protocol, the emoji data generated from
 # CLDR's keywords (whose "grey" a search must still find), and patches against
@@ -587,7 +599,7 @@ node --input-type=module -e '
       ])
       .join("|"),
   );
-  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
+  const kept = /labelledBy|AnalyserNode|createAnalyser|NSUserCancelledError|Task\.isCancelled|touchesCancelled|tasks\.colourCode|grey_(?:heart|question|exclamation)|["\x27`]cancelled["\x27`]|cancelled\??:|"cancelled" in/g;
   const skipped = /^(pnpm-lock\.yaml|patches\/|packages\/database\/migrations\/|packages\/agent-runner\/src\/codex-protocol\/|packages\/features\/src\/generated\/emoji-data\.ts$|scripts\/repository-checks\.sh$)|\.patch$/;
   const repository = process.argv[1];
   const files = execFileSync("git", ["-C", repository, "ls-files"], { encoding: "utf8" }).split("\n");
@@ -696,5 +708,38 @@ for client_prefix in v host-v cli-v ios-v; do
         exit 1
     fi
 done
+
+# An agent's model and its conversation's harness must agree, since a harness
+# runs its own provider's models alone and every launch of a row that
+# disagrees is refused. So both are written by one way alone: a pick through
+# `agentChoiceWritten` (`packages/service/src/agents/agent-change.ts`), and a
+# switch through `switch.ts`, which writes them in one transaction. No other
+# module imports the store's writes of either, but the store's own test.
+node --input-type=module -e '
+  import { execFileSync } from "node:child_process";
+  import { readFileSync } from "node:fs";
+  const writes = ["updateAgentChoice", "updateAgentChoiceCommitted", "recordConversationRuntime"];
+  const allowed = new Set([
+    "packages/service/src/agents/agent-change.ts",
+    "packages/service/src/agents/coder-host/switch.ts",
+    "apps/web/tests/agent-store.test.ts",
+  ]);
+  const imports = /import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["\x27]@repo\/database\/models\/agent-store["\x27]/g;
+  const repository = process.argv[1];
+  const files = execFileSync("git", ["-C", repository, "ls-files", "*.ts", "*.tsx"], { encoding: "utf8" }).split("\n");
+  const offenders = [];
+  for (const file of files) {
+    if (file === "" || allowed.has(file) || file.startsWith("packages/database/")) continue;
+    const text = readFileSync(`${repository}/${file}`, "utf8");
+    for (const found of text.matchAll(imports)) {
+      const names = found[1].split(",").map((name) => name.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]);
+      for (const name of names) if (writes.includes(name)) offenders.push(`${file}: ${name}`);
+    }
+  }
+  if (offenders.length > 0) {
+    console.error(`error: write an agent\x27s model through agentChoiceWritten (agent-change.ts) or a switch (switch.ts), never the store\x27s write itself:\n${offenders.join("\n")}`);
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT"
 
 printf 'Repository contract checks passed.\n'

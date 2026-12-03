@@ -11,9 +11,9 @@
  * keeps and lays over the parts: merged, out of the merge queue, into it,
  * closed, reopened, or turned to a draft and back, and its title as it was
  * last edited. The ready one's files changed are answered too
- * (`fixtureChanges`), a long generated file among them, so a flow opens Files
- * changed and times its longest diff. Every person, repository, and line here
- * is invented.
+ * (`fixtureChanges`), one of them marked viewed, a long generated file among
+ * them, so a flow opens Files changed and times its longest diff. Every
+ * person, repository, and line here is invented.
  */
 
 import {
@@ -33,6 +33,7 @@ import {
   REVIEW_DECISION,
   REVIEW_STATE,
   type ReviewState,
+  type ReviewThread,
 } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -54,11 +55,14 @@ import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
+  RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
+  FILE_VIEWED_STATE,
   MERGE_METHOD,
   PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestActionRequest,
   REACTION,
 } from "@repo/features/pull-request-write-wire";
@@ -80,6 +84,9 @@ const ADA: GitHubPerson = { login: "ada", bot: false };
 const GRACE: GitHubPerson = { login: "grace", bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
+
+/** The member reading, whose pending review the queued pull request holds. */
+const MEMBER: GitHubPerson = { login: "dana", bot: false };
 
 /** The pull requests, by their numbers. */
 export const FIXTURE_PULL_REQUEST = {
@@ -265,6 +272,9 @@ const INVITE_STACK = [
   },
 ];
 
+/** The ready pull request's head commit, which its files are read at too. */
+const READY_HEAD_SHA = "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e";
+
 const READY = pullRequestOf(
   FIXTURE_PULL_REQUEST.READY,
   "Invite a teammate by email",
@@ -285,7 +295,7 @@ const READY = pullRequestOf(
       queue: false,
       queued: null,
       autoMerge: null,
-      headSha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+      headSha: READY_HEAD_SHA,
       review: REVIEW_DECISION.APPROVED,
       checks: CHECK_SUMMARY.PASSING,
     },
@@ -424,7 +434,55 @@ const EXPIRY_THREAD = {
   more: 0,
 } as const;
 
-/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first. */
+/** A comment of the member's pending review on the queued pull request, starting a thread of its own on `line` of `path`, `ago` before the fixture landed. */
+function pendingDraft(id: string, path: string, line: number, body: string, ago: number) {
+  return {
+    id,
+    by: MEMBER,
+    path,
+    line,
+    startLine: null,
+    side: DIFF_SIDE.RIGHT,
+    startSide: null,
+    html: `<p>${body}</p>`,
+    body,
+    at: LANDED - ago,
+  };
+}
+
+/** The review bot's thread on the ready pull request's resend, on the line that renews an expired invitation, so a file's diff stands a thread under its line; resolved, so the ready pull request still reads Ready to merge with nothing unresolved, as the failing one alone stands a thread open. */
+const RESEND_THREAD = {
+  path: "src/invites/resend.ts",
+  line: 16,
+  startLine: null,
+  originalLine: 16,
+  originalStartLine: null,
+  side: DIFF_SIDE.RIGHT,
+  startSide: null,
+  diffHunk: "",
+  resolved: true,
+  outdated: false,
+  comments: [
+    {
+      by: REVIEW_BOT,
+      html: "<p>Should a renewed invite keep its original sender?</p>",
+      body: "Should a renewed invite keep its original sender?",
+      at: LANDED - 30 * MINUTE,
+      url: `${REPOSITORY_URL}/pull/128#discussion_r1701`,
+    },
+    {
+      by: ADA,
+      html: "<p>Yes, kept as is.</p>",
+      body: "Yes, kept as is.",
+      at: LANDED - 25 * MINUTE,
+      url: `${REPOSITORY_URL}/pull/128#discussion_r1702`,
+    },
+  ],
+  more: 0,
+  id: "PRRT_resend",
+} satisfies ReviewThread;
+
+/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first; the queued one's with the member's pending review of two comments, which nobody else sees until they submit it. */
 const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerView> = new Map([
   [
     FIXTURE_PULL_REQUEST.READY,
@@ -435,13 +493,16 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
         ],
         conversation: [
-          entry(
-            128,
-            REVIEW_BOT,
-            "One note on the expiry check; the rest reads well.",
-            30 * MINUTE,
-            REVIEW_STATE.COMMENTED,
-          ),
+          {
+            ...entry(
+              128,
+              REVIEW_BOT,
+              "One note on the expiry check; the rest reads well.",
+              30 * MINUTE,
+              REVIEW_STATE.COMMENTED,
+            ),
+            threads: [RESEND_THREAD],
+          },
           entry(
             128,
             GRACE,
@@ -497,6 +558,25 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           entry(126, ADA, "Queued.", 70 * MINUTE),
         ],
         earlier: 2,
+        pendingReview: {
+          comments: 2,
+          drafts: [
+            pendingDraft(
+              "PRRC_pending_sender",
+              "src/invites/sender.ts",
+              12,
+              "Should the sender fall back to the workspace's name?",
+              8 * MINUTE,
+            ),
+            pendingDraft(
+              "PRRC_pending_settings",
+              "src/settings/invites.tsx",
+              40,
+              "Worth a test for an empty sender.",
+              6 * MINUTE,
+            ),
+          ],
+        },
       },
     },
   ],
@@ -600,6 +680,7 @@ const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: new WeakMap(),
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: new WeakMap(),
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: new WeakMap(),
 } as const satisfies Record<string, LaidReads>;
 
 /** Every part held of one read, its staged pull requests laid over the repository's in the fixture's workspace. */
@@ -696,6 +777,13 @@ export function pullRequestPartsAppState(
       resolves,
       () => new Map([READY, FAILING, QUEUED].map((each) => [each.number, REVIEW_OPTIONS])),
     ),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: laid(
+      LAID[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
+      state[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
+      moves,
+      resolves,
+      viewedMarks,
+    ),
   };
 }
 
@@ -732,13 +820,53 @@ const GENERATED = [
   "} as const;",
 ];
 
-/** The files the ready pull request changes, as GitHub lists them: a change in place, files added, one deleted, one moved, a picture GitHub sends no patch for, a lockfile, and a long generated table. */
+/**
+ * The invitation flow's tests the ready pull request touches, one line each,
+ * so its Files list runs well past a phone's window, as a real pull
+ * request's 40 files do, and a flow scrolls a row mid-list under the bar's
+ * search field. Note that they stand under `test/`, which the tree lists
+ * after `src/`, so the rows a flow finds at rest keep their places.
+ */
+const TEST_FILES: readonly AgentChangedFile[] = [
+  "accept",
+  "audit-log",
+  "bounce",
+  "cancel",
+  "copy",
+  "decline",
+  "digest",
+  "domain-allowlist",
+  "duplicate",
+  "email-preview",
+  "guest",
+  "join-link",
+  "limits",
+  "locale",
+  "magic-link",
+  "notify-admins",
+  "owner-transfer",
+  "pending-list",
+  "permissions",
+  "rate-limit",
+  "reminder",
+  "revoke",
+  "role-picker",
+  "seat-count",
+  "sso",
+  "team-picker",
+  "templates",
+  "throttle",
+  "token",
+  "webhook",
+].map((name) => changedFile(`test/invites/${name}.test.ts`, {}));
+
+/** The files the ready pull request changes, as GitHub lists them: a change in place, files added, one deleted, one moved, a picture GitHub sends no patch for, a lockfile, a long generated table, and the tests it touches. */
 const READY_FILES: readonly AgentChangedFile[] = [
   changedFile("src/invites/resend.ts", {
     additions: 9,
     deletions: 2,
     patch: [
-      "@@ -12,8 +12,15 @@ const WEEK_DAYS = 7;",
+      "@@ -12,5 +12,12 @@ const WEEK_DAYS = 7;",
       " ",
       " export async function resend(invite: Invite): Promise<void> {",
       '-  if (invite.expired) throw new Error("expired");',
@@ -803,6 +931,7 @@ const READY_FILES: readonly AgentChangedFile[] = [
     deletions: 0,
     patch: addedPatch(GENERATED),
   }),
+  ...TEST_FILES,
 ];
 
 /**
@@ -816,6 +945,8 @@ export function fixtureChanges(number: number): RepositoryChangesAnswerView {
   return {
     pullRequest: {
       url: `${REPOSITORY_URL}/pull/${number}`,
+      // Note that the files are read at the pull request's own head, so a comment on one of their lines names a commit it has, and its threads stand on them.
+      headSha: READY_HEAD_SHA,
       files: READY_FILES,
       truncated: false,
     },
@@ -931,4 +1062,28 @@ export function fixtureGeneratedChapters(number: number): PullRequestChaptersAns
   if (asked?.merging === undefined) return { pullRequest: null };
 
   return chaptersOf(number, toldFor(asked.merging.headSha));
+}
+
+/** The files of the ready pull request the member marked viewed, so Files changed draws them ticked, and the chapter they make up, "Test and document it", counts viewed on the page's Chapters row. */
+const VIEWED_PATHS: ReadonlySet<string> = new Set([
+  "docs/invitations.md",
+  "test/invites/resend.test.ts",
+]);
+
+/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: two of the ready one's files viewed. */
+function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerView> {
+  return new Map([
+    [
+      FIXTURE_PULL_REQUEST.READY,
+      {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: READY_FILES.map((file) => ({
+          path: file.path,
+          state: VIEWED_PATHS.has(file.path)
+            ? FILE_VIEWED_STATE.VIEWED
+            : FILE_VIEWED_STATE.UNVIEWED,
+        })),
+      },
+    ],
+  ]);
 }

@@ -4,6 +4,8 @@ export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
+export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
+
 export { ArchivedBar, ArchivedNote } from "./agent-end.js";
 
 export {
@@ -11,11 +13,13 @@ export {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ASK_GLYPH,
   type AskAct,
   AskActs,
   AskNote,
   type AskResolve,
   type AskStep,
+  OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
@@ -36,14 +40,16 @@ export { StackSubtitle } from "./bar-title.js";
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
 export {
+  BAR_PRESS_LOOK,
+  type BarPress,
+  type BarPressLook,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
   type ButtonLook,
   type ButtonSize,
-  CHIP_LOOK,
+  barPress,
   Chip,
-  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -73,8 +79,6 @@ export type { CaretAtWord } from "./caret-at-word.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
 
-export type { ChannelFaces } from "./channel-row.js";
-
 export {
   AppIconAskProvider,
   ChipMarkProvider,
@@ -98,6 +102,8 @@ export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-nam
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
+
+export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
 
 export {
   COMPOSER_LOOK,
@@ -136,14 +142,21 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
+export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
+
+export { diffLineText } from "./diff-view-model.js";
+
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
   type DocumentFieldOpening,
   OPENS_AT_START,
 } from "./document-field.js";
+
+export type { DocumentComments } from "./document-field-comments.js";
 
 export { editedBlocks, type FieldLine, fieldLines } from "./document-field-model.js";
 
@@ -158,6 +171,7 @@ export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
   FailureNoticeBars,
+  FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
   type FailureNotices,
@@ -171,7 +185,9 @@ export {
   type FeedCardThread,
   FeedList,
   FeedNotice,
+  type FeedPlaceMark,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -187,6 +203,12 @@ export {
 export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
+
+export {
+  type FloatingActionAct,
+  FloatingActionDock,
+  useFloatingRoom,
+} from "./floating-action.js";
 
 export {
   AttachRow,
@@ -250,6 +272,12 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
+export { keptMembers, useKept } from "./kept.js";
+
+export { type KeyField, KeyHeardContext } from "./key-heard.js";
+
+export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
+
 export {
   NO_WRITES,
   newestValue,
@@ -259,6 +287,8 @@ export {
   writeSent,
   writeSettled,
 } from "./latest-writes-model.js";
+
+export { changesSubtitle } from "./line-counts.js";
 
 export {
   ListRow,
@@ -292,7 +322,12 @@ export {
   Picture,
 } from "./markdown.js";
 
-export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
+export {
+  type MarkedWords,
+  markdownGithubPages,
+  markdownReplyButtons,
+  markdownShows,
+} from "./markdown-model.js";
 
 export { MarkdownPage } from "./markdown-page.js";
 
@@ -324,6 +359,8 @@ export {
   type WorkspaceMentions,
 } from "./mention-source-model.js";
 
+export type { MessageFaces } from "./message-row.js";
+
 export { useMinute, useToday } from "./minute.js";
 
 export {
@@ -338,6 +375,14 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
+
+export {
+  type FieldOffer,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  useOfferTrees,
+} from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
@@ -446,6 +491,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,
@@ -480,6 +526,8 @@ export {
   type SearchFieldStands,
 } from "./search-field-model.js";
 
+export { SectionIconSheet } from "./section-icon-picker.js";
+
 export { sectionGlyphColor, sectionInk } from "./section-ink.js";
 
 export { type SentPictures, sentPictures } from "./sent-pictures-model.js";
@@ -501,6 +549,7 @@ export {
   MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
+  type MemberRowLook,
   MenuRow,
   type MenuRowAct,
   NoteRow,
@@ -535,9 +584,11 @@ export {
   isBarMenu,
   isMenuEntry,
   ListColumn,
+  ListComposeContext,
   menuOfGroups,
   menuWithout,
   PATH_PART,
+  ShowSidebarContext,
   SidebarColumn,
   SplitView,
   StackBarMenu,
@@ -548,6 +599,7 @@ export {
   type ChipMenuGroup,
   MENU_CHIP_LOOK,
   MenuChip,
+  START_LAYOUT,
   StartPage,
   ToolChip,
 } from "./start-page.js";
@@ -578,11 +630,13 @@ export {
 } from "./system-asks.js";
 
 export {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
   FailedReadRow,
   FieldRow,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
@@ -595,6 +649,7 @@ export {
   WORDS_EDGE,
   type WordsEdge,
   WordsRow,
+  WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {
@@ -629,9 +684,13 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  GAP_STANDING,
+  type GapReads,
+  type GapStanding,
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
+  type TranscriptWriters,
 } from "./transcript.js";
 
 export {
@@ -642,10 +701,12 @@ export {
   delegatedWorker,
   drawnCallIds,
   type EndPress,
+  type GapCursor,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   rowsNear,
   type SaidFile,
   type ShownFile,
@@ -681,6 +742,8 @@ export {
   useAsyncAction,
 } from "./use-async-action.js";
 
+export { useSideRail } from "./use-side-rail.js";
+
 export { useWindowSizeClass } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";
@@ -692,14 +755,19 @@ export {
 } from "./window-size-class.js";
 
 export {
+  adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
+  SWITCHER_SETTINGS,
   type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
+  switcherHeard,
+  switcherLetterGlyph,
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
+  workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
 export { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";

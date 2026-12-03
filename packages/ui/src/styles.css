@@ -45,7 +45,6 @@
 @import "./components/error-state/error-state.css";
 @import "./components/note-line/note-line.css";
 @import "./components/session-line/session-line.css";
-@import "./components/arrival/arrival.css";
 @import "./face/glyphs.css";
 @import "./components/one-line/one-line.css";
 @import "./components/over-pane/over-pane.css";
@@ -105,3 +104,4 @@
 @import "./components/link-field/link-field.css";
 @import "./components/rect-float/rect-float.css";
 @import "./components/landed/landed.css";
+@import "./components/boot-frame/boot-frame.css";

@@ -2,7 +2,7 @@
 #
 # It lives under maestro/rig/ rather than maestro/, so the screenshot run,
 # which runs every flow at maestro/'s top, never runs it. The notification
-# ask is let go with Not Now, as sign-in.yaml leaves it, so the measured
+# ask is let go with Not now, as sign-in.yaml leaves it, so the measured
 # launch opens on the Inbox with nothing over it.
 appId: dev.vespin.ios
 ---
@@ -22,6 +22,6 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000
-- tapOn: "Not Now"
-- assertVisible: "Activity"
+- tapOn: "Not now"
+- assertVisible: "Inbox"
 - stopApp

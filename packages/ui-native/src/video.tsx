@@ -2,6 +2,7 @@
 
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { playheadText } from "@repo/features/time-format";
+import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
@@ -34,11 +35,8 @@ const CANNOT_PLAY = "This video can't play here.";
 /** What the system's player stands as to a flow that drives the app, once it has read the video's file and can play it. */
 const VIDEO_PLAYER_ID = "video-player";
 
-/** What Open in Safari is heard to do. */
-const OPENS_IN_SAFARI = "Opens the video in Safari";
-
-/** What opens a video the player cannot play where it plays. */
-const OPEN_IN_SAFARI = "Open in Safari";
+/** What Open in browser is heard to do. */
+const OPENS_IN_BROWSER = "Opens the video in the browser";
 
 /** What a playable video is heard to do, as a video in Messages opens: the system's player full screen, whose controls VoiceOver reads there. */
 const OPENS_FULL_SCREEN = "Opens the video full screen";
@@ -109,7 +107,7 @@ type VideoProps = {
   readonly source: PictureRef | null | undefined;
   /** What the video is, its file's name, heard in its place. */
   readonly label: string;
-  /** Opens the video where it plays, offered where the system's player cannot read it; none offers nothing. */
+  /** Opens the video where it plays, offered where the system's player cannot read it or its bytes could not be read; none offers nothing. */
   readonly onOpenElsewhere?: (() => void) | undefined;
   /** A tile's fixed shape, width over height, as wide as its tile; the video's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
@@ -156,7 +154,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
 
-  // Note that a video whose bytes could not be read says so in its well with Try again, as a picture does, rather than spin as one still on its way.
+  // Note that a video whose bytes could not be read says so in its well with Try again, as a picture does, rather than spin as one still on its way, and still offers where it plays, since Safari reads it under its own sign-in.
   if (source === null) {
     return (
       <MediaBox frame={frame}>
@@ -164,6 +162,11 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
           heard={`${label} ${MEDIA_READ_WORDS.COULD_NOT_READ}`}
           onRetry={onRetry}
+          elsewhere={
+            onOpenElsewhere === undefined
+              ? undefined
+              : { label: VERB.OPEN_IN_BROWSER, onPress: onOpenElsewhere }
+          }
           style={[styles.frame, tiled]}
         />
       </MediaBox>
@@ -171,7 +174,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
   }
 
   if (source === undefined || failed) {
-    // Note that a well offering Open in Safari stands as two elements to VoiceOver, its words and its link, since one element would hide the link.
+    // Note that a well offering Open in browser stands as two elements to VoiceOver, its words and its link, since one element would hide the link.
     const offers = failed && onOpenElsewhere !== undefined;
 
     return (
@@ -201,7 +204,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
               <Press
                 onPress={onOpenElsewhere}
                 accessibilityRole="link"
-                accessibilityHint={OPENS_IN_SAFARI}
+                accessibilityHint={OPENS_IN_BROWSER}
                 hitSlop={SPACE.ROW}
               >
                 <Text
@@ -211,7 +214,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
                     color: colors.TEXT_BODY,
                   }}
                 >
-                  {OPEN_IN_SAFARI}
+                  {VERB.OPEN_IN_BROWSER}
                 </Text>
               </Press>
             ) : null}

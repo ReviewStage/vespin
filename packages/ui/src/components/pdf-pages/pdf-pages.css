@@ -1,11 +1,3 @@
-/* pdf-pages.css -- a PDF's page drawn in its sheet (`PdfPages`): the canvas
-   filling the sheet, and pdf.js's text layer over it, its words invisible
-   where the page prints them so a reader selects them as on the page. The
-   text layer's rules are pdf.js's own (`pdfjs-dist/web/pdf_viewer.css`'s
-   `.textLayer`), kept to what a page without its highlights and editors
-   reads: pdf.js sets each word's place, size, and stretch as custom
-   properties, and the window's policy admits no stylesheet of its own. */
-
 @layer components {
   .ui-pdf-pixels,
   .ui-pdf-words {
@@ -82,7 +74,6 @@
     background: transparent;
   }
 
-  /* Under the words, which stand a layer over it, and kept from the scale a word is drawn at. */
   .ui-pdf-text > .ui-pdf-text-end {
     position: absolute;
     inset: 100% 0 0;

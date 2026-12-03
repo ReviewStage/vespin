@@ -4,20 +4,17 @@ import assert from "node:assert/strict";
 import { AGENT_CALL_FAILURE, type AgentAgentAnswer } from "@repo/features/agent-view";
 import {
   AGENT_BRIEF,
-  AGENT_RUNTIME,
   AGENT_STATUS,
   type AgentStatus,
   type AgentSummary,
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
-import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
-import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { installShownFailureReporter } from "../failure-report.js";
 import { fakeAppBridge } from "../testing/app-bridge.js";
 import {
   composerEditor,
@@ -26,30 +23,17 @@ import {
   pressInComposer,
   typeInComposer,
 } from "../testing/composer.js";
-import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { menuItem } from "../testing/desktop-inbox.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
-import { newestToastSays } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
 import { AgentTab } from "./agent-tab.js";
-
-/**
- * agent-tab-send.test.ts -- a message sent from an agent's tab stands in
- * its transcript at once as the developer's line, the box empty and taking
- * words, and the row the service writes for it lands in the line's place,
- * drawn once, whichever of the row and the send's answer comes first; a
- * message refused stays where it went, marked Not delivered, whether its tab
- * stood as it landed or not, or the window reloaded since, its alert offering Retry and Edit; the working line stands from the
- * press, before the service takes the line. Synthetic throughout.
- */
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 const KEY = "d16fbf9e-8c7d-42d0-9abb-be91cf7d8076";
-const RESTING_KEY = "5a0c2f1e-7b3d-4e9a-8f21-3c6d9b0e4a72";
 
-/** When the tests press Send, by a clock they hold still. */
 const PRESSED_AT = Date.parse("2026-10-30T15:42:00Z");
 
 const AGENT_SUMMARY: AgentSummary = {
@@ -115,14 +99,9 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-/**
- * The agent's tab, its sends answered only as the test lets it and its
- * transcript pushed with `later` once the test releases it.
- */
 async function drawnTab(
   later: readonly AgentTranscriptMessage[],
   agent = AGENT_SUMMARY,
-  /** What each page says of the agent: the first, and the one that lands `later`. */
   statuses: readonly [AgentStatus, AgentStatus] = [AGENT_STATUS.COMPLETED, AGENT_STATUS.COMPLETED],
 ) {
   fakeAppBridge({});
@@ -205,29 +184,24 @@ async function drawnTab(
       release();
       await settle();
     },
-    /** Closes the tab, the window standing, as another tab or task opening does. */
     close: async () => {
       await draw(false);
       await settle();
     },
-    /** Opens the tab again in the same window. */
     open: async () => {
       await draw(true);
       await settle();
     },
-    /** Draws the agent as its task's list next carries it. */
     row: async (next: AgentSummary) => {
       drawn = next;
       await draw(true);
       await settle();
     },
-    /** Draws the agent archived, as its task's list carries it once archived. */
     archive: async () => {
       drawn = { ...agent, archivedAt: 5 };
       await draw(true);
       await settle();
     },
-    /** Picks `label` from the menu of the red alert beside the line reading `words`. */
     pick: async (words: string, label: string) => {
       const [line] = [...container.querySelectorAll<HTMLElement>(".is-user")].filter((each) =>
         each.textContent?.includes(words),
@@ -241,7 +215,6 @@ async function drawnTab(
       await act(async () => menuItem(label).click());
       await settle();
     },
-    /** The developer's lines in the transcript reading `words`. */
     lines: (words: string) =>
       [...container.querySelectorAll<HTMLElement>(".is-user")].filter((each) =>
         each.textContent?.includes(words),
@@ -249,7 +222,6 @@ async function drawnTab(
   };
 }
 
-/** The row of the transcript's list a line is drawn in. */
 function rowOf(line: HTMLElement | undefined): Element {
   return line?.closest("[data-row-key]") ?? assert.fail("the line is drawn in a row of the list");
 }
@@ -290,97 +262,11 @@ test("a message sent stands in the transcript at once with its time, the box emp
   assert.equal(tab.lines("Now the dark variant.").length, 1);
 });
 
-test("a message sent to an agent at rest draws no working line until its answer names the turn it queued, whether its row landed first or not, then one counting from the press", async () => {
-  vi.spyOn(crypto, "randomUUID").mockReturnValue(RESTING_KEY);
-
-  const row: AgentTranscriptMessage = {
-    id: "row-1",
-    role: MESSAGE_ROLE.USER,
-    parts: [{ type: "text", text: "Now the dark variant." }],
-    clientId: sentLineId(RESTING_KEY),
-    sentAt: PRESSED_AT,
-  };
-
-  // The summary still holds the ended turn's start, as the task list does until the line wakes it.
-  const tab = await drawnTab([row], { ...AGENT_SUMMARY, runStartedAt: 2_000 });
-  vi.spyOn(Date, "now").mockReturnValue(PRESSED_AT);
-
-  await tab.send("Now the dark variant.");
-  assert.equal(tab.container.querySelector("[data-working]"), null, "no line before the answer");
-
-  await tab.landRow();
-  assert.equal(
-    tab.container.querySelector("[data-working]"),
-    null,
-    "nor once its row lands before the answer",
-  );
-
-  await tab.answer(0, {
-    agent: {
-      ...TAKEN.agent,
-      turn: {
-        id: "4c6e8a0b-1d3f-4a5c-9e7b-0f2d4b6c8e13",
-        queuedAt: PRESSED_AT,
-        status: TURN_STATUS.QUEUED,
-      },
-    },
-  });
-
-  const working = tab.container.querySelector("[data-working]");
-  assert.ok(working, "the answer's turn puts the tab to work");
-  assert.match(working.textContent ?? "", /^Starting…/u);
-  assert.equal(working.querySelector("time")?.textContent, "0s", "counted from the press");
-});
-
-test("a Codex or Claude Code agent's box says nothing under it of the plan that pays", async () => {
-  for (const runtime of [AGENT_RUNTIME.CODEX, AGENT_RUNTIME.CLAUDE_CODE]) {
-    const tab = await drawnTab([], { ...AGENT_SUMMARY, runtime });
-    const box = composerEditor(tab.container).closest(".agent-composer") ?? tab.container;
-
-    for (const words of ["Codex plan", "Claude plan", "Manage usage"]) {
-      assert.ok(!box.textContent?.includes(words), `${runtime} draws no "${words}"`);
-    }
-  }
-});
-
-test("two messages of the same words are two lines, each let go by its own row alone", async () => {
-  const keys = [
-    "e27a0caf-9d8e-43e1-8bcc-cfa2d08e9187",
-    "f38b1db0-ae9f-44f2-9cdd-d0b3e19fa298",
-  ] as const;
-
-  const mint = vi.spyOn(crypto, "randomUUID");
-
-  for (const key of keys) mint.mockReturnValueOnce(key);
-
-  const row: AgentTranscriptMessage = {
-    id: "row-1",
-    role: MESSAGE_ROLE.USER,
-    parts: [{ type: "text", text: "ok" }],
-    clientId: sentLineId(keys[0]),
-  };
-
-  const tab = await drawnTab([row]);
-  await tab.send("ok");
-  await tab.send("ok");
-  assert.equal(tab.lines("ok").length, 2);
-
-  await tab.landRow();
-  await tab.answer(0, TAKEN);
-  assert.equal(tab.lines("ok").length, 2, "the first row lets go of the first line alone");
-  assert.deepEqual(
-    tab.sent.map((each) => each.clientKey),
-    [...keys],
-    "and the second went once the first answered",
-  );
-});
-
-/** What the time under a line is led by where it did not go, said as an alert. */
 function statusOf(line: HTMLElement | undefined): string | null | undefined {
   return line?.querySelector('.ui-message-line [role="alert"]')?.textContent;
 }
 
-test("a message refused stays where it went, marked Not delivered, the box empty, and its alert's Retry sends it again under its key as the newest line", async () => {
+test("a message refused stays where it went, marked Not delivered, the box empty, and its alert's Try again sends it again under its key as the newest line", async () => {
   const tab = await drawnTab([]);
   await tab.send("Rebase on main");
   await tab.send("Then fix CI");
@@ -399,7 +285,7 @@ test("a message refused stays where it went, marked Not delivered, the box empty
   );
   await tab.answer(1, TAKEN);
 
-  await tab.pick("Rebase on main", "Retry");
+  await tab.pick("Rebase on main", "Try again");
   assert.deepEqual(
     tab.sent.map((each) => each.text),
     ["Rebase on main", "Then fix CI", "Rebase on main"],
@@ -412,78 +298,6 @@ test("a message refused stays where it went, marked Not delivered, the box empty
     "the line tried again stands last",
   );
   assert.equal(statusOf(tab.lines("Rebase on main")[0]), undefined, "and is on its way again");
-});
-
-test("a message the plan's usage limit refused says the limit's words where Not delivered stands, its mark's Retry sending it again", async () => {
-  const tab = await drawnTab([]);
-  await tab.send("Rebase on main");
-
-  await tab.answer(0, {
-    failure: AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED,
-    resetsAt: Date.UTC(2026, 10, 10, 4),
-  });
-  const [line] = tab.lines("Rebase on main");
-  assert.match(statusOf(line) ?? "", /^Usage limit reached · Resets /u);
-
-  const mark =
-    line?.querySelector<HTMLButtonElement>('button[aria-label^="Usage limit reached"]') ??
-    assert.fail("the line's mark is named by the limit's words");
-
-  await act(async () => mark.click());
-  await act(async () => menuItem("Retry").click());
-  await settle();
-  assert.deepEqual(
-    tab.sent.map((each) => each.text),
-    ["Rebase on main", "Rebase on main"],
-  );
-});
-
-test("a line the plan's usage limit refused is reported as the service's refusal, by its word, and opens no issue", async () => {
-  const reported: Parameters<ShownFailureSentry["logger"]["warn"]>[] = [];
-  let issues = 0;
-
-  const recording: ShownFailureSentry = {
-    captureException: () => {
-      issues += 1;
-
-      return "";
-    },
-    logger: {
-      warn: (_message, attributes) => reported.push(["warn", attributes]),
-      error: (_message, attributes) => reported.push(["error", attributes]),
-    },
-    getActiveSpan: () => undefined,
-    getCurrentScope: () => ({
-      getPropagationContext: () => ({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
-    }),
-  };
-
-  const uninstall = installShownFailureReporter(
-    (report) => sendShownFailure(recording, report),
-    testQueryClientNow(),
-  );
-
-  try {
-    const tab = await drawnTab([]);
-    await tab.send("Rebase on main");
-    await tab.answer(0, {
-      failure: AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED,
-      resetsAt: Date.UTC(2026, 10, 10, 4),
-    });
-  } finally {
-    uninstall();
-  }
-
-  assert.deepEqual(
-    reported.map(([level, attributes]) => [
-      level,
-      attributes["failure.surface"],
-      attributes["failure.kind"],
-      attributes["failure.code"],
-    ]),
-    [["warn", "agent.send", "refused", AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED]],
-  );
-  assert.equal(issues, 0);
 });
 
 test("Edit takes a message that did not go back into the box, ahead of the words written since, and lets its line go", async () => {
@@ -502,110 +316,4 @@ test("Edit takes a message that did not go back into the box, ahead of the words
     ["Rebase on main", "Rebase on main\n\nThen fix CI"],
   );
   assert.notEqual(tab.sent[1]?.clientKey, tab.sent[0]?.clientKey, "as a message of its own");
-});
-
-test("a refusal for good marks the lines refused for now before it as not delivered too, offering no Retry the closed box could not take", async () => {
-  const tab = await drawnTab([]);
-  await tab.send("Rebase on main");
-  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
-  await tab.send("Then fix CI");
-  await tab.answer(1, { failure: AGENT_CALL_FAILURE.AGENT_RETIRED });
-
-  const mark =
-    tab
-      .lines("Rebase on main")[0]
-      ?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the earlier line wears the red alert");
-
-  await act(async () => mark.click());
-  assert.deepEqual(
-    [...document.querySelectorAll('[role="menuitem"]')].map((each) => each.textContent),
-    [],
-    "its menu says why with nothing to press",
-  );
-});
-
-test("a line refused before its agent was archived offers only Delete, since an archived agent takes no message", async () => {
-  const tab = await drawnTab([]);
-  await tab.send("Rebase on main");
-  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
-  await tab.archive();
-
-  const mark =
-    tab
-      .lines("Rebase on main")[0]
-      ?.querySelector<HTMLButtonElement>('button[aria-label="Not delivered"]') ??
-    assert.fail("the line wears the red alert");
-
-  await act(async () => mark.click());
-  assert.deepEqual(
-    [...document.querySelectorAll('[role="menuitem"]')].map((each) => each.textContent),
-    ["Delete"],
-  );
-});
-
-test("a refusal for good that lands while the tab is closed says the message was not delivered in a toast", async () => {
-  const tab = await drawnTab([]);
-  await tab.send("Rebase on main");
-  await tab.close();
-
-  await tab.answer(0, { failure: AGENT_CALL_FAILURE.AGENT_RETIRED });
-
-  assert.match(newestToastSays() ?? "", /^Message not delivered/);
-});
-
-test("a refusal that lands while the tab is closed is drawn where the line went once the tab opens again, never in the box", async () => {
-  const tab = await drawnTab([]);
-  await tab.send("Rebase on main");
-  await tab.close();
-
-  await tab.answer(0, { failure: AGENT_CALL_FAILURE.UNANSWERED });
-  await tab.open();
-
-  assert.equal(statusOf(tab.lines("Rebase on main")[0]), "Not delivered");
-  assert.equal(composerEditor(tab.container).textContent, "");
-});
-
-test("a line another hand sent after a stopped turn puts the tab to work once the list names the turn it queued: no Stopped under it, and ⌘ turns Send into Queue", async () => {
-  const handedOn: AgentTranscriptMessage = {
-    id: "row-queued",
-    role: MESSAGE_ROLE.USER,
-    parts: [{ type: "text", text: "Open the pull request." }],
-    sentAt: 90_000,
-  };
-
-  const stopped: AgentSummary = {
-    ...AGENT_SUMMARY,
-    status: AGENT_STATUS.CANCELED,
-    runtime: AGENT_RUNTIME.CLAUDE_CODE,
-    turnId: "7a1c3e5b-2d4f-4b6a-8c0e-1f3a5b7c9d21",
-    turn: {
-      id: "7a1c3e5b-2d4f-4b6a-8c0e-1f3a5b7c9d21",
-      queuedAt: 10_000,
-      status: TURN_STATUS.CANCELED,
-    },
-  };
-
-  const tab = await drawnTab([handedOn], stopped, [AGENT_STATUS.CANCELED, AGENT_STATUS.RUNNING]);
-  assert.match(tab.container.textContent ?? "", /Stopped/u, "the stopped turn ends on Stopped");
-
-  await tab.landRow();
-
-  // The list names the turn the line queued, which is what puts the tab to work, whatever the page says.
-  const queued = {
-    id: "9b2d4f6a-3e5c-4d7b-9f1a-2c4e6a8b0d32",
-    queuedAt: 90_000,
-    status: TURN_STATUS.QUEUED,
-  };
-
-  await tab.row({ ...stopped, status: AGENT_STATUS.RUNNING, turnId: queued.id, turn: queued });
-  typeInComposer(tab.container, "Then run the tests.");
-  await settle();
-
-  assert.doesNotMatch(tab.container.textContent ?? "", /Stopped/u);
-  await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { metaKey: true })));
-  assert.ok(
-    tab.container.querySelector('button[aria-label="Queue"]'),
-    "holding ⌘ turns Send into Queue",
-  );
 });

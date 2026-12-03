@@ -225,12 +225,13 @@ export function syncedCollection<Row extends object, Key extends string>(
     };
 
     // Note that a kept collection is cleaned up only once its writes are on disk, because its database closes right after.
+    // The live queries still reading it end with it, since a screen mounted across a sign-out holds one, and `cleanup()` alone rejects while one reads it (`@tanstack/db` 1.0's `Collection.cleanup`).
     const collection = yield* Effect.acquireRelease(
       Effect.sync(() => createCollection<Row, Key>(keep === undefined ? config : keep(config))),
       (made) =>
         Effect.promise(async () => {
           await durable;
-          await made.cleanup();
+          await made.cleanup({ dependents: true });
         }),
     );
 

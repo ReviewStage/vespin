@@ -82,12 +82,12 @@ function ErrorStates(): React.JSX.Element {
           <ReloadState failure="This window could not be shown." onReload={stay} />
         </div>
       </CatalogSection>
-      <CatalogSection id="error-state-alone" title="No Retry">
+      <CatalogSection id="error-state-alone" title="No Try again">
         <div className="catalog-frame">
           <ErrorState failure={CATALOG_FAILURE}>This file is too large to show.</ErrorState>
         </div>
       </CatalogSection>
-      <CatalogSection id="error-state-remedy" title="A remedy beside Retry">
+      <CatalogSection id="error-state-remedy" title="A remedy beside Try again">
         <div className="catalog-frame">
           <ErrorState
             failure={CATALOG_FAILURE}
@@ -98,7 +98,7 @@ function ErrorStates(): React.JSX.Element {
           </ErrorState>
         </div>
       </CatalogSection>
-      <CatalogSection id="error-state-remove" title="Retry and Remove">
+      <CatalogSection id="error-state-remove" title="Try again and Remove">
         <div className="catalog-frame">
           <ErrorState failure={CATALOG_FAILURE} onRetry={stay} onRemove={stay}>
             The picture could not be uploaded.
@@ -156,11 +156,10 @@ function ErrorStates(): React.JSX.Element {
           </TextButton>
         </div>
       </CatalogSection>
-      <CatalogSection id="error-state-retry-button" title="A Retry beside a failure's words">
+      <CatalogSection id="error-state-retry-button" title="Try again beside a failure's words">
         <div className="catalog-frame catalog-error-narrow">
           <Inline gap={GAP.CONTROL}>
             <Text>The agents could not be read.</Text>
-            <RetryButton label="Retry agents" onRetry={stay} />
             <RetryButton onRetry={stay} />
           </Inline>
         </div>

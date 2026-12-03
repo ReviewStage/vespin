@@ -31,7 +31,9 @@ import { dress, pressedToggle, rowDecoration } from "./row-marks.js";
  * An entry of the renderer's build (`scripts/build.mjs`), imported by the
  * first File tab that shows its tree (`../bundle-loader.ts`), so the bundle every window parses
  * never carries Pierre, nor anything of the tree's own drawing. The root is
- * listed first. The bundle draws rows and no words: where the tree stands,
+ * listed first, and a folder listed is listed again in place as its tab hands a
+ * live answer (`listed`), the rows it gained added and those it lost taken
+ * away by path, so the folders open stay open. The bundle draws rows and no words: where the tree stands,
  * its root being read, not listed and why, drawn, a folder in it cut short,
  * or a search matching nothing, is told to the tab (`onStanding`), which
  * says it with `@repo/ui`'s lines, and its Retry lists the root again
@@ -286,6 +288,23 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     present();
   };
 
+  // The root refused as a live answer lands, as when the repository's access is lost: every view is taken down, the refusal stands in their place, and its Retry lists the root anew, the tab's file revealed again.
+  const refused = (notice: string, retry: boolean) => {
+    unheard?.();
+    unheard = undefined;
+    browser?.dispose();
+    browser = undefined;
+
+    for (const view of [browse, shown, whole]) view?.tree.cleanUp();
+    browse = undefined;
+    shown = undefined;
+    whole = undefined;
+    cut = false;
+    waiting = marked === undefined ? undefined : { path: marked, options: { focus: false } };
+    host.replaceChildren();
+    tell({ kind: TREE_STANDING.FAILED, notice, retry });
+  };
+
   const list = () => {
     listing = true;
     host.replaceChildren();
@@ -401,6 +420,26 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
         view.tree.setComposition(view.tree.getComposition());
         dress(view.tree);
       }
+    },
+    listed: (path, listed) => {
+      // Note that a root listed while the tree stands failed, as access to the repository comes back, draws the tree again, since a refusal with no Retry would otherwise stand until the tab is opened anew.
+      if (browser === undefined) {
+        const failed = told?.kind === TREE_STANDING.FAILED;
+
+        if (path === "" && "entries" in listed && failed && !listing && !taken) draw();
+
+        return;
+      }
+
+      if (!("entries" in listed)) {
+        if (path === "") refused(listed.notice, listed.retry);
+
+        return;
+      }
+
+      if (listed.truncated) cut = true;
+      browser.relisted(path, listed.entries);
+      present();
     },
     relist: () => {
       if (browse !== undefined || listing || taken) return;

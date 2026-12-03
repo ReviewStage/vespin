@@ -4,30 +4,6 @@ import { Popover, PopoverContent } from "../../shadcn/popover.js";
 import { type ButtonSize, type ButtonVariant, IconButton } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-/**
- * popover-icon-button.tsx -- a glyph button that hangs a panel of its own under it, on the window's layer, so nothing the button stands in clips the panel.
- *
- * The button is `IconButton`, saying it opens a dialog and whether that
- * dialog stands open. The panel is shadcn's popover on Base UI's
- * (`../../shadcn/popover.tsx`), drawn in a portal and placed against the
- * button, turning and sliding inside the window where the room below it runs
- * out, so a picker hung from a narrow column or from a dialog's card is never
- * cut by the box it was opened from. Over a dialog it stands above the
- * dialog's card (`aria-modal`, as a menu's layer is chosen). The owner holds
- * whether it stands open: a press on the button turns it, and Escape, a press
- * away from it and its button, or the focus leaving it puts it away, the
- * focus going back to the button; the owner is told when a press away put it
- * away (`away`), since the focus has already gone where that press took it,
- * which no blur says again once the panel is gone. A finger's press puts it
- * away as the finger lands, so its `away` is said once the press's click
- * lands, the focus by then where the press took it. Note that a press on the button while the
- * panel stands is the button's alone, which closes it, rather than also a
- * press away, which would close it only for the button's own press to open
- * it again. A button given a `hint` raises it as the window's hover pill,
- * and, unavailable, stays in the tab order so the pill can say why.
- */
-
-/** Which layer the panel stands in: the window's, or over a dialog's card. */
 const POPOVER_LAYER = {
   WINDOW: "window",
   DIALOG: "dialog",
@@ -35,23 +11,16 @@ const POPOVER_LAYER = {
 
 type PopoverLayer = (typeof POPOVER_LAYER)[keyof typeof POPOVER_LAYER];
 
-/** The layer a panel opened from `button` stands in. */
 function layerOf(button: HTMLElement | null): PopoverLayer {
   return button?.closest('[aria-modal="true"]') == null
     ? POPOVER_LAYER.WINDOW
     : POPOVER_LAYER.DIALOG;
 }
 
-/** Base UI's reason for a press away from the panel. */
 const OUTSIDE_PRESS = "outside-press" satisfies PopoverRoot.ChangeEventReason;
 
-/** The event a press ends on, by which the focus stands where the press took it. */
 const PRESS_END = "click";
 
-/**
- * Runs `landed` once the press under way has ended, its click heard; never
- * where the press is taken back, as a finger that scrolls instead is.
- */
 function afterPress(landed: () => void): void {
   const end = () => {
     document.removeEventListener(PRESS_END, heard, true);
@@ -67,7 +36,6 @@ function afterPress(landed: () => void): void {
   document.addEventListener("pointercancel", end, true);
 }
 
-/** Whether a change asks the panel away for a press on its own button, which the button's press answers. */
 function pressOnButton(
   details: PopoverRoot.ChangeEventDetails,
   button: HTMLElement | null,
@@ -79,11 +47,6 @@ function pressOnButton(
   );
 }
 
-/**
- * A glyph button named `label` and the panel named `title` it hangs while
- * `open`, holding `children`; the focus lands on `initialFocus` as it opens,
- * or the panel itself, and on `finalFocus` as it is put away, or the button.
- */
 export function PopoverIconButton({
   icon,
   label,
@@ -100,20 +63,15 @@ export function PopoverIconButton({
   children,
 }: {
   icon: ReactNode;
-  /** The button's accessible name. */
   label: string;
-  /** The panel's accessible name. */
   title: string;
   open: boolean;
-  /** Hears the panel stand or go; `away` where a press away from it and its button put it away. */
   onOpenChange: (open: boolean, away: boolean) => void;
   size?: ButtonSize | undefined;
   variant?: ButtonVariant | undefined;
   disabled?: boolean | undefined;
-  /** The hover pill the button raises, which says why where it is unavailable; none where its glyph says enough. */
   hint?: string | undefined;
   initialFocus?: RefObject<HTMLElement | null> | undefined;
-  /** Where the focus goes as the panel is put away, as a name's field beside a face well takes it back; the button where none is given or it answers none. */
   finalFocus?: (() => HTMLElement | null | undefined) | undefined;
   ref?: RefObject<HTMLButtonElement | null> | undefined;
   children: ReactNode;
@@ -145,7 +103,6 @@ export function PopoverIconButton({
           if (!next && pressOnButton(details, button.current)) return;
           const away = !next && details.reason === OUTSIDE_PRESS;
 
-          // Note that a finger puts the panel away as it lands, before the press has moved the focus, so `away` is said once its click lands, where the focus then stands; a mouse's press puts it away on its click already.
           if (away && details.event?.type !== PRESS_END) {
             onOpenChange(false, false);
             afterPress(() => onOpenChange(false, true));

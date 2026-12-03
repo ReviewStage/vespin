@@ -8,7 +8,7 @@ import type { Task } from "@repo/features/task-wire";
  * a fence in it holds a line shaped like a heading, which is code.
  */
 
-export const DOCUMENT_NAME = "Teammate invitations";
+const DOCUMENT_NAME = "Teammate invitations";
 
 const DOCUMENT_TEXT = [
   "# Context",

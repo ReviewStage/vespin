@@ -13,13 +13,23 @@
  * (`ACT_KIND.PULL_REQUESTS_ACTION`), made on GitHub as the
  * member; once GitHub answered, the parts are asked again and the change
  * stays out until they land, so the screen never draws the pull request as
- * it stood before its change.
+ * it stood before its change. Each part reads as a held read (`useHeld`,
+ * `heldAnswer`): the pull request, its checks, and its conversation as the
+ * phone kept them from an earlier launch, drawn at once, until the service's
+ * answer replaces them in place.
  */
 
 import { PULL_REQUEST_PART, type PullRequestPart } from "@repo/features/agent-view";
-import type { AgentOverviewPullRequest } from "@repo/features/agent-wire";
+import type {
+  AgentOverviewConversation,
+  AgentOverviewPullRequest,
+} from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { PULL_REQUEST_WRITE_WORDS, pullRequestWriteWords } from "@repo/features/pull-request-model";
+import {
+  conversationOlderBefore,
+  PULL_REQUEST_WRITE_WORDS,
+  pullRequestWriteWords,
+} from "@repo/features/pull-request-model";
 import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
@@ -37,12 +47,14 @@ import type {
   AppRepositoryPullRequestHeld,
   AppStateSnapshot,
 } from "@repo/host/app-state";
-import { BUZZ } from "@repo/ui-native";
+import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
+import { BUZZ, type OlderPages } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHeld } from "../host/use-held.js";
 import { useWrite } from "../use-write.js";
 
 /** The parts a pull request screen holds: the pull request, its checks, and its conversation. */
@@ -55,11 +67,11 @@ const SHOWN_PARTS: readonly PullRequestPart[] = [
 /** One pull request, by the workspace whose installation reaches its repository, the repository, and its number. */
 export type PullRequestKey = RepositoryPullRequestParams;
 
-/** The parts as the host holds them now, each its read as it stands; none before the host holds it. */
+/** The parts as the host holds them now, each as a screen draws it: its answer, kept or live, or why it holds none. */
 export interface PullRequestParts {
-  readonly pullRequest: AppHostRead<RepositoryOverviewPullRequestAnswerView> | undefined;
-  readonly checks: AppHostRead<RepositoryOverviewChecksAnswerView> | undefined;
-  readonly conversation: AppHostRead<RepositoryOverviewConversationAnswerView> | undefined;
+  readonly pullRequest: HeldAnswer<RepositoryOverviewPullRequestAnswerView>;
+  readonly checks: HeldAnswer<RepositoryOverviewChecksAnswerView>;
+  readonly conversation: HeldAnswer<RepositoryOverviewConversationAnswerView>;
 }
 
 /** Says on the console an ask the host refused, which the screen draws without. */
@@ -68,7 +80,7 @@ function refused(what: string): (cause: unknown) => void {
 }
 
 /** One part's read on the document, under the workspace, the repository, and the number. */
-function partIn<Part>(
+export function partIn<Part>(
   slice: AppRepositoryPullRequestHeld<Part>,
   key: PullRequestKey,
 ): AppHostRead<Part> | undefined {
@@ -104,18 +116,16 @@ export function usePullRequestParts(
     }, [acts, follow, workspaceId, repository, number, shown]),
   );
 
-  const pullRequest = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const pullRequest = useHeld(
+    useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST], { workspaceId, repository, number }),
       [workspaceId, repository, number],
     ),
-  }).data;
+  );
 
-  const checks = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const checks = useHeld(
+    useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS], {
           workspaceId,
@@ -124,11 +134,10 @@ export function usePullRequestParts(
         }),
       [workspaceId, repository, number],
     ),
-  }).data;
+  );
 
-  const conversation = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const conversation = useHeld(
+    useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION], {
           workspaceId,
@@ -137,17 +146,21 @@ export function usePullRequestParts(
         }),
       [workspaceId, repository, number],
     ),
-  }).data;
+  );
 
   return useMemo(
-    () => ({ pullRequest, checks, conversation }),
+    () => ({
+      pullRequest: heldAnswer(pullRequest),
+      checks: heldAnswer(checks),
+      conversation: heldAnswer(conversation),
+    }),
     [pullRequest, checks, conversation],
   );
 }
 
 /** What the reviewer and label pickers offer of the pull request's repository, as the host holds it, and the ask that reads it again after a failure. */
 export interface ReviewOptions {
-  readonly read: AppHostRead<RepositoryReviewOptionsAnswerView> | undefined;
+  readonly read: HeldAnswer<RepositoryReviewOptionsAnswerView>;
   readonly retry: () => void;
 }
 
@@ -174,14 +187,15 @@ export function useReviewOptions(key: PullRequestKey): ReviewOptions {
     ),
   );
 
-  const read = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const held = useHeld(
+    useCallback(
       (state: AppStateSnapshot) =>
         partIn(state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS], { workspaceId, repository, number }),
       [workspaceId, repository, number],
     ),
-  }).data;
+  );
+
+  const read = useMemo(() => heldAnswer(held), [held]);
 
   const retry = useCallback(
     () =>
@@ -353,4 +367,97 @@ export function usePullRequestsRead(
     },
     [slice],
   );
+}
+
+/** Where an ask of a conversation's older page stands. */
+const OLDER_ASK = {
+  READING: "reading",
+  FAILED: "failed",
+  UNLAID: "unlaid",
+} as const;
+
+type OlderAskStanding = (typeof OLDER_ASK)[keyof typeof OLDER_ASK];
+
+/** One ask of a conversation's older page: the entry it was read below, and where it stands. */
+interface OlderAsk {
+  readonly before: string;
+  readonly standing: OlderAskStanding;
+}
+
+/**
+ * The page of `key`'s conversation older than the entries held, read as the
+ * reader scrolls to its earlier entries' row and laid below them by the host
+ * (`PULL_REQUESTS_CONVERSATION_OLDER`), so no row drawn moves; none where
+ * the conversation offers none (`conversationOlderBefore`), as with Instant
+ * surfaces off, or where the host laid nothing below the entry it was asked
+ * below, as where nothing pageable stands there, so the row links the
+ * earlier entries on GitHub. Note that it is asked once below each entry the
+ * entries begin at, a failed ask again on Try again alone, and an ask is
+ * let go as that entry moves, so a whole newest page that brings the same
+ * first entry back asks anew. The screen is drawn for one pull request, so
+ * the entry, GitHub's node id, names the ask.
+ */
+export function useConversationOlderPages(
+  key: PullRequestKey,
+  conversation: AgentOverviewConversation | undefined,
+): OlderPages | undefined {
+  const acts = useHostActs();
+  const { workspaceId, repository, number } = key;
+  const before = conversationOlderBefore(conversation);
+  const [asked, setAsked] = useState<OlderAsk | undefined>(undefined);
+  const out = useRef<OlderAsk | undefined>(undefined);
+
+  const read = useCallback(
+    (again: boolean) => {
+      if (before === undefined) return;
+      const held = out.current;
+
+      if (held?.before === before && (held.standing !== OLDER_ASK.FAILED || !again)) return;
+      const asking: OlderAsk = { before, standing: OLDER_ASK.READING };
+      out.current = asking;
+      setAsked(asking);
+
+      const settle = (standing: OlderAskStanding) => {
+        if (out.current !== asking) return;
+        const next = { ...asking, standing };
+        out.current = next;
+        setAsked(next);
+      };
+
+      // Note that a page that landed stands asked until the entries it was laid below move, which lets the ask go.
+      acts[ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER]({
+        workspaceId,
+        repository,
+        number,
+        before,
+      }).then(
+        (answer) => {
+          if ("failure" in answer) settle(OLDER_ASK.FAILED);
+          else if (!answer.landed) settle(OLDER_ASK.UNLAID);
+        },
+        (cause: unknown) => {
+          refused("An older page of the pull request's conversation")(cause);
+          settle(OLDER_ASK.FAILED);
+        },
+      );
+    },
+    [acts, workspaceId, repository, number, before],
+  );
+
+  useEffect(() => {
+    if (out.current === undefined || out.current.before === before) return;
+    out.current = undefined;
+    setAsked(undefined);
+  }, [before]);
+
+  const here = asked?.before === before ? asked : undefined;
+
+  if (before === undefined || here?.standing === OLDER_ASK.UNLAID) return undefined;
+
+  return {
+    reading: here?.standing === OLDER_ASK.READING,
+    failed: here?.standing === OLDER_ASK.FAILED,
+    onRead: () => read(false),
+    onRetry: () => read(true),
+  };
 }

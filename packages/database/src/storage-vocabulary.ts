@@ -1,3 +1,5 @@
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+
 /** What a conversation is to the agent: its main one, an observed session's, a child's, or an agent's own. */
 export const CONVERSATION_KIND = {
   MAIN: "main",
@@ -17,9 +19,7 @@ export const CONVERSATION_KIND = {
  */
 export const CONVERSATION_RUNTIME = {
   RETIRED: "eve",
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
+  ...RUNNER_HARNESS,
 } as const;
 
 export type ConversationRuntime = (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];

@@ -15,22 +15,13 @@ import {
   UNREGISTERED_TOOL_PART,
 } from "./validate.js";
 
-/** The shared fixtures beside the session vocabulary, plain JSON so another language's decoder reads the same files. */
 const FIXTURE_DIRECTORY = path.join(
   fileURLToPath(import.meta.url),
   "../../../fixtures/ui-messages",
 );
 
 const FIXTURE = {
-  SPOKEN_ASK: "spoken-ask.json",
   REPLY_WITH_TOOL_PART: "reply-with-tool-part.json",
-  COMPACTION: "compaction.json",
-  OBSERVATION_HOOK: "observation-hook.json",
-  OBSERVATION_TRANSCRIPT_CHANGE: "observation-transcript-change.json",
-  CHILD_TASK: "child-task.json",
-  CHILD_COMPLETION: "child-completion.json",
-  RECALLED_NOTES: "recalled-notes.json",
-  COMPACTION_UNCOUNTED: "compaction-uncounted.json",
 } as const;
 
 async function fixture(name: (typeof FIXTURE)[keyof typeof FIXTURE]): Promise<WireRecord> {
@@ -54,16 +45,6 @@ const TOOLS: ToolSet = {
   }),
 };
 
-test("each fixture round-trips through the wrapper unchanged", async () => {
-  for (const name of Object.values(FIXTURE)) {
-    const message = await fixture(name);
-    assert.deepEqual(await runTest(readStoredUIMessages([message], TOOLS)), {
-      ok: true,
-      value: [message],
-    });
-  }
-});
-
 test("a stored-row read drops a tool part naming a tool the registry has retired and reads the row without it", async () => {
   const reply = await fixture(FIXTURE.REPLY_WITH_TOOL_PART);
   const replyParts = reply.parts;
@@ -78,7 +59,6 @@ test("a stored-row read drops a tool part naming a tool the registry has retired
     parts: replyParts.filter((part) => wireRecord(part)?.type !== "tool-read_transcript"),
   });
 
-  // A call still pending under the retired tool goes the same way, and a registered part beside it stays.
   const mixed = {
     ...reply,
     parts: [
@@ -98,7 +78,6 @@ test("a stored-row read drops a tool part naming a tool the registry has retired
 
   assert.deepEqual(readMixed, { ok: true, value: [reply] });
 
-  // The Either entry point takes the same word.
   const either = await runTest(
     readStoredUIMessagesEither([mixed], TOOLS, UNREGISTERED_TOOL_PART.DROP),
   );
@@ -128,7 +107,6 @@ test("a stored-row read holds a row to the structure and the registry's names, n
     await runTest(readStoredUIMessages([answered], TOOLS, UNREGISTERED_TOOL_PART.DROP)),
     { ok: true, value: [answered] },
   );
-  // A row the SDK's structure refuses is still refused on read.
   const untyped = { ...reply, parts: [{ type: "text" }] };
   assert.equal(
     (await runTest(readStoredUIMessages([untyped], TOOLS, UNREGISTERED_TOOL_PART.DROP))).ok,

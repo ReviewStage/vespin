@@ -1,3 +1,4 @@
+import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { GITHUB_PURPOSE } from "@repo/settings";
 import { AuthPage, AuthStepFoot, ProductMark } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
@@ -130,7 +131,7 @@ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX
     <AuthPage
       mark={<ProductMark />}
       exit={exit}
-      title={made === undefined ? "Create a workspace" : "Your new workspace"}
+      title={NEW_WORKSPACE_WORDS.TITLE}
       description={
         made === undefined ? "Tasks, agents, and repositories, shared with your team." : undefined
       }

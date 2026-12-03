@@ -36,6 +36,10 @@ export interface NativeLook {
   readonly pillFill: ColorValue;
   readonly pillWords: ColorValue;
   readonly pillGlyph: ColorValue;
+  /** The well a document field's table heads its columns on, as the read rows' table does; none where the field draws no table. */
+  readonly well?: ColorValue | undefined;
+  /** The hairline a document field's table and diagram stand inside. */
+  readonly edge?: ColorValue | undefined;
 }
 
 /** A run of the words as the view tells it: plain words as typed, or one pill by the Markdown it stands for. */
@@ -43,7 +47,7 @@ export type NativeToldRun =
   | { readonly text: string }
   | { readonly pill: { readonly markdown: string } };
 
-/** What the view tells as its words or its caret move: its runs, the caret's line before and after it, each pill as the object character, where the caret stands in the drawn words, whether words are selected, and how many changes have been typed. */
+/** What the view tells as its words or its caret move: its runs, the caret's line before and after it, each pill as the object character, where the caret stands in the drawn words, whether words are selected, how many changes have been typed, and when a key typed the change told. */
 export interface NativeWords {
   readonly runs: readonly NativeToldRun[];
   readonly before: string;
@@ -51,6 +55,8 @@ export interface NativeWords {
   readonly caret: number;
   readonly selected: boolean;
   readonly changes: number;
+  /** When the keyboard typed the change told, on the performance clock, where a key typed it; none for a caret's move, a change JavaScript made, or a build whose field tells none. */
+  readonly typedAt?: number | undefined;
 }
 
 /** The `@` word a pick replaces, as JavaScript was told it: where it started in the drawn words, and its words. */
@@ -95,6 +101,21 @@ interface NativePillFieldProps {
   /** A press on a pill that wears a thumbnail, by the pill's Markdown. */
   readonly onPillPress?:
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
+    | undefined;
+  /** What the `@` word the caret stands in offers, as the tree the field's native list draws (`OfferTree`, as JSON); none while nothing is offered. */
+  readonly offer?: string | undefined;
+  /** What a bare `@` offers, as the same kind of tree, which the field stands the moment an `@` is typed, before the words' own tree lands. */
+  readonly offerBare?: string | undefined;
+  /** A press in the native list: a row, by its group's place and its id, or the way back, with the words its tree answered. */
+  readonly onOffer?:
+    | ((
+        event: NativeSyntheticEvent<{
+          readonly kind: string;
+          readonly query: string;
+          readonly group?: number;
+          readonly id?: string;
+        }>,
+      ) => void)
     | undefined;
 }
 

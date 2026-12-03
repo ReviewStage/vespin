@@ -1,81 +1,49 @@
-// view-choice-live.test.ts -- a choice made is drawn before the account's read carries it, and let go only by its own answer.
-
-import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 import {
-  NO_PENDING_VIEW_CHOICES,
-  pendingViewChoice,
-  type ViewChoiceLiveRow,
-  viewChoiceDrawn,
-  viewChoiceOf,
-  viewChoiceSent,
-  viewChoiceSettled,
+  NO_VIEW_CHOICE_BOOK,
+  VIEW_CHOICE_MOVE_UP,
+  viewChoiceChosen,
+  viewChoiceMoveUp,
+  viewChoiceMoveUpAnswered,
 } from "./view-choice-live.js";
 import { VIEW_CHOICE_KEY } from "./view-choice-wire.js";
-import { MANAGER_SORT } from "./workspace-managers-model.js";
 
-const KEY = VIEW_CHOICE_KEY.MANAGER_SORT;
-const WORKSPACE = "6f1c2b9e-3a4d-4e5f-8a7b-0c1d2e3f4a5b";
-const MINTED = ["0b8e7c3a-1d2f-4a5b-9c6d-7e8f9a0b1c2d", "1c9f8d4b-2e3a-4b6c-8d7e-8f9a0b1c2d3e"];
+const KEY = VIEW_CHOICE_KEY.SIDEBAR_FOLDED_GROUPS;
+const ROWS = [{ id: "row-1", key: KEY, workspaceId: null, value: ["a"] }];
 
-/** The account's rows, holding the Managers sorted by name in the workspace. */
-const BY_NAME: readonly ViewChoiceLiveRow[] = [
-  {
-    id: "2d0a9e5c-3f4b-4c7d-9e8f-9a0b1c2d3e4f",
-    key: KEY,
-    workspaceId: WORKSPACE,
-    value: MANAGER_SORT.NAME,
-  },
-];
-
-/** The choice of the workspace's sort as a reader draws it, over `rows`. */
-function drawn(rows: readonly ViewChoiceLiveRow[], pending: typeof NO_PENDING_VIEW_CHOICES) {
-  return viewChoiceDrawn(
-    viewChoiceOf(rows, KEY, WORKSPACE),
-    pendingViewChoice(pending, KEY, WORKSPACE),
-    KEY,
-  );
-}
-
-describe("a view choice made on this device", () => {
-  it("is drawn while the account's read still holds the one before, and the read again once answered", () => {
-    const made = viewChoiceSent(
-      NO_PENDING_VIEW_CHOICES,
-      BY_NAME,
-      KEY,
-      WORKSPACE,
-      MANAGER_SORT.CREATED,
-      MINTED[0] ?? "",
+describe("viewChoiceChosen", () => {
+  it("never writes a choice equal to the one drawn, and weighs a second press against the first", () => {
+    // The account keeps ["a"]: choosing it again changes nothing.
+    expect(viewChoiceChosen(NO_VIEW_CHOICE_BOOK, "me", ROWS, KEY, null, ["a"], "made")).toBe(
+      undefined,
     );
 
-    expect(drawn(BY_NAME, made.pending)).toEqual(Option.some(MANAGER_SORT.CREATED));
-    expect(drawn(BY_NAME, viewChoiceSettled(made.pending, made.sent))).toEqual(
-      Option.some(MANAGER_SORT.NAME),
-    );
+    // A different choice writes over the standing row, and stands drawn over the read.
+    const first = viewChoiceChosen(NO_VIEW_CHOICE_BOOK, "me", ROWS, KEY, null, ["b"], "made");
+    expect(first?.sent.write).toEqual({ id: "row-1", key: KEY, workspaceId: null, value: ["b"] });
+
+    // Pressed again before the read carries it, it is the choice drawn, so nothing is written.
+    expect(
+      viewChoiceChosen(first?.book ?? NO_VIEW_CHOICE_BOOK, "me", ROWS, KEY, null, ["b"], "m"),
+    ).toBe(undefined);
   });
+});
 
-  it("stands over an earlier choice's answer, and writes the row the earlier one minted", () => {
-    const first = viewChoiceSent(
-      NO_PENDING_VIEW_CHOICES,
-      [],
-      KEY,
-      WORKSPACE,
-      MANAGER_SORT.CREATED,
-      MINTED[0] ?? "",
+describe("viewChoiceMoveUp", () => {
+  it("lets go of the device's copy once the send is answered and the account keeps another choice", () => {
+    const state = { answered: true, kept: true, unkept: true };
+
+    expect(viewChoiceMoveUp("me", KEY, "ws-1", state)).toBe(VIEW_CHOICE_MOVE_UP.SEND);
+    // The send's own choice is drawn while it is on its way: the copy waits.
+    expect(viewChoiceMoveUp("me", KEY, "ws-1", { ...state, unkept: false })).toBe(
+      VIEW_CHOICE_MOVE_UP.WAIT,
     );
 
-    const second = viewChoiceSent(
-      first.pending,
-      [],
-      KEY,
-      WORKSPACE,
-      MANAGER_SORT.NAME,
-      MINTED[1] ?? "",
+    // It failed: it is not sent again, but another device's choice lets the copy go.
+    viewChoiceMoveUpAnswered("me", KEY, "ws-1");
+    expect(viewChoiceMoveUp("me", KEY, "ws-1", state)).toBe(VIEW_CHOICE_MOVE_UP.WAIT);
+    expect(viewChoiceMoveUp("me", KEY, "ws-1", { ...state, unkept: false })).toBe(
+      VIEW_CHOICE_MOVE_UP.FORGET,
     );
-
-    const firstAnswered = viewChoiceSettled(second.pending, first.sent);
-
-    expect(drawn([], firstAnswered)).toEqual(Option.some(MANAGER_SORT.NAME));
-    expect(second.sent.write.id).toBe(MINTED[0]);
   });
 });

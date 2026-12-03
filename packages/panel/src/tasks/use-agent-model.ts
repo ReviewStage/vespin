@@ -1,4 +1,5 @@
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
+import type { SwitchReach } from "@repo/features/agent-runtime-models";
 import type { AgentRuntime, AgentSummary } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { useMemo, useRef, useState } from "react";
@@ -30,6 +31,8 @@ export interface AgentModelControl {
   choose: (next: ModelChoice) => void;
   /** The provider's own harness the agent runs on, which narrows what the chip offers; none on the retired runtime. */
   runtime?: AgentRuntime | undefined;
+  /** What decides which other harnesses' models the chip offers too, a pick of one asking first and moving the agent to that harness (`EXPERIMENT.HARNESS_SWITCH`); none where it offers none, as for a teammate's agent. */
+  switchReach?: SwitchReach | undefined;
 }
 
 interface Held {
@@ -45,6 +48,8 @@ function fresh(agentId: string): Held {
 export function useAgentModel(input: {
   agent: Pick<AgentSummary, "id" | "model" | "effort" | "contextWindow" | "runtime"> | undefined;
   choose: ChoiceWriter;
+  /** What decides which other harnesses' models the chip offers, where the agent's workspace has the harness switch on and the reader started the agent; none otherwise. */
+  switchReach: SwitchReach | undefined;
 }): AgentModelControl | undefined {
   const { agent } = input;
   const agentId = agent?.id ?? "";
@@ -91,5 +96,6 @@ export function useAgentModel(input: {
     note: held.note,
     choose,
     runtime: agent.runtime,
+    switchReach: input.switchReach,
   };
 }

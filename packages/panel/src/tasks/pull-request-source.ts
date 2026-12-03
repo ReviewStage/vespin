@@ -88,7 +88,7 @@ const CHAPTERS_UNANSWERED: PullRequestChaptersAnswerView = {
 };
 
 /** One change to a pull request named by its repository and number, sent through the port; the change's mutation is its caller's (`pull-request-writes.tsx`). */
-export function repositoryPullRequestWrite(
+function repositoryPullRequestWrite(
   pullRequest: RepositoryPullRequestParams,
 ): PullRequestSource["write"] {
   return (request) =>

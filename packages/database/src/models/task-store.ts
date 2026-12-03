@@ -10,6 +10,7 @@ import {
   type GitHubAccess,
   sameRepository,
 } from "@repo/features/github-repositories-wire";
+import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import {
@@ -19,9 +20,9 @@ import {
   isTaskSettled,
   TASK_BLOCK_RELATION,
   TASK_MODE,
-  TASK_PRIORITY,
   TASK_STATUS,
   type Task,
+  type TaskManagerRef,
   type TaskMode,
   type TaskOrigin,
   type TaskPriority,
@@ -30,6 +31,7 @@ import {
   type TaskSummary,
   taskModeSchema,
   taskPrioritySchema,
+  taskStartDefaults,
   taskStatusSchema,
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
@@ -71,6 +73,7 @@ import {
 import { followReassignedTask, followStartedTask } from "./task-follower-store.js";
 import { forwardTaskNumber } from "./task-number-store.js";
 import {
+  agentReachableBy,
   isWorkspaceMember,
   reachableTask,
   readAccountNames,
@@ -106,6 +109,13 @@ export type TaskStoreEffect<A> = Effect.Effect<A, TaskStoreFailure, DatabaseServ
 
 /** The member a task was to be assigned to is no member of its workspace, or of the one it moves to; nothing was written. */
 export class TaskAssigneeNotMember extends Data.TaggedError("TaskAssigneeNotMember") {}
+
+/**
+ * The Manager a task was to be put under is none the write admits: no
+ * unarchived Manager on no task of the task's workspace, or of the one it
+ * moves to; nothing was written.
+ */
+export class TaskManagerRefused extends Data.TaggedError("TaskManagerRefused") {}
 
 /** The change named another repository for a task that has a parent or children, which work in their tree's repository; nothing was written. */
 export class TaskTreeRepositoryLocked extends Data.TaggedError("TaskTreeRepositoryLocked") {}
@@ -225,6 +235,14 @@ export interface NewTask {
   readonly priority?: TaskPriority;
   /** The member the task is assigned to as it starts, who must be a member of its workspace; no one where none is named. */
   readonly assigneeId?: string;
+  /** The Manager the task is under as it starts, an unarchived one of its workspace (`managerAdmitted`); none where none is named. */
+  readonly managerAgentId?: string;
+  /**
+   * The Manager the task takes where it names none, its parent's, which it
+   * goes without, rather than being refused, where the store admits it no
+   * more, archived since; ignored beside `managerAgentId`.
+   */
+  readonly inheritedManagerAgentId?: string;
   /** Who made the task for its member, where they did not make it by hand: the brain on their call, or a coding agent by its id. */
   readonly origin?: TaskOrigin;
   /** The task it is a child of, which the caller confirmed it reaches in the same workspace, and whose repository it took; none for a task at the top. */
@@ -254,6 +272,8 @@ export interface TaskChanges {
   readonly priority?: TaskPriority;
   /** The member the task is assigned to, who must be a member of its workspace, or of the one it moves to; null for no one. */
   readonly assigneeId?: string | null;
+  /** The Manager the task is under, an unarchived one of its workspace, or of the one it moves to; null for none. */
+  readonly managerAgentId?: string | null;
   /** False where a move into progress assigns no one the change does not name, as a tool's `update_task` asks; the app's own change leaves it out and assigns its mover. */
   readonly assignsMover?: boolean;
 }
@@ -303,6 +323,7 @@ const TASK_SUMMARY_COLUMNS = {
   status: task.status,
   priority: task.priority,
   assigneeId: task.assigneeId,
+  managerAgentId: task.managerAgentId,
   creatorActor: task.creatorActor,
   creatorAgentId: task.creatorAgentId,
   repository: task.repository,
@@ -333,6 +354,7 @@ const TaskSummaryRowSchema = Schema.Struct({
   status: taskStatusSchema,
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
+  managerAgentId: Schema.NullOr(Schema.String),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -653,6 +675,7 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
         pin: findPin({ userId, taskId: row.id }),
         mark: findMark({ userId, taskId: row.id }),
         names: readAccountNames(namedAccountsOf([row], devices)),
+        managers: readSeenManagers(userId, [row]),
         written: Effect.flatMap(readSectionWriters(row.id), (sectionWriters) =>
           Effect.map(agentLabelsOf(row, sectionWriters), (labels) => ({ sectionWriters, labels })),
         ),
@@ -670,7 +693,14 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
       markedUnread: false,
     }));
 
-    const summary = summaryOf(row, Option.getOrNull(read.pin), mark, read.names, devices);
+    const summary = summaryOf(
+      row,
+      Option.getOrNull(read.pin),
+      mark,
+      read.names,
+      devices,
+      read.managers,
+    );
 
     const agentEdits = row.agentEdits.map((edit) => ({
       ...edit,
@@ -719,6 +749,64 @@ function namedAccountsOf(
       (account): account is string => account !== null && account !== undefined,
     );
   });
+}
+
+/** The Managers the rows are under that their reader sees, by id, each as a task names it. */
+type SeenManagers = ReadonlyMap<string, TaskManagerRef>;
+
+const findSeenManagers = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    title: Schema.NullOr(Schema.String),
+    model: Schema.String,
+    face: Schema.NullOr(managerFaceSchema),
+  }),
+  execute: ({ userId, agentIds }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: agentTable.id,
+          title: agentTable.title,
+          model: agentTable.model,
+          face: agentTable.face,
+        })
+        .from(agentTable)
+        .where(
+          and(
+            inArray(agentTable.id, [...agentIds]),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentReachableBy(userId),
+          ),
+        ),
+    ),
+});
+
+/**
+ * The Managers the rows are under, as `userId` sees each (`agentReachableBy`):
+ * named by its title, or else its model's id, and drawn in its face. A
+ * Manager the reader does not see, one on a teammate's own GitHub token
+ * among them, is none to them, so no task tells them of it.
+ */
+function readSeenManagers(
+  userId: string,
+  rows: readonly TaskSummaryRow[],
+): TaskStoreEffect<SeenManagers> {
+  const agentIds = [
+    ...new Set(rows.flatMap((row) => (row.managerAgentId === null ? [] : [row.managerAgentId]))),
+  ];
+
+  if (agentIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findSeenManagers({ userId, agentIds }),
+    (found) =>
+      new Map(
+        found.flatMap(({ id, title, model, face }): [string, TaskManagerRef][] =>
+          face === null ? [] : [[id, { agentId: id, name: title ?? model, face }]],
+        ),
+      ),
+  );
 }
 
 /** The devices the rows run on, by id; a row in a sandbox names none. */
@@ -770,10 +858,7 @@ function runsOnOf(
 }
 
 /**
- * The row as one line of the list, its owner and its assignee named by `names`. Note that
- * `openedAt` is still answered, as the start, because a desktop through
- * v0.7.1 refuses a summary without it. It goes once a release whose decoder
- * treats it as optional has shipped and v0.7.1 is no longer supported. A pin,
+ * The row as one line of the list, its owner and its assignee named by `names`. A pin,
  * the reader's own `pinnedAt` and the `pinPosition` they dragged it to, is
  * answered only where it stands; an owner whose account is gone is named by
  * nothing.
@@ -784,6 +869,7 @@ function summaryOf(
   mark: ReaderMark,
   names: ReadonlyMap<string, string>,
   devices: ReadonlyMap<string, Device>,
+  managers: SeenManagers,
 ): TaskSummary {
   const createdAt = row.createdAt.getTime();
   const owner = row.userId === null ? undefined : names.get(row.userId);
@@ -796,7 +882,6 @@ function summaryOf(
     createdAt,
     updatedAt: row.updatedAt.getTime(),
     repository: row.repository,
-    openedAt: createdAt,
     ...(row.userId === null ? undefined : { ownerId: row.userId }),
     ...(row.userId === null || owner === undefined
       ? undefined
@@ -813,10 +898,20 @@ function summaryOf(
     ...(row.assigneeId === null || assignee === undefined
       ? undefined
       : { assignee: { userId: row.assigneeId, name: assignee } }),
+    ...managerOf(row, managers),
     ...runsOnOf(row, names, devices),
     ...(row.parentTaskId === null ? undefined : { parentTaskId: row.parentTaskId }),
     mode: row.mode,
   };
+}
+
+type Managed = Pick<TaskSummary, "manager">;
+
+/** The Manager the task is under, as the wire names it to its reader: nothing for a task under none, once its row is gone, and where the reader does not see it (`readSeenManagers`). */
+function managerOf(row: TaskSummaryRow, managers: SeenManagers): Managed {
+  const seen = row.managerAgentId === null ? undefined : managers.get(row.managerAgentId);
+
+  return seen === undefined ? {} : { manager: seen };
 }
 
 type Origin = { readonly origin?: TaskOrigin };
@@ -841,6 +936,7 @@ const TaskInsertSchema = Schema.Struct({
   status: taskStatusSchema,
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
+  managerAgentId: Schema.NullOr(Schema.String),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -876,6 +972,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     ...statusColumnsOf(write.status, write.now, undefined),
     priority: write.priority,
     assigneeId: write.assigneeId,
+    managerAgentId: write.managerAgentId,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
     repository: write.repository,
@@ -1004,7 +1101,9 @@ const findTaskHeaders = SqlSchema.findAll({
     parentTaskId: Schema.NullOr(Schema.String),
     mode: taskModeSchema,
     assigneeId: Schema.NullOr(Schema.String),
+    managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
+    githubAccess: GitHubAccessSchema,
   }),
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
@@ -1019,7 +1118,9 @@ const findTaskHeaders = SqlSchema.findAll({
           parentTaskId: task.parentTaskId,
           mode: task.mode,
           assigneeId: task.assigneeId,
+          managerAgentId: task.managerAgentId,
           number: task.number,
+          githubAccess: task.githubAccess,
         })
         .from(task)
         .where(and(inArray(task.id, [...taskIds]), taskReachableBy(userId))),
@@ -1165,12 +1266,13 @@ const TaskColumnChangesSchema = Schema.Struct({
   doneBy: Schema.optionalKey(ArchivedByColumnSchema),
   priority: Schema.optionalKey(taskPrioritySchema),
   assigneeId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  managerAgentId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   parentTaskId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 type TaskColumnChanges = typeof TaskColumnChangesSchema.Type;
 
-/** The row changed: whichever of the name, the workspace and its number there, the repository, the status, the priority, and the assignee the change names, in one statement. */
+/** The row changed: whichever of the name, the workspace and its number there, the repository, the status, the priority, the assignee, and the Manager the change names, in one statement. */
 const applyChanges = SqlSchema.findOne({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1236,23 +1338,24 @@ const nameUntitled = SqlSchema.findOneOption({
 const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const named = started.name?.trim() ?? "";
+    const defaults = taskStartDefaults(started);
     const brief = started.brief?.trim() ?? "";
 
     return {
       ...(started.id === undefined ? undefined : { id: started.id }),
       userId,
       organizationId: started.organizationId,
-      name: named.length > 0 ? named : UNTITLED_TASK_NAME,
-      repository: started.repository ?? null,
+      name: defaults.name,
+      repository: defaults.repository,
       githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,
       parentTaskId: started.parentTaskId ?? null,
       description: started.text ?? "",
       brief: brief.length > 0 ? brief : null,
       mode: TASK_MODE.AGENT,
-      status: started.status ?? TASK_STATUS.TODO,
-      priority: started.priority ?? TASK_PRIORITY.NONE,
-      assigneeId: started.assigneeId ?? null,
+      status: defaults.status,
+      priority: defaults.priority,
+      assigneeId: defaults.assigneeId,
+      managerAgentId: defaults.managerAgentId,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       number: yield* nextTaskNumber(started.organizationId),
@@ -1270,6 +1373,74 @@ function assigneeAdmitted(
   return Effect.flatMap(isWorkspaceMember(assigneeId, organizationId), (member) =>
     member ? Effect.void : Effect.fail(new TaskAssigneeNotMember()),
   );
+}
+
+const findAdmittedManager = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, organizationId: Schema.String }),
+  Result: TaskIdRowSchema,
+  execute: ({ agentId, organizationId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            isNull(agentTable.taskId),
+            eq(agentTable.organizationId, organizationId),
+            isNull(agentTable.archivedAt),
+          ),
+        ),
+    ),
+});
+
+/**
+ * Refuses a Manager the write may not put a task under with
+ * `TaskManagerRefused`: any agent but an unarchived Manager on no task of
+ * the workspace. No Manager passes.
+ */
+export function managerAdmitted(
+  managerAgentId: string | null | undefined,
+  organizationId: string,
+): Effect.Effect<void, TaskStoreFailure | TaskManagerRefused, DatabaseServices> {
+  if (managerAgentId === undefined || managerAgentId === null) return Effect.void;
+
+  return Effect.flatMap(
+    findAdmittedManager({ agentId: managerAgentId, organizationId }),
+    (found) => (Option.isSome(found) ? Effect.void : Effect.fail(new TaskManagerRefused())),
+  );
+}
+
+/**
+ * The start as its row is written: its assignee and its Manager admitted,
+ * or refused as `assigneeAdmitted` and `managerAdmitted` refuse them, and
+ * the Manager it inherits taken where it names none and the store still
+ * admits it, else left out.
+ */
+function startAdmitted<T extends NewTask>(
+  started: T,
+): Effect.Effect<
+  T,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  DatabaseServices
+> {
+  return Effect.gen(function* () {
+    const { organizationId, managerAgentId, inheritedManagerAgentId } = started;
+    yield* assigneeAdmitted(started.assigneeId, organizationId);
+    yield* managerAdmitted(managerAgentId, organizationId);
+
+    if (managerAgentId !== undefined || inheritedManagerAgentId === undefined) return started;
+
+    const inherited = yield* findAdmittedManager({
+      agentId: inheritedManagerAgentId,
+      organizationId,
+    });
+
+    return Option.isSome(inherited)
+      ? { ...started, managerAgentId: inheritedManagerAgentId }
+      : started;
+  });
 }
 
 /** A task as a write left it, and the transaction it committed in; none where it changed no row. */
@@ -1291,18 +1462,23 @@ export interface TaskChanged extends TaskCommitted<Task> {
 
 /**
  * Starts a task as `insertOf` writes it; an assignee who is no member of
- * its workspace refuses it with `TaskAssigneeNotMember`, nothing written.
+ * its workspace refuses it with `TaskAssigneeNotMember`, and a Manager the
+ * write does not admit with `TaskManagerRefused`, nothing written.
  */
 export function createTask(
   userId: string,
   started: NewTask,
-): Effect.Effect<Task, TaskStoreFailure | TaskAssigneeNotMember, DatabaseServices> {
+): Effect.Effect<
+  Task,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  DatabaseServices
+> {
   return Effect.map(createTaskCommitted(userId, started), (created) => created.task.task);
 }
 
 /**
- * The row a start writes, as `insertOf` makes it, once its assignee is
- * admitted and the other tasks `holding` names are held for update in id
+ * The row a start writes, as `insertOf` makes it, once its assignee and
+ * its Manager are admitted (`startAdmitted`) and the other tasks `holding` names are held for update in id
  * order. Note that they are held once the task's number is taken and before
  * its row is written, because every start takes the workspace's number
  * before its row's reference to a parent locks that parent, and a relation
@@ -1315,8 +1491,7 @@ function startedValues(
   holding: readonly string[],
 ) {
   return Effect.gen(function* () {
-    yield* assigneeAdmitted(started.assigneeId, started.organizationId);
-    const values = yield* insertOf(userId, started);
+    const values = yield* insertOf(userId, yield* startAdmitted(started));
 
     if (holding.length > 0) yield* lockTasksForBlocks(userId, holding);
 
@@ -1337,7 +1512,7 @@ export function createTaskCommitted(
   holding: readonly string[] = [],
 ): Effect.Effect<
   TaskCommitted<StoredTask>,
-  TaskStoreFailure | TaskAssigneeNotMember,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1380,7 +1555,7 @@ export function createTaskCommittedOnce(
   holding: readonly string[] = [],
 ): Effect.Effect<
   TaskStartCommitted,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskIdTaken,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskIdTaken,
   DatabaseServices
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -1424,12 +1599,15 @@ export function createTaskCommittedOnce(
 export function createTaskOnce(
   userId: string,
   started: NewTask & { readonly id: string; readonly text: string },
-): Effect.Effect<Option.Option<Task>, TaskStoreFailure | TaskAssigneeNotMember, DatabaseServices> {
+): Effect.Effect<
+  Option.Option<Task>,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  DatabaseServices
+> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        yield* assigneeAdmitted(started.assigneeId, started.organizationId);
-        const values = yield* insertOf(userId, started);
+        const values = yield* insertOf(userId, yield* startAdmitted(started));
         const row = yield* insertTaskOnce(values);
 
         if (Option.isSome(row)) {
@@ -1458,6 +1636,7 @@ export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[
     const rows = yield* findTasks({ userId });
     const devices = yield* devicesOf(rows);
     const names = yield* readAccountNames(namedAccountsOf(rows, devices));
+    const managers = yield* readSeenManagers(userId, rows);
 
     return rows.map((row) => ({
       ...summaryOf(
@@ -1466,6 +1645,7 @@ export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[
         row,
         names,
         devices,
+        managers,
       ),
       ...(row.blocked ? { blocked: true } : undefined),
       blockedBy: row.blockedBy,
@@ -1532,8 +1712,12 @@ export interface TaskHeader {
   readonly mode: TaskMode;
   /** The member it is assigned to; null for none. */
   readonly assigneeId: string | null;
+  /** The Manager it is under; null for none. */
+  readonly managerAgentId: string | null;
   /** Its number in its workspace, which its links name it by (`taskLinkStep`). */
   readonly number: number;
+  /** How its repository was reached as it was named: the workspace's GitHub App, or its owner's own token. */
+  readonly githubAccess: GitHubAccess;
 }
 
 /**
@@ -1573,7 +1757,9 @@ export function readTaskHeaders(
             parentTaskId: row.parentTaskId,
             mode: row.mode,
             assigneeId: row.assigneeId,
+            managerAgentId: row.managerAgentId,
             number: row.number,
+            githubAccess: row.githubAccess,
           },
         ]),
       ),
@@ -1650,6 +1836,9 @@ function columnChangesOf(
       : statusColumnsOf(changes.status, now, doneBy)),
     ...(changes.priority === undefined ? undefined : { priority: changes.priority }),
     ...(changes.assigneeId === undefined ? undefined : { assigneeId: changes.assigneeId }),
+    ...(changes.managerAgentId === undefined
+      ? undefined
+      : { managerAgentId: changes.managerAgentId }),
   };
 }
 
@@ -2010,7 +2199,9 @@ const taskStatusMoved = Effect.fnUntraced(function* <R, E2, R2>(
  * not a save: the document's `updatedAt` and the list's order stand. The pin
  * and the read mark are the account's own and no other member's. A task no one is assigned to
  * that the change moves into progress is assigned to the account, unless the
- * change names an assignee of its own or `assignsMover` is false. A change that moves the task to Done
+ * change names an assignee of its own or `assignsMover` is false. A task
+ * moved to another workspace lets its Manager go unless the change names one
+ * there (`managerAdmitted`). A change that moves the task to Done
  * or Canceled settles its open inbox items, and one that moves it off them
  * to work again leaves those items settled (`inbox-settle.ts`).
  *
@@ -2031,7 +2222,7 @@ export function updateTask<E = never, R = never, RA = never>(
   doneArchive?: TaskDoneArchive<RA>,
 ): Effect.Effect<
   Option.Option<Task>,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskTreeRepositoryLocked | E,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskTreeRepositoryLocked | E,
   DatabaseServices | R | RA
 > {
   return Effect.map(
@@ -2054,7 +2245,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
   doneArchive?: TaskDoneArchive<RA>,
 ): Effect.Effect<
   Option.Option<TaskChanged>,
-  TaskStoreFailure | TaskAssigneeNotMember | TaskTreeRepositoryLocked | E,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskTreeRepositoryLocked | E,
   DatabaseServices | R | RA
 > {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -2108,6 +2299,15 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         if (!kept) yield* assigneeAdmitted(changes.assigneeId, landsIn);
 
+        // The Manager the task already names in its own workspace passes, one archived since among them.
+        const managerKept = !moved && changes.managerAgentId === locked.value.managerAgentId;
+
+        if (!managerKept) yield* managerAdmitted(changes.managerAgentId, landsIn);
+
+        // A Manager stands in its own workspace, so a task moved out of it is under none unless the change names one.
+        const unmanaged =
+          moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
+
         // A task moved where its assignee is no member goes unassigned rather than assigned to someone who cannot read it.
         const unassigned =
           moved &&
@@ -2125,12 +2325,14 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           locked.value.assigneeId === null &&
           (!moved || (yield* isWorkspaceMember(userId, landsIn)));
 
+        const managed = unmanaged ? { ...changes, managerAgentId: null } : changes;
+
         const columns = columnChangesOf(
           unassigned
-            ? { ...changes, assigneeId: null }
+            ? { ...managed, assigneeId: null }
             : startedBy
-              ? { ...changes, assigneeId: userId }
-              : changes,
+              ? { ...managed, assigneeId: userId }
+              : managed,
           locked.value,
           now,
           movedNumber,
@@ -2309,16 +2511,12 @@ const assignUnassigned = SqlSchema.findOneOption({
 
 /**
  * Assigns a task no one is assigned to the account, as a coding agent it
- * started on the task by hand does, and answers whether it did. A task
- * already assigned, to the account or anyone else, stands as it was, and so
- * does one the account does not reach, which a member alone does; the check
- * and the write are one statement, and like any change it is not a save.
+ * started on the task by hand does, and answers the transaction it committed
+ * in. A task already assigned, to the account or anyone else, stands as it
+ * was, and so does one the account does not reach, which a member alone does;
+ * the check and the write are one statement, and like any change it is not a
+ * save. None where it stood as it was.
  */
-export function assignUnassignedTask(userId: string, taskId: string): TaskStoreEffect<boolean> {
-  return Effect.map(assignUnassignedTaskCommitted(userId, taskId), Option.isSome);
-}
-
-/** The task assigned, as `assignUnassignedTask` assigns it, and the transaction it committed in; none where it stood as it was. */
 export function assignUnassignedTaskCommitted(
   userId: string,
   taskId: string,

@@ -1,16 +1,24 @@
+import { looksLikeCredential } from "@repo/features/credential-shape";
+import { skillHead, skillRefusal } from "@repo/features/installed-skill-check";
 import {
   INSTALLED_SKILLS_READ,
   type InstalledSkillLiveRow,
   type InstalledSkillsLiveAnswer,
   installedSkillsOfLiveRows,
 } from "@repo/features/installed-skill-live";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import {
+  type InstalledSkillSummary,
+  installedSkillSummarySchema,
+} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillIdParams,
   type InstalledSkillRemovedView,
+  type installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
+import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { type SkillForm, skillFileOfForm } from "@repo/features/skill-form";
 import {
   type EntityPool,
   type FieldChange,
@@ -18,10 +26,11 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * installed-skills-follow.ts -- the skills the account sees in each workspace the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and every write to one drawn over them the moment it is asked.
@@ -44,6 +53,14 @@ import { followLiveRead } from "./live-read-follow.js";
  * every held read whose scope they are in shows, each standing until those
  * reads carry it.
  *
+ * Under Instant surfaces a form's save is drawn over its skill at once: the
+ * name, description, and invocation the service will read off its
+ * `SKILL.md` (`skillUpdated`), standing until the reads carry it, and taken
+ * back on a refusal. Only the skill's list fields are drawn, never its
+ * instructions, and a write drawn is never kept on the device. A skill the
+ * form creates is drawn once the service answers, as an install is, since
+ * the service mints its id.
+ *
  * A read the service did not answer is told unanswered and asked for again
  * after `LIVE_RESTART`, as a follow that stops is. One of a workspace the
  * account is no member of is told unanswered and ends; one refused because
@@ -54,11 +71,6 @@ import { followLiveRead } from "./live-read-follow.js";
 /** A skill as the pool holds it, by its id, every write to it a change of its fields, its deletion, or its making. */
 const INSTALLED_SKILL = fieldKind((row: InstalledSkillLiveRow) => row.id);
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface SkillsUnanswered {
-  readonly failure: string;
-}
-
 export interface InstalledSkillsFollowDependencies {
   /** The skills one workspace shows sealed for `userId`, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
@@ -66,7 +78,7 @@ export interface InstalledSkillsFollowDependencies {
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<InstalledSkillsLiveAnswer | SkillsUnanswered>;
+  ) => Effect.Effect<InstalledSkillsLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */
@@ -74,6 +86,24 @@ export interface InstalledSkillsFollowDependencies {
   /** The sync engine's pool, which each held workspace's skills stand in while it is followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppInstalledSkills) => void;
+  /** Where the account keeps each workspace's skills last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** How many workspaces keep their skills across a launch, the oldest kept let go first. */
+const KEPT_SKILLS = 10;
+
+/** Each workspace's skills last read, kept in `store` by the workspace, so Settings › Skills draws them at once on a launch. */
+function keptSkills(store: HeldKeptStore): HeldKept<string, readonly InstalledSkillSummary[]> {
+  return keptHeld(store, {
+    read: "installedSkills",
+    version: 1,
+    entries: KEPT_SKILLS,
+    keyOf: (workspaceId: string) => workspaceId,
+    schema: Schema.Array(installedSkillSummarySchema),
+    keptOf: (skills: readonly InstalledSkillSummary[]) => skills,
+    rowsOf: (skills): readonly InstalledSkillSummary[] => skills,
+  });
 }
 
 /** A skill's row as a write's answer says it stands. */
@@ -127,6 +157,7 @@ export function heldInstalledSkills(
       );
     },
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? NOT_STORED : keptSkills(dependencies.held),
   });
 }
 
@@ -169,3 +200,80 @@ export const SKILL_MADE: WriteDeclaration<
   change: ({ row }) => ({ made: row }),
   send: ({ txid }) => Effect.succeed({ answer: undefined, txid }),
 };
+
+/** What a write of a skill's form answers: the skill as the service wrote it, or why it refused. */
+type SkillWrittenView = typeof installedSkillWrittenViewSchema.Type;
+
+/** The fields of a skill's row its form sets, as the service reads them off the `SKILL.md` the form writes. */
+function formFields(
+  form: SkillForm,
+): Pick<InstalledSkillLiveRow, "name" | "description" | "userInvocable"> {
+  const { name, description, userInvocable } = skillHead(skillFileOfForm(form), "");
+
+  return { name, description, userInvocable };
+}
+
+/**
+ * Whether a form may be drawn before the service answers: its `SKILL.md`
+ * passes the checks the service makes of it (`skillRefusal`), and the fields
+ * drawn look like no credential (`looksLikeCredential`). Note that what is
+ * drawn goes out to the windows before the service answers, so words that
+ * may be a credential wait on it, even where it would refuse the save for
+ * another reason, such as a name another skill holds.
+ */
+export function drawsAtOnce(form: SkillForm): boolean {
+  const file = skillFileOfForm(form);
+  const { name, description } = formFields(form);
+
+  return (
+    !looksLikeCredential(`${name}\n${description}`) &&
+    skillRefusal(skillHead(file, ""), [
+      { path: INSTALLED_SKILL_MAIN_FILE, bytes: new TextEncoder().encode(file) },
+    ]) === undefined
+  );
+}
+
+/** A skill's form saved, and whether its list fields are drawn over it at once (`drawsAtOnce`). */
+export interface SkillUpdate {
+  readonly skillId: string;
+  readonly form: SkillForm;
+  readonly drawn: boolean;
+}
+
+/**
+ * A skill's form saved, its name, description, and invocation drawn over the
+ * skill at once on every read holding it where it is `drawn`, sent as `send`
+ * asks, and the skill as the service answered it taken where a read hands no
+ * wait; a refusal puts the old fields back. Note that a save not drawn is
+ * still written through the pool, changing nothing, so it goes to the service
+ * after every save before it on the skill and never overtakes one.
+ */
+export function skillUpdated(
+  send: (update: SkillUpdate) => Effect.Effect<SkillWrittenView>,
+): WriteDeclaration<InstalledSkillLiveRow, SkillChange, SkillUpdate, SkillWrittenView> {
+  return {
+    kind: INSTALLED_SKILL,
+    keys: ({ skillId }) => [skillId],
+    change:
+      ({ form, drawn }) =>
+      () =>
+        drawn ? formFields(form) : {},
+    send: (update) =>
+      Effect.map(send(update), (answer) => {
+        if (!("skill" in answer)) return { refused: answer };
+        const row = skillRowOf(answer.skill);
+
+        return { answer, txid: answer.txid, taken: () => row };
+      }),
+  };
+}
+
+/** The workspace a skill some held read shows belongs to: its own, or none for one of the reader's own; undefined where no read holds it. */
+export function skillWorkspace(
+  pool: EntityPool,
+  skillId: string,
+): { readonly workspaceId: string | null } | undefined {
+  const row = pool.row(INSTALLED_SKILL, skillId);
+
+  return row === undefined ? undefined : { workspaceId: row.workspaceId };
+}

@@ -1,49 +1,4 @@
-/**
- * browser-agent-cdp.ts -- an agent's browser actions run on a DevTools protocol session: each action as the commands it sends, a sequence run in order up to its first failure, and what each step answers.
- *
- * The vocabulary is `@repo/features/browser-agent-actions`; this is its one
- * implementation over CDP (`browser-cdp.ts`), which the browser in an
- * agent's sandbox speaks (`agent-browser.ts`). A tab
- * is a page target, reached through a session
- * of its own attached flattened (`Target.attachToTarget`) the first time a
- * sequence acts on it and detached as the sequence ends. Clicks, keys, and
- * scrolls are the browser's own input events, typing is inserted text, a
- * choice in a native dropdown is set on the element itself with the events
- * a person's choice fires, since its popup draws outside the page where no
- * input event reaches, an element named by its ref is found by its backend
- * node id, and a page's console is what the browser replays as its console
- * and log are enabled.
- * Nothing a page holds is kept or logged here; it reaches only the caller.
- *
- * Each session asks the page to behave as focused (focus emulation), as
- * Playwright does for every page it drives, so a tab whose window does not
- * hold the system's focus, or that sits behind another, still takes focus,
- * typing, and its focus events. Input that would land nowhere fails rather
- * than answering done: typing where nothing that takes text has the focus,
- * and a ref's click whose point another element covers. A refusal about a
- * ref carries the browser's own words beside ours.
- *
- * Every action is bounded: `wait` by its own timeout, every other by the
- * action timeout. A sequence stops at its first failure, whose reason is in
- * words a model can act on, and answers every step that ran.
- *
- * A caller that draws the agent's pointer passes a cursor
- * (`BrowserCursor`): each click, type, choice, and wheel turn reports its point
- * just before its input is dispatched, at one pace whoever watches. A click
- * sends its move first, and where the page draws a recording's pointer
- * (`BROWSER_RECORDING_POINTER_MARK`), which glides as the page hears the
- * move, holds `BROWSER_CURSOR_BEAT` before its press, so a video's pointer
- * arrives as the press lands. A caller that passes none
- * sends exactly the commands it always did.
- *
- * A `wait` right after an action that may navigate (a click, Enter, a
- * navigation, a step through history) on the same tab first waits out the
- * navigation that action started, where one starts within a short grace,
- * since the document it would otherwise ask about is still the old one. A
- * screenshot of a tab that has drawn nothing yet, such as one just opened,
- * is asked again for a moment before it fails.
- */
-
+import { base64Bytes } from "@repo/features/agent-wire";
 import {
   BROWSER_AGENT_ACTION,
   BROWSER_AGENT_LIMITS,
@@ -90,45 +45,20 @@ import {
   type CdpSession,
 } from "./browser-cdp.js";
 
-/** How often `wait` asks whether what it waits for has come. */
 const WAIT_POLL = Duration.millis(250);
 
-/** How long a click on a page that draws a recording's pointer waits after its move: about the glide that pointer draws to the point. */
-export const BROWSER_CURSOR_BEAT = Duration.millis(250);
+const BROWSER_CURSOR_BEAT = Duration.millis(250);
 
-/**
- * The name of the mark a page that draws a recording's pointer stands on its
- * window, as `Symbol.for` keys it (`@repo/service`'s `recording-cursor.ts`).
- * That pointer glides to a point only once the page hears the move, so a
- * click on such a page holds the beat between its move and its press.
- */
 export const BROWSER_RECORDING_POINTER_MARK = "agent.recordingCursor";
 
-/** Whether the page draws a recording's pointer. */
 const DRAWS_RECORDING_POINTER = `window[Symbol.for(${JSON.stringify(BROWSER_RECORDING_POINTER_MARK)})] === true`;
 
-/**
- * How long finding and reporting a pointer's move may take before its input
- * goes on without it: far inside an action's bound, so a page that does not
- * answer the measure, or a report that stalls, never costs the input itself.
- */
 const CURSOR_REPORT_TIMEOUT = Duration.seconds(1);
 
-/**
- * Where a run reports the agent's pointer: `report` is told of each move
- * just before its input is dispatched. Note that a report never fails the
- * action: one that could not be made is the caller's to swallow.
- */
 export interface BrowserCursor<R = never> {
   readonly report: (move: BrowserCursorMove) => Effect.Effect<void, never, R>;
 }
 
-/**
- * Where a run records the browser, where its caller can: `start` starts a
- * recording, answering the most seconds it runs, and `stop` stops it and
- * keeps the video, answering what was kept; either fails in words a model
- * can act on, such as that a recording already runs.
- */
 export interface BrowserRecorder<R = never> {
   readonly start: Effect.Effect<number, string, R>;
   readonly stop: (
@@ -136,17 +66,14 @@ export interface BrowserRecorder<R = never> {
   ) => Effect.Effect<Omit<BrowserRecordingStopped, "action" | "status">, string, R>;
 }
 
-/** What a run is asked beside its actions: where it reports the agent's pointer, whether it keeps a copy of each screenshot for the transcript, and where it records. */
 export interface BrowserRunOptions<R = never> {
   readonly cursor?: BrowserCursor<R>;
   readonly keepScreenshots?: boolean;
   readonly recorder?: BrowserRecorder<R>;
 }
 
-/** What a recording action says where the run has no recorder. */
 const NO_RECORDER = "this browser cannot record a video";
 
-/** A recording action's step: started, or stopped and kept, through the run's recorder. */
 function recordingStep<R>(
   action: Extract<
     BrowserAgentAction,
@@ -182,17 +109,11 @@ function recordingStep<R>(
   );
 }
 
-/**
- * How long a `wait` after an action that may navigate gives that action's
- * navigation to start before it asks about the page as it stands.
- */
 const NAVIGATION_GRACE = Duration.millis(500);
 
-/** How often, and how many times more, a screenshot of a tab that has drawn nothing yet is asked for: two seconds in all. */
 const CAPTURE_RETRY = Duration.millis(250);
 const CAPTURE_RETRIES = 8;
 
-/** The actions that may start a navigation, a key's only by Enter, and a choice's where the page moves on its change. */
 const NAVIGATING_ACTIONS: ReadonlySet<BrowserAgentActionName> = new Set([
   BROWSER_AGENT_ACTION.NAVIGATE,
   BROWSER_AGENT_ACTION.BACK,
@@ -202,10 +123,8 @@ const NAVIGATING_ACTIONS: ReadonlySet<BrowserAgentActionName> = new Set([
   BROWSER_AGENT_ACTION.KEY,
 ]);
 
-/** The class a DOM node of a native dropdown is, as the browser names a node it resolves. */
 const SELECT_CLASS = "HTMLSelectElement";
 
-/** What choosing in a dropdown came to on the page. */
 const CHOICE = {
   CHOSEN: "chosen",
   UNMATCHED: "unmatched",
@@ -213,16 +132,6 @@ const CHOICE = {
   NOT_SELECT: "not-select",
 } as const;
 
-/**
- * Chooses an option in the select it is called on, as a person's choice
- * would: the option whose label is the one wanted, or else whose value is,
- * selected alone, then an `input` and a `change` that bubble, as
- * Playwright's `selectOption` fires them. Answers what it came to, and every
- * option's label where none matched. Note that disabled is read as
- * `:disabled`, which a disabled fieldset or optgroup around it sets where
- * the property does not, and that the option reported is the one selected
- * once the events ran, since a page's handler may have changed it.
- */
 const CHOOSE_OPTION = `function (wanted) {
   if (!(this instanceof HTMLSelectElement)) return { kind: ${JSON.stringify(CHOICE.NOT_SELECT)} };
   const options = Array.from(this.options);
@@ -236,7 +145,6 @@ const CHOOSE_OPTION = `function (wanted) {
   return { kind: ${JSON.stringify(CHOICE.CHOSEN)}, label: now === undefined ? "" : now.label, value: now === undefined ? "" : now.value };
 }`;
 
-/** The page events that say a frame began or committed a navigation, stopped loading or was removed, or the page loaded. */
 const NAVIGATION_EVENT = {
   STARTED: "Page.frameStartedLoading",
   NAVIGATED: "Page.frameNavigated",
@@ -245,10 +153,8 @@ const NAVIGATION_EVENT = {
   LOADED: "Page.loadEventFired",
 } as const;
 
-/** How long a tab's session is given to detach as a sequence ends, so a browser that stopped answering holds no one up. */
 const DETACH_TIMEOUT = Duration.seconds(2);
 
-/** The modifier bits a key event carries. */
 const MODIFIER_BITS = {
   [BROWSER_MODIFIER.ALT]: 1,
   [BROWSER_MODIFIER.CONTROL]: 2,
@@ -256,7 +162,6 @@ const MODIFIER_BITS = {
   [BROWSER_MODIFIER.SHIFT]: 8,
 } as const;
 
-/** The modifiers under which a key is a shortcut, which types no text. */
 const SHORTCUT_MODIFIERS: ReadonlySet<string> = new Set([
   BROWSER_MODIFIER.ALT,
   BROWSER_MODIFIER.CONTROL,
@@ -267,7 +172,6 @@ const NAMED_KEYS: ReadonlyMap<string, (typeof BROWSER_KEYS)[keyof typeof BROWSER
   Object.entries(BROWSER_KEYS),
 );
 
-/** A runtime console call's level by its type; any other type is a plain log. */
 const CONSOLE_TYPE_LEVEL: ReadonlyMap<string, BrowserConsoleMessage["level"]> = new Map([
   ["debug", BROWSER_CONSOLE_LEVEL.DEBUG],
   ["info", BROWSER_CONSOLE_LEVEL.INFO],
@@ -276,7 +180,6 @@ const CONSOLE_TYPE_LEVEL: ReadonlyMap<string, BrowserConsoleMessage["level"]> = 
   ["assert", BROWSER_CONSOLE_LEVEL.ERROR],
 ]);
 
-/** A log entry's level by the browser's word for it. */
 const LOG_LEVEL: ReadonlyMap<string, BrowserConsoleMessage["level"]> = new Map([
   ["verbose", BROWSER_CONSOLE_LEVEL.DEBUG],
   ["info", BROWSER_CONSOLE_LEVEL.INFO],
@@ -284,7 +187,6 @@ const LOG_LEVEL: ReadonlyMap<string, BrowserConsoleMessage["level"]> = new Map([
   ["error", BROWSER_CONSOLE_LEVEL.ERROR],
 ]);
 
-/** A step that could not be done, and why, in words a model can act on. */
 class ActionFailed extends Data.TaggedError("ActionFailed")<{ readonly reason: string }> {}
 
 const failed = (reason: string) => Effect.fail(new ActionFailed({ reason }));
@@ -351,7 +253,6 @@ const LogEntrySchema = Schema.Struct({
   entry: Schema.Struct({ level: Schema.String, text: Schema.String, timestamp: Schema.Number }),
 });
 
-/** A frame event: `frameId` on a load's start, stop, and removal, `frame.id` on a commit. */
 const FrameEventSchema = Schema.Struct({
   frameId: Schema.optional(Schema.String),
   frame: Schema.optional(Schema.Struct({ id: Schema.String })),
@@ -363,7 +264,6 @@ const readFrameEvent = readEither(FrameEventSchema, { excess: EXCESS_KEYS.DROP }
 const readPoint = readEither(PointSchema, { excess: EXCESS_KEYS.DROP });
 const readChoice = readEither(ChoiceSchema, { excess: EXCESS_KEYS.DROP });
 
-/** The middle of the focused element in CSS pixels of the visible page, or null where the page's body has the focus. */
 const FOCUSED_POINT = `(() => {
   const focused = document.activeElement;
   if (focused === null || focused === document.body) return null;
@@ -371,13 +271,6 @@ const FOCUSED_POINT = `(() => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 })()`;
 
-/**
- * Whether what has the focus takes text: an input that types, a text area,
- * or an editable element, each neither read-only nor disabled, found
- * through open shadow roots and same-origin frames. Note that what the page
- * cannot see into counts as yes, since the field may be there: another
- * origin's frame, and a custom element, whose shadow root may be closed.
- */
 const TAKES_TEXT = `(() => {
   let focused = document.activeElement;
   for (;;) {
@@ -402,13 +295,6 @@ const TAKES_TEXT = `(() => {
   return !focused.readOnly && !focused.disabled;
 })()`;
 
-/**
- * Called on a ref's element with a point: the tag of the element that would
- * take a click there instead, or "" where the element itself, something in
- * it, or a label for it would. Note that an element in a frame is not
- * checked, since the point is the top page's and the frame's own document
- * cannot place it.
- */
 const COVERED_BY = `function (x, y) {
   if (window !== window.top) return "";
   let hit = document.elementFromPoint(x, y);
@@ -424,7 +310,6 @@ const COVERED_BY = `function (x, y) {
   return hit.tagName.toLowerCase();
 }`;
 
-/** A reader of a command's answer, which fails as malformed where the answer is not what the method answers. */
 function answerOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
   const read = readEither(schema, { excess: EXCESS_KEYS.DROP });
 
@@ -437,7 +322,6 @@ function answerOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
   };
 }
 
-/** A command's failure in words a model can act on. */
 function wordsOfCdp(failure: CdpFailure): string {
   switch (failure.kind) {
     case CDP_FAILURE.REFUSED:
@@ -453,11 +337,9 @@ function wordsOfCdp(failure: CdpFailure): string {
   }
 }
 
-/** A refusal read as the failure given, any other failure left as it is. */
 const refusedAs = (reason: string) => (failure: CdpFailure) =>
   failure.kind === CDP_FAILURE.REFUSED ? new ActionFailed({ reason }) : failure;
 
-/** A refusal read as the failure given with the browser's own words beside it, any other failure left as it is. */
 const refusedSaying = (reason: string) => (failure: CdpFailure) =>
   failure.kind === CDP_FAILURE.REFUSED
     ? new ActionFailed({
@@ -469,7 +351,6 @@ const refusedSaying = (reason: string) => (failure: CdpFailure) =>
 const goneRef = (ref: string) =>
   `${ref} is not on the page any more; take a new snapshot for the refs that are`;
 
-/** A tab reached through its own flattened session: its id, and its commands. */
 interface Page {
   readonly targetId: string;
   readonly sessionId: string;
@@ -479,18 +360,13 @@ interface Page {
   ) => Effect.Effect<UnparsedWireValue, CdpFailure>;
 }
 
-/** The tabs a sequence attached to, each attached the first time it is acted on and detached as the scope ends. */
 interface Pages {
   readonly page: (targetId: string) => Effect.Effect<Page, ActionFailed | CdpFailure>;
-  /** Forgets a tab that is closed, which has no session left to detach. */
   readonly forget: (targetId: string) => void;
-  /** Hears the tab's navigations from now on, for the `wait` after the action about to run. */
   readonly watch: (page: Page) => Effect.Effect<void>;
-  /** Waits out a navigation heard on the tab since its watch began, where one starts within the grace; nothing where the tab is not watched. */
   readonly settle: (targetId: string) => Effect.Effect<void>;
 }
 
-/** A tab's navigations as a watch hears them: whether one started, and whether every frame it started has stopped loading. */
 interface Watched {
   readonly targetId: string;
   readonly started: Deferred.Deferred<void>;
@@ -499,14 +375,6 @@ interface Watched {
 
 const readAttached = answerOf(AttachedSchema);
 
-/**
- * Hears one navigation event: a frame that starts loading or commits marks
- * the navigation started and is loading until it stops or is removed, as an
- * iframe taken off the page mid-load is; once none is, or the page fires its
- * load, the navigation is settled. Note that a stop or a load
- * before anything started is the end of an earlier load, so it settles
- * nothing.
- */
 function hearNavigation(event: CdpEvent, watched: Watched, loading: Set<string>) {
   return Effect.gen(function* () {
     const read = readFrameEvent(event.params);
@@ -535,7 +403,6 @@ function hearNavigation(event: CdpEvent, watched: Watched, loading: Set<string>)
   });
 }
 
-/** Waits out a watched navigation: none where nothing started within the grace, else until it settles. */
 function settleWatched(watched: Watched) {
   return Deferred.await(watched.started).pipe(
     Effect.timeoutOption(NAVIGATION_GRACE),
@@ -545,10 +412,6 @@ function settleWatched(watched: Watched) {
   );
 }
 
-/**
- * The tabs a sequence acts on, each attached once. Note that a closed tab is
- * forgotten rather than detached, since its session went with it.
- */
 function pagesOver(cdp: CdpSession): Effect.Effect<Pages, never, Scope.Scope> {
   return Effect.gen(function* () {
     const scope = yield* Effect.scope;
@@ -580,7 +443,6 @@ function pagesOver(cdp: CdpSession): Effect.Effect<Pages, never, Scope.Scope> {
           );
 
         const { sessionId } = yield* readAttached(method, answer);
-        // Note that a browser that will not emulate the focus still takes input where its window has it.
         yield* Effect.ignore(
           cdp.send({
             method: "Emulation.setFocusEmulationEnabled",
@@ -628,7 +490,6 @@ function pagesOver(cdp: CdpSession): Effect.Effect<Pages, never, Scope.Scope> {
             scope,
           );
           yield* Effect.yieldNow;
-          // Note that a browser that will not send the page's events leaves the wait to its own check.
           const enabled = yield* Effect.result(page.send("Page.enable"));
           watching = Result.isSuccess(enabled) ? watched : undefined;
         }),
@@ -643,7 +504,6 @@ function pagesOver(cdp: CdpSession): Effect.Effect<Pages, never, Scope.Scope> {
   });
 }
 
-/** The step a tab-only action answers. */
 function actedOn<const Name extends BrowserAgentActionName>(action: Name, tab: string) {
   return { action, status: BROWSER_STEP_STATUS.DONE, tab } as const;
 }
@@ -668,7 +528,6 @@ function navigate(page: Page, url: string) {
   });
 }
 
-/** Steps the tab's history by one, back or forward. */
 function stepHistory(page: Page, by: -1 | 1) {
   return Effect.gen(function* () {
     const method = "Page.getNavigationHistory";
@@ -683,7 +542,6 @@ function stepHistory(page: Page, by: -1 | 1) {
   });
 }
 
-/** The quads an element is drawn in, or none where it is not drawn; a ref no longer on the page fails. */
 function quadsOf(page: Page, ref: string) {
   const method = "DOM.getContentQuads";
 
@@ -693,7 +551,6 @@ function quadsOf(page: Page, ref: string) {
   );
 }
 
-/** The middle of an element named by its ref, scrolled into view first, in CSS pixels of the visible page. */
 function pointOfRef(page: Page, ref: string) {
   return Effect.gen(function* () {
     yield* page
@@ -715,7 +572,6 @@ function pointOfRef(page: Page, ref: string) {
   });
 }
 
-/** One left-button mouse event at a point: a move, a press, or a let go. */
 function mouseAt(page: Page, point: { readonly x: number; readonly y: number }, type: string) {
   const moved = type === "mouseMoved";
 
@@ -729,7 +585,6 @@ function mouseAt(page: Page, point: { readonly x: number; readonly y: number }, 
   });
 }
 
-/** A left click at a point: the pointer presses there and lets go. */
 function pressAt(page: Page, point: { readonly x: number; readonly y: number }) {
   return Effect.andThen(
     mouseAt(page, point, "mousePressed"),
@@ -737,7 +592,6 @@ function pressAt(page: Page, point: { readonly x: number; readonly y: number }) 
   );
 }
 
-/** Whether the page draws a recording's pointer; not where it cannot say in time. */
 function drawsRecordingPointer(page: Page) {
   const method = "Runtime.evaluate";
 
@@ -750,13 +604,6 @@ function drawsRecordingPointer(page: Page) {
   );
 }
 
-/**
- * A left click at a point, the pointer moved there first: its move is
- * reported and sent, then held for the beat where the page draws a
- * recording's pointer, so the recording's glides there and arrives as the
- * press lands. A caller that passes no
- * cursor sends the move and the press back to back, as it always did.
- */
 function clickAt<R>(
   page: Page,
   cursor: BrowserCursor<R> | undefined,
@@ -774,12 +621,6 @@ function clickAt<R>(
   });
 }
 
-/**
- * Fails where another element covers a ref's point and would take its
- * click, as Playwright's own check does. Note that a page that cannot say
- * lets the click go on, since the check only keeps a click from landing
- * somewhere it was not meant to.
- */
 function assertUncovered(
   page: Page,
   ref: string,
@@ -821,7 +662,6 @@ function assertUncovered(
   });
 }
 
-/** Whether what has the focus takes text; a page that cannot say counts as yes, leaving the typing to land where it may. */
 function takesText(page: Page) {
   const method = "Runtime.evaluate";
 
@@ -832,12 +672,6 @@ function takesText(page: Page) {
   );
 }
 
-/**
- * Types the text where the focus is, the ref's element focused first. Note
- * that inserted text lands only in something that takes text, and lands
- * nowhere otherwise without the browser saying so, so where nothing such
- * has the focus the typing fails in words the model can act on.
- */
 function typeText(page: Page, text: string, ref: string | undefined) {
   return Effect.gen(function* () {
     if (ref !== undefined) {
@@ -860,13 +694,6 @@ function typeText(page: Page, text: string, ref: string | undefined) {
   });
 }
 
-/**
- * Reports the pointer's move to a point, with the visible page's size. Note
- * that a page whose size cannot be read reports nothing,
- * since a point the panel cannot place is no use, and the action goes on as
- * it would have; and that the measure and the report together are bounded by
- * `CURSOR_REPORT_TIMEOUT`, past which the input goes on unreported.
- */
 function reportPoint<R>(
   page: Page,
   cursor: BrowserCursor<R>,
@@ -895,7 +722,6 @@ function reportPoint<R>(
   return Effect.asVoid(Effect.timeoutOption(reported, CURSOR_REPORT_TIMEOUT));
 }
 
-/** Reports the pointer's move to a point, where the run draws the pointer. */
 function pointTo<R>(
   page: Page,
   cursor: BrowserCursor<R> | undefined,
@@ -907,11 +733,6 @@ function pointTo<R>(
   return reportPoint(page, cursor, kind, point);
 }
 
-/**
- * Where typing or a choice lands, for the pointer alone: the middle of the
- * element a ref names, or of the focused one. None where it cannot be told,
- * which leaves the action to say what went wrong, if anything did.
- */
 function typingPointOf(page: Page, ref: string | undefined) {
   const method = "Runtime.evaluate";
 
@@ -927,14 +748,12 @@ function typingPointOf(page: Page, ref: string | undefined) {
           }),
         );
 
-  // Note that a point not found in time is none, as a page that does not answer the measure is.
   return Effect.map(
     Effect.timeoutOption(Effect.option(found), CURSOR_REPORT_TIMEOUT),
     Option.flatten,
   );
 }
 
-/** Types the text, the pointer moved to where it lands first where a cursor is drawn. */
 function typeWithCursor<R>(
   page: Page,
   cursor: BrowserCursor<R> | undefined,
@@ -951,16 +770,8 @@ function typeWithCursor<R>(
   });
 }
 
-/** A choice's option text as a result carries it, cut to its cap. */
 const optionWords = (text: string) => cutText(text, BROWSER_AGENT_LIMITS.OPTION_MAX_CHARS);
 
-/**
- * Chooses an option in the native dropdown a ref names (`CHOOSE_OPTION`),
- * the pointer moved to it first where a cursor is drawn: its option's label
- * and value, or a failure that says why, listing the options' labels where
- * none matched. Note that a node that is no select is refused as the
- * browser resolves it, before the pointer moves.
- */
 function choose<R>(page: Page, cursor: BrowserCursor<R> | undefined, ref: string, wanted: string) {
   return Effect.gen(function* () {
     const resolve = "DOM.resolveNode";
@@ -1024,7 +835,6 @@ function choose<R>(page: Page, cursor: BrowserCursor<R> | undefined, ref: string
   });
 }
 
-/** What a key event says of a key, Shift held or not: its name, code, Windows key code, and the text it types. */
 function keyOf(key: string, shifted: boolean) {
   const named = NAMED_KEYS.get(key);
 
@@ -1032,7 +842,6 @@ function keyOf(key: string, shifted: boolean) {
   const upper = key.toUpperCase();
 
   if (/^[A-Z]$/u.test(upper)) {
-    // Note that a letter under Shift is its capital, as a keyboard's own event says it.
     const letter = shifted ? upper : key;
 
     return { key: letter, code: `Key${upper}`, keyCode: upper.charCodeAt(0), text: letter };
@@ -1043,7 +852,6 @@ function keyOf(key: string, shifted: boolean) {
   return { key, code: "", keyCode: 0, text: key };
 }
 
-/** A key pressed and let go, with the modifiers held; under a shortcut's modifier it types nothing. */
 function pressKey(page: Page, key: string, modifiers: readonly (keyof typeof MODIFIER_BITS)[]) {
   const pressed = keyOf(key, modifiers.includes(BROWSER_MODIFIER.SHIFT));
   const bits = modifiers.reduce((sum, modifier) => sum | MODIFIER_BITS[modifier], 0);
@@ -1064,7 +872,6 @@ function pressKey(page: Page, key: string, modifiers: readonly (keyof typeof MOD
   );
 }
 
-/** Scrolls an element into view, or turns the wheel over the middle of the visible page. */
 function scroll<R>(
   page: Page,
   by: { readonly ref: string } | { readonly deltaX: number; readonly deltaY: number },
@@ -1093,7 +900,6 @@ function scroll<R>(
   });
 }
 
-/** Whether the page has finished loading; a page between documents has not. */
 function loaded(page: Page) {
   const method = "Runtime.evaluate";
 
@@ -1103,7 +909,6 @@ function loaded(page: Page) {
   );
 }
 
-/** Asks until the check says yes, a refusal read as not yet. */
 function waitUntil(check: Effect.Effect<boolean, CdpFailure>) {
   const asked = check.pipe(
     Effect.catchTag("CdpFailure", (failure) =>
@@ -1116,18 +921,6 @@ function waitUntil(check: Effect.Effect<boolean, CdpFailure>) {
   );
 }
 
-/** How many bytes a base64 text carries. */
-function bytesOf(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return (base64.length / 4) * 3 - padding;
-}
-
-/**
- * One capture of the visible page. Note that a refusal is asked again for a
- * moment, because a tab just opened refuses until it has drawn its first
- * frame, and that frame comes a moment later.
- */
 function capture(page: Page, params: CdpParams) {
   const method = "Page.captureScreenshot";
 
@@ -1141,7 +934,6 @@ function capture(page: Page, params: CdpParams) {
   );
 }
 
-/** The visible area a screenshot clips at a scale, and the size in pixels a side of it is drawn at. */
 function clipAt(
   view: {
     readonly pageX: number;
@@ -1171,12 +963,6 @@ function clipAt(
 
 type ScreenshotClip = ReturnType<typeof clipAt>;
 
-/**
- * The transcript's copy of the visible page (`BROWSER_KEPT_SCREENSHOT`): at
- * each JPEG quality in turn, the smaller of that JPEG and the PNG, the first
- * that fits the byte cap; none where nothing does, or where a capture
- * fails, since the model's copy stands without it.
- */
 function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number, height: number) {
   return Effect.gen(function* () {
     const png = yield* capture(page, { format: "png", clip, captureBeyondViewport: false });
@@ -1190,11 +976,11 @@ function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number,
       });
 
       const smaller =
-        bytesOf(png.data) < bytesOf(jpeg.data)
+        base64Bytes(png.data) < base64Bytes(jpeg.data)
           ? { mime: BROWSER_KEPT_SCREENSHOT.PNG, data: png.data }
           : { mime: BROWSER_KEPT_SCREENSHOT.JPEG, data: jpeg.data };
 
-      if (bytesOf(smaller.data) <= BROWSER_KEPT_SCREENSHOT.MAX_BYTES) {
+      if (base64Bytes(smaller.data) <= BROWSER_KEPT_SCREENSHOT.MAX_BYTES) {
         return { ...smaller, width, height };
       }
     }
@@ -1203,14 +989,6 @@ function keptScreenshot(page: Page, clip: ScreenshotClip["clip"], width: number,
   }).pipe(Effect.orElseSucceed(() => undefined));
 }
 
-/**
- * The visible page as a JPEG no longer than the longest side and no larger
- * than the byte cap, trying each quality in turn: the model's copy; and,
- * where `keep` asks, the transcript's copy beside it (`keptScreenshot`).
- * The tab is brought to the front first, because a tab behind another draws
- * no frame to capture. Note that the clip's scale multiplies the page's own
- * pixel ratio, so the ratio is read and divided out.
- */
 function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
   return Effect.gen(function* () {
     yield* cdp.send({ method: "Target.activateTarget", params: { targetId: page.targetId } });
@@ -1247,7 +1025,7 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
         captureBeyondViewport: false,
       });
 
-      if (bytesOf(data) > BROWSER_SCREENSHOT.MAX_BYTES) continue;
+      if (base64Bytes(data) > BROWSER_SCREENSHOT.MAX_BYTES) continue;
 
       const image = {
         mime: BROWSER_SCREENSHOT.MIME,
@@ -1269,7 +1047,6 @@ function screenshot(cdp: CdpSession, page: Page, keep: boolean) {
   });
 }
 
-/** The page's accessibility tree as text, with its address and title. */
 function snapshot(cdp: CdpSession, page: Page) {
   return Effect.gen(function* () {
     const method = "Accessibility.getFullAXTree";
@@ -1286,7 +1063,6 @@ function snapshot(cdp: CdpSession, page: Page) {
   });
 }
 
-/** A console call's words: each argument as the console prints it, a string as it is. */
 function wordsOfArgs(args: (typeof ConsoleCallSchema.Type)["args"]): string {
   return args
     .map((arg) => {
@@ -1299,7 +1075,6 @@ function wordsOfArgs(args: (typeof ConsoleCallSchema.Type)["args"]): string {
     .join(" ");
 }
 
-/** A console message an event carries, with when it was made, or none for any other event. */
 function consoleMessageOf(event: CdpEvent) {
   const max = BROWSER_AGENT_LIMITS.CONSOLE_MESSAGE_MAX_CHARS;
 
@@ -1326,12 +1101,6 @@ function consoleMessageOf(event: CdpEvent) {
   return undefined;
 }
 
-/**
- * The page's latest console messages, oldest first. The browser keeps what a
- * page logged and replays it to a session that enables its runtime and its
- * log, before it answers the enable; the disables after are one more round
- * trip, by which every replayed message has reached the listener.
- */
 function consoleOf(cdp: CdpSession, page: Page) {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -1365,7 +1134,6 @@ function consoleOf(cdp: CdpSession, page: Page) {
   );
 }
 
-/** The step an action on a tab answers, once the tab is reached. */
 function onPage<R>(
   cdp: CdpSession,
   pages: Pages,
@@ -1457,12 +1225,6 @@ function onPage<R>(
   }
 }
 
-/**
- * Closes a tab, forgetting its session once it is gone. Note that the close
- * is sent here rather than through the session's `closePage`, because
- * Chrome may answer a target it could not close with `success: false`
- * rather than a refusal, and that answer has to be read.
- */
 function closeTab(cdp: CdpSession, pages: Pages, tab: string) {
   return Effect.gen(function* () {
     const method = "Target.closeTarget";
@@ -1481,7 +1243,6 @@ function closeTab(cdp: CdpSession, pages: Pages, tab: string) {
   });
 }
 
-/** Whether an action records the browser, which names no tab. */
 export function isRecordingAction(action: BrowserAgentAction): action is Extract<
   BrowserAgentAction,
   {
@@ -1496,10 +1257,8 @@ export function isRecordingAction(action: BrowserAgentAction): action is Extract
   );
 }
 
-/** The tabs an `open` earlier in a call named, by that name, each to the id it answered. */
 type OpenedTabs = ReadonlyMap<string, string>;
 
-/** The tab an action acts on, by the id it passes or the one its name was opened as; none for an action on no tab. */
 function tabOf(action: BrowserAgentAction, opened: OpenedTabs): string | undefined {
   if (
     action.action === BROWSER_AGENT_ACTION.LIST ||
@@ -1512,10 +1271,6 @@ function tabOf(action: BrowserAgentAction, opened: OpenedTabs): string | undefin
   return opened.get(action.tab) ?? action.tab;
 }
 
-/**
- * The step an action answers, on the tab it names; where a `wait` follows
- * it on that tab, its navigations are heard from before it acts.
- */
 function stepOf<R>(
   cdp: CdpSession,
   pages: Pages,
@@ -1558,7 +1313,6 @@ function stepOf<R>(
 
 type Bound = { readonly millis: number; readonly reason: string };
 
-/** How long an action may take, and what is said when it takes longer. */
 function boundOf(action: BrowserAgentAction): Bound {
   if (action.action === BROWSER_AGENT_ACTION.STOP_RECORDING) {
     const millis = BROWSER_AGENT_LIMITS.RECORDING_STOP_TIMEOUT_MS;
@@ -1582,7 +1336,6 @@ function boundOf(action: BrowserAgentAction): Bound {
   return { millis, reason: `${waited} within ${millis / 1000} seconds` };
 }
 
-/** The step an action answers within its bound, or the failure that says why it could not. */
 function boundedStep<R>(
   cdp: CdpSession,
   pages: Pages,
@@ -1604,7 +1357,6 @@ function boundedStep<R>(
   );
 }
 
-/** Whether an action may navigate its tab and a `wait` on that same tab comes right after it, which then waits out that navigation. */
 function watchedFor(
   action: BrowserAgentAction,
   next: BrowserAgentAction | undefined,
@@ -1619,15 +1371,6 @@ function watchedFor(
   );
 }
 
-/**
- * Runs a sequence of actions on the browser, in order, up to the first that
- * fails: every step that ran, the failed one last, and how many never ran.
- * It never fails itself; a browser that cannot be reached is the session's
- * own failure, before any action. A cursor, where given, hears each move
- * of the agent's pointer just before its input (`BrowserCursor`), and
- * `keepScreenshots` answers each screenshot with the transcript's copy
- * beside the model's (`BROWSER_KEPT_SCREENSHOT`).
- */
 export function runBrowserActions<R = never>(
   cdp: CdpSession,
   actions: readonly BrowserAgentAction[],

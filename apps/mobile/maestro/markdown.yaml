@@ -12,12 +12,12 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 # Note that the task's row is opened clear of the tab bar (`open-foot-row.yaml`),
 # because on an iPhone it stands at the window's foot, under the floating
 # tab bar, where a tap lands on the bar's glass rather than the row.
@@ -26,17 +26,20 @@ appId: dev.vespin.ios
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-# Note that the task's page is swiped at its right side rather than scrolled
+# Note that the task's page is swiped at 60% across rather than scrolled
 # from the screen's center, since a landscape iPad's center falls in the list
-# column beside the task, which never holds its description.
+# column beside the task, which never holds its description; and not further
+# right, since on the folded Duo 85% across is the rail, where a swipe began
+# on its Inbox tab and left the task (as pull-request's did, run
+# 46871980527).
 - repeat:
     while:
       notVisible: "Goal"
     times: 8
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - assertVisible: "Goal"
 - takeScreenshot: markdown-top
@@ -46,8 +49,8 @@ appId: dev.vespin.ios
     times: 12
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - assertVisible: "Owner"
 - takeScreenshot: markdown-table
@@ -57,8 +60,8 @@ appId: dev.vespin.ios
     times: 20
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - assertVisible: "The invite page"
 - takeScreenshot: markdown-end

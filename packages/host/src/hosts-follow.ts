@@ -3,6 +3,7 @@ import {
   HOSTS_READ,
   type HostLiveRow,
   type HostsLiveAnswer,
+  hostLineSchema,
   hostsOfLiveRows,
   nextHostLapse,
 } from "@repo/features/host-live";
@@ -14,15 +15,16 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, type Scope } from "effect";
-import { type AppHosts, NO_KEYS_HELD } from "./app-state.js";
+import { Effect, Schema, type Scope } from "effect";
+import { type AppHosts, type AppHostsHeld, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * hosts-follow.ts -- the account's hosts the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a removal drawn gone over them the moment it is asked.
  *
- * Settings › Hosts holds the account's hosts, and the host follows them
+ * Settings › Machines holds the account's hosts, and the host follows them
  * while any window holds them and a while after (`heldSlice`), so a host
  * enrolled, approved, renamed, removed, or moving through an update draws on
  * every open page within the service's coalesce window. Each host is one
@@ -35,16 +37,13 @@ import { followLiveRead } from "./live-read-follow.js";
  * transaction, so no answer from before it puts the host back, and taken
  * back where the service refused it. A read the service did not answer is
  * asked for again; one under another account's session ends unsaid, and the
- * next sign-in follows it again.
+ * next sign-in follows it again. The hosts last read are kept on the
+ * account's disk (`held-kept.ts`), so Settings › Machines draws them at once
+ * on a launch while the read asks for what changed.
  */
 
 /** A host as the pool holds it, by its id, the key its part declares, every write to it a change of its fields or its removal. */
 const HOST = fieldKind((row: HostLiveRow) => row.id);
-
-/** A read the service did not answer, as the client and the gate tell it. */
-interface HostsUnanswered {
-  readonly failure: string;
-}
 
 export interface HostsFollowDependencies {
   /** The account's hosts sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
@@ -52,7 +51,7 @@ export interface HostsFollowDependencies {
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<HostsLiveAnswer | HostsUnanswered>;
+  ) => Effect.Effect<HostsLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */
@@ -60,6 +59,27 @@ export interface HostsFollowDependencies {
   /** The sync engine's pool, which the account's hosts stand in while they are followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppHosts) => void;
+  /** Where the account keeps the hosts last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** The hosts as a device keeps them, with the install script's address beside them. */
+const keptHostsSchema = Schema.Struct({
+  hosts: Schema.Array(hostLineSchema),
+  installScriptUrl: Schema.String,
+});
+
+/** The hosts last read kept in `store`, under the account, whole: one account's machines are a few short lines. */
+function keptHosts(store: HeldKeptStore): HeldKept<string, AppHostsHeld> {
+  return keptHeld(store, {
+    read: "hosts",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: keptHostsSchema,
+    keptOf: (held: AppHostsHeld) => held,
+    rowsOf: (kept): AppHostsHeld => kept,
+  });
 }
 
 /**
@@ -81,7 +101,7 @@ export function heldHosts(
           seal: (poll, after) =>
             userId === dependencies.accountId()
               ? dependencies.seal(userId, poll, after)
-              : Effect.succeed(LIVE_SIGNED_OUT),
+              : Effect.succeed<LiveReadUnanswered>(LIVE_SIGNED_OUT),
           rows: HOSTS_READ.rows,
           part: "hosts",
           pool: dependencies.pool,
@@ -98,6 +118,7 @@ export function heldHosts(
         answers,
       ),
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? NOT_STORED : keptHosts(dependencies.held),
   });
 }
 

@@ -15,17 +15,14 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
   DocumentRule,
   EDITABLE_BLOCK_CLASS,
+  ErrorState,
   IconButton,
   SavedTick,
-  Skeleton,
-  SkeletonRegion,
   STATUS_TONE,
   TEXT_BUTTON_LINES,
   TEXT_TONE,
@@ -62,6 +59,7 @@ import {
   type DescriptionEditorHandle,
   HISTORY_STEP,
 } from "../description-editor/contract.js";
+import { unreadShown } from "../failure-report.js";
 import { useEditedLinksHost } from "../link-menu.js";
 import {
   type LinkDrawer,
@@ -73,7 +71,7 @@ import { useCreator } from "../member-directory.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
-import { useWorkspaceExperiment, useWorkspaceExperimentOnSince } from "../workspace-experiments.js";
+import { useDescriptionsDatedFrom } from "../workspace-experiments.js";
 import {
   CommentsToggle,
   DescriptionCommentLayer,
@@ -126,94 +124,41 @@ import {
   wordsDatesDoor,
 } from "./words-dates.js";
 
-/**
- * description-body.tsx -- the open task's document as it scrolls between the header and the microphone row, redrawn in place as each newer document arrives.
- *
- * Every document the host hands over for the open task is drawn whole, each
- * section keeping its place while its heading stands, so a save redraws the
- * sections it changed and leaves the scroll where it was. Under the title
- * one muted line says who created the task and how long ago, and, for a description
- * anyone has written, who last did: a member or a coding agent, each on
- * their own face hanging their card (`edit-ref.tsx`), and how long ago, moved
- * on once a minute, as a GitHub issue's page says it under its title. The edit's
- * time opens the description's version history, where each earlier version is. Each section says the
- * same of the save that last changed it in fewer letters, quietly, while the
- * pointer or the keyboard is on it: the writer's face, whose card names them,
- * and the time, "2h", at the end of a heading that always keeps room for
- * them, so they never stand over its words. Its time opens the version
- * history on the revision that save made. The words before the
- * first heading have no heading's line for it to stand at, so they carry no
- * line in the text, where it would stand over their words or a picture; a
- * picture of the description, opened over the window, says who last changed its
- * section in the viewer's header instead. The sections changed since
- * the developer last looked at the task on this Mac wear a still tint,
- * counted under that line beside a face for each who changed them, until
- * they dismiss them or leave the task (`use-task-looks.ts`).
- * The task's name is drawn as the title over its text (`task-title.tsx`),
- * and each section is known by its heading, and its link by the heading's
- * anchor (`sectionAnchors`). A Mermaid fence draws as its diagram
- * (`../description-diagram.tsx`).
- *
- * On a task's own page each section has a link: its ⋯, shown while the
- * pointer or the keyboard is on it, copies the section's address, naming
- * the task by its number where it has one (`taskLinkStep`), which a
- * transcript or the description draws as the section's chip wherever it is
- * pasted, and a mention in the
- * description's words is drawn as its chip (`mention-chip.tsx`), which opens the
- * section it names. The title has a ⋯ of its own, drawn as a section's is,
- * which copies the task's link and offers Rename, where the title can be
- * edited, and Version history, where the window opens it
- * (`task-menu-items.tsx`). Asked to show a section, the document scrolls
- * its own scroller to it, never `scrollIntoView`, which would scroll every box
- * around it too; a section the description no longer holds leaves it at its top.
- */
-
-/** What a task's own page does with its sections' links and its mentions: the slug of the workspace its links are written under, what opens the task or a section a mention names, or a file's tab, and the section it was last asked to show. */
 export interface SectionLinks {
   readonly workspace: string;
   readonly onOpen: (mention: DescriptionMention) => void;
   readonly onOpenFile?: ((path: string, lines: OpenFileLines | undefined) => void) | undefined;
   readonly reveal: SectionReveal | undefined;
-  /** The document showed the section `reveal` asked for, so the ask can be let go. */
   readonly onRevealed?: ((ask: number) => void) | undefined;
-  /** The task's agents and their pull requests as their tabs hang them, which a chip naming one hangs (`MentionDoors`); none where the page knows the task's agents not. */
   readonly agentOf?: MentionDoors["agentOf"];
   readonly pullRequestOf?: MentionDoors["pullRequestOf"];
 }
 
-/** One ask to show a section by its anchor, or the description's top where it names none; each ask is its own, so the same section asked twice scrolls twice. */
 export interface SectionReveal {
   readonly anchor: string | undefined;
   readonly ask: number;
 }
 
-/** The task a page's sections link to, the step its links name it by (`taskLinkStep`), and where its links are written. */
 interface LinkedTask {
   readonly taskId: string;
   readonly step: string;
   readonly place: MentionPlace;
 }
 
-/** The room left above a section scrolled to, so its heading does not stand flush against the document's top edge. */
 const REVEAL_MARGIN = 16;
 
-/** The room left above a section the scroller reveals: its scroll padding where that is wider. */
 function revealMargin(scroller: HTMLElement): number {
   const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
 
   return Number.isNaN(padding) ? REVEAL_MARGIN : Math.max(padding, REVEAL_MARGIN);
 }
 
-/** One section of the text as drawn: its identity while it stands, the heading it is known by, and its words. */
 interface UnitView {
-  /** Minted when the section first appears and kept while it stands, so a view can key it. */
   readonly id: number;
-  /** The heading the section is known by, empty for the words before the first. */
   readonly heading: string;
   readonly words: string;
 }
 
-/** The document the sections were last cut from, the sections cut from it, and the id the next to appear is given. */
 interface DrawnUnits {
   readonly taskId: string;
   readonly body: string;
@@ -222,13 +167,8 @@ interface DrawnUnits {
   readonly nextId: number;
 }
 
-/**
- * The description's last edit: its newest revision, or, from a service before
- * history, the newest save a coding agent made, which was all it could name.
- */
 export function lastEditOf(task: Task): DescriptionLastEdit | undefined {
   if (task.lastEdit !== undefined) return task.lastEdit;
-  // The journal is oldest first, so the newest save is its last.
   const journaled = task.agentEdits?.at(-1);
 
   if (journaled === undefined) return undefined;
@@ -242,20 +182,10 @@ export function lastEditOf(task: Task): DescriptionLastEdit | undefined {
   };
 }
 
-/** Nobody, as a capture or a test draws the description, who reads no edit as theirs. */
 const NO_READER: TaskReader = { readerId: undefined };
 
-/** Opens the description's version history on the revision that made the save at a moment, or on the description as it stands. */
 type ShowHistory = (save: number | undefined) => void;
 
-/**
- * How long ago an edit was, in a line naming it, as the press that opens the
- * version history on it where the window offers one, and as words otherwise.
- * `label` is what the press is called. `short` says it in a row's few
- * letters, "2h", a date without its year, with the full moment on hover,
- * for a section's byline, which keeps to a fixed room. Note that the press
- * stops there, because a click into a section opens its editor.
- */
 function EditTime({
   at,
   label,
@@ -266,18 +196,13 @@ function EditTime({
   dated = false,
 }: {
   at: number;
-  /** What the press is called, from how long ago the edit was, "2 hours ago". */
   label: (ago: string) => string;
   onShow: (() => void) | undefined;
-  /** Reads the history ahead, as the pointer or the keyboard comes to the press. */
   onPreload: (() => void) | undefined;
   short?: boolean;
-  /** Whether its press is drawn whole, a finger's press on a coarse pointer, as the byline's is. */
   whole?: boolean;
-  /** Whether the time is said as its day, "Oct 3", rather than how long ago it was. */
   dated?: boolean;
 }): React.JSX.Element {
-  // Note that the time reads the minute itself, so the minute draws it again and not the section it stands in.
   const now = useMinute();
 
   const words = dated
@@ -293,7 +218,6 @@ function EditTime({
       <TextButton
         lines={whole ? TEXT_BUTTON_LINES.WHOLE : TEXT_BUTTON_LINES.ONE}
         aria-label={label(agoText(at, now))}
-        // The pointer on the time is the way to the history, so its chunk is read now rather than at the press.
         onPointerEnter={onPreload}
         onFocus={onPreload}
         onClick={(event) => {
@@ -308,12 +232,6 @@ function EditTime({
   return short ? <Tooltip label={momentText(at)}>{time}</Tooltip> : time;
 }
 
-/**
- * What an editable description with no text says: the editor's own
- * placeholder, in its type and its quieter ink, so the room does not read as
- * blank. It stands at rest, and in the editor's place while the editor
- * mounts, so nothing moves or blinks out as a press opens it there.
- */
 function EmptyDescriptionWords(): React.JSX.Element {
   return (
     <Text variant={TEXT_VARIANT.INHERIT} tone={TEXT_TONE.MUTED}>
@@ -322,55 +240,35 @@ function EmptyDescriptionWords(): React.JSX.Element {
   );
 }
 
-/** The press that opens the history from a description's last edit, by how long ago it was. */
 const editedLabel = (ago: string): string => `Edited ${ago}. Show version history`;
 
-/** How long ago a moment was, in words, drawn again as the minute turns. */
 function Ago({ at }: { at: number }): React.JSX.Element {
   return <span>{agoText(at, useMinute())}</span>;
 }
 
-/**
- * Who started the task and when, and when its description was last edited, under
- * its title, in the line every document draws there (`DocumentByline`):
- * "Created by [Charles] Charles Pan · 3d ago" and "Edited 2h ago", each
- * phrase wrapping whole. The creator hangs their card, and the edit's time
- * opens the description's version history where the window offers it. Who last
- * edited it is the task's ⋯ menu's to say, in its footer. A description nobody has
- * edited says only who created it. A description last saved before its
- * workspace last turned Task descriptions on says "Not updated since Oct 3"
- * in the edit's place, since the work while it was off may have passed it by.
- */
 function DescriptionByline({
   task,
   edit,
+  datedFrom,
   place,
   saves,
   onShowHistory,
   onPreloadHistory,
   comments,
-  onSince,
 }: {
   task: Task;
-  /** When the task's workspace last turned Task descriptions on, while it stands on; none while it is off. */
-  onSince: number | undefined;
-  /** The description's last edit, said after who created the task; none while nothing changed, or while Descriptions is off and there is no description to have edited. */
+  datedFrom: number;
   edit: DescriptionLastEdit | undefined;
   place: EditPlace;
-  /** How many of the reader's saves of this description landed, which its Saved tick confirms; none while Descriptions is off, which saves nothing. */
   saves: number | undefined;
   onShowHistory: ShowHistory | undefined;
   onPreloadHistory: (() => void) | undefined;
-  /** Whether the description's comments are drawn here, whose toggle ends the line. */
   comments: boolean;
 }): React.JSX.Element {
-  // Note that the creator is named as the task's ⋯ names them, so a task the service names by its owner's id alone is still the reader's own.
   const creator = useCreator(task, place.reader.readerId);
   const maker = useTaskMaker(task);
   const now = useMinute();
-  // Note that a description nobody edited since history began was last saved as the task last changed.
   const saved = edit?.at ?? task.updatedAt;
-  const stale = onSince !== undefined && saved < onSince;
 
   return (
     <DocumentByline
@@ -379,7 +277,7 @@ function DescriptionByline({
       createdAt={task.createdAt}
       now={now}
       edited={
-        stale ? (
+        saved < datedFrom ? (
           <>
             {"Not updated since "}
             <EditTime
@@ -414,19 +312,12 @@ function DescriptionByline({
   );
 }
 
-/** How many sections changed since the last look, as the line under the byline counts them, and by whom where any is named. */
 function changedLine(count: number, named: boolean): string {
   const sections = `${count} ${count === 1 ? "section" : "sections"}`;
 
   return `Changed since you last looked · ${sections}${named ? " by " : ""}`;
 }
 
-/**
- * The line under the title's byline while sections changed since the last look
- * stand lit, a face for each who last changed them, with their dismissal.
- * Note that the faces are named in words a screen reader reads, since a
- * facepile is hidden from it.
- */
 function ChangedLine({
   looks,
   marks,
@@ -438,7 +329,6 @@ function ChangedLine({
   const edits = [...looks.changed].flatMap((heading) => marks.edits.get(heading) ?? []);
   const editors = editorsOf(edits, marks.place);
 
-  // Note that the line keeps the room it always had under "Edited by" and Dismiss overhangs it, so the button does not push the document down.
   return (
     <p className="description-changed-note -mt-ui-6 mb-ui-12 mx-0 flex h-description-changed-note items-center gap-item-gap text-caption text-muted-foreground">
       <ReplayUnmask>
@@ -460,11 +350,6 @@ function ChangedLine({
   );
 }
 
-/**
- * What each unit says of its section: the save that last changed each, which
- * changed since the last look, what names who made it, and the way into the
- * version history where the window offers one, each by its heading.
- */
 interface SectionMarks {
   readonly edits: ReadonlyMap<string, DescriptionLastEdit>;
   readonly changed: ReadonlySet<string>;
@@ -473,15 +358,6 @@ interface SectionMarks {
   readonly onPreloadHistory: (() => void) | undefined;
 }
 
-/**
- * The section's quiet line: the face of who last changed the section under
- * `heading`, hanging their card, which names them and whose call it was,
- * and when in a row's few letters, "[Charles] 2h", shown while the pointer or
- * the keyboard is on it, at the end of a heading that keeps room for it;
- * none where no save has, or for the words before the first heading, which
- * have no heading's line for it to stand at. Where the window offers the
- * version history, the time opens it on the revision that save made.
- */
 function bylineOf(marks: SectionMarks, heading: string): React.JSX.Element | null {
   if (heading === "") return null;
   const edit = marks.edits.get(heading);
@@ -491,7 +367,6 @@ function bylineOf(marks: SectionMarks, heading: string): React.JSX.Element | nul
 
   return (
     <span className={UNIT_BYLINE_CLASS}>
-      {/* Note that the face and the time stay the line's own children, which alone take the pointer, so only the bare word is marked. */}
       {edit.actor === DESCRIPTION_ACTOR.EARLIER ? (
         <ReplayUnmask>Edited</ReplayUnmask>
       ) : (
@@ -508,12 +383,6 @@ function bylineOf(marks: SectionMarks, heading: string): React.JSX.Element | nul
   );
 }
 
-/**
- * What the picture viewer says of a picture of the description: who last changed
- * the section under `heading` it stands in, and when, "Edited by [Charles]
- * Charles Pan · 2h ago"; none where no save has. Note that the time is
- * words rather than the history's door, which would open behind the viewer.
- */
 function pictureNoteOf(marks: SectionMarks, heading: string): React.JSX.Element | null {
   const edit = marks.edits.get(heading);
 
@@ -530,47 +399,19 @@ function pictureNoteOf(marks: SectionMarks, heading: string): React.JSX.Element 
   );
 }
 
-/** The class every unit of the text wears, one per section in the order the sections stand. */
 const UNIT_CLASS = "description-unit";
 
-/**
- * The class of a section changed since the developer last looked, tinted
- * until they dismiss it. Note that the wash is a gradient of one color
- * rather than a fill, because Chromium takes a plain fill covering half a
- * layer for the whole layer's color (`kMinBackgroundColorCoverageRatio`),
- * and floods the scrolling document with it, side to side, while it
- * catches up with a scroll; it never takes a shader's.
- */
 const CHANGED_CLASS =
   "description-changed relative isolate after:pointer-events-none after:absolute after:-inset-x-ui-6 after:-inset-y-ui-2 after:-z-1 after:rounded-ui-6 after:bg-[linear-gradient(theme(--color-description-changed),theme(--color-description-changed))]";
 
-/** The class of the column the title and the text stand in. */
 const BODY_CLASS = "description-body";
 
-/**
- * The key the page's head stands under among the column's children. Note
- * that the head is wrapped in a fragment of its own, because the page keys
- * the head by the task's id, as the title is keyed, and React leaves the old
- * task's title drawn once another opens where two siblings share one key.
- */
 const HEAD_KEY = "head";
 
-/** What the description's placeholder says to a reader. */
-const DESCRIPTION_LOADING_LABEL = readingWords("the description");
-
-/** How wide each line of the description's text stands while it is read: a paragraph's, the last line short. */
-const TEXT_LINE_WIDTHS = ["96%", "90%", "94%", "62%"] as const;
+const DESCRIPTION_FAILED_LINE = "The description could not be read.";
 
 type UnitsAfterResult = { readonly views: readonly UnitView[]; readonly nextId: number };
 
-/**
- * Each section of a newer document drawn under the id it had in the older
- * while its heading stands, so a save redraws a section in place rather than
- * as a new one. Headings are paired in document order; a run of older
- * headings the newer document dropped, beside a run it added in the same
- * place, is the same sections renamed, and pairs one for one. Every other
- * section is new, and takes the next id.
- */
 function unitsAfter(
   previous: readonly UnitView[],
   sections: readonly DescriptionSection[],
@@ -613,7 +454,6 @@ function unitsAfter(
       continue;
     }
 
-    // A run dropped beside a run added in its place is the same sections renamed, which keep their ids.
     const beside = changes[index + 1];
 
     if (beside?.added === true) {
@@ -630,7 +470,6 @@ function unitsAfter(
   return { views, nextId };
 }
 
-/** A task's document cut into its sections, each keeping its id from the same task's document before. */
 function drawnUnits(task: Task, held: DrawnUnits | undefined): DrawnUnits {
   const { body } = task.description;
   const sections = descriptionSections(body);
@@ -640,10 +479,6 @@ function drawnUnits(task: Task, held: DrawnUnits | undefined): DrawnUnits {
   return { taskId: task.id, body, sections, views, nextId };
 }
 
-/**
- * The sections of the description handed in, cut again as each newer
- * document arrives.
- */
 function useDrawnUnits(task: Task): DrawnUnits {
   const [held, setHeld] = useState(() => drawnUnits(task, undefined));
 
@@ -659,14 +494,6 @@ function unitClass(changed: boolean): string {
   return changed ? `${UNIT_CLASS} ${CHANGED_CLASS}` : UNIT_CLASS;
 }
 
-/**
- * What draws the description's mentions as chips, on a task's own page: a link
- * `linkChipOf` draws as a chip, whoever wrote it,
- * drawn against the anchors of the description's headings as they stand; nothing
- * off a task's page, where mentions stay words. Note that it is made again
- * only when a heading changes, since every unit's words are drawn again
- * when it is, and that what opening one does is read as it is pressed.
- */
 function useMentionChips(
   linked: LinkedTask | undefined,
   anchors: readonly string[],
@@ -675,7 +502,6 @@ function useMentionChips(
   const latest = useRef(links);
   latest.current = links;
   const opensFiles = links?.onOpenFile !== undefined;
-  // Note that these two are steady doors, the same across draws, so the chips are drawn again only when one comes or goes.
   const agentOf = links?.agentOf;
   const pullRequestOf = links?.pullRequestOf;
   const taskId = linked?.taskId;
@@ -702,17 +528,13 @@ function useMentionChips(
   }, [opensFiles, agentOf, pullRequestOf, taskId, workspace, repository, anchorKey]);
 }
 
-/** How a document nothing is edited through sends a write: every one answered as unanswered. */
 const NO_EDIT: DescriptionEditSend = () =>
   Promise.reject(new Error("This description cannot be edited here."));
 
-/** Where a title's draft goes when nothing else names the task: nowhere. */
 const NO_DRAFT = (_name: string | undefined): void => undefined;
 
-/** A task item's opening as written: its list marker, then its box, unticked or ticked. */
 const TASK_ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ \txX])\]/u;
 
-/** The task item whose marker starts at `at`: where its box stands, and its line with the box blanked, which reads the same ticked or not; nothing where no task item starts there. */
 function taskItemAt(text: string, at: number): { box: number; line: string } | undefined {
   const item = TASK_ITEM.exec(text.slice(at));
 
@@ -726,11 +548,6 @@ function taskItemAt(text: string, at: number): { box: number; line: string } | u
   };
 }
 
-/**
- * The text with the task item whose marker starts at `at` ticked or cleared
- * as `ticked` says, every other character as it was; nothing where no task
- * item starts there, or where its line no longer reads `line`.
- */
 function taskSet(text: string, at: number, line: string, ticked: boolean): string | undefined {
   const item = taskItemAt(text, at);
 
@@ -739,22 +556,15 @@ function taskSet(text: string, at: number, line: string, ticked: boolean): strin
   return `${text.slice(0, item.box)}${ticked ? "x" : " "}${text.slice(item.box + 1)}`;
 }
 
-/**
- * A description's writes from its words at rest, ticks and dates: the text the
- * last one saved left, with the task and the drawn text it was written over,
- * which stands until the saved description is drawn.
- */
 interface DescriptionWrites {
   saved: { readonly taskId: string; readonly over: string; readonly text: string } | undefined;
 }
 
-/** The description as drawn when a write is sent: its task and its text. */
 interface DrawnDescription {
   readonly id: string;
   readonly body: string;
 }
 
-/** The description's text as it stands: the text a write saved while its task's description drawn is still the one it was written over, or the description drawn. */
 function descriptionTextNow(writes: DescriptionWrites, drawn: DrawnDescription): string {
   const saved = writes.saved;
 
@@ -763,12 +573,6 @@ function descriptionTextNow(writes: DescriptionWrites, drawn: DrawnDescription):
     : drawn.body;
 }
 
-/**
- * The description saved from `base` to `value` while `drawn` stands, answering
- * whether it saved, with the answer or error that refused it where it did
- * not; once saved, `kept` stands as the description's text until the
- * description drawn moves, or nothing does where it is not known.
- */
 function savedOver(
   writes: DescriptionWrites,
   save: DescriptionEditSend,
@@ -785,14 +589,8 @@ function savedOver(
   }, notKept);
 }
 
-/** A tick from the description at rest, written in its turn through its write: whether saved, by the state the box was pressed to. */
 type DescriptionTick = ReturnType<typeof descriptionAtRestMutation<boolean, boolean>>;
 
-/**
- * A task item's box at rest, drawn from its own mutation over the tick
- * `tick` writes at its offset: the state pressed while its write is out, or
- * waits its turn, and once it saved, until the description drawn anew says it.
- */
 function DescriptionTaskBox({
   item,
   tick,
@@ -812,16 +610,12 @@ function DescriptionTaskBox({
   );
 }
 
-/** What a toast says where a tick or a date written from the description at rest was not saved. */
 const DESCRIPTION_NOT_SAVED = "The description could not be saved.";
 
-/** A list item with a box, as anywhere in a unit's words it may stand: under a quote's marker, say. */
 const TASK_ITEM_ANYWHERE = /(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ \txX]\]/u;
 
-/** No section's save named, as a description from a service before sections were named has. */
 const NO_SECTION_EDITS: readonly DescriptionSectionEdit[] = [];
 
-/** A unit drawn with its section's byline, where a save has changed the section, and its ⋯, where it has a link. */
 function attributed(
   drawn: React.JSX.Element,
   byline: React.JSX.Element | null,
@@ -829,10 +623,6 @@ function attributed(
 ): React.JSX.Element {
   if (byline === null && menu === null) return drawn;
 
-  // Note that the byline and the ⋯ share one row, because a row centers the
-  // line on the button's box where two separately placed boxes never quite do.
-  // The row hangs past the column's edge by `--ui-space-6`, as the ⋯ always
-  // has, and takes no pointer itself, only its byline and its ⋯ do.
   return (
     <div className={UNIT_ATTRIBUTED_CLASS}>
       {drawn}
@@ -844,21 +634,13 @@ function attributed(
   );
 }
 
-/**
- * A unit's Copy link at its row's end, a section's or the title's: shown while
- * the pointer or the keyboard is on its unit, and answered with the window's
- * toast as Copy link in a menu is.
- */
 function UnitLinkButton({
   link,
   label,
   tabbable,
 }: {
-  /** The unit's bare address, as every Copy link copies, so it pastes into Slack or a pull request as a link rather than as markdown. */
   link: string;
-  /** Its accessible name, which says whose link it copies where the description holds several. */
   label: string;
-  /** Whether it is a Tab stop: only beside the document's one, its unit's block. */
   tabbable: boolean;
 }): React.JSX.Element {
   const copy = useCopyToast();
@@ -871,7 +653,6 @@ function UnitLinkButton({
           label={label}
           tabbable={tabbable}
           onClick={(event) => {
-            // Note that the press stops here, because a click into a section opens its editor.
             event.stopPropagation();
             copy(link, LINK_COPY.COPIED);
           }}
@@ -881,7 +662,6 @@ function UnitLinkButton({
   );
 }
 
-/** A section's Copy link button, named for its heading, so a reader listing the description's buttons tells one section's from the next. */
 function SectionLink({
   linked,
   anchor,
@@ -903,7 +683,6 @@ function SectionLink({
   );
 }
 
-/** The title's Copy link button, copying the plan's link as the plan's own menu does. */
 function TitleLink({
   linked,
   tabbable,
@@ -916,11 +695,6 @@ function TitleLink({
   return <UnitLinkButton link={link} label={LINK_COPY.LABEL} tabbable={tabbable} />;
 }
 
-/**
- * A unit's words with the description's open comments on them marked, the open one
- * and the one being started among them, the same marks while none of them
- * changes, so the unit's words are not parsed again for nothing.
- */
 function useCommentMarks(
   section: DescriptionSection | undefined,
   threads: readonly DescriptionCommentThread[] | undefined,
@@ -947,12 +721,10 @@ function useCommentMarks(
   }, [section, threads, active, pending, descriptionText]);
 }
 
-/** Whether two views of a unit draw the same, as each save cuts the text afresh. */
 function sameView(left: UnitView, right: UnitView): boolean {
   return left.id === right.id && left.heading === right.heading && left.words === right.words;
 }
 
-/** Whether two places of a unit's words in the description's text are one, as the text cut again on each save makes each afresh. */
 function sameSection(
   left: DescriptionSection | undefined,
   right: DescriptionSection | undefined,
@@ -969,33 +741,19 @@ function sameSection(
   );
 }
 
-/** What one section of the text is drawn from. */
 interface DocumentUnitProps {
   view: UnitView;
-  /** Where the unit's words stand in the description's text, which marks the comments on them; none off a page that draws comments. */
   section: DescriptionSection | undefined;
   marks: SectionMarks;
-  /** Draws the description's mentions as chips; links are drawn as words without it. */
   link: LinkDrawer | undefined;
-  /** The task whose sections have links, which each section's ⋯ copies; none off a task's own page. */
   linked: LinkedTask | undefined;
-  /** The section's anchor, empty where its heading spells none. */
   anchor: string;
-  /** Whether its ⋯ is a Tab stop: beside the document's one, its section's block, or on a document that cannot be edited. */
   entry: boolean;
-  /** Draws each task item's box a reader can tick, offsets in the unit's words; every checkbox is read-only without it. */
   taskBox?: MarkdownTaskBox | undefined;
-  /** The description's comment threads, which mark its words; none off a page that reads them. */
   threads: readonly DescriptionCommentThread[] | undefined;
-  /** The description's text as saved, which a thread being started is laid over; none while no thread is being started. */
   descriptionText: string | undefined;
 }
 
-/**
- * Whether a section is drawn as it was: its view and its place in the text
- * by what they say, since each is made afresh on every save, and the rest by
- * identity, which the document holds steady.
- */
 function sameUnit(left: DocumentUnitProps, right: DocumentUnitProps): boolean {
   return (
     sameView(left.view, right.view) &&
@@ -1011,13 +769,6 @@ function sameUnit(left: DocumentUnitProps, right: DocumentUnitProps): boolean {
   );
 }
 
-/**
- * One section of the text, tinted where it changed since the last look,
- * and carrying the byline of the save that last changed it, each by its
- * heading. Note that it is drawn again only when its own words or marks
- * change (`sameUnit`), because drawing it parses its Markdown, and every
- * save hands every section over afresh.
- */
 const DocumentUnit = memo(function DocumentUnit({
   view,
   section,
@@ -1056,24 +807,13 @@ const DocumentUnit = memo(function DocumentUnit({
   return attributed(drawn, bylineOf(marks, view.heading), menu);
 }, sameUnit);
 
-/** How the description's sections at rest change a date written in them: the description's text, where a section's words stand in it, and the save of the text written anew. */
 interface DescriptionDates {
-  /** The task the page draws now, which a page handed another task without remounting changes. */
   readonly taskId: () => string;
-  /** The description's text as it stands. */
   readonly text: () => string;
-  /** Where a section's words start in the text; none while the editor is open. */
   readonly from: (section: number) => number | undefined;
   readonly write: (value: string, base: string) => void;
 }
 
-/**
- * A section's words at rest, whose date chips open the picker of the
- * description's room (`words-dates.tsx`) and save the description with the date written
- * anew, where the description takes a change; their chips open nothing elsewhere.
- * Note that the door stands across draws, so a section is not drawn again
- * for a new one.
- */
 function SectionDates({
   section,
   dates,
@@ -1090,12 +830,10 @@ function SectionDates({
 
     return {
       pick: (written, chip) => {
-        // Note that the chip's link is placed in its section's words, which start where the section does in the description's text.
         const from = dates.from(section);
 
         if (from === undefined) return;
         const at = { from: from + written.at.from, to: from + written.at.to };
-        // Note that the date is written only into the description it was picked on, so a page handed another task while the picker stands writes nothing.
         const picked = dates.taskId();
         const text = () => (dates.taskId() === picked ? dates.text() : undefined);
         wordsDatesDoor(open, text, dates.write).pick({ ...written, at }, chip);
@@ -1106,7 +844,6 @@ function SectionDates({
   return <WordsDatesContext value={door}>{children}</WordsDatesContext>;
 }
 
-/** A description's body, in the description's type at its page's measure: the column its head and its blocks stand in. */
 function DescriptionBodyColumn({
   ref,
   children,
@@ -1121,31 +858,20 @@ function DescriptionBodyColumn({
   );
 }
 
-/**
- * A task's description while it is read, drawn from its row in the list: its
- * path, its title and its standing chips, and what the page draws at its head,
- * its agents and its pages, which stand at once since none of them waits on
- * the description, over its text's lines held, so the description lands in
- * place under them. Note that the add menu hangs nowhere yet, because the row
- * names none of the task's blocks, and that with its workspace's Descriptions
- * off the head stands alone, as `DescriptionBody`'s does.
- */
-export function DescriptionBodySkeleton({
+export function ListedDescriptionBody({
   task,
   standing,
   head,
+  onRetry,
 }: {
-  /** The task as the list holds it. */
   task: TaskSummary;
-  /** As `DescriptionBody`'s `standing`. */
   standing?: TaskStandingDoor | undefined;
-  /** What the task's own page draws at the head of its text, as `DescriptionBody`'s `head`. */
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
+  onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const room = useMemo((): DescriptionRoom => ({ scroller, column: body }), []);
-  const documented = useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
 
   return (
     <DocumentScroll ref={scroller}>
@@ -1156,57 +882,26 @@ export function DescriptionBodySkeleton({
           <TaskStandingChips task={task} onSet={standing.onSet} inSight={standing.inSight} />
         )}
         <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
-        {documented ? (
-          <>
-            <DocumentRule />
-            <SkeletonRegion label={DESCRIPTION_LOADING_LABEL}>
-              {TEXT_LINE_WIDTHS.map((width) => (
-                <Skeleton key={width} width={width} />
-              ))}
-            </SkeletonRegion>
-          </>
-        ) : null}
+        <DocumentRule />
+        {onRetry === undefined ? null : (
+          <ErrorState failure={unreadShown(FAILURE_SURFACE.TASK_DOCUMENT_READ)} onRetry={onRetry}>
+            {DESCRIPTION_FAILED_LINE}
+          </ErrorState>
+        )}
       </DescriptionBodyColumn>
     </DocumentScroll>
   );
 }
 
-/** Where the plan's head stands: the document's scroller, and its column, whose resizing moves what stands in it below what grew (`VirtualRows`' `shiftedBy`). */
 export interface DescriptionRoom {
   readonly scroller: RefObject<HTMLElement | null>;
   readonly column: RefObject<HTMLElement | null>;
 }
 
-/**
- * The open task's rename as its title reads it (`desktop-tasks.tsx`): the
- * name a refused rename asked for, which the title goes on drawing until the
- * next.
- */
 export interface TitleRename {
   readonly asked: string | undefined;
 }
 
-/**
- * The task's document: its name as the title over its text. `onShowHistory` opens the description's version history from the
- * byline's "Edited", on the description as it stands, and from a section's, on the
- * revision of the save it names. With `edit`, the text is edited whole in
- * place, and with `onRename` the title too, its words drawn as the task's
- * name through `onDraftName` as they are typed, and with `rename` the title
- * draws the name a refused rename asked for; without them the document is
- * drawn read-only. A date chip in an editable description's words at rest opens
- * its picker where it stands, and a date changed there saves the description
- * through `edit` with the date written anew (`SectionDates`), as a task
- * item's box ticks it. An editable description opens its text from a press on the
- * panel's empty room, as a document editor's page does (`useTextRoom`): at
- * the end under its last line, or anywhere where it has no text yet, and on
- * the nearest line beside it. `looks` are the sections changed since the developer last
- * looked, which the task's region keeps (`use-task-looks.ts`); without them
- * none are.
- *
- * A memo boundary: the task's page drawn again over the same task and the
- * same doors, as its column's focus, its side panel's width, and the
- * minute's clock draw it, leaves the description as it was.
- */
 export const DescriptionBody = memo(function DescriptionBody({
   task,
   onShowHistory,
@@ -1227,45 +922,27 @@ export const DescriptionBody = memo(function DescriptionBody({
 }: {
   task: Task;
   onShowHistory?: ShowHistory;
-  /** Reads the version history ahead, as the pointer comes to a way into it. */
   onPreloadHistory?: () => void;
-  /** The writes to the plan's words, each place writing them holding its own mutation over them (`descriptionEditMutation`); none where nothing is edited. */
   edit?: DescriptionEditMutation | undefined;
-  /** Renames the task, from its title, answering whether the name was taken. */
   onRename?: ((name: string) => Promise<boolean>) | undefined;
-  /** Draws the name typed into the title wherever the task is named, or none once it is left. */
   onDraftName?: ((name: string | undefined) => void) | undefined;
-  /** The open task's rename, whose refused name the title goes on drawing. */
   rename?: TitleRename | undefined;
   looks?: TaskLooks;
-  /** What the task's own page does with its sections' links; without it, sections have none and mentions are words. */
   sectionLinks?: SectionLinks;
-  /** Who reads it, whose own edits are named "you"; without it, no edit is. */
   reader?: TaskReader;
-  /** The task's coding agents, among which an agent's edit is found and opened; without them, an agent is named alone. */
   agents?: EditAgents;
-  /** The task's key over its title and its status and priority chips under it; without it, neither is drawn. */
   standing?: TaskStandingDoor;
-  /** What the task's own page draws at the head of its text, under its byline, as its agents, in the room the document gives it; nothing elsewhere. A key on it is its own, so the page may key it by the task. */
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
-  /** The page's first-visit card (`PageIntro`), right under the head's rule and over the text, where the description is drawn; nothing elsewhere. */
   intro?: React.ReactNode;
-  /** Whether the title draws its ⋯; a phone's task draws none, its header's ⋯ holding all it offers (`task-pane-switcher.tsx`). */
   titleActions?: boolean;
-  /** Whether the description is the tab its column shows, rather than kept hidden behind another; shown unless said. */
   shown?: boolean;
 }): React.JSX.Element {
   const units = useDrawnUnits(task);
   const { views, sections: textSections } = units;
-  // While its workspace has Descriptions off the task's head stands alone: its path, title, chips, who created it, and what `head` holds, with none of the document under it.
-  const documented = useWorkspaceExperiment(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
-  const onSince = useWorkspaceExperimentOnSince(task.workspaceId, EXPERIMENT.DESCRIPTIONS);
-  const editable = edit !== undefined && documented;
+  const editable = edit !== undefined;
+  const datedFrom = useDescriptionsDatedFrom(task.workspaceId);
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
-  // Note that what each section is drawn from is held steady across draws,
-  // because a section drawn again parses its Markdown again
-  // (`DocumentUnit`), and the page hands its props over afresh on each draw.
   const sectionEdits = task.sectionEdits ?? NO_SECTION_EDITS;
   const agentsControl = agents?.control;
   const openAgent = useSteadyDoor(agents?.onOpen);
@@ -1299,7 +976,6 @@ export const DescriptionBody = memo(function DescriptionBody({
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const room = useMemo((): DescriptionRoom => ({ scroller, column: body }), []);
-  // A link in the description's words being edited opens, from its right-click, where the description stands.
   const editedLinks = useEditedLinksHost();
 
   const bodyHost = useCallback(
@@ -1310,13 +986,8 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
-  // The open editor's handle, which a comment started on its words is measured through.
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
-  // A press on the document's empty room opens its text there, at its end
-  // where it lands under the last line, or anywhere on a description with no text
-  // yet, which has no section to click into; the open editor's own room
-  // moves its caret (`DescriptionDocumentEditor`).
   useTextRoom({
     text: body,
     box: () => textBoxOf(body.current),
@@ -1340,12 +1011,8 @@ export const DescriptionBody = memo(function DescriptionBody({
   );
 
   const { link, doors: mentionDoors } = useMentionChips(linked, anchors, sectionLinks);
-  /** The ticks and dates written from the words at rest, each sent once the one before it settles. */
   const writes = useRef<DescriptionWrites>({ saved: undefined });
 
-  // With nothing focused, the arrows select a block of a document, the first
-  // in view going down and the last going up, rather than scroll the page.
-  // Note that focus anywhere else keeps its own arrows.
   useEffect(() => {
     if (!editable) return;
 
@@ -1378,12 +1045,6 @@ export const DescriptionBody = memo(function DescriptionBody({
     return () => window.removeEventListener("keydown", select);
   }, [editable]);
 
-  // ⌘Z and ⇧⌘Z in the drawn text open the editor a step back or forward
-  // through the history it left as it closed, while the text is still the one
-  // it left, as a document editor's undo reaches the page whether or not the
-  // caret is in it. Note that they are offered only while the focus stands on
-  // the page or nowhere, where they answer over the window's own undo, and a
-  // field's typing keeps its own.
   const onPage = useCallback(() => {
     const focused = document.activeElement;
 
@@ -1419,8 +1080,6 @@ export const DescriptionBody = memo(function DescriptionBody({
     onPage,
   );
 
-  // An ask to show a section scrolls the document's own scroller to it, or
-  // to the top where the description no longer holds it.
   const revealed = useRef<number | undefined>(undefined);
   useEffect(() => {
     const reveal = sectionLinks?.reveal;
@@ -1443,22 +1102,16 @@ export const DescriptionBody = memo(function DescriptionBody({
     sectionLinks?.onRevealed?.(reveal.ask);
   });
 
-  // The sections as the description's text holds them, which is where comments are marked and measured.
-  // Note that comments are the description's own page's alone, never a version of it.
   const comments = useDescriptionCommentsControl();
 
   const commentsHere =
     comments !== undefined && comments.taskId === task.id && sectionLinks !== undefined;
 
   const drawnSections = commentsHere ? textSections : undefined;
-  // The toolbar over the editor's words selected starts a thread on them where the description's comments are drawn.
   const commentOnWords = useEditorComment(editorHandle);
   const edited = lastEditOf(task);
-  // A task item is ticked from the drawn description while no editor is open, and
-  // saved through the editor's own door.
   const cut = editable && editing.editor === undefined ? textSections : [];
   const tickable = (section: number): boolean => cut[section] !== undefined;
-  // A tick or a date that did not save goes back, and says so here, since nothing beside the box or the chip does.
   const toast = useToast();
 
   const sayNotSaved = useCallback(
@@ -1476,10 +1129,6 @@ export const DescriptionBody = memo(function DescriptionBody({
     [toast],
   );
 
-  // The description as drawn last, which a tick waiting its turn and a date read as the picker closes are written over.
-  // Note that a tick and a date each run as a mutation in this description's
-  // writes' scope, so each waits its turn behind the editor's saves and every
-  // write before it, and reads the text they left as it runs.
   const latestDescription = useRef({
     cut,
     id: task.id,
@@ -1500,11 +1149,6 @@ export const DescriptionBody = memo(function DescriptionBody({
     return saved.kept;
   };
 
-  // A tick is placed by its item's offset and line in its section's words as
-  // its box drew them, and writes nothing where the text no longer holds that
-  // line. Note that the section's start is read from the text the tick is
-  // written over as it runs, because a box is not drawn again when an earlier
-  // section's words move it, and that text may hold a save not drawn yet.
   const tick = (section: number, at: number): DescriptionTick => {
     const unit = tickable(section) ? cut[section] : undefined;
     const item = unit === undefined ? undefined : taskItemAt(unit.text, at);
@@ -1537,13 +1181,6 @@ export const DescriptionBody = memo(function DescriptionBody({
   const latestTick = useRef(tick);
   latestTick.current = tick;
 
-  // A date changed from the description at rest is written over the text as it
-  // then stands, read as the picker closes. Note that one saved since the
-  // picker read the description is not under its text, so nothing after it is
-  // written over that text. A save not taken leaves the date as it was, as an
-  // unticked box goes back, and says so.
-  // Note that only the call is held, because nothing here draws where a date's write stands, and a mutation followed
-  // would draw the whole description again as the page mounts and its options are first set.
   const dated = useMutationCalls(
     descriptionAtRestMutation(
       task.id,
@@ -1591,11 +1228,9 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editable],
   );
 
-  // Each section's box drawer stands across draws and ticks from the description as drawn last, so a section is not drawn again for a new one.
   const boxes = useRef(new Map<number, MarkdownTaskBox>());
 
   const taskBox = (section: number): MarkdownTaskBox | undefined => {
-    // Note that a unit with no box has none, so the editor opening and closing leaves it as drawn.
     if (!tickable(section) || !TASK_ITEM_ANYWHERE.test(views[section]?.words ?? "")) {
       return undefined;
     }
@@ -1610,11 +1245,9 @@ export const DescriptionBody = memo(function DescriptionBody({
     return drawBox;
   };
 
-  // The text a thread being started is laid over, handed to the units only while one is, since every unit is drawn again when it changes.
   const { pending } = useCommentFocus();
   const pendingText = pending === undefined ? undefined : task.description.body;
 
-  // The document's one Tab stop: the block selected last while it still stands, or its title, or its first section, or its placeholder where it has none.
   const standing =
     editing.cursor === EDITOR_PLACE.TITLE
       ? onRename !== undefined
@@ -1628,7 +1261,6 @@ export const DescriptionBody = memo(function DescriptionBody({
       ? (views[0]?.id ?? EDITOR_PLACE.EMPTY)
       : EDITOR_PLACE.TITLE;
 
-  // The block an editor closed by the keyboard gives it back to: the placeholder of a description it leaves with no words, which takes it once the save lands even where sections still stand, or the section its caret stood in, or the title.
   const editorHostOf = (section: number, words: string): EditorHost =>
     words.trim() === "" ? EDITOR_PLACE.EMPTY : (views[section]?.id ?? EDITOR_PLACE.TITLE);
 
@@ -1668,7 +1300,6 @@ export const DescriptionBody = memo(function DescriptionBody({
         anchor={anchors[section] ?? ""}
         threads={comments?.threads}
         descriptionText={pendingText}
-        // Note that a document that cannot be edited has no block Tab stop, so each ⋯ is one.
         entry
       />
     ),
@@ -1678,11 +1309,7 @@ export const DescriptionBody = memo(function DescriptionBody({
 
   const titleMenu =
     !titleActions || linked === undefined ? null : (
-      <TitleLink
-        linked={linked}
-        // Note that a document that cannot be edited has no block Tab stop, so the button is one.
-        tabbable={editable ? entry === EDITOR_PLACE.TITLE : true}
-      />
+      <TitleLink linked={linked} tabbable={editable ? entry === EDITOR_PLACE.TITLE : true} />
     );
 
   const column = (
@@ -1691,14 +1318,11 @@ export const DescriptionBody = memo(function DescriptionBody({
         <WordsDatePickerRoom>
           {taskStanding === undefined ? null : <TaskPath task={task} door={taskStanding} />}
           {titled ? (
-            // Keyed by the plan, so words typed for one are saved to it as another opens.
             <EditableTitle
               key={task.id}
-              // A refused name stays in the title, beside the refusal, until the next rename.
               name={rename?.asked ?? task.name}
               entry={entry === EDITOR_PLACE.TITLE}
               editing={editing}
-              alone={!documented}
               actions={titleMenu}
               onRename={onRename}
               onDraft={onDraftName}
@@ -1716,20 +1340,19 @@ export const DescriptionBody = memo(function DescriptionBody({
           )}
           <DescriptionByline
             task={task}
-            onSince={documented ? onSince : undefined}
-            edit={documented ? edited : undefined}
+            edit={edited}
+            datedFrom={datedFrom}
             place={place}
-            saves={documented ? editing.saves : undefined}
+            saves={editing.saves}
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
-            comments={documented && commentsHere}
+            comments={commentsHere}
           />
-          {documented ? <ChangedLine looks={looks} marks={marks} /> : null}
+          <ChangedLine looks={looks} marks={marks} />
           <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
-          {/* A hairline parts the head from the description's text, as Notion's parts a page's properties from its body. */}
-          {documented ? <DocumentRule /> : null}
-          {documented ? intro : null}
-          {!documented ? null : editing.editor === undefined ? (
+          <DocumentRule />
+          {intro}
+          {editing.editor === undefined ? (
             editable && views.length === 0 ? (
               <EmptyDocumentBlock entry={entry === EDITOR_PLACE.EMPTY} editing={editing}>
                 <EmptyDescriptionWords />
@@ -1751,10 +1374,7 @@ export const DescriptionBody = memo(function DescriptionBody({
               onComment={drawnSections === undefined ? undefined : commentOnWords}
             />
           )}
-          {!documented ||
-          comments === undefined ||
-          !commentsHere ||
-          drawnSections === undefined ? null : (
+          {comments === undefined || !commentsHere || drawnSections === undefined ? null : (
             <DescriptionCommentLayer
               body={body}
               scroller={scroller}
@@ -1768,7 +1388,6 @@ export const DescriptionBody = memo(function DescriptionBody({
           )}
         </WordsDatePickerRoom>
       </DescriptionBodyColumn>
-      {/* Files carried over the text, drawn or open, are taken anywhere over it, a line marking where they land. */}
       <TextFileDrop
         body={body}
         room={scroller}
@@ -1779,7 +1398,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     </DocumentScroll>
   );
 
-  return documented ? (
+  return (
     <DescriptionPictures
       taskId={task.id}
       text={task.description.body}
@@ -1788,7 +1407,5 @@ export const DescriptionBody = memo(function DescriptionBody({
     >
       {column}
     </DescriptionPictures>
-  ) : (
-    column
   );
 });

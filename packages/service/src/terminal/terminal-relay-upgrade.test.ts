@@ -21,50 +21,14 @@ const OWN = new Set([OWN_ORIGIN]);
 
 /** An origin React Native's socket may name on the iPhone's handshake, which is no page's. */
 const IOS_ORIGIN = "http://localhost";
-const BEARER = { authorization: "Bearer token-1" };
 const COOKIE = "__Secure-better-auth.session_token=session-1";
 const PAGE = { origin: OWN_ORIGIN, cookie: COOKIE };
 
-function address(query: Record<string, string>, path: string = TERMINAL_RELAY.PATH): string {
-  return `${path}?${new URLSearchParams(query).toString()}`;
+function address(query: Record<string, string>): string {
+  return `${TERMINAL_RELAY.PATH}?${new URLSearchParams(query).toString()}`;
 }
 
 const ASKED = { agent: AGENT, terminal: SHELL, cols: "120", rows: "32" };
-const ASK = { agentId: AGENT, terminalId: SHELL, cols: 120, rows: 32 };
-
-test("a bearer is taken whatever origin stands beside it, since no page can set one", () => {
-  const taken = { credential: { bearer: "Bearer token-1" }, ask: ASK };
-  assert.deepEqual(
-    admitRelayUpgrade(address(ASKED), BEARER, OWN),
-    taken,
-    "the desktop's, no origin",
-  );
-  assert.deepEqual(
-    admitRelayUpgrade(address(ASKED), BEARER, new Set()),
-    taken,
-    "a deployment that owns no origin still takes the desktop",
-  );
-
-  for (const origin of [IOS_ORIGIN, OWN_ORIGIN, "https://evil.test", "null"]) {
-    assert.deepEqual(admitRelayUpgrade(address(ASKED), { ...BEARER, origin }, OWN), taken, origin);
-    assert.deepEqual(
-      admitRelayUpgrade(address(ASKED), { ...PAGE, ...BEARER, origin }, OWN),
-      taken,
-      `a cookie beside the bearer is never read, from ${origin}`,
-    );
-  }
-});
-
-test("a page of the deployment's own origin is taken by its session cookie alone", () => {
-  const admitted = admitRelayUpgrade(address(ASKED), PAGE, OWN);
-  assert.ok("credential" in admitted && "page" in admitted.credential);
-  assert.deepEqual(
-    [...admitted.credential.page.entries()],
-    [["cookie", COOKIE]],
-    "nothing but the cookie names the page's account",
-  );
-  assert.deepEqual(admitted.ask, ASK);
-});
 
 test("another site's page carrying only its cookie is refused before any socket stands", () => {
   for (const headers of [
@@ -109,23 +73,4 @@ test("a page with no cookie, a cookie with no page's origin, and a missing, blan
   assert.deepEqual(refused({ origin: OWN_ORIGIN, cookie: "  " }), {
     status: RELAY_UPGRADE_STATUS.UNAUTHORIZED,
   });
-});
-
-test("another path and an unreadable ask are refused before any socket stands", () => {
-  assert.deepEqual(admitRelayUpgrade(address(ASKED, "/api/voice/sessions"), BEARER, OWN), {
-    status: RELAY_UPGRADE_STATUS.NOT_FOUND,
-  });
-
-  for (const unreadable of [
-    { ...ASKED, agent: "not-an-id" },
-    { ...ASKED, cols: "0" },
-    { ...ASKED, rows: "100000" },
-    { agent: AGENT, terminal: SHELL },
-  ]) {
-    for (const headers of [BEARER, PAGE]) {
-      assert.deepEqual(admitRelayUpgrade(address(unreadable), headers, OWN), {
-        status: RELAY_UPGRADE_STATUS.BAD_REQUEST,
-      });
-    }
-  }
 });

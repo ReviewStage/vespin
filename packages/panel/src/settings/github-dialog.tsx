@@ -35,6 +35,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 
 /**
  * github-dialog.tsx -- Settings › Profile › GitHub personal access token: the member's own classic token, added in a dialog, described on its row, and removed from its ⋯.
@@ -51,7 +52,7 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 
 /** What the token's paste says: its steps, its field, and the check while a save is out. */
 const PASTE_WORDS = {
-  CREATE: "Create a classic token with repo ticked",
+  CREATE: "Create a classic token",
   OPEN: "Open GitHub",
   LABEL: "Paste the token",
   RUNNING: "Checking the token",
@@ -63,7 +64,7 @@ const LINE = {
 } as const;
 
 /** Why a save kept nothing, and what to do next, as one short line. */
-function rejectionLabel(rejection: GitHubTokenRejection): ReactNode {
+function rejectionLabel(rejection: GitHubTokenRejection): string {
   switch (rejection) {
     case GITHUB_TOKEN_REJECTION.FINE_GRAINED:
       return "This isn't a classic token. Create a classic token and paste that.";
@@ -103,7 +104,16 @@ function Problem({ children }: { children: string }): React.JSX.Element {
  * What tells a saved token apart, as one sentence with no dots: whose it is,
  * the end of it, and when it expires, then its status where it is not in use.
  */
-export function TokenFacts({ token }: { token: GitHubTokenSummary }): React.JSX.Element {
+export function TokenFacts({
+  token,
+}: {
+  token: GitHubTokenSummary & { readonly sending?: true };
+}): React.JSX.Element {
+  // Note that a token drawn at once names no login until GitHub says whose it is, so it is told by its hint while it is checked.
+  if (token.sending === true) {
+    return <ReplayMask>{`${PASTE_WORDS.RUNNING} ending ${token.hint}`}</ReplayMask>;
+  }
+
   const status = statusLabel(token.status);
   const expiry = token.expiresAt === null ? "" : `, expires ${dayText(token.expiresAt)}`;
 
@@ -137,9 +147,18 @@ const TOKEN_REMOVE_MUTATION = mutationOptions({
  */
 export function useGitHubTokenDisconnect() {
   const removing = useMutation(TOKEN_REMOVE_MUTATION);
+  const { mutateAsync: removeAtOnce } = useMutation(TOKEN_REMOVE_MUTATION);
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE);
 
   const removalAct = useConfirmAct(removing, {
-    send: () => removing.mutateAsync(),
+    send: () => {
+      if (!instant) return removing.mutateAsync();
+      // Note that the host takes the token's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast; it is sent apart from the question's mutation, which never stands busy on it.
+      void removeAtOnce().then(refusalToast);
+
+      return Promise.resolve(undefined);
+    },
     answered: sameAnswer,
   });
 
@@ -178,7 +197,7 @@ export function useGitHubTokenDisconnect() {
  * nothing, or nothing where the token was kept. Note that a paste no token
  * could be is answered as GitHub's invalid one, unsent.
  */
-export function useGitHubTokenSave(): (pasted: string) => Promise<ReactNode> {
+export function useGitHubTokenSave(): (pasted: string) => Promise<string | undefined> {
   const { mutateAsync: sendGithubTokenSave } = useMutation(actMutation(ACT_KIND.GITHUB_TOKEN_SAVE));
 
   return (pasted) =>
@@ -256,7 +275,15 @@ export function GitHubTokenPaste({
   );
 }
 
-/** The dialog the Profile row's Add opens: setup's token paste, closed once the token is kept. */
+/**
+ * The dialog the Profile row's Add opens: setup's token paste, closed once
+ * the token is kept. Note that its foot holds Cancel alone, never Done,
+ * because the paste saves from the field and the dialog closes itself once
+ * the token is kept, so its one way out keeps nothing: a token GitHub
+ * rejected, or one typed and not yet sent, is left unsaved. While a save is
+ * out the dialog is held, Cancel stilled and a dismissal let go, since the
+ * token may yet be kept after it closed.
+ */
 export function GitHubTokenDialog({
   open,
   onClose,
@@ -269,6 +296,25 @@ export function GitHubTokenDialog({
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
   const field = useRef<HTMLInputElement | null>(null);
+  const [saving, setSaving] = useState(false);
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.GITHUB_TOKEN_SAVE);
+
+  const saveHeld = (token: string) => {
+    // Note that the host draws the token by its hint as it is asked, so the dialog closes at once and a refusal, the row taken back, says why in a toast, never the token.
+    if (instant && pastedTokenFits(token)) {
+      onClose();
+      void save(token).then((refused) => {
+        if (refused !== undefined) refusalToast(rejectedWith(refused));
+      });
+
+      return Promise.resolve(undefined);
+    }
+
+    setSaving(true);
+
+    return save(token).finally(() => setSaving(false));
+  };
 
   return (
     <Dialog
@@ -276,12 +322,15 @@ export function GitHubTokenDialog({
       title="Personal access token"
       size={DIALOG_SIZE.WIDE}
       replayUnmasked
+      busy={saving}
       initialFocus={field}
-      onDismiss={onClose}
+      onDismiss={() => {
+        if (!saving) onClose();
+      }}
       onExited={onExited}
-      actions={<DialogActions onDone={onClose} />}
+      actions={<DialogActions busy={saving} onCancel={onClose} />}
     >
-      <GitHubTokenPaste field={field} onSave={save} />
+      <GitHubTokenPaste field={field} onSave={saveHeld} />
     </Dialog>
   );
 }

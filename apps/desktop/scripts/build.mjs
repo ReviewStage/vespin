@@ -13,7 +13,8 @@ import {
   redirectOf,
 } from "@repo/panel/build-table";
 import { build } from "esbuild";
-import { e2eBuildDefine, replayProjectKeyDefine, signingModeDefine } from "./package-config.mjs";
+import { writeDockIcons } from "./dock-icons.mjs";
+import { replayProjectKeyDefine, signingModeDefine } from "./package-config.mjs";
 import { tailwindPlugin } from "./tailwind.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -40,12 +41,6 @@ const SENTRY_PROJECT = { SENTRY_ORG: "stage-review", SENTRY_PROJECT: "vespin-des
 // under the real one. A tag's build and a release cut by hand both upload.
 const uploadsSourceMaps =
   Boolean(process.env.SENTRY_AUTH_TOKEN) && process.env.GITHUB_EVENT_NAME !== "workflow_dispatch";
-
-// The Dock takes one large PNG per mode and swaps them as the theme changes.
-const DOCK_ICON_IMAGES = {
-  "icon-light.png": "icon-light-512.png",
-  "icon-dark.png": "icon-dark-512.png",
-};
 
 // The imports the panel's build table (`@repo/panel/build-table`) answers
 // differently from how they are written: Streamdown's HTML parser and Pierre's
@@ -346,7 +341,6 @@ await Promise.all([
       // the run answers to; see `@repo/host`'s app-identity.ts.
       ...signingModeDefine(process.env),
       // Whether this bundle is the nightly smoke's, which takes a loopback service and its own state root.
-      ...e2eBuildDefine(process.env),
     },
     sourcemap: "external",
     logLevel: "info",
@@ -444,10 +438,6 @@ await Promise.all(
   ),
 );
 
-await Promise.all(
-  Object.entries(DOCK_ICON_IMAGES).map(([name, source]) =>
-    fs.copyFile(path.join(brandRoot, "icon", source), path.join(outputRoot, "icon", name)),
-  ),
-);
+writeDockIcons({ brandRoot, outputDirectory: path.join(outputRoot, "icon") });
 
 if (uploadsSourceMaps) uploadSourceMaps();

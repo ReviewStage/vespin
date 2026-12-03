@@ -1,325 +1,210 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import type { InstalledSkillLiveRow } from "@repo/features/installed-skill-live";
-import {
-  type InstalledSkillSummary,
-  UNSUPPORTED_PREVIEW,
-} from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import {
-  INSTALLED_SKILL_SCOPE,
-  INSTALLED_SKILL_SOURCE,
-  MAC_SKILL_APP,
-} from "@repo/features/installed-skill-wire";
-import { LIVE_READ, type LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type { GatewayEventKind } from "@repo/gateway";
+import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import type { SkillForm } from "@repo/features/skill-form";
 import { entityPool } from "@repo/sync";
-import type { WireValue } from "@repo/wire";
+import { isRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Fiber } from "effect";
-import { TestClock } from "effect/testing";
-import type { AppInstalledSkills } from "./app-state.js";
-import { composeInstalledSkills, type InstalledSkillsClient } from "./compose-installed-skills.js";
-import { type PolledLive, polledLive } from "./testing/polled-live.js";
+import { Deferred, Effect, Fiber } from "effect";
+import {
+  composeInstalledSkills,
+  type InstalledSkillsDependencies,
+} from "./compose-installed-skills.js";
+import { polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
+import { windowFocus } from "./window-focus.js";
 
-/**
- * Settings › Skills' asks through the host as a window makes them, over a
- * scripted service: each answer reaches the window as its view, a refusal
- * by why, with the skill it names; behind a closed
- * account gate or on a run that sends nothing the service is never asked;
- * and params of the wrong shape are refused before anything travels. A
- * workspace a window holds is laid on its app-state slice as its live read
- * stands, and a write is drawn over every held workspace that shows its
- * skill the moment it is asked, or, for an install, answered, standing until
- * each read carries its transaction and put back where the service refused
- * it. Synthetic ids and names.
- */
+const INSTANT = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+const OFF = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
+const NOW = 1_800_000_100_000;
 
-const WORKSPACE_ID = "workspace-stage";
-const OTHER_WORKSPACE_ID = "workspace-globex";
-const ACCOUNT_ID = "user-dean";
-const SKILL_ID = "5d3c2b1a-0f9e-4d8c-b7a6-123456789abc";
+/** A workspace's skill as its read answers it, named `name`. */
+function skillIn(workspaceId: string, id: string, name: string) {
+  return {
+    id,
+    scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+    name,
+    description: "Writes the release notes.",
+    userInvocable: true,
+    source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+    enabled: true as const,
+    workspaceId,
+    installedBy: "user-dana",
+    manageable: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+const IN_INSTANT = skillIn(INSTANT, "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6", "release-notes");
+const IN_OFF = skillIn(OFF, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release-notes");
+
+const RENAMED: SkillForm = {
+  name: "changelog",
+  description: "Writes the changelog.",
+  modelInvocable: true,
+  instructions: "Read the merged pull requests.",
+};
+
+/** The skills composer over a scripted service: one skill in a workspace with Instant surfaces on and one where it is off, each save answered once `answered` is. */
+const subject = Effect.gen(function* () {
+  const events: { kind: string; payload: WireValue }[] = [];
+  const live = polledLive(["skills"]);
+  const answered = yield* Deferred.make<void>();
+  const asked: string[] = [];
+  const service = { refuses: false, asked };
+
+  const unanswered = () =>
+    Effect.succeed({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const);
+
+  const client: InstalledSkillsDependencies["client"] = {
+    // SAFETY: the one read the composer follows here is the skills', which answers the script's rows as its declaration's answer.
+    liveRead: ((
+      _read: { readonly name: string },
+      _params: { readonly workspaceId: string },
+      poll?: { readonly after?: string | undefined },
+    ) =>
+      poll === undefined
+        ? Effect.succeed(live.first())
+        : live.poll(poll.after)) as InstalledSkillsDependencies["client"]["liveRead"],
+    read: unanswered,
+    draft: unanswered,
+    create: unanswered,
+    preview: unanswered,
+    install: unanswered,
+    importFolder: unanswered,
+    remove: unanswered,
+    update: (skillId, form) =>
+      Effect.andThen(
+        Effect.andThen(
+          Effect.sync(() => void service.asked.push(form.description)),
+          Deferred.await(answered),
+        ),
+        Effect.sync(() => {
+          const was = skillId === IN_INSTANT.id ? IN_INSTANT : IN_OFF;
+
+          return service.refuses
+            ? { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }
+            : {
+                skill: { ...was, name: form.name, description: form.description },
+                txid: "41",
+              };
+        }),
+      ),
+  };
+
+  const skills = yield* composeInstalledSkills({
+    kernel: {
+      runMode: { sendsNetwork: true },
+      emit: (kind, payload) => void events.push({ kind, payload }),
+    },
+    account: { capabilitiesActive: () => true },
+    accountId: () => "user-dana",
+    client,
+    pool: yield* entityPool(),
+    focus: yield* windowFocus,
+    instant: (workspaceId) => workspaceId === INSTANT,
+  }).pipe(Effect.provide(noNetwork));
+
+  const shown = (workspaceId: string) => {
+    const told = tellingsOf(events, LIVE_READ.INSTALLED_SKILLS).at(-1);
+    assert.ok(isRecord(told));
+    const held = told[workspaceId];
+    assert.ok(isRecord(held) && Array.isArray(held.rows));
+
+    return held.rows.map((skill) => {
+      assert.ok(isRecord(skill));
+
+      return [skill.name, skill.description];
+    });
+  };
+
+  live.set({ skills: [IN_INSTANT, IN_OFF] });
+  yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: INSTANT });
+  yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: OFF });
+  yield* settled;
+
+  return { acts: skills.acts, live, answered, service, shown };
+});
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
-/** `settled`, then the host's next poll asked, which waits half a second after the last answered (`live-follow.ts`), then `settled` again. */
-const nextPoll = Effect.andThen(
-  settled,
-  Effect.andThen(TestClock.adjust(Duration.millis(500)), settled),
-);
-
-const SKILL: InstalledSkillSummary = {
-  id: SKILL_ID,
-  scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
-  name: "release-notes",
-  description: "Write release notes from merged pull requests.",
-  userInvocable: true,
-  source: {
-    type: INSTALLED_SKILL_SOURCE.GITHUB,
-    owner: "acme",
-    repo: "agent-skills",
-    path: "skills/release-notes",
-    ref: "main",
-    sha: "3f9c2e1aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5",
-  },
-  enabled: true,
-  workspaceId: WORKSPACE_ID,
-  installedBy: ACCOUNT_ID,
-  manageable: true,
-  createdAt: 1,
-  updatedAt: 1,
-};
-
-const CONTENT = {
-  id: SKILL_ID,
-  skillFile: "---\nname: release-notes\ndescription: Write release notes.\n---\n",
-  files: [{ path: "SKILL.md", bytes: 58 }],
-};
-
-/** A skill as the live read delivers its row. */
-function rowOf({ workspaceId, ...skill }: InstalledSkillSummary): InstalledSkillLiveRow {
-  return { ...skill, workspaceId: workspaceId ?? null };
-}
-
-/** What each write answers, once its gate lets it, which a test may replace. */
-interface Replies {
-  install: Effect.Success<ReturnType<InstalledSkillsClient["install"]>>;
-  remove: Effect.Success<ReturnType<InstalledSkillsClient["remove"]>>;
-  /** What a write waits on before the service answers it; nothing from the start. */
-  gate: Effect.Effect<void>;
-}
-
-/** The service as a script: what it answers, every call it was asked, in order, and each workspace's live read. */
-function fakeService(options: { refuseInstall?: boolean } = {}) {
-  const asked: string[] = [];
-
-  const live: ReadonlyMap<string, PolledLive<"skills", typeof LIVE_SIGNED_OUT>> = new Map([
-    [WORKSPACE_ID, polledLive(["skills"])],
-    [OTHER_WORKSPACE_ID, polledLive(["skills"])],
-  ]);
-
-  const replies: Replies = {
-    install: options.refuseInstall
-      ? {
-          failure: INSTALLED_SKILL_CALL_FAILURE.CREDENTIAL,
-          skillName: "release-notes",
-        }
-      : { skills: [SKILL] },
-    remove: { id: SKILL_ID },
-    gate: Effect.void,
-  };
-
-  /** A write's ask written down, then answered with `reply` once the gate lets it. */
-  const writing = <A>(ask: string, reply: () => A) =>
-    Effect.andThen(
-      Effect.sync(() => asked.push(ask)),
-      Effect.andThen(
-        Effect.suspend(() => replies.gate),
-        Effect.sync(reply),
-      ),
-    );
-
-  const client: InstalledSkillsClient = {
-    // SAFETY: the skills' read is the one live read the client is asked for, answering its own script's rows.
-    liveRead: (<Read>(
-      _read: Read,
-      { userId, workspaceId }: { readonly userId: string; readonly workspaceId: string },
-      poll?: { readonly after?: string | undefined },
-    ) => {
-      const read = live.get(workspaceId) ?? assert.fail(`no live read of ${workspaceId}`);
-
-      return poll !== undefined
-        ? read.poll(poll.after)
-        : Effect.sync(() => {
-            asked.push(`live:${workspaceId}:${userId}`);
-
-            return read.first();
-          });
-    }) as InstalledSkillsClient["liveRead"],
-    read: (skillId) =>
-      Effect.sync(() => {
-        asked.push(`read:${skillId}`);
-
-        return CONTENT;
-      }),
-    preview: (workspaceId) =>
-      Effect.sync(() => {
-        asked.push(`preview:${workspaceId}`);
-
-        return UNSUPPORTED_PREVIEW;
-      }),
-    install: (params) => writing(`install:${params.scope}`, () => replies.install),
-    importFolder: (params) => writing(`import:${params.mac.folder}`, () => ({ skills: [SKILL] })),
-    remove: (skillId) => writing(`remove:${skillId}`, () => replies.remove),
-  };
-
-  return { client, asked, live, replies };
-}
-
-function subject(
-  options: { signedIn?: boolean; sendsNetwork?: boolean; refuseInstall?: boolean } = {},
-) {
-  return Effect.gen(function* () {
-    const service = fakeService(options);
-    const emitted: { kind: GatewayEventKind; payload: WireValue }[] = [];
-
-    const composer = yield* composeInstalledSkills({
-      kernel: {
-        runMode: { sendsNetwork: options.sendsNetwork ?? true },
-        emit: (kind, payload) => emitted.push({ kind, payload }),
-      },
-      account: { capabilitiesActive: () => options.signedIn ?? true },
-      accountId: () => (options.signedIn === false ? undefined : ACCOUNT_ID),
-      client: service.client,
-      pool: yield* entityPool(),
-    }).pipe(Effect.provide(noNetwork));
-
-    /** Each skill a workspace's slice last showed, by its id; none where it showed no rows. */
-    const shown = (workspaceId: string) => {
-      // SAFETY: the host tells the skills slice whole, as built.
-      const held = tellingsOf(emitted, LIVE_READ.INSTALLED_SKILLS).at(-1) as
-        | AppInstalledSkills
-        | undefined;
-
-      return held?.[workspaceId]?.rows?.map(({ id }) => id);
-    };
-
-    /** Holds each workspace's skills, its read answering `rows` woken by a write, so it hands a wait for the next. */
-    const holding = (rows: Readonly<Record<string, readonly InstalledSkillSummary[]>>) =>
-      Effect.gen(function* () {
-        for (const workspaceId of Object.keys(rows)) {
-          yield* composer.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId });
-        }
-
-        yield* settled;
-
-        for (const [workspaceId, skills] of Object.entries(rows)) {
-          service.live.get(workspaceId)?.set({ skills: skills.map(rowOf) }, ["9100"]);
-        }
-
-        yield* nextPoll;
-      });
-
-    return {
-      /** The composer's declared acts, each handed its input as the port reads it. */
-      acts: composer.acts,
-      asked: service.asked,
-      live: service.live,
-      replies: service.replies,
-      shown,
-      holding,
-    };
-  });
-}
-
-const INSTALL = {
-  text: "npx skills add acme/agent-skills",
-  workspaceId: WORKSPACE_ID,
-  scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
-};
-
-const IMPORT = {
-  workspaceId: WORKSPACE_ID,
-  scope: INSTALLED_SKILL_SCOPE.PERSONAL,
-  mac: { app: MAC_SKILL_APP.CLAUDE_CODE, folder: "~/.claude/skills/release-notes" },
-  files: [{ path: "SKILL.md", base64: "LS0tCg==" }],
-};
-
-it.effect("each ask reaches the service and answers the window its view", () =>
-  Effect.gen(function* () {
-    const { acts, asked } = yield* subject();
-
-    assert.deepEqual(yield* acts.INSTALLED_SKILLS_INSTALL(INSTALL), {
-      skills: [SKILL],
-    });
-    assert.deepEqual(yield* acts.INSTALLED_SKILLS_IMPORT(IMPORT), { skills: [SKILL] });
-    assert.deepEqual(yield* acts.INSTALLED_SKILLS_READ({ skillId: SKILL_ID }), CONTENT);
-    assert.deepEqual(yield* acts.INSTALLED_SKILLS_REMOVE({ skillId: SKILL_ID }), {
-      id: SKILL_ID,
-    });
-    assert.deepEqual(asked, [
-      `install:${INSTALLED_SKILL_SCOPE.WORKSPACE}`,
-      `import:${IMPORT.mac.folder}`,
-      `read:${SKILL_ID}`,
-      `remove:${SKILL_ID}`,
-    ]);
-  }),
-);
-
-it.effect("a refused install says why, naming the skill", () =>
-  Effect.gen(function* () {
-    const { acts } = yield* subject({ refuseInstall: true });
-
-    assert.deepEqual(yield* acts.INSTALLED_SKILLS_INSTALL(INSTALL), {
-      failure: INSTALLED_SKILL_CALL_FAILURE.CREDENTIAL,
-      skillName: "release-notes",
-    });
-  }),
-);
-
-it.effect("behind a closed account gate, or on a run that sends nothing, nothing is asked", () =>
-  Effect.gen(function* () {
-    for (const options of [{ signedIn: false }, { sendsNetwork: false }]) {
-      const { acts, asked, shown } = yield* subject(options);
-      yield* acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: WORKSPACE_ID });
-      yield* settled;
-      assert.deepEqual(
-        yield* acts.INSTALLED_SKILLS_PREVIEW({
-          workspaceId: WORKSPACE_ID,
-          text: "x",
-        }),
-        { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED },
-      );
-      assert.deepEqual(yield* acts.INSTALLED_SKILLS_INSTALL(INSTALL), {
-        failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED,
-      });
-      assert.deepEqual(asked, []);
-      assert.equal(shown(WORKSPACE_ID), undefined);
-    }
-  }),
-);
-
 it.effect(
-  "a removal draws its skill gone before the service answers, and one the service refused is put back",
+  "under Instant surfaces in its workspace a skill's save draws its new name and description at once, and a refusal puts the old ones back",
   () =>
     Effect.gen(function* () {
-      const { acts, replies, shown, holding } = yield* subject();
-      yield* holding({ [WORKSPACE_ID]: [SKILL] });
+      const { acts, live, answered, service, shown } = yield* subject;
+      const save = (skillId: string) => acts.INSTALLED_SKILLS_UPDATE({ skillId, form: RENAMED });
 
-      const refusing = yield* Deferred.make<void>();
-      replies.remove = { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_PERMITTED };
-      replies.gate = Deferred.await(refusing);
-      const removing = yield* Effect.forkChild(acts.INSTALLED_SKILLS_REMOVE({ skillId: SKILL_ID }));
+      const saving = yield* Effect.forkChild(save(IN_INSTANT.id));
+      const waiting = yield* Effect.forkChild(save(IN_OFF.id));
       yield* settled;
-      assert.deepEqual(shown(WORKSPACE_ID), [], "gone before the service answers");
+      const drawn = shown(INSTANT);
+      const offDrawn = shown(OFF);
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(saving);
+      yield* Fiber.join(waiting);
 
-      yield* Deferred.succeed(refusing, undefined);
-      assert.deepEqual(yield* Fiber.join(removing), {
-        failure: INSTALLED_SKILL_CALL_FAILURE.NOT_PERMITTED,
+      live.set({
+        skills: [
+          { ...IN_INSTANT, name: RENAMED.name, description: RENAMED.description },
+          { ...IN_OFF, name: RENAMED.name, description: RENAMED.description },
+        ],
       });
+
       yield* settled;
-      assert.deepEqual(shown(WORKSPACE_ID), [SKILL_ID], "put back once refused");
+      const taken = shown(INSTANT);
+
+      service.refuses = true;
+      yield* acts.INSTALLED_SKILLS_UPDATE({
+        skillId: IN_INSTANT.id,
+        form: { ...RENAMED, name: "release-log", description: "Logs the release." },
+      });
+
+      yield* settled;
+
+      assert.deepEqual(drawn, [[RENAMED.name, RENAMED.description]]);
+      assert.deepEqual(
+        offDrawn,
+        [[IN_OFF.name, IN_OFF.description]],
+        "a workspace with Instant surfaces off waits on the service",
+      );
+      assert.deepEqual(taken, [[RENAMED.name, RENAMED.description]]);
+      assert.deepEqual(shown(INSTANT), [[RENAMED.name, RENAMED.description]], "a refusal goes");
     }),
 );
 
 it.effect(
-  "an install's skills draw as it answers in each held workspace their scope is in, and stand through an answer from before it until the read carries its transaction",
+  "a skill's save whose name or description looks like a credential is never drawn before the service answers, and still goes after the save before it",
   () =>
     Effect.gen(function* () {
-      const { acts, live, replies, shown, holding } = yield* subject();
-      yield* holding({ [WORKSPACE_ID]: [], [OTHER_WORKSPACE_ID]: [] });
+      const { acts, answered, service, shown } = yield* subject;
+      const guarded = "Signs in with password: hunter2hunter2";
 
-      replies.install = { skills: [SKILL], txid: "9300" };
-      yield* acts.INSTALLED_SKILLS_INSTALL(INSTALL);
-      assert.deepEqual(shown(WORKSPACE_ID), [SKILL_ID]);
-      assert.deepEqual(shown(OTHER_WORKSPACE_ID), [], "another workspace's skill is not its");
+      const first = yield* Effect.forkChild(
+        acts.INSTALLED_SKILLS_UPDATE({ skillId: IN_INSTANT.id, form: RENAMED }),
+      );
 
-      live.get(WORKSPACE_ID)?.set({ skills: [] });
-      yield* nextPoll;
-      assert.deepEqual(shown(WORKSPACE_ID), [SKILL_ID]);
-      live.get(WORKSPACE_ID)?.set({ skills: [rowOf(SKILL)] }, ["9300"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(WORKSPACE_ID), [SKILL_ID]);
+      yield* settled;
+
+      const second = yield* Effect.forkChild(
+        acts.INSTALLED_SKILLS_UPDATE({
+          skillId: IN_INSTANT.id,
+          form: { ...RENAMED, description: guarded },
+        }),
+      );
+
+      yield* settled;
+      const drawn = shown(INSTANT);
+      const askedBefore = [...service.asked];
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+
+      assert.deepEqual(drawn, [[RENAMED.name, RENAMED.description]]);
+      assert.deepEqual(askedBefore, [RENAMED.description], "held behind the save before it");
+      assert.deepEqual(service.asked, [RENAMED.description, guarded]);
     }),
 );

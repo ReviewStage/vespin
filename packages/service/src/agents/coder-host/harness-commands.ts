@@ -22,10 +22,12 @@
  * of the runner as a change of Codex's thread goal (`thread/goal/set` or
  * `thread/goal/clear`), read from the words after it. Cursor's SDK runs no
  * command either, and summarizes its conversation for `/compact` alone; it
- * keeps no goal, so a `/goal` line to it is refused.
+ * keeps no goal, so a `/goal` line to it is refused. Gemini's `agy` is
+ * handed its messages as Cursor's SDK is.
  */
 
 import { SLASH_COMMAND } from "@repo/features/slash-command";
+import { GOAL_ASK, type GoalAsk, goalAskOf } from "@repo/wire/ui-messages";
 
 /** How a message whose first words name a command is handed to the harness. */
 export const COMMAND_ROUTE = {
@@ -85,9 +87,27 @@ const CLAUDE_CODE_HELD: ReadonlySet<string> = new Set([
   "doctor",
 ]);
 
+/** The asks Claude Code's documented `/goal` has no word for: run, it would set a goal whose condition is the word. */
+const UNDOCUMENTED_GOAL_ASKS: ReadonlySet<GoalAsk["kind"]> = new Set([
+  GOAL_ASK.PAUSE,
+  GOAL_ASK.RESUME,
+]);
+
 /** How Claude Code is handed a message opening with the command named. */
 export function claudeCodeCommandRoute(name: string): CommandRoute {
   return CLAUDE_CODE_HELD.has(name) ? COMMAND_ROUTE.ESCAPED : COMMAND_ROUTE.BARE;
+}
+
+/**
+ * Whether Claude Code is handed a block of words as words, wherever in its
+ * message it stands: a `/goal` pause or resume, since Claude Code's
+ * documented `/goal` has neither and would set a goal of the word. The panel
+ * offers neither for a Claude Code agent.
+ */
+export function claudeCodeHeldAsWords(text: string): boolean {
+  const ask = goalAskOf(text);
+
+  return ask !== undefined && UNDOCUMENTED_GOAL_ASKS.has(ask.kind);
 }
 
 /** How Codex is handed a message opening with the command named. */
@@ -105,6 +125,17 @@ export function codexCommandRoute(name: string): CommandRoute {
  * before it is written (`steer.ts`).
  */
 export function cursorCommandRoute(name: string): CommandRoute {
+  return name === SLASH_COMMAND.COMPACT ? COMMAND_ROUTE.COMPACT : COMMAND_ROUTE.WORDS;
+}
+
+/**
+ * How Gemini is handed a message opening with the command named: as `agy`'s
+ * own `/compact`, which the runner sends it in a prompt of its own, and as
+ * words for any other, behind the turn's words, so `agy` runs none of its
+ * own commands from a message. A `/goal` never reaches it: `agy` keeps no
+ * goal, so the line is refused before it is written (`steer.ts`).
+ */
+export function geminiCommandRoute(name: string): CommandRoute {
   return name === SLASH_COMMAND.COMPACT ? COMMAND_ROUTE.COMPACT : COMMAND_ROUTE.WORDS;
 }
 

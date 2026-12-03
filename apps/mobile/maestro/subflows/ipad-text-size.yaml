@@ -1,0 +1,68 @@
+# ipad-text-size.yaml -- an iPad's columns at the text size `SIZE` names (a UIKit content size category), each shot named after `NAME`: Tasks with a task picked, upright and wide, then an agent's page wide and upright, then a pull request's page upright.
+#
+# Note that each page is reached by a launch of its own, as in
+# `accessibility.yaml`, since the content size is a launch argument UIKit
+# reads as the reader's own setting, and each wait is capped at five seconds,
+# since an agent's page draws its turn still running, whose mark never stops.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- setOrientation: PORTRAIT
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      UIPreferredContentSizeCategoryName: ${SIZE}
+- runFlow:
+    file: tab.yaml
+    env:
+      TAB: Home
+- extendedWaitUntil:
+    visible: "Weekly digest email"
+    timeout: 30000
+- runFlow:
+    file: open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created by .*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ${NAME}-tasks-portrait
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ${NAME}-tasks-landscape
+# The sidebar, which folds over the widened list where the three columns no longer fit side by side, shown by its own button.
+- runFlow:
+    file: show-sidebar.yaml
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ${NAME}-sidebar-landscape
+- launchApp:
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+      UIPreferredContentSizeCategoryName: ${SIZE}
+- extendedWaitUntil:
+    visible: "Waiting on you.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ${NAME}-agent-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ${NAME}-agent-portrait
+- launchApp:
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+      pullRequest: "128"
+      UIPreferredContentSizeCategoryName: ${SIZE}
+- extendedWaitUntil:
+    visible: "Invite a teammate by email.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: ${NAME}-pull-request-portrait

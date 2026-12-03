@@ -302,3 +302,23 @@ export function fixtureLongManagerChat(
 
   return oldest === undefined ? { messages: page } : { messages: page, before: oldest.seq };
 }
+
+/** How many of the chat's newest messages stand under its gap, and how many messages the gap holds, in the gap Manager fixture (`fixtureGapManagerChat`). */
+const GAP_RUN = { NEWER: 2, MISSING: 6 } as const;
+
+/**
+ * The long Manager's chat as a launch after it wrote more than a page
+ * leaves it (`RUN_PROFILE.INBOX_MANAGER_GAP`): its two newest messages, a
+ * gap where the six before them were not read, and the messages held from
+ * before them, with the whole `chat` as the gap's one page fills it.
+ */
+export function fixtureGapManagerChat(chat: AppManagerChat): AppManagerChat {
+  const newer = chat.messages.slice(0, GAP_RUN.NEWER);
+  const older = chat.messages.slice(GAP_RUN.NEWER + GAP_RUN.MISSING);
+  const above = newer.at(-1)?.seq;
+  const below = older[0]?.seq;
+
+  if (above === undefined || below === undefined) return chat;
+
+  return { ...chat, messages: [...newer, ...older], gaps: [{ above, below }] };
+}

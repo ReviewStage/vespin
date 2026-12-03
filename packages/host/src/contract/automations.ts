@@ -6,28 +6,20 @@ import {
   automationFollowSchema,
   automationIdParamsSchema,
   automationRunParamsSchema,
+  automationRunsOlderParamsSchema,
+  automationRunsOlderViewSchema,
   automationRunViewSchema,
   automationViewSchema,
+  automationWorkspaceRunsOlderParamsSchema,
+  automationWorkspaceRunsOlderViewSchema,
 } from "@repo/features/automation-view";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT } from "@repo/sync";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * automations.ts -- the Automations pages' asks of the host about the account's automations: each plain ask declared, and the live follow beside them.
- *
- * Only a panel draws the Automations pages, so every ask is the panel's
- * alone. A refusal or a defect of the host's is drawn as the automation
- * calls' unanswered failure. A
- * workspace's automations and the runs are one live follow, declared once
- * (`live-follow.ts`), told on the slice of what its key names.
- */
-
-/** What the window draws for an automation ask the host could not answer. */
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
-/** The automations' plain asks, each answered by the automations' composer. */
 export const AUTOMATION_ACTS = declaredActs({
   AUTOMATIONS_CREATE: hostAct({
     input: automationCreateParamsSchema,
@@ -69,9 +61,24 @@ export const AUTOMATION_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
   }),
+  AUTOMATIONS_RUNS_OLDER: hostAct({
+    input: automationRunsOlderParamsSchema,
+    output: automationRunsOlderViewSchema,
+    refusal: "Could not read the automation's earlier runs on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AUTOMATIONS_WORKSPACE_RUNS_OLDER: hostAct({
+    input: automationWorkspaceRunsOlderParamsSchema,
+    output: automationWorkspaceRunsOlderViewSchema,
+    refusal: "Could not read the workspace's earlier runs on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
 });
 
-/** A workspace's automations, its runs, or one automation's runs, by what the key names, followed for the Automations pages while they hold them. */
 export const AUTOMATION_FOLLOWS = liveFollows({
   AUTOMATIONS_FOLLOW: liveFollow({
     slice: LIVE_READ.AUTOMATIONS,

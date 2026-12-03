@@ -21,9 +21,8 @@ appId: dev.vespin.ios
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       dictationPower: "canned"
-- extendedWaitUntil:
-    visible: "2 queued"
-    timeout: 30000
+- runFlow:
+    file: subflows/dock-queue.yaml
 - assertVisible:
     id: "dictation-dictate"
 - waitForAnimationToEnd:

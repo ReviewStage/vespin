@@ -1,19 +1,3 @@
-/**
- * slack.ts -- `vespin slack show`, `set`, and `disconnect`: the workspace's own Slack bot, as its Settings rows read and set it.
- *
- * `show` reads the bot through `workspaceSlackBot.read` for the workspace
- * the command acts in: whether the deployment holds it, the team it is
- * connected to, the member's own notifications, the default repository for
- * Slack starts, and, to an owner or admin, the team's channels. `set` makes
- * each change it names as its own request, as the Settings rows do: the
- * member's notifications (`notifications`), the workspace's default
- * repository (`repository`), and one channel (`channel`), which `--channel`
- * names by its id or its name as `show` lists them, with `--repo` then the
- * channel's own. `disconnect` disconnects the bot (`disconnect`), asking
- * first unless `--yes` says to go on. Who may change what is the service's
- * to say. Connecting the bot needs a browser and stays in the app.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import { Effect, Option } from "effect";
@@ -22,18 +6,14 @@ import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** The word `--repo` takes to clear a repository. */
 const NONE_WORD = "none";
 
-/** The words `--notifications` takes, each as the switch it sets. */
 const NOTIFICATIONS_WORD = { on: true, off: false } as const;
 
-/** The bot as every answer prints it: the wire's answer bar the transaction a desktop waits for. */
 function slackBotJson({ txid: _txid, ...slackBot }: WorkspaceSlackBot) {
   return slackBot;
 }
 
-/** The bot as a person reads it. */
 function slackBotLines(slackBot: WorkspaceSlackBot): string[] {
   if (!slackBot.configured) return ["This service holds no Slack bot."];
 
@@ -89,7 +69,6 @@ const showCommand = Command.make("show", {}, () =>
   ]),
 );
 
-/** The channel a `--channel` names, by its id or its name with or without `#`, among the channels the bot lists; a usage failure where it names none. */
 function channelIdOf(slackBot: WorkspaceSlackBot, named: string) {
   return Effect.gen(function* () {
     const channels = slackBot.channels ?? [];
@@ -170,8 +149,6 @@ const setCommand = Command.make(
       const { hosted } = yield* session;
       const repository = Option.map(repo, (named) => (named === NONE_WORD ? null : named));
 
-      // Note that each change is its own request, as the Settings rows' are, and the bot as the last one answers is the one printed.
-      // Note that a channel is resolved before any change is made, so a name that matches none changes nothing.
       let slackBot = Option.isSome(channel)
         ? yield* askService(hosted.workspaceSlackBot.read, { workspaceId })
         : undefined;
@@ -263,7 +240,6 @@ const disconnectCommand = Command.make(
   ]),
 );
 
-/** The Slack group: show, set, and disconnect. */
 export const slackCommand = Command.make("slack").pipe(
   Command.withDescription("Read, set, and disconnect the workspace's Slack bot"),
   Command.withSubcommands([showCommand, setCommand, disconnectCommand]),

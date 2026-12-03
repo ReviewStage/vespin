@@ -101,14 +101,14 @@ export interface TaskListView {
 }
 
 /** What the Tasks head says for Me, Following, and Anyone; a member's list is called by their name (the panel's `tasksHeadWords`). */
-export const TASKS_HEAD_WORDS = {
+const TASKS_HEAD_WORDS = {
   [ASSIGNED_TO.ME]: "My tasks",
   [ASSIGNED_TO.FOLLOWING]: "Tasks I follow",
   [ASSIGNED_TO.ANYONE]: "Everyone's tasks",
 } as const;
 
 /** What the Tasks head says for one teammate's list, by their name. */
-export function memberTasksHead(name: string): string {
+function memberTasksHead(name: string): string {
   return `${name}'s tasks`;
 }
 
@@ -134,7 +134,7 @@ export function tasksHeadOf(
 }
 
 /** The statuses the list shows: the work to do and under way, the backlog and the settled left out. */
-export const SHOWN_STATUSES: readonly TaskStatus[] = [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
+const SHOWN_STATUSES: readonly TaskStatus[] = [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
 
 export const DEFAULT_TASK_LIST_VIEW: TaskListView = {
   grouping: TASK_GROUPING.REPOSITORY,
@@ -240,7 +240,7 @@ function nameOf(repository: string): string {
  * nothing here sorts a task, because the sidebar regroups on every delivery
  * and a sort of every task by its time is what that cost.
  */
-export function repositoryGroups(ordered: readonly TaskSummary[]): readonly RepositoryGroup[] {
+function repositoryGroups(ordered: readonly TaskSummary[]): readonly RepositoryGroup[] {
   const groups = [...grouped(ordered, (task) => task.repository)].map(([repository, members]) => ({
     repository,
     tasks: members,
@@ -357,14 +357,6 @@ function taskInStatuses(task: TaskSummary, statuses: readonly TaskStatus[]): boo
   const status = task.status;
 
   return status === undefined || statuses.includes(status);
-}
-
-/** The tasks the view draws by status (`taskInStatuses`). */
-export function tasksInStatuses(
-  tasks: readonly TaskSummary[],
-  statuses: readonly TaskStatus[],
-): readonly TaskSummary[] {
-  return tasks.filter((task) => taskInStatuses(task, statuses));
 }
 
 /** Whether Following and Tasks draw a task on their own: one of a status they show (`SHOWN_STATUSES`), or one with no status to leave it out by. */
@@ -739,7 +731,7 @@ export function unheldSubTaskParents(tasks: readonly TaskSummary[]): readonly st
 }
 
 /** `held`, each parent's count among `parents` read beside the service's on its row (`countBeside`). */
-export function servedCounts(
+function servedCounts(
   parents: readonly { readonly id: string; readonly subTasks?: ChildTaskCount | undefined }[],
   held: ReadonlyMap<string, ChildTaskCount>,
 ): ReadonlyMap<string, ChildTaskCount> {
