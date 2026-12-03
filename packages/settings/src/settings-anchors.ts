@@ -37,6 +37,8 @@ export const SETTINGS_SEARCH_ROW = {
   BILLING_USAGE: "billing-usage",
   BILLING_MEMBERS: "billing-members",
   BILLING_DAILY: "billing-daily",
+  BILLING_REPOSITORIES: "billing-repositories",
+  BILLING_AGENTS: "billing-agents",
   BILLING_OWN: "billing-own",
   BILLING_STATUS: "billing-status",
   ENVIRONMENT_SANDBOX: "environment-sandbox",

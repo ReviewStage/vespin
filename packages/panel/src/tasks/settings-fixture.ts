@@ -783,6 +783,26 @@ function stagedDailyUsage(month: string, through: number, scale: number) {
   });
 }
 
+/** One of the staged month's most costly agents: its title, repository, starter, and amount, its sessions and minutes in step with the amount. */
+function stagedAgent(
+  index: number,
+  title: string,
+  repository: string,
+  person: Person,
+  amountMicroUsd: number,
+) {
+  return {
+    agentId: `7a1c0e00-0000-4000-8000-00000000000${index}`,
+    title,
+    taskId: null,
+    repository,
+    userId: person.userId,
+    amountMicroUsd,
+    sessions: Math.round(amountMicroUsd / 260_000),
+    billedMinutes: Math.round(amountMicroUsd / 5_600),
+  };
+}
+
 /** The variables a write leaves, in name order as the service answers them. */
 function variablesAnswer(variables: readonly WorkspaceVariable[]) {
   acmeVariables = [...variables].sort((one, other) => one.name.localeCompare(other.name));
@@ -1071,6 +1091,35 @@ const ANSWERS: StagedAnswers = {
       month === "2026-10"
         ? stagedDailyUsage(month, NOW, 1)
         : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
+  }),
+  // The same $12.40 by where it went: Acme's three repositories, a drive's fill under none, and the month's most costly agents.
+  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
+    month,
+    repositories: [
+      { repository: "acme/relay", amountMicroUsd: 6_850_000, sessions: 41, billedMinutes: 1_212 },
+      { repository: "acme/web", amountMicroUsd: 3_300_000, sessions: 23, billedMinutes: 604 },
+      { repository: "acme/api", amountMicroUsd: 2_000_000, sessions: 12, billedMinutes: 361 },
+      { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
+    ],
+    agents: [
+      stagedAgent(
+        0,
+        "Fix the relay's reconnect backoff",
+        "acme/relay",
+        FIXTURE_PERSON.MAYA,
+        2_400_000,
+      ),
+      stagedAgent(1, "Usage alerts", "acme/relay", FIXTURE_PERSON.ADA, 1_900_000),
+      stagedAgent(
+        2,
+        "Move checkout to the new pricing table",
+        "acme/web",
+        FIXTURE_PERSON.MAYA,
+        1_550_000,
+      ),
+      stagedAgent(3, "Flaky export test", "acme/api", FIXTURE_PERSON.THEO, 1_200_000),
+      stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
+    ],
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
