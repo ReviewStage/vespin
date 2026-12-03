@@ -1,0 +1,52 @@
+# probe-description-settle.yaml -- a probe that is never merged: whether a task's description, read at rest, moves on its own after a scroll, as description-media's run 47050388193 saw Links stand at y 187 when the scroll stopped and at y 26 at the press.
+#
+# The page is scrolled as that run scrolled it: down to the follow-up chip,
+# past the pictures and the diagram, back up to Context's paragraph, then
+# down to the Links head, centered. Two shots 3 s apart, with nothing
+# pressed between them, say whether the read rows moved at rest; the press
+# after them logs where Maestro found Links then.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      descriptionDiagram: "true"
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created by .*"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: ".*#131.*"
+- waitForAnimationToEnd
+- takeScreenshot: probe-chip
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Only an admin can add.*"
+      DIRECTION: UP
+- scrollUntilVisible:
+    element: "Links"
+    centerElement: true
+- waitForAnimationToEnd
+- takeScreenshot: probe-links-at-stop
+- extendedWaitUntil:
+    visible: "No element is ever named this"
+    timeout: 3000
+    optional: true
+- takeScreenshot: probe-links-after-3s
+- tapOn: "Links"
+- waitForAnimationToEnd
+- takeScreenshot: probe-after-press
