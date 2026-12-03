@@ -1,4 +1,5 @@
 import type { Nodes, Root } from "mdast";
+import { fenceAfter } from "./markdown-fence.js";
 import { markdownTree } from "./markdown-tree.js";
 
 const SLICE_MOST = 3000;
@@ -8,8 +9,6 @@ const BYTE_ORDER_MARK = "\uFEFF";
 const UNCUT_MARKS = ["]:", "<!--", "<pre", "<script", "<style", "<textarea", "<?", "<![CDATA["];
 
 const BLOCK_OPENS = /^(#{1,6}(?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
-
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 export function markdownSliceStarts(text: string): readonly number[] {
   if (text.length <= SLICE_MOST || UNCUT_MARKS.some((mark) => text.includes(mark))) return [0];
@@ -22,15 +21,17 @@ export function markdownSliceStarts(text: string): readonly number[] {
     const end = text.indexOf("\n", at);
     const next = end === -1 ? text.length : end + 1;
     const line = text.slice(at, end === -1 ? text.length : end).replace(/\r$/, "");
-    const opened = FENCE.exec(line)?.[1];
+    const before = fence;
 
-    if (fence !== undefined) {
-      if (opened !== undefined && opened[0] === fence[0] && opened.length >= fence.length) {
-        fence = undefined;
-      }
-    } else if (opened !== undefined) {
-      fence = opened;
-    } else if (blank && BLOCK_OPENS.test(line) && at - (starts.at(-1) ?? 0) >= SLICE_MOST) {
+    fence = fenceAfter(fence, line);
+
+    if (
+      before === undefined &&
+      fence === undefined &&
+      blank &&
+      BLOCK_OPENS.test(line) &&
+      at - (starts.at(-1) ?? 0) >= SLICE_MOST
+    ) {
       starts.push(at);
     }
 
