@@ -600,6 +600,7 @@ export {
   MENU_CHIP_LOOK,
   MenuChip,
   START_LAYOUT,
+  StartBoxPage,
   StartPage,
   ToolChip,
 } from "./start-page.js";

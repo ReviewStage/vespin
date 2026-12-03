@@ -91,8 +91,8 @@ builds a control of its own.
   Transcribing), and a call's presses in the chip's and Dictate's place
   while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
-  chip hold them). A page that composes a new item, the share
-  page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
+  chip hold them). A page that composes a new item, New
+  agent and the share page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
   one line until its words wrap, and under it one row of the + and the
   capsules saying where the work runs, then the model chip, Dictate, and
   Send. Either way the field stands on one line of its own (`FieldLine`), so

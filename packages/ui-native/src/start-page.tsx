@@ -1,4 +1,4 @@
-// start-page.tsx -- a page that starts work, as Mail starts a message and Slack a new one: the sheet's bar holding Cancel and Start, its words on the page itself in the body's type, and the + and the capsules saying where and how the work starts docked on the keyboard.
+// start-page.tsx -- a page that starts work, as Mail starts a message and Slack a new one: the sheet's bar holding Cancel and Start, its words on the page itself in the body's type, and the + and the capsules saying where and how the work starts docked on the keyboard; or, as Messages starts a conversation, the agent page's composer as a box on the keyboard (`StartBoxPage`).
 
 import {
   Circle,
@@ -33,7 +33,10 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
+import { COMPOSER_CALL } from "./call.js";
 import {
+  COMPOSER_LOOK,
+  Composer,
   type ComposerDictation,
   type ComposerMenu,
   ComposerPageField,
@@ -67,7 +70,7 @@ import { TYPE_ROLE } from "./tokens/type.js";
 
 /**
  * Where a capsule menu stands: in a composer's row, such as the model an
- * agent's pill or the share page's box holds, as the system's small capsule
+ * agent's pill, New agent's box, or the share page's box holds, as the system's small capsule
  * with no glass of its own, since the composer's glass is the one layer
  * there; docked on the keyboard under a start page's words, saying where
  * and how the work starts (`DockedTools`), as the system's glass capsule,
@@ -368,8 +371,7 @@ type StartSkills = {
 
 /**
  * How a start page stands its capsules: `DOCKED` on the keyboard under a
- * page that fills its window or sheet, as on an iPhone and New agent's
- * whole window; or `FITTED`, right under the words at the sheet's top, as
+ * page that fills its window or sheet, as on an iPhone; or `FITTED`, right under the words at the sheet's top, as
  * an iPad's form sheet stands New task.
  */
 export const START_LAYOUT = {
@@ -483,7 +485,7 @@ function StartSheetPage(props: StartPageProps) {
 }
 
 /** What a `/` being typed offers, its skills; none while none is being typed. Note that what an `@` offers stands in the field's own native list over its words (`ComposerPills`' `offer`), so it stands nowhere here. */
-function startOffer({ skills }: StartPageProps): ReactNode {
+function startOffer({ skills }: Pick<StartPageProps, "skills">): ReactNode {
   if (skills === undefined) return undefined;
 
   return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
@@ -618,6 +620,92 @@ export function StartPage(props: StartPageProps & { readonly layout?: StartLayou
       }
     >
       <StartSheetPage {...page} />
+    </GlassDock>
+  );
+}
+
+type StartBoxPageProps = Omit<StartPageProps, "startAsk"> & {
+  /** What stands at the end of the box's row before Send, such as the model chip, as the desktop composer stands its model picker. */
+  readonly trailing?: ReactNode;
+  /** Whether Send may be pressed now: there is something to start on, and no start is out. */
+  readonly ready: boolean;
+};
+
+/** The page over the box: empty, as a new conversation's is, but for the line naming who suggested the words and what the start is about, such as the task it is related to; a drag on it lowers the keyboard. */
+function StartBoxHead({ title, head }: Pick<StartBoxPageProps, "title" | "head">) {
+  const colors = useColors();
+  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
+
+  return (
+    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
+        <VStack
+          alignment="leading"
+          spacing={SPACE.ROW}
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW }),
+          ]}
+        >
+          {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
+          {head}
+        </VStack>
+      </Scroll>
+    </Host>
+  );
+}
+
+/**
+ * A page that starts a conversation, as Messages, ChatGPT and Claude start
+ * one (New agent, as it stood on Nov 30, 2026, which the developer kept on
+ * Dec 3): an empty page with what the start is about at its head, and the
+ * agent page's composer docked on the keyboard as the desktop's box
+ * (`COMPOSER_LOOK.BOX`), its field on top and under it, inside the same
+ * glass, the + and the capsules saying where the work runs (`MenuChip`'s
+ * `COMPOSER` look), the model chip, Dictate, and Send, or Talk while the
+ * field holds nothing. The bar holds no Start: Send starts. The skills a `/`
+ * offers and what a start said stand in the box's head over the field.
+ */
+export function StartBoxPage(props: StartBoxPageProps) {
+  const { words, notes, add, ready, onStart, onTalk } = props;
+  const offer = startOffer(props);
+
+  const head =
+    offer === undefined && notes.length === 0 ? undefined : (
+      <>
+        {offer ?? null}
+        {notes.map((note) => (
+          <StartNote key={note} words={note} />
+        ))}
+      </>
+    );
+
+  return (
+    <GlassDock
+      bar={
+        <Composer
+          look={COMPOSER_LOOK.BOX}
+          placeholder={words.placeholder}
+          words={words.words}
+          onWords={words.onWords}
+          onLongPaste={words.onLongPaste}
+          sendable={ready}
+          onSend={ready ? onStart : undefined}
+          addMenu={add.menu}
+          onAdd={add.onAdd}
+          call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
+          head={head}
+          tools={props.chips}
+          trailing={props.trailing}
+          dictation={props.dictation}
+          autoFocus
+          onDropPictures={props.onDropPictures}
+          testIds={props.testIds}
+          pills={props.pills}
+        />
+      }
+    >
+      <StartBoxHead title={props.title} head={props.head} />
     </GlassDock>
   );
 }

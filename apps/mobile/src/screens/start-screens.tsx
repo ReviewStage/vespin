@@ -49,6 +49,7 @@ import {
   type PickOption,
   runsOnGlyph,
   START_LAYOUT,
+  StartBoxPage,
   StartPage,
   sectionChoice,
   sectionGlyph,
@@ -173,7 +174,8 @@ function SheetBar({
   readonly title: string;
   readonly kept: KeptWords;
   readonly talk?: NewAgentTalk | undefined;
-  readonly start: { readonly ready: boolean; readonly onPress: () => void };
+  /** Start in the bar's trailing place; none where the page's own Send starts, as New agent's box does. */
+  readonly start?: { readonly ready: boolean; readonly onPress: () => void } | undefined;
 }) {
   const colors = useColors();
   const close = useCloseSheet(kept);
@@ -202,16 +204,18 @@ function SheetBar({
           {WORDS.CANCEL}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          variant="prominent"
-          tintColor={colors.ACCENT}
-          disabled={!start.ready}
-          onPress={start.onPress}
-        >
-          {WORDS.START}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {start === undefined ? null : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            variant="prominent"
+            tintColor={colors.ACCENT}
+            disabled={!start.ready}
+            onPress={start.onPress}
+          >
+            {WORDS.START}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
       {talk === undefined ? null : <ConfirmAsk destructive {...talk.switching} />}
       <ConfirmAsk
         title={DISCARD_WORDS.QUESTION}
@@ -247,7 +251,17 @@ function notesOf(...lines: readonly (string | undefined)[]): readonly string[] {
   return lines.filter((line) => line !== undefined);
 }
 
-function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen: () => void }) {
+type StartChipLook = typeof MENU_CHIP_LOOK.COMPOSER | typeof MENU_CHIP_LOOK.DOCK;
+
+function ModelChip({
+  pick,
+  look,
+  onOpen,
+}: {
+  readonly pick: ModelPick;
+  readonly look: StartChipLook;
+  readonly onOpen: () => void;
+}) {
   if (pick.models.length === 0) {
     return pick.failed === undefined ? null : (
       <Chip label={WORDS.TRY_AGAIN} symbol={GLYPH.RETRY} onPress={pick.retry} />
@@ -256,7 +270,7 @@ function ModelChip({ pick, onOpen }: { readonly pick: ModelPick; readonly onOpen
 
   const model = labelOf(pick.models, pick.model) ?? WORDS.MODEL;
 
-  return <MenuChip look={MENU_CHIP_LOOK.DOCK} label={model} onOpen={onOpen} />;
+  return <MenuChip look={look} label={model} onOpen={onOpen} />;
 }
 
 function useModelPopover(pick: ModelPick): boolean {
@@ -293,14 +307,16 @@ function StartModelSheet({
 
 function StartModelChip({
   pick,
+  look,
   shown,
   onShown,
 }: {
   readonly pick: ModelPick;
+  readonly look: StartChipLook;
   readonly shown: boolean;
   readonly onShown: (shown: boolean) => void;
 }) {
-  const chip = <ModelChip pick={pick} onOpen={() => onShown(true)} />;
+  const chip = <ModelChip pick={pick} look={look} onOpen={() => onShown(true)} />;
 
   if (!useModelPopover(pick)) return chip;
 
@@ -316,10 +332,12 @@ function StartModelChip({
 
 function RunsOnChip({
   pick,
+  look,
   runsOn,
   onRunsOn,
 }: {
   readonly pick: ModelPick;
+  readonly look: StartChipLook;
   readonly runsOn: string;
   readonly onRunsOn: (place: string) => void;
 }) {
@@ -334,7 +352,7 @@ function RunsOnChip({
 
   return (
     <MenuChip
-      look={MENU_CHIP_LOOK.DOCK}
+      look={look}
       label={labelOf(options, runsOn) ?? WORDS.RUNS_ON}
       symbol={glyphOf(runsOn)}
       menu={{
@@ -696,7 +714,6 @@ export function NewAgentScreen({
   );
 
   const [modelsShown, setModelsShown] = useState(false);
-  const [startAsk, setStartAsk] = useState(0);
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
   const sendSuggestion = useSuggestionSender();
@@ -817,14 +834,13 @@ export function NewAgentScreen({
         title={WORDS.NEW_AGENT}
         kept={kept}
         talk={opened === undefined && fork === undefined ? talk : undefined}
-        start={{ ready, onPress: () => setStartAsk((asked) => asked + 1) }}
       />
       <StartModelSheet
         pick={pick}
         presented={modelsShown}
         onDismiss={() => setModelsShown(false)}
       />
-      <StartPage
+      <StartBoxPage
         title={
           fork !== undefined
             ? WORDS.FORK_OF(source === undefined ? undefined : agentName(source), fork)
@@ -858,15 +874,25 @@ export function NewAgentScreen({
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
         pills={pills}
+        ready={ready}
         onStart={start}
-        startAsk={startAsk}
+        trailing={
+          <StartModelChip
+            pick={pick}
+            look={MENU_CHIP_LOOK.COMPOSER}
+            shown={modelsShown}
+            onShown={setModelsShown}
+          />
+        }
         chips={
-          <>
-            {opened === undefined && fork === undefined ? (
-              <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
-            ) : null}
-            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
-          </>
+          opened === undefined && fork === undefined ? (
+            <RunsOnChip
+              pick={pick}
+              look={MENU_CHIP_LOOK.COMPOSER}
+              runsOn={runsOn}
+              onRunsOn={setRunsOn}
+            />
+          ) : null
         }
       />
     </>
@@ -1330,8 +1356,18 @@ export function NewTaskScreen({
                 onSection={filed.pick}
               />
             ) : null}
-            <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
-            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
+            <RunsOnChip
+              pick={pick}
+              look={MENU_CHIP_LOOK.DOCK}
+              runsOn={runsOn}
+              onRunsOn={setRunsOn}
+            />
+            <StartModelChip
+              pick={pick}
+              look={MENU_CHIP_LOOK.DOCK}
+              shown={modelsShown}
+              onShown={setModelsShown}
+            />
           </>
         }
       />
