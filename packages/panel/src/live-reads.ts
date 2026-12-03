@@ -268,6 +268,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.AGENT_FOLLOWERS]: ([workspaceId = "", agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_FOLLOWERS_FOLLOW, {
+      workspaceId: String(workspaceId),
+      agentId: String(agentId),
+    }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
@@ -431,6 +436,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.VIEW_CHOICES,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
+  LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.INBOX_ITEMS,
   LIVE_READ.INBOX_OLDER,
   LIVE_READ.INBOX_FOUND,
@@ -759,6 +765,13 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
 
+/** One Manager's followers, by its workspace and the Manager, which its Settings holds under Instant surfaces; disabled where either is none. */
+export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.AGENT_FOLLOWERS,
+    workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
+  );
+
 /** The feed of every item the account reaches, which the host holds for the session. */
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
 
@@ -1026,6 +1039,9 @@ export const hostsRetryMutation = () => actMutation(ACT_KIND.HOSTS_RETRY);
 
 /** Try again on the account's machines. */
 export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
+
+/** Try again on a Manager's followers. */
+export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOLLOWERS_RETRY);
 
 /** Try again on the feed of every item the account reaches. */
 export const inboxItemsRetryMutation = () => actMutation(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY);

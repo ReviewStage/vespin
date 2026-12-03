@@ -112,6 +112,8 @@ export const LIVE_READ = {
   VIEW_CHOICES: "viewChoices",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
+  /** A Manager's followers by the Manager, held while its Settings draws them under Instant surfaces. */
+  AGENT_FOLLOWERS: "agentFollowers",
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
   INBOX_FOUND: "inboxFound",

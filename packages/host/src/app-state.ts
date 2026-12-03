@@ -6,6 +6,7 @@ import {
   BROWSER_TABS_PLACE,
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
+import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import {
   type AgentPullRequestAnswerView,
   type AgentTranscriptPage,
@@ -516,6 +517,9 @@ export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
 
+/** Each Manager's followers the windows hold, by its workspace and then the Manager. */
+export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
+
 export const WORKSPACE_OWN_MEMORIES = "workspace";
 
 export function memoriesHolder(managerId: string | undefined): string {
@@ -574,6 +578,7 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 export interface AppHostReads {
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
+  [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
   [LIVE_READ.INBOX_OLDER]: AppInboxItems;
   [LIVE_READ.INBOX_FOUND]: AppInboxFound;
@@ -669,6 +674,7 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
+  [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
   [LIVE_READ.INBOX_OLDER]: AppHostRead<AppInboxItems>;
@@ -790,6 +796,7 @@ interface HostReadSliceEntry {
 export const HOST_READ_SLICE = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.ROWS,

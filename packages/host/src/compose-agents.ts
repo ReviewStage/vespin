@@ -6,6 +6,8 @@ import {
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
+import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
+import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
@@ -153,6 +155,13 @@ import {
   heldAccountPreferences,
   keptAccountPreferences,
 } from "./account-preferences-follow.js";
+import {
+  AgentFollowersKey,
+  type FollowerMove,
+  followerWrite,
+  type HeldAgentFollowers,
+  heldAgentFollowers,
+} from "./agent-followers-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
   type AppAccountPreferences,
@@ -701,6 +710,23 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_ORIGIN_FOLLOW),
     });
 
+    const followers = yield* heldAgentFollowers({
+      seal: (agentId, userId, poll, after) =>
+        asked(
+          client.liveRead(
+            AGENT_FOLLOWERS_READ,
+            { id: agentId, userId },
+            poll ? { after } : undefined,
+          ),
+        ),
+      accountId: dependencies.accountId,
+      gate,
+      pool: dependencies.pool,
+      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_FOLLOWERS_FOLLOW),
+      held: dependencies.held,
+      instantIn: dependencies.instantIn,
+    });
+
     const managerChats = yield* heldManagerChats({
       seal: ({ agentId, userId, before }, poll, after) =>
         asked(
@@ -851,7 +877,7 @@ export function composeAgents(
       { inboxes, holders, accountWide },
       { accounts, followed: accountFollow, laid: accountLaid, threadsHeld: mainThreadsHold },
       { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
-      { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
+      { repositoryChapters, origins, followers, managerChats, managerThreads, managerThreadsHold },
       fetched,
       { parts, repositoryParts },
     );
@@ -903,6 +929,7 @@ const SEARCH_REPLACED = { replaced: true } as const;
 interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
+  readonly followers: HeldAgentFollowers;
   readonly managerChats: HeldManagerChats;
   readonly managerThreads: HeldManagerThreads;
   readonly managerThreadsHold: AccountHeld;
@@ -1089,7 +1116,14 @@ function composed(
     older,
     searchFibers,
   }: SessionReads,
-  { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
+  {
+    repositoryChapters,
+    origins,
+    followers,
+    managerChats,
+    managerThreads,
+    managerThreadsHold,
+  }: LiveFollows,
   { tools, models, modelsHold, shownAgents, replyButtons }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -1098,6 +1132,46 @@ function composed(
   const gate = gateOf(dependencies);
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
   const asked = askedOf(dependencies, http);
+
+  /**
+   * A follower write, drawn over its Manager's followers at once where a
+   * window holds them and Instant surfaces is on in their workspace, held to
+   * the account that asked it; sent and answered as the service answers it
+   * where not, as before the followers were followed.
+   */
+  const followersAtOnce =
+    <Input extends { readonly agentId: string }>(
+      move: (input: Input, accountId: string) => FollowerMove,
+      send: (input: Input) => Effect.Effect<AgentFollowersAnswerView>,
+    ) =>
+    (input: Input): Effect.Effect<AgentFollowersAnswerView> =>
+      Effect.suspend(() => {
+        const accountId = dependencies.accountId();
+        const workspaceId = followers.workspaceOf(input.agentId);
+
+        if (
+          accountId === undefined ||
+          workspaceId === undefined ||
+          dependencies.instantIn?.(workspaceId) !== true
+        ) {
+          return send(input);
+        }
+
+        const drawn = move(input, accountId);
+
+        return dependencies.pool.write(
+          heldToAccount(
+            followerWrite(
+              () => drawn,
+              () => send(input),
+              kernel.now,
+            ),
+            dependencies.accountId,
+            gateClosed(GATE_CLOSED_BY.NO_ACCOUNT),
+          ),
+          { input: undefined, accountId },
+        );
+      });
 
   const keptAsked = <Key extends KeptKey, Answer>(
     key: Key,
@@ -1869,14 +1943,26 @@ function composed(
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
     AGENTS_INSTRUCTIONS: declaredWrite(dependencies.pool, instructed),
     AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
-    AGENTS_FOLLOW: ({ agentId }) => asked(client.follow(agentId, true)),
-    AGENTS_UNFOLLOW: ({ agentId }) => asked(client.follow(agentId, false)),
-    AGENTS_SET_FOLLOWER_MACHINES: ({ agentId, machines }) =>
-      asked(client.setFollowerMachines(agentId, machines)),
-    AGENTS_ADD_FOLLOWER: ({ agentId, userId }) =>
-      asked(client.changeFollower(agentId, userId, true)),
-    AGENTS_REMOVE_FOLLOWER: ({ agentId, userId }) =>
-      asked(client.changeFollower(agentId, userId, false)),
+    AGENTS_FOLLOW: followersAtOnce(
+      ({ agentId }, userId) => ({ agentId, userId, to: { follows: true } }),
+      ({ agentId }) => asked(client.follow(agentId, true)),
+    ),
+    AGENTS_UNFOLLOW: followersAtOnce(
+      ({ agentId }, userId) => ({ agentId, userId, to: { gone: true } }),
+      ({ agentId }) => asked(client.follow(agentId, false)),
+    ),
+    AGENTS_SET_FOLLOWER_MACHINES: followersAtOnce(
+      ({ agentId, machines }, userId) => ({ agentId, userId, to: { machines } }),
+      ({ agentId, machines }) => asked(client.setFollowerMachines(agentId, machines)),
+    ),
+    AGENTS_ADD_FOLLOWER: followersAtOnce(
+      ({ agentId, userId }) => ({ agentId, userId, to: { follows: true } }),
+      ({ agentId, userId }) => asked(client.changeFollower(agentId, userId, true)),
+    ),
+    AGENTS_REMOVE_FOLLOWER: followersAtOnce(
+      ({ agentId, userId }) => ({ agentId, userId, to: { gone: true } }),
+      ({ agentId, userId }) => asked(client.changeFollower(agentId, userId, false)),
+    ),
     AGENTS_ANSWER_APPROVAL: ({ agentId, approvalId, ...request }) =>
       asked(client.answerApproval(agentId, approvalId, request)),
     AGENTS_QUEUE: declaredWrite(dependencies.pool, queued, {
@@ -1987,6 +2073,10 @@ function composed(
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
     },
+    AGENTS_FOLLOWERS_FOLLOW: {
+      hold: (key) => followers.hold(new AgentFollowersKey(key)),
+      retry: (key) => followers.retry(new AgentFollowersKey(key)),
+    },
     CHAPTERS_REPOSITORY_FOLLOW: {
       hold: (key) => repositoryChapters.hold(repositoryKeyOf(key)),
       retry: (key) => repositoryChapters.retry(repositoryKeyOf(key)),
@@ -2053,6 +2143,9 @@ function composed(
 
   // Note that the gate is read again each time the workspaces are drawn, by their follow or by a Settings write, since either may turn the experiment off while the Inbox's own read is still out.
   const instantMoved = Effect.gen(function* () {
+    // Note that a Manager's followers whose workspace turned Instant surfaces off are followed and kept no longer, though another workspace keeps it on.
+    yield* followers.drop((key) => dependencies.instantIn?.(key.workspaceId) !== true);
+
     // Note that a gate turned on again, as a refused Settings write draws it back, lays the kept answer again while the service has still not answered.
     if (dependencies.instantSurfaces?.() === true) return yield* layKept;
     yield* FiberHandle.clear(accountLaid);
@@ -2156,6 +2249,7 @@ function composed(
     yield* holders.end;
     yield* repositoryChapters.end;
     yield* origins.end;
+    yield* followers.end;
     yield* managerChats.end;
     yield* managerThreads.end;
     accountReader = undefined;
@@ -2195,6 +2289,7 @@ function composed(
     yield* holders.open;
     yield* repositoryChapters.open;
     yield* origins.open;
+    yield* followers.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
     yield* modelsHold.open;
