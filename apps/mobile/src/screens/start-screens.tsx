@@ -887,8 +887,8 @@ export function NewAgentScreen({
               shown={modelsShown}
               onShown={setModelsShown}
               onOpenPage={() => {
-                // Note that the page doesn't open while a start is out, because the start's one dismiss would pop the page and leave New agent standing.
-                if (!starting) router.push(MODEL_PAGE_ROUTE);
+                // Note that the page doesn't open once Start is pressed, before the field hands its words over as much as after, because the start's one dismiss would pop the page and leave New agent standing.
+                if (startAsk === 0 && !starting) router.push(MODEL_PAGE_ROUTE);
               }}
             />
           </>
