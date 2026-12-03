@@ -7,9 +7,12 @@ import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  AGY_RELAY_LISTED_DIR,
+  agyServersUnlisted,
   agyToolPlanFor,
   agyToolPlanOf,
   agyTrimNoteOf,
+  relayListedMarkOf,
   runAgyMcpRelay,
   writeAgyMcpConfig,
 } from "./agy-mcp.js";
@@ -131,13 +134,17 @@ it.effect(
         });
       });
 
-      let marks = 0;
+      const listedDir = mkdtempSync(join(tmpdir(), "agy-listed-"));
 
       const relay = yield* runAgyMcpRelay(
         SERVER,
         "ycombinator",
         Redacted.make(BEARER),
-        { stdin, stdout, onListed: () => (marks += 1) },
+        {
+          stdin,
+          stdout,
+          onListed: relayListedMarkOf({ [AGY_RELAY_LISTED_DIR]: listedDir }, "ycombinator"),
+        },
         server,
       ).pipe(Effect.forkChild);
 
@@ -159,7 +166,9 @@ it.effect(
       assert.deepEqual(tools, ["search_companies", "profile_get", `long_${"x".repeat(43)}`]);
       assert.deepEqual(called, ["search.companies"]);
       // Note that the relay marks itself listed once agy has its listing, which the launch waits on before its first prompt.
-      assert.equal(marks, 1);
+      const unlisted = yield* agyServersUnlisted(listedDir, ["ycombinator"], () => false);
+      rmSync(listedDir, { recursive: true, force: true });
+      assert.deepEqual(unlisted, []);
     }),
 );
 

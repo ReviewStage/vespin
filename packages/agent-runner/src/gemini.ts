@@ -1246,7 +1246,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   const { config, env, bearer } = context;
   const snapshots = yield* CheckoutSnapshots;
   const signals = yield* Queue.unbounded<Signal>();
+  // Note that a launch cut off or whose agy exits stops waiting on agy's tools at once, its signal telling why.
+  let ended = false;
   yield* context.cutOff.pipe(
+    Effect.tap(() => Effect.sync(() => (ended = true))),
     Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     Effect.forkScoped,
   );
@@ -1326,7 +1329,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
             request.method === ACP.REQUEST_PERMISSION
               ? answerPermission(seen, request.params)
               : undefined,
-          onExit: (stderrTail) => Queue.offer(signals, { kind: SIGNAL.EXITED, stderrTail }),
+          onExit: (stderrTail) =>
+            Effect.sync(() => (ended = true)).pipe(
+              Effect.andThen(Queue.offer(signals, { kind: SIGNAL.EXITED, stderrTail })),
+            ),
         },
       ).pipe(Effect.mapError((failure) => new GeminiFailed({ detail: failure.detail })));
 
@@ -1360,9 +1366,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const unlisted = yield* agyServersUnlisted(
         listed,
         plan.servers.map(({ server }) => server.name),
+        () => ended,
       );
 
-      if (unlisted.includes(MCP_SERVER)) {
+      if (!ended && unlisted.includes(MCP_SERVER)) {
         return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
       }
 

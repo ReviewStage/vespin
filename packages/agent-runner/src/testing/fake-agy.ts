@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Cause,
@@ -56,19 +56,28 @@ export interface FakeAgyScript {
   readonly prompts: readonly FakePrompt[];
 }
 
+const decodeConfig = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+);
+
 /** Marks every server agy's MCP config names as listed, as each relay does once agy has listed its tools. */
 function listServers(env: Readonly<Record<string, string | undefined>>): void {
   const folder = env[AGY_RELAY_LISTED_DIR];
   const home = env.HOME;
 
-  if (folder === undefined || home === undefined) return;
+  const path = join(home ?? "", ".gemini", "config", "mcp_config.json");
 
-  const config = JSON.parse(
-    readFileSync(join(home, ".gemini", "config", "mcp_config.json"), "utf8"),
-  );
+  if (folder === undefined || home === undefined || !existsSync(path)) return;
 
-  for (const server of Object.keys(config.mcpServers ?? {}))
-    writeFileSync(join(folder, server), "");
+  const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
+
+  for (const server of Object.keys(servers)) {
+    writeFileSync(join(folder, encodeURIComponent(server)), "");
+  }
 }
 
 const MessageSchema = Schema.Struct({

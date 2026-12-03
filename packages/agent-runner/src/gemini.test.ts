@@ -406,13 +406,15 @@ it.effect.each([
     name: "fails the turn as it starts, saying why and prompting nothing, where our server lists none of the tools an agent answers with",
     tools: [{ name: "read_slack", inputSchema: { type: "object" } }],
     lists: true,
+    spawned: 0,
   },
   {
     name: "fails the turn as it starts, saying why and prompting nothing, where agy has not listed our server's tools within the wait",
     tools: LISTED_TOOLS,
     lists: false,
+    spawned: 1,
   },
-])("$name", ({ tools, lists }) =>
+])("$name", ({ tools, lists, spawned }) =>
   Effect.gen(function* () {
     const service = fakeService(undefined, tools);
     const { agy, write, run } = yield* launch([{ lists, prompts: [] }], service);
@@ -429,11 +431,12 @@ it.effect.each([
     const prompted = agy.spawned.flatMap((process) => receivedParams(process, "session/prompt"));
 
     assert.deepEqual(
-      [yield* Fiber.join(run), messagesOf(service.applied).at(-1), prompted],
+      [yield* Fiber.join(run), messagesOf(service.applied).at(-1), prompted, agy.spawned.length],
       [
         RUNNER_END.FAILED,
         { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_TOOLS_MISSING_DETAIL },
         [],
+        spawned,
       ],
     );
   }),

@@ -61,8 +61,11 @@ export const AGY_RELAY_BEARER = "VESPIN_AGY_MCP_BEARER";
 /** The variable naming the folder each relay marks itself in, once agy has listed its server's tools. */
 export const AGY_RELAY_LISTED_DIR = "VESPIN_AGY_MCP_LISTED_DIR";
 
-/** How long a launch waits, before its first prompt, for agy to have listed every server's tools. */
+/** How long a launch waits, before its first prompt, for agy to have listed our server's tools. */
 const LISTED_WAIT = Duration.seconds(20);
+
+/** How much longer, once ours is listed, the launch waits on the integrations, so one that is slow or broken costs a launch little. */
+const INTEGRATIONS_LISTED_WAIT = Duration.seconds(5);
 
 /** How often the launch looks for the relays' marks. */
 const LISTED_POLL = Duration.millis(250);
@@ -508,8 +511,13 @@ export function runAgyMcpRelay(
       // Note that a listing from its first page names the catalog as it stands now, so no name a tool since gone held stands.
       if (opens) names.clear();
 
-      void answer({ ...message, result: listedForAgy(server, message.result, names, report) }).then(
-        () => io.onListed?.(),
+      const result = listedForAgy(server, message.result, names, report);
+      // Note that the server is marked listed only once agy holds its whole catalog: the last page, written.
+      const whole = message.result.nextCursor === undefined;
+
+      void local.send({ ...message, result }).then(
+        () => (whole ? io.onListed?.() : undefined),
+        () => undefined,
       );
     };
 
@@ -530,24 +538,37 @@ export function runAgyMcpRelay(
   });
 }
 
+/** The file a relay marks its server listed with, in the folder given, its name encoded so it stays one file in it. */
+function listedMarkOf(folder: string, server: string): string {
+  return join(folder, encodeURIComponent(server));
+}
+
 /**
- * The servers given that agy has not listed through their relays within the
- * wait (`LISTED_WAIT`), each relay marking itself listed in the folder given
- * (`AGY_RELAY_LISTED_DIR`). agy declares to the model only the tools of a
- * server it has already listed, and starts listing them only as it starts,
- * so a prompt sent before then reaches the model with none of them.
+ * The servers given that agy has not listed through their relays, each relay
+ * marking itself listed in the folder given (`AGY_RELAY_LISTED_DIR`). agy
+ * declares to the model only the tools of a server it has already listed, and
+ * starts listing them only as it starts, so a prompt sent before then reaches
+ * the model with none of them. The wait is for ours (`LISTED_WAIT`), then
+ * briefly for the integrations (`INTEGRATIONS_LISTED_WAIT`), and stops at once
+ * where the launch has `ended`, such as agy exiting, which tells its own story.
  */
 export const agyServersUnlisted = Effect.fn("agent-runner/agyMcp/agyServersUnlisted")(function* (
   folder: string,
   servers: readonly string[],
+  ended: () => boolean,
 ) {
-  const unlisted = () => servers.filter((server) => !existsSync(join(folder, server)));
+  const unlisted = () => servers.filter((server) => !existsSync(listedMarkOf(folder, server)));
 
-  const listed = Effect.gen(function* () {
-    while (unlisted().length > 0) yield* Effect.sleep(LISTED_POLL);
-  });
+  const until = (done: () => boolean, bound: Duration.Duration) =>
+    Effect.gen(function* () {
+      while (!done() && !ended()) yield* Effect.sleep(LISTED_POLL);
+    }).pipe(Effect.timeoutOrElse({ duration: bound, orElse: () => Effect.void }));
 
-  yield* listed.pipe(Effect.timeoutOrElse({ duration: LISTED_WAIT, orElse: () => Effect.void }));
+  yield* until(() => !unlisted().includes(MCP_SERVER), LISTED_WAIT);
+
+  if (!unlisted().includes(MCP_SERVER)) {
+    yield* until(() => unlisted().length === 0, INTEGRATIONS_LISTED_WAIT);
+  }
 
   return unlisted();
 });
@@ -563,7 +584,7 @@ export function relayListedMarkOf(
 
   return () => {
     try {
-      writeFileSync(join(folder, server), "");
+      writeFileSync(listedMarkOf(folder, server), "");
     } catch {
       // Note that a mark that cannot be written only leaves the launch waiting out its bound.
     }
