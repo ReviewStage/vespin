@@ -24,6 +24,7 @@ import {
   TASK_PAGE_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
+import { taskFinishedAt } from "@repo/features/task-wire";
 import { Effect, Schema } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
@@ -135,11 +136,6 @@ function sameCursor(one: SettledPageCursor | undefined, other: SettledPageCursor
   return one?.finishedAt === other.finishedAt && one.taskId === other.taskId;
 }
 
-/** When `task` was finished, as its list orders settled tasks (`settledPageCursorOf`). */
-function finishedAt(task: SettledTask): number {
-  return task.completedAt ?? task.updatedAt;
-}
-
 /** The answer that pages on below `next`, none after the last. */
 function answerOf(next: SettledPageCursor | undefined): SettledPageAnswer {
   return next === undefined ? {} : { next };
@@ -181,8 +177,8 @@ export function settledPagesKeep(
     gone: (taskIds: readonly string[]) => Effect.Effect<void>,
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
-      const unverified = reconciledBelow(held.unverified, page, above, finishedAt);
-      const apart = reconciledBelow(held.apart, page, above, finishedAt);
+      const unverified = reconciledBelow(held.unverified, page, above, taskFinishedAt);
+      const apart = reconciledBelow(held.apart, page, above, taskFinishedAt);
       held.unverified = unverified.unverified;
       held.apart = apart.unverified;
 
@@ -288,7 +284,7 @@ export function settledPagesKeep(
 
             return pageOf(landed);
           }),
-        finishedAt,
+        taskFinishedAt,
       );
 
       // Note that what a read again that did not finish drew stands apart from the window, said of by the next.
