@@ -422,6 +422,8 @@ type AgentsActs = HostActTable<typeof AGENT_INBOX_ACTS> &
 export interface AgentsComposer extends Composer {
   readonly acts: AgentsActs;
   readonly modelsMoved: Effect.Effect<void>;
+  /** Withdraws the kept Inbox counts laid where Instant surfaces is now off and the service has not yet answered. */
+  readonly instantMoved: Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly openInbox: Effect.Effect<void>;
   readonly reset: Effect.Effect<void>;
@@ -1898,6 +1900,26 @@ function composed(
   /** The reader the account inbox is followed for, and whether the service has answered that follow yet. */
   let accountReader: string | undefined;
   let accountAnswered = false;
+  /** Whether what the windows show of the account inbox is a kept answer laid, not yet replaced. */
+  let keptShown = false;
+
+  /** Withdraws the kept answer laid, where one stands, the service has not answered, and Instant surfaces is off. */
+  const withdrawKept = Effect.suspend(() => {
+    if (!keptShown || accountAnswered || dependencies.instantSurfaces?.() === true) {
+      return Effect.void;
+    }
+
+    keptShown = false;
+
+    return tellAccountInbox(NOTHING_KEPT);
+  });
+
+  // Note that the gate is read again as each answer of the workspaces lands, since one may turn the experiment off while the Inbox's own read is still out.
+  const instantMoved = Effect.gen(function* () {
+    if (dependencies.instantSurfaces?.() === true) return;
+    yield* FiberHandle.clear(accountLaid);
+    yield* withdrawKept;
+  });
 
   /**
    * Lays the account's last answer held, marked kept, while its follow has
@@ -1924,13 +1946,14 @@ function composed(
     // Note that the experiment turned off before the service answers withdraws what was laid, as an aged failure's tick finds, so nothing kept stands while it is off.
     const laid = Effect.andThen(
       Stream.runForEach(Stream.takeWhile(keptAnswers(held), laying), (answer) =>
-        tellAccountInbox({ ...answer, kept: true }),
+        Effect.andThen(
+          Effect.sync(() => {
+            keptShown = true;
+          }),
+          tellAccountInbox({ ...answer, kept: true }),
+        ),
       ),
-      Effect.suspend(() =>
-        accountAnswered || dependencies.instantSurfaces?.() === true
-          ? Effect.void
-          : tellAccountInbox(NOTHING_KEPT),
-      ),
+      withdrawKept,
     );
 
     yield* FiberHandle.run(accountLaid, laid, { onlyIfMissing: true });
@@ -1942,6 +1965,7 @@ function composed(
         const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
           Effect.gen(function* () {
             accountAnswered = true;
+            keptShown = false;
             yield* FiberHandle.clear(accountLaid);
             yield* dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void;
             yield* tellAccountInbox(answer);
@@ -1951,6 +1975,7 @@ function composed(
         const following = gate() && userId !== undefined;
         accountReader = following ? userId : undefined;
         accountAnswered = false;
+        keptShown = false;
         yield* FiberHandle.clear(accountLaid);
         yield* layKept;
 
@@ -1965,8 +1990,7 @@ function composed(
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW]: () =>
       Effect.gen(function* () {
         accountReader = undefined;
-        yield* FiberHandle.clear(accountLaid);
-        accountReader = undefined;
+        keptShown = false;
         yield* FiberHandle.clear(accountLaid);
         yield* FiberHandle.clear(accountFollow);
 
@@ -1991,6 +2015,9 @@ function composed(
     yield* origins.end;
     yield* managerChats.end;
     yield* managerThreads.end;
+    accountReader = undefined;
+    keptShown = false;
+    yield* FiberHandle.clear(accountLaid);
     yield* FiberHandle.clear(accountFollow);
 
     for (const key of yield* RcMap.keys(transcripts)) yield* RcMap.invalidate(transcripts, key);
@@ -2040,6 +2067,7 @@ function composed(
     methods,
     acts,
     modelsMoved: models.wake(() => true),
+    instantMoved,
     lifetime: Effect.void,
     open,
     openInbox,

@@ -214,6 +214,8 @@ export interface WorkspacesDependencies {
   pool: EntityPool;
   githubMoved: Effect.Effect<void>;
   modelsMoved: Effect.Effect<void>;
+  /** Told after each answer of the workspaces is drawn, whatever it moved, so a read gated on an experiment reads the gate again, as the kept Inbox counts do. */
+  experimentsAnswered?: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
 }
@@ -465,6 +467,7 @@ function workspacesAnswered(
     experiments.last = experimentsOn(workspaces);
 
     if (was !== undefined && was !== experiments.last) yield* dependencies.modelsMoved;
+    yield* dependencies.experimentsAnswered ?? Effect.void;
   });
 }
 
