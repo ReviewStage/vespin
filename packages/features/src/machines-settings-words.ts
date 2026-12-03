@@ -9,6 +9,7 @@ export const MACHINES_WORDS = {
   TITLE: "Your machines",
   NONE: "No machines yet.",
   REMOVE: "Remove",
+  REMOVE_MACHINE: "Remove this machine",
   settingsOf: (machine: string) => `${machine}'s settings`,
   REMOVE_FAILED: "Could not remove this machine. Try again.",
   REMOVED_OFFLINE:

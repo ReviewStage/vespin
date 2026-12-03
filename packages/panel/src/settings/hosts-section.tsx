@@ -79,6 +79,7 @@ import {
   CommandMachineRow,
   DefaultMachineRow,
   MachineAgentRows,
+  MachineRemoveRow,
   machineAgentFacts,
   machineListedOf,
   useMachineRemove,
@@ -110,8 +111,9 @@ import { SwitchRow } from "./switch-row.js";
  * while the page stands reads Setting up… rather than Offline until its
  * first beat, since it has not gone anywhere. Nothing else: a host restarts
  * and sets itself up again by itself, and one below the service's floor is
- * refused and reads offline. Remove, in the row's ⋯ as an integration's
- * Disconnect is, refuses that machine at once, after asking; the host
+ * refused and reads offline. Remove, last among the machine's folded
+ * settings, so every row ends in its chevron alone, refuses that machine at
+ * once, after asking; the host
  * removes itself from the machine as it hears so, at once or, for one that
  * reads offline, once it is online again, and for that one the question
  * also shows the command that removes it by hand, in case it never is. A
@@ -271,7 +273,7 @@ function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
   };
 }
 
-/** One machine's row: its mark, what it is called, whether it is online and what it is, and its ⋯ holding Remove. */
+/** One machine's row: its mark, what it is called, whether it is online and what it is, and the chevron of its settings, Remove last among them. */
 function HostRow({
   host,
   label,
@@ -279,8 +281,6 @@ function HostRow({
   joined,
   facts,
   chevron,
-  onRemove,
-  locked,
 }: {
   host: HostLine;
   /** What the list calls the machine (`machineName`). */
@@ -288,26 +288,15 @@ function HostRow({
   book: PresenceBook;
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
-  /** The chevron of its settings' fold, after its ⋯. */
+  /** The chevron of its settings' fold, which ends the row. */
   chevron: React.ReactNode;
   /** Whether the host joined while the page stands, which lights its row once. */
   joined: boolean;
-  /** Asks the section's Remove question of this machine. */
-  onRemove: () => void;
-  /** Whether a removal is out, which every Remove waits out. */
-  locked: boolean;
 }): React.JSX.Element {
   return (
     <MenuRow
       thing={label}
-      actions={[
-        {
-          label: MACHINES_WORDS.REMOVE,
-          danger: true,
-          disabled: locked,
-          onSelect: onRemove,
-        },
-      ]}
+      actions={[]}
       row={{
         leading: <MachineMark platform={host.platform} standing={standingOf(host, book, joined)} />,
         label: <ReplayMask>{label}</ReplayMask>,
@@ -884,7 +873,15 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                 <SettingsRowsFold
                   label={MACHINES_WORDS.settingsOf(label)}
                   opened={openedFor(host.id)}
-                  rows={agentRows(host.id)}
+                  rows={
+                    <>
+                      {agentRows(host.id)}
+                      <MachineRemoveRow
+                        onRemove={() => askRemove(host, label)}
+                        locked={removing.busy}
+                      />
+                    </>
+                  }
                   head={(chevron) => (
                     <HostRow
                       host={host}
@@ -893,8 +890,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                       joined={joinedNow(host)}
                       facts={agentFacts(host.id)}
                       chevron={chevron}
-                      onRemove={() => askRemove(host, label)}
-                      locked={removing.busy}
                     />
                   )}
                 />
@@ -909,15 +904,21 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                 <SettingsRowsFold
                   label={MACHINES_WORDS.settingsOf(label)}
                   opened={openedFor(machine.id)}
-                  rows={agentRows(machine.id)}
+                  rows={
+                    <>
+                      {agentRows(machine.id)}
+                      <MachineRemoveRow
+                        onRemove={() => machineRemove.ask(machine, label)}
+                        locked={machineRemove.busy}
+                      />
+                    </>
+                  }
                   head={(chevron) => (
                     <CommandMachineRow
                       machine={machine}
                       label={label}
                       facts={agentFacts(machine.id)}
                       chevron={chevron}
-                      onRemove={() => machineRemove.ask(machine, label)}
-                      locked={machineRemove.busy}
                     />
                   )}
                 />
