@@ -3,7 +3,7 @@ import { APP_HOME_LINK } from "@repo/features/link-home";
 import { ON_THIS_COMPUTER, oauthScopeLines } from "@repo/features/oauth-consent";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
-import { SETUP_AUDIENCE, type SetupAudience } from "@repo/settings";
+import { SETUP_AUDIENCE, type SetupAudience, setupSteps } from "@repo/settings";
 import {
   AuthMark,
   AuthPage,
@@ -69,19 +69,32 @@ function ProviderChoices(): React.JSX.Element {
   );
 }
 
-/** Setup's Welcome question as the step draws it, Just me chosen until another is. */
-function AudienceChoice(): React.JSX.Element {
+/** Setup's Welcome step as it draws it: Just me chosen until another is, counted among the chosen way's steps. */
+function WelcomeStep(): React.JSX.Element {
   const [audience, setAudience] = useState<SetupAudience>(SETUP_AUDIENCE.ME);
 
   return (
-    <ChoiceList
-      legend="Who you'll use it with"
-      options={AUDIENCES}
-      value={[audience]}
-      onChange={([chosen]) => {
-        if (chosen !== undefined) setAudience(chosen);
-      }}
-    />
+    <AuthPage
+      mark={<Mark />}
+      exit={{ label: "Sign out", onPress: IGNORE }}
+      title={`Welcome to ${PRODUCT_NAME}`}
+      foot={
+        <AuthStepFoot
+          at={1}
+          total={setupSteps(audience).length}
+          next={{ label: "Continue", onPress: IGNORE }}
+        />
+      }
+    >
+      <ChoiceList
+        legend="Who you'll use it with"
+        options={AUDIENCES}
+        value={[audience]}
+        onChange={([chosen]) => {
+          if (chosen !== undefined) setAudience(chosen);
+        }}
+      />
+    </AuthPage>
   );
 }
 
@@ -285,14 +298,7 @@ function AuthPages(): React.JSX.Element {
       >
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<Mark />}
-              exit={{ label: "Sign out", onPress: IGNORE }}
-              title={`Welcome to ${PRODUCT_NAME}`}
-              foot={<AuthStepFoot at={1} total={4} next={{ label: "Continue", onPress: IGNORE }} />}
-            >
-              <AudienceChoice />
-            </AuthPage>
+            <WelcomeStep />
           </div>
           <div className="catalog-screen">
             <AuthPage
