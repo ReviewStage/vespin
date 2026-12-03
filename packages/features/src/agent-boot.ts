@@ -75,3 +75,13 @@ export const agentBootSchema = EffectSchema.Struct({
 });
 
 export type AgentBoot = typeof agentBootSchema.Type;
+
+/** An agent's background copy of its workspace's repositories into its sandbox while it runs: how many it copies, and how many landed and failed so far. */
+export const agentRepositoryCopySchema = EffectSchema.Struct({
+  total: countedNumber,
+  landed: countedNumber,
+  failed: countedNumber,
+  since: countedNumber,
+});
+
+export type AgentRepositoryCopy = typeof agentRepositoryCopySchema.Type;

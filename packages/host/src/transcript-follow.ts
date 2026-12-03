@@ -221,7 +221,7 @@ export type TranscriptFollows<Key = TranscriptKey> = RcMap.RcMap<Key, Standing, 
  * The rows a page beside the messages is read by as one text, in no order of
  * Postgres's, so only a change to one moves it: the turns, the titles, the
  * workers, the queue's revision, a device agent's newest launch line, a
- * first launch's boot, the voice calls standing on the agent, and the developer's lines still awaiting a turn. Note that the messages and the journal's revision are left out,
+ * first launch's boot, the voice calls standing on the agent, its background repository copy, and the developer's lines still awaiting a turn. Note that the messages and the journal's revision are left out,
  * because the window's own rows carry the messages; and that a line awaiting
  * its turn is in, because whoever wrote it, a queue's hand-off or another
  * member, the agent's status moves with it, which only a page says. Held
@@ -238,6 +238,7 @@ function digestOf(rows: AgentTranscriptLiveRows): string {
     launch: rows.launch ?? [],
     boot: rows.boot ?? [],
     calls: rows.calls ?? [],
+    copy: rows.copy ?? [],
     awaiting: rows.window
       .filter((row) => row.role === MESSAGE_ROLE.USER && row.turnStatus === null)
       .map(({ id }) => ({ id })),
@@ -632,11 +633,12 @@ function keptSize(message: AgentTranscriptMessage): number {
   return JSON.stringify(message).length;
 }
 
-// Note that the voice calls standing on the agent are left out, since nothing of a call is kept past its end (`AGENTS.md`).
+// Note that the voice calls standing on the agent are left out, since nothing of a call is kept past its end (`AGENTS.md`), and so is a repository copy, which only a page read now says still runs.
 const {
   messages: _messages,
   cursor: _cursor,
   calls: _calls,
+  repositoryCopy: _repositoryCopy,
   ...wordFields
 } = agentMessagesAnswerSchema.fields;
 
@@ -678,11 +680,12 @@ function keptLog({ word, ...transcript }: AppTranscript): KeptLog {
   };
 }
 
-/** A transcript's word on the agent as it is kept: all it said but the calls standing on it, never whether it was caught up or the queue revision it was read at, which a launch reads anew. */
+/** A transcript's word on the agent as it is kept: all it said but the calls standing on it and its repository copy, never whether it was caught up or the queue revision it was read at, which a launch reads anew. */
 function keptWord({
   caughtUp: _caughtUp,
   queueRevision: _queueRevision,
   calls: _calls,
+  repositoryCopy: _copy,
   ...said
 }: NonNullable<AppTranscript["word"]>): NonNullable<KeptLog["word"]> {
   return said;

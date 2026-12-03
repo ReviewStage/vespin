@@ -35,6 +35,7 @@ import { agentPin } from "../schemas/agent-pin.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import { agentQueue } from "../schemas/agent-queue.js";
 import { agentRead } from "../schemas/agent-read.js";
+import { agentRepositoryCopy } from "../schemas/agent-repository-copy.js";
 import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { attachment } from "../schemas/attachment.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
@@ -272,6 +273,11 @@ export const agentBootSync = defineSyncTable(agentBootTable, {
 export const voiceCallSync = defineSyncTable(voiceCallTable, {
   topics: [{ kind: TOPIC.AGENT, column: voiceCallTable.agentId }],
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
+});
+
+/** An agent's background repository copy, on the agent's topic, so its transcript's live read hears each repository land. */
+export const agentRepositoryCopySync = defineSyncTable(agentRepositoryCopy, {
+  topics: [{ kind: TOPIC.AGENT, column: agentRepositoryCopy.agentId }],
 });
 
 /**
@@ -1097,6 +1103,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentQueueSync,
   agentSandboxSync,
   agentBootSync,
+  agentRepositoryCopySync,
   voiceCallSync,
   managerChatMessageSync,
   managerChatReactionSync,

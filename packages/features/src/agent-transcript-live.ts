@@ -115,6 +115,16 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
       order: [["id", ORDER.ASC]],
       optional: true,
     }),
+    copy: liveRows({
+      row: EffectSchema.Struct({
+        landed: countedNumber,
+        failed: countedNumber,
+        ended: EffectSchema.Boolean,
+      }),
+      key: "landed",
+      order: [["landed", ORDER.ASC]],
+      optional: true,
+    }),
   },
   olderParts: [
     "turns",
@@ -125,6 +135,7 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
     "launch",
     "boot",
     "calls",
+    "copy",
   ],
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

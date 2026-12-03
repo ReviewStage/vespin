@@ -1,9 +1,15 @@
-import { type AgentBoot, BOOT_PHASE, type BootFailure } from "@repo/features/agent-boot";
+import {
+  type AgentBoot,
+  type AgentRepositoryCopy,
+  BOOT_PHASE,
+  type BootFailure,
+} from "@repo/features/agent-boot";
 import {
   BOOT_WORDS,
   bootFailedWords,
   bootReadyWords,
   bootStartingWords,
+  repositoryCopyWords,
 } from "@repo/features/agent-boot-words";
 import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -111,4 +117,9 @@ export function AgentBootLine({
     default:
       throw new Error(`unhandled boot line: ${JSON.stringify(line satisfies never)}`);
   }
+}
+
+/** An agent's background copy of its workspace's repositories while it runs: "Copying repos 7 of 12", timed from its start. */
+export function RepositoryCopyLine({ copy }: { copy: AgentRepositoryCopy }): ReactNode {
+  return <WorkingLine startedAt={copy.since} words={repositoryCopyWords(copy)} />;
 }

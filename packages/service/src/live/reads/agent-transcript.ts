@@ -7,6 +7,7 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { agentQueue } from "@repo/database/schemas/agent-queue";
+import { agentRepositoryCopy } from "@repo/database/schemas/agent-repository-copy";
 import { user } from "@repo/database/schemas/auth";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { conversations, messages, standingLine, turns } from "@repo/database/schemas/storage";
@@ -16,6 +17,7 @@ import {
   agentBootSync,
   agentDelegationSync,
   agentQueueSync,
+  agentRepositoryCopySync,
   agentSync,
   conversationsSync,
   deviceAgentLineSync,
@@ -555,6 +557,33 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
       ),
   );
 
+  // The agent's latest background repository copy, how far it got, read on its own transcript alone.
+  const copy = liveRowsStatement(
+    AGENT_TRANSCRIPT_READ.parts.copy,
+    {
+      ordered: false,
+      columns: {
+        landed: agentRepositoryCopy.landed,
+        failed: agentRepositoryCopy.failed,
+        ended: sql<boolean>`${agentRepositoryCopy.endedAt} is not null`,
+      },
+    },
+    (selection) =>
+      ownOrder(
+        queryBuilder
+          .select(selection)
+          .from(agentRepositoryCopy)
+          .innerJoin(agentTable, eq(agentTable.id, agentRepositoryCopy.agentId))
+          .where(
+            and(
+              eq(agentTable.conversationId, conversationId),
+              eq(agentTable.userId, userId),
+              reached,
+            ),
+          ),
+      ),
+  );
+
   // The voice calls standing on the agent, by their rows, read on its own transcript alone.
   const calls = liveRowsStatement(
     AGENT_TRANSCRIPT_READ.parts.calls,
@@ -583,6 +612,7 @@ function transcriptStatements(params: TranscriptParams, past?: MessageCursor) {
     launch,
     boot,
     calls,
+    copy,
     window: windowOf(target, reached, past),
     windowParts: windowPartsOf(target, reached, past),
   };
@@ -648,6 +678,7 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
     agentQueueSync,
     deviceAgentLineSync,
     agentBootSync,
+    agentRepositoryCopySync,
     voiceCallSync,
   ],
   topics: ({ conversationId, parentConversationId, agentId, userId }) => {

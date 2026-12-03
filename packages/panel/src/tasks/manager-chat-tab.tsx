@@ -111,7 +111,7 @@ import {
   useAgentApprovals,
   useApprovingSend,
 } from "./agent-approvals.js";
-import { AgentBootLine, bootLineOf } from "./agent-boot-line.js";
+import { AgentBootLine, bootLineOf, RepositoryCopyLine } from "./agent-boot-line.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { BUTTON, type ComposerWords } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
@@ -1466,9 +1466,12 @@ export function ManagerChatTab({
   const bootLine = bootLineOf(transcript.boot, undefined);
   const workingLine = bootLine === undefined ? turnLine : undefined;
 
+  const copy = transcript.repositoryCopy;
+
   const trailing =
     workingLine === undefined &&
     bootLine === undefined &&
+    copy === undefined &&
     asks.length === 0 &&
     ended === undefined &&
     endTrail === undefined ? null : (
@@ -1490,6 +1493,7 @@ export function ManagerChatTab({
             retry={starter === undefined ? agent.id : undefined}
           />
         )}
+        {copy === undefined ? null : <RepositoryCopyLine copy={copy} />}
         {workingLine === undefined ? null : (
           <ChatWorkingLine
             line={workingLine}

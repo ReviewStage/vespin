@@ -8,7 +8,7 @@
  */
 
 import { and, eq } from "drizzle-orm";
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentRepositoryCopy } from "../schemas/agent-repository-copy.js";
@@ -22,6 +22,18 @@ const CopySchema = Schema.Struct({
   failed: Schema.Number,
   startedAt: Schema.Date,
   endedAt: Schema.NullOr(Schema.Date),
+});
+
+/** An agent's latest copy as its row keeps it. */
+export type AgentRepositoryCopy = typeof CopySchema.Type;
+
+const findCopy = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: CopySchema,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db.select().from(agentRepositoryCopy).where(eq(agentRepositoryCopy.agentId, agentId)),
+    ),
 });
 
 const upsertCopy = SqlSchema.void({
@@ -92,4 +104,14 @@ export function recordAgentRepositoryCopy(
   progress: { readonly landed: number; readonly failed: number; readonly endedAt: Date | null },
 ): AgentStoreEffect<void> {
   return updateProgress({ agentId, sandboxSessionId, ...progress });
+}
+
+/** The agent's latest copy, ended or not; none where its sandbox never copied. */
+export function agentRepositoryCopyOf(
+  agentId: string,
+): AgentStoreEffect<Option.Option<AgentRepositoryCopy>> {
+  return Effect.map(
+    findCopy(agentId),
+    Option.map((row) => row),
+  );
 }

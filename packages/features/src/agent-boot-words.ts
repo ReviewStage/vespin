@@ -20,6 +20,17 @@ const FAILURE_WORDS = {
   [BOOT_FAILURE.NO_RESPONSE]: "it stopped answering",
 } as const satisfies Record<BootFailure, string>;
 
+/** How far an agent's background repository copy got: "Copying repos 7 of 12", and how many failed where any did. */
+export function repositoryCopyWords(copy: {
+  readonly total: number;
+  readonly landed: number;
+  readonly failed: number;
+}): string {
+  const copied = `Copying repos ${copy.landed + copy.failed} of ${copy.total}`;
+
+  return copy.failed === 0 ? copied : `${copied}, ${copy.failed} failed`;
+}
+
 export function bootStartingWords(machine: AgentMachineKind, host: string | undefined): string {
   if (machine === AGENT_MACHINE.VERCEL) return BOOT_WORDS.PREPARING;
 

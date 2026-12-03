@@ -24,7 +24,7 @@ import {
   agentPermissionModeSchema,
   permissionModeAppliesSchema,
 } from "./agent-approval-wire.js";
-import { agentBootSchema } from "./agent-boot.js";
+import { agentBootSchema, agentRepositoryCopySchema } from "./agent-boot.js";
 import { AGENT_QUEUE_BOUNDS, agentQueueSchema } from "./agent-queue-wire.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import { DEVICE_LAUNCH_STEP, DEVICE_LAUNCH_UNSTARTED } from "./device-agent-wire.js";
@@ -1828,6 +1828,8 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
   cursor: agentCursorSchema,
   queue: EffectSchema.optionalKey(agentQueueSchema),
   boot: EffectSchema.optionalKey(agentBootSchema),
+  /** The agent's background repository copy while it runs; absent once it ended, where none ran, and from a service before it was carried. */
+  repositoryCopy: EffectSchema.optionalKey(agentRepositoryCopySchema),
   earlier: EffectSchema.optionalKey(EffectSchema.String),
   status: agentStatusSchema,
   runStartedAt: EffectSchema.optionalKey(countedNumber),

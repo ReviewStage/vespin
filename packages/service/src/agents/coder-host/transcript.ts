@@ -1,6 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type AgentBootRow, agentBootOf } from "@repo/database/models/agent-boot-store";
 import {
+  type AgentRepositoryCopy as AgentRepositoryCopyRow,
+  agentRepositoryCopyOf,
+} from "@repo/database/models/agent-repository-copies";
+import {
   type Agent,
   type AgentDelegation,
   type AgentRouting,
@@ -239,11 +243,15 @@ const bootOnPage = (row: AgentBootRow): AgentBoot => ({
  */
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>
   Effect.gen(function* () {
-    const { turns, booted } = yield* Effect.all(
+    const { turns, booted, copied } = yield* Effect.all(
       {
         turns: latestTurnsOf(target.userId, [target.conversationId]),
         booted:
           own === undefined ? Effect.succeed(Option.none<AgentBootRow>()) : agentBootOf(own.id),
+        copied:
+          own === undefined
+            ? Effect.succeed(Option.none<AgentRepositoryCopyRow>())
+            : agentRepositoryCopyOf(own.id),
       },
       { concurrency: CODER.READ_CONCURRENCY },
     );
@@ -271,7 +279,21 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     const graceEdge = statusClockEdge(turn, standing);
     const boot = bootRow === undefined ? undefined : bootOnPage(bootRow);
 
-    return { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot };
+    // Note that a copy is said only while it runs, so the panel's line goes as its last repository lands.
+    const repositoryCopy = Option.match(copied, {
+      onNone: () => undefined,
+      onSome: (row) =>
+        row.endedAt === null
+          ? {
+              total: row.total,
+              landed: row.landed,
+              failed: row.failed,
+              since: row.startedAt.getTime(),
+            }
+          : undefined,
+    });
+
+    return { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot, repositoryCopy };
   });
 
 /**
@@ -707,7 +729,9 @@ function pagePast(
     );
 
     const { read, cursor } = past;
-    const { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot } = standing;
+
+    const { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot, repositoryCopy } =
+      standing;
 
     return {
       page: {
@@ -718,6 +742,7 @@ function pagePast(
         ...(failureReason === undefined ? undefined : { failureReason }),
         ...(hostLost === undefined ? undefined : { hostLost }),
         ...(boot === undefined ? undefined : { boot }),
+        ...(repositoryCopy === undefined ? undefined : { repositoryCopy }),
       },
       turn,
       graceEdge,
@@ -1098,7 +1123,7 @@ export function transcriptNewest<A, E, R>(
       { concurrency: CODER.READ_CONCURRENCY },
     );
 
-    const { status, runStartedAt, failureReason, hostLost, turn, boot } = standing;
+    const { status, runStartedAt, failureReason, hostLost, turn, boot, repositoryCopy } = standing;
 
     const unlisted: TranscriptPage = {
       messages: [],
@@ -1108,6 +1133,7 @@ export function transcriptNewest<A, E, R>(
       ...(failureReason === undefined ? undefined : { failureReason }),
       ...(hostLost === undefined ? undefined : { hostLost }),
       ...(boot === undefined ? undefined : { boot }),
+      ...(repositoryCopy === undefined ? undefined : { repositoryCopy }),
     };
 
     // Note that the round's reads share one budget of permits, because its three parts each run several at once, and together would hold more connections than the pool has.

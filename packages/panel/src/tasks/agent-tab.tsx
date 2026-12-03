@@ -265,6 +265,7 @@ import {
   type BootLine,
   bootLineOf,
   type FirstHeld,
+  RepositoryCopyLine,
 } from "./agent-boot-line.js";
 import { type AgentBox, useAgentBox } from "./agent-box.js";
 import { COMPOSER_DOCK_CLASS, LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
@@ -2361,12 +2362,15 @@ function AgentTranscriptView({
   bringIn,
   boot,
   starting,
+  copying,
   payerSubscriptionId,
 }: {
   messages: readonly AgentTranscriptMessage[];
   standingCalls?: readonly AgentStandingCall[];
   boot?: ReactNode;
   starting?: ReactNode;
+  /** The agent's background repository copy while it runs, drawn under the transcript; none while none runs. */
+  copying?: ReactNode;
   payerSubscriptionId?: string | undefined;
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
   brief?: AgentBrief | undefined;
@@ -2586,6 +2590,7 @@ function AgentTranscriptView({
 
     const trailing =
       !working &&
+      copying === undefined &&
       loose.length === 0 &&
       ended === undefined &&
       limitNotice === undefined &&
@@ -2602,6 +2607,7 @@ function AgentTranscriptView({
           {!working || waitingNotice ? null : (
             <WorkingLine startedAt={startedAt} words={workingWords} />
           )}
+          {copying}
           {limitNotice}
           {ended === undefined && endTrail === undefined ? null : (
             <div
@@ -2775,6 +2781,7 @@ function AgentTranscriptView({
     return (
       <ConversationLead className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}>
         {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
+        {copying}
         {endTrail}
       </ConversationLead>
     );
@@ -3194,6 +3201,11 @@ function AgentTabView({
                                 working={standing.drawsLine && !booting}
                                 boot={bootFailed ? bootDrawn : undefined}
                                 starting={bootFailed ? undefined : bootDrawn}
+                                copying={
+                                  transcript.repositoryCopy === undefined ? undefined : (
+                                    <RepositoryCopyLine copy={transcript.repositoryCopy} />
+                                  )
+                                }
                                 phase={standing.phase}
                                 waitsUntil={standing.waitsUntil}
                                 turnId={standing.turnId ?? agent.turnId}

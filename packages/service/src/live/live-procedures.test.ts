@@ -1002,6 +1002,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
           "boot",
           "calls",
           "conversation",
+          "copy",
           "launch",
           "messages",
           "queueRevision",

@@ -1,4 +1,4 @@
-import { type AgentBoot, bootHolds } from "@repo/features/agent-boot";
+import { type AgentBoot, type AgentRepositoryCopy, bootHolds } from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { agentAtWork } from "@repo/features/agent-status";
 import type { SendingMessage } from "@repo/features/agent-view";
@@ -146,6 +146,8 @@ export interface AgentTranscriptControl {
   sending: readonly SendingMessage[];
   /** The agent's first launch while it stands, as the last page said: its machine booting, its setup scripts running, its first message going, or the boot failed; none once its first turn settled, and on a worker's. */
   boot: AgentBoot | undefined;
+  /** The agent's background copy of its workspace's repositories into its sandbox while it runs, as the last page said; none once it ended, and on a worker's. */
+  repositoryCopy: AgentRepositoryCopy | undefined;
   /** Where the launch of a failed local agent its host settled unstarted stopped, as the last page said; nothing for any other failure. */
   launchStopped: DeviceLaunchStep | undefined;
   /** Why that launch never started, where its host said a reason beyond the step, as the last page said; nothing for any other launch. */
@@ -475,6 +477,7 @@ export function useAgentTranscript(input: {
     queue: word?.queue,
     sending: held?.sending ?? NO_SENDING,
     boot: word?.boot,
+    repositoryCopy: word?.repositoryCopy,
     // Note that the page's one launch word is read only once the agent failed, as where its start stopped, so a launch's steps never reach the working line.
     launchStopped:
       word?.status === AGENT_STATUS.FAILED && word.launch !== AGENT_LAUNCH.WAITING
