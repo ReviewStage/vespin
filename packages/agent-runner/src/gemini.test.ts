@@ -7,6 +7,7 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
 import { afterEach } from "vitest";
 import { agyPath } from "./agy-install.js";
+import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -93,8 +94,19 @@ const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All green." } },
 ];
 
+/** Our server's tools as its `tools/list` answers them: one it marks to load always, one it does not. */
+const LISTED_TOOLS = [
+  { name: "send_to_user", _meta: { "anthropic/alwaysLoad": true } },
+  { name: "read_slack", _meta: {} },
+];
+
 function fakeService(watchFor?: string) {
-  return makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor });
+  return makeFakeService({
+    url: EVENTS_URL,
+    firstSequence: FIRST_SEQUENCE,
+    watchFor,
+    mcp: { url: MCP_URL, tools: LISTED_TOOLS },
+  });
 }
 
 function launch(
@@ -152,7 +164,7 @@ it.effect(
       yield* service.seen;
       assert.match(
         readFileSync(agy.spawned[0]?.env.BASH_ENV ?? "", "utf8"),
-        /^unset GEMINI_API_KEY BASH_ENV$/m,
+        /^unset GEMINI_API_KEY VESPIN_AGY_MCP_BEARER BASH_ENV$/m,
       );
       yield* write({ type: INPUT_LINE.RETIRE });
 
@@ -178,19 +190,24 @@ it.effect(
       );
 
       assert.equal(settings.modelProvider, "gemini");
+      // Our server reaches agy through its own config, lazily but for the tools the service loads always, through a relay holding no credential.
       assert.deepEqual(receivedParams(process, "session/new"), [
-        {
-          cwd: CONFIG.cwd,
-          mcpServers: [
-            {
-              type: "http",
-              name: "team",
-              url: MCP_URL,
-              headers: [{ name: "Authorization", value: `Bearer ${BEARER}` }],
-            },
-          ],
-        },
+        { cwd: CONFIG.cwd, mcpServers: [] },
       ]);
+
+      const mcpConfig = readFileSync(
+        join(env.HOME ?? "", ".gemini/config/mcp_config.json"),
+        "utf8",
+      );
+
+      assert.deepEqual(JSON.parse(mcpConfig).mcpServers.team, {
+        command: globalThis.process.execPath,
+        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL],
+        timeoutSeconds: 800,
+        tools: { send_to_user: { eager: true } },
+      });
+      assert.ok(!mcpConfig.includes(BEARER));
+      assert.equal(process?.env[AGY_RELAY_BEARER], BEARER);
       // Google's ACP guide: the model and its thinking level are two pickers, set through
       // `session/set_config_option` since ACP removed `session/set_model`.
       assert.deepEqual(receivedParams(process, "session/set_config_option"), [

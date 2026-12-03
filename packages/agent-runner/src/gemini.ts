@@ -18,6 +18,7 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { agyInstallScript } from "./agy-install.js";
+import { AGY_RELAY_BEARER, eagerToolsOf, writeAgyMcpConfig } from "./agy-mcp.js";
 import {
   type Approvals,
   cutInput,
@@ -37,7 +38,7 @@ import {
   subjectOf,
 } from "./gemini-permissions.js";
 import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
-import { mcpServersOf } from "./mcp-servers.js";
+import { MCP_SERVER, mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
 import {
   APPROVAL_BY,
@@ -165,6 +166,9 @@ function agyArgs(home: string): readonly string[] {
 }
 
 const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
+
+/** How agy runs our MCP relays: this runner's own bundle under the Node that runs it (`agy-mcp.ts`). */
+const AGY_RELAY = { command: process.execPath, script: process.argv[1] ?? "" } as const;
 
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
@@ -469,6 +473,7 @@ function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   login: Login,
   bashEnv: string,
+  bearer: Redacted.Redacted,
 ) {
   const withheld = Object.fromEntries(WITHHELD_FROM_AGY.map((name) => [name, undefined]));
 
@@ -479,6 +484,8 @@ function agyEnvironment(
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
+    // Note that agy's MCP relays read the bearer here, which the BASH_ENV file unsets for every shell agy runs.
+    [AGY_RELAY_BEARER]: Redacted.value(bearer),
     [BASH_ENV]: bashEnv,
   };
 }
@@ -486,7 +493,9 @@ function agyEnvironment(
 function writeBashEnv(): string {
   const folder = mkdtempSync(join(tmpdir(), "vespin-agy-"));
   const path = join(folder, "bash-env.sh");
-  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${BASH_ENV}\n`, { mode: 0o644 });
+  writeFileSync(path, `unset ${RUNNER_ENV.GEMINI_API_KEY} ${AGY_RELAY_BEARER} ${BASH_ENV}\n`, {
+    mode: 0o644,
+  });
 
   return path;
 }
@@ -1180,7 +1189,6 @@ const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
 const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   agent: AcpAgent,
   config: GeminiConfig,
-  mcpServers: readonly Schema.Json[],
   loads: boolean,
 ) {
   const opened = (result: Schema.Json, made: boolean) =>
@@ -1191,11 +1199,7 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
     });
 
   const made = agent
-    .request(
-      ACP.SESSION_NEW,
-      { cwd: config.cwd, mcpServers: [...mcpServers] },
-      REQUEST_TIMEOUT.OPEN,
-    )
+    .request(ACP.SESSION_NEW, { cwd: config.cwd, mcpServers: [] }, REQUEST_TIMEOUT.OPEN)
     .pipe(
       Effect.mapError(
         (failure) => new GeminiFailed({ detail: `agy made no session: ${failure.detail}` }),
@@ -1217,7 +1221,7 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   const loaded = yield* agent
     .request(
       ACP.SESSION_LOAD,
-      { sessionId: session, cwd: config.cwd, mcpServers: [...mcpServers] },
+      { sessionId: session, cwd: config.cwd, mcpServers: [] },
       REQUEST_TIMEOUT.OPEN,
     )
     .pipe(Effect.result);
@@ -1285,12 +1289,9 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     heard: undefined,
   };
 
-  const mcpServers = servers.map((server) => ({
-    type: "http",
-    name: server.name,
-    url: server.url,
-    headers: [{ name: "Authorization", value: `Bearer ${Redacted.value(bearer)}` }],
-  }));
+  // Note that our servers reach agy through its own config, never ACP's `session/new`, which loads every tool eagerly and drops what overflows (`agy-mcp.ts`).
+  const ours = servers.find((server) => server.name === MCP_SERVER);
+  const eager = ours === undefined ? [] : yield* eagerToolsOf(ours.url, bearer);
 
   const opened = yield* context.trace.step(
     RUNNER_SPAN.CLI,
@@ -1301,6 +1302,12 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         try: () => writeSettings(home, login.kind),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
+      });
+
+      yield* Effect.try({
+        try: () => writeAgyMcpConfig(home, servers, AGY_RELAY, eager),
+        catch: (cause) =>
+          new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
       });
 
       const bashEnv = yield* Effect.try({
@@ -1318,7 +1325,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           executable,
           args: agyArgs(home),
           cwd: config.cwd,
-          env: agyEnvironment(env, login, bashEnv),
+          env: agyEnvironment(env, login, bashEnv, bearer),
         },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
@@ -1354,7 +1361,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const capabilities = answered?.agentCapabilities;
       const images = capabilities?.promptCapabilities?.image === true;
       const loads = capabilities?.loadSession === true;
-      const session = yield* openSession(agent, config, mcpServers, loads);
+      const session = yield* openSession(agent, config, loads);
 
       return { agent, images, session };
     }),

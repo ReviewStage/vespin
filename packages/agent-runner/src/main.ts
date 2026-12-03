@@ -7,6 +7,7 @@ import {
   NodeRuntime,
 } from "@effect/platform-node";
 import { Effect, Exit, Layer, Stream } from "effect";
+import { AGY_MCP_RELAY_ARG, relayBearerOf, runAgyMcpRelay } from "./agy-mcp.js";
 import { checkoutSnapshotsLive } from "./checkout-snapshot.js";
 import { claudeCodeLive } from "./claude-code.js";
 import { RunnerUnconfigured } from "./launch.js";
@@ -50,6 +51,23 @@ const main = runAgent({ lines: stdinLines, env: process.env }).pipe(
   ),
 );
 
-NodeRuntime.runMain(main, {
+// The bundle runs as one of agy's MCP relays where agy starts it so (`agy-mcp.ts`), and as the runner otherwise.
+const relayUrl = process.argv[2] === AGY_MCP_RELAY_ARG ? process.argv[3] : undefined;
+
+const relay = Effect.gen(function* () {
+  const bearer = relayBearerOf(process.env);
+
+  if (relayUrl === undefined || bearer === undefined) return RUNNER_EXIT.UNCONFIGURED;
+
+  yield* runAgyMcpRelay(relayUrl, bearer, stdinLines, (line) =>
+    Effect.sync(() => {
+      process.stdout.write(`${line}\n`);
+    }),
+  );
+
+  return RUNNER_EXIT.ENDED;
+}).pipe(Effect.provide(NodeHttpClient.layerUndici));
+
+NodeRuntime.runMain(relayUrl === undefined ? main : relay, {
   teardown: (exit) => process.exit(Exit.isSuccess(exit) ? Number(exit.value) : RUNNER_EXIT.FAILED),
 });
