@@ -248,14 +248,15 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
  * the browser tab's are only where its experiment is on; a load while it
  * does not answers none, so the read waits on the service as it did before
  * anything was kept, and an answer is written nowhere, as before. Note that
- * what is let go goes on either way, so a copy kept while it held never
- * outlives a read that moved since.
+ * an answer handed while it does not hold lets go of the copy kept before
+ * it, as what is let go goes on either way, so a copy kept while it held is
+ * never drawn once it holds again over a read that moved since.
  */
 export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): HeldKeptStore {
   return {
     loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
     kept: (name, json, bounds) =>
-      Effect.suspend(() => (drawn() ? store.kept(name, json, bounds) : Effect.void)),
+      Effect.suspend(() => (drawn() ? store.kept(name, json, bounds) : store.forgotten(name))),
     forgotten: store.forgotten,
     turnedOn: store.turnedOn,
     behindExperiment: true,
