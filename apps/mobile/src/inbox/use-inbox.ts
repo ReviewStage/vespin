@@ -62,7 +62,6 @@ import {
   type InboxFeed,
   inboxFeedHolds,
   inboxOlderItem,
-  selectExperimentInAnyWorkspace,
   selectInboxBeyondFeed,
   selectInboxFeed,
   selectInboxHeldBeyondFeed,
@@ -70,6 +69,7 @@ import {
   selectInboxOlder,
   selectInboxReader,
   selectTaskListStatus,
+  selectWorkspaceExperiment,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import type { HeldStanding } from "@repo/host/held-read";
@@ -163,7 +163,7 @@ export function useChosenInbox(
 function countedOf(
   counted: readonly InboxGroup<InboxAnyHolder>[],
   listed: readonly InboxGroup<InboxAnyHolder>[],
-  drawn: readonly InboxGroup<InboxAnyHolder>[],
+  drawn: readonly { readonly items: readonly { readonly id: string }[] }[],
 ): readonly InboxGroup<InboxAnyHolder>[] {
   if (counted === listed) return drawn;
   const ids = new Set(counted.flatMap(({ items }) => items.map(({ id }) => id)));
@@ -195,18 +195,19 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-// Note that All's older items belong to every workspace the account is in, so this asks whether Instant surfaces is on in any of them, as the panel does (`use-inbox-listing.ts`).
-const INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
+/** Whether any item the kept older rows hold stands in `drawn`, the chosen workspace's groups. */
+function holdsDrawn(
+  older: AppInboxItems | undefined,
+  drawn: readonly InboxGroup<InboxAnyHolder>[],
+): boolean {
+  if (older === undefined) return false;
+  const ids = new Set(drawn.flatMap(({ items }) => items.map(({ id }) => id)));
+  const lists = [
+    ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(older.agents ?? {}),
+  ];
 
-/** Whether the kept older items hold any, on a task or an agent, and Instant surfaces keeps them. */
-function keptOlderDraws(state: AppStateSnapshot): boolean {
-  if (!INSTANT_ANYWHERE(state)) return false;
-  const older = selectInboxOlder(state);
-
-  return (
-    Object.values(older[INBOX_SCOPE_KIND.TASK]).some((items) => items.length > 0) ||
-    Object.values(older.agents ?? {}).some((items) => items.length > 0)
-  );
+  return lists.some((items) => items.some(({ id }) => ids.has(id)));
 }
 
 export function useInboxListing(view: {
@@ -239,7 +240,13 @@ export function useInboxListing(view: {
 
   const place = service.asks ? view.searchPlace : undefined;
 
-  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
+  const {
+    groups: reached,
+    listed: reachedListed,
+    whole,
+    read,
+    chosen: chosenWorkspace,
+  } = useChosenInbox(reach, place);
 
   const { agent } = view;
 
@@ -260,7 +267,16 @@ export function useInboxListing(view: {
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const listsOlder = view.show === INBOX_SHOW.ALL && view.readsOlder === true;
-  const { data: keptOlder = false } = useQuery({ ...appStateQuery, select: keptOlderDraws });
+  // Note that the row stays until older rows this workspace's list can draw stand, so rows kept for another workspace, or with Instant surfaces off here, hide nothing.
+  const { data: instantHere = false } = useQuery({
+    ...appStateQuery,
+    select: selectWorkspaceExperiment(chosenWorkspace?.id, EXPERIMENT.INSTANT_SURFACES),
+  });
+  const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
+  const keptOlder = useMemo(
+    () => instantHere && holdsDrawn(olderHeld, whole),
+    [instantHere, olderHeld, whole],
+  );
   const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
   const olderPages = listsOlder ? olderPaging : undefined;
 
