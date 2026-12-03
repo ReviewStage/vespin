@@ -88,6 +88,7 @@ import { EXPERIMENT } from "@repo/settings";
 import { Clock, Effect, Option, type Redacted, Result } from "effect";
 import { openGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment } from "../../environment.js";
+import { geminiLaunchEffort } from "../../providers/gemini-models.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
   type HomeFile,
@@ -116,9 +117,6 @@ const GOOGLE_KEY_HEADER = "x-goog-api-key";
 
 /** Google's Gemini API, the one host `agy` sends the key to (STAG-7965). */
 const GEMINI_API = { domain: "generativelanguage.googleapis.com" } as const;
-
-/** The thinking level a launch runs on where the agent's effort is none Gemini takes, as Gemini's default model is offered (`DEFAULT_MODEL`). */
-const FALLBACK_EFFORT: GeminiEffort = GEMINI_EFFORT.HIGH;
 
 /**
  * Where `agy` keeps the sign-in its login wrote, under the agent's home: its
@@ -152,9 +150,11 @@ function geminiModelOf(agent: Agent): string | undefined {
   return model?.provider === MODEL_PROVIDER.GOOGLE ? model.modelId : undefined;
 }
 
-/** The thinking level `agy` is asked for: the agent's effort where Gemini takes it, else the fallback. */
-function effortOf(effort: string): GeminiEffort {
-  return Object.values(GEMINI_EFFORT).find((level) => level === effort) ?? FALLBACK_EFFORT;
+/** The thinking level `agy` is asked for: the agent's effort where its model takes it, else the model's nearest level (`geminiLaunchEffort`). */
+function effortOf(model: string | undefined, effort: string): GeminiEffort {
+  const level = model === undefined ? undefined : geminiLaunchEffort(model, effort);
+
+  return Object.values(GEMINI_EFFORT).find((known) => known === level) ?? GEMINI_EFFORT.HIGH;
 }
 
 /** Refused where the agent's workspace has Gemini off, or its read failed. */
@@ -287,7 +287,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         agentId: agent.id,
         ...(resume === undefined ? undefined : { session: resume }),
         model,
-        effort: effortOf(agent.effort),
+        effort: effortOf(model, agent.effort),
         instructions: yield* options.instructions(agent, layout),
         firstSequence,
         eventsUrl: options.eventsUrl,
@@ -308,7 +308,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     const choice: InputLine = {
       type: INPUT_LINE.MODEL,
       ...(model === undefined ? undefined : { model }),
-      effort: effortOf(agent.effort),
+      effort: effortOf(model, agent.effort),
     };
 
     // Note that an agent on its API key has no plan to ask, and its runner holds what it launched with;
