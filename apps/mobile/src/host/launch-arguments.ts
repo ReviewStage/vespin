@@ -1,4 +1,3 @@
-
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
@@ -22,6 +21,7 @@ const LAUNCH_ARGUMENT = {
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
+  PULL_REQUEST_CHIPS: "pullRequestChips",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -117,6 +117,11 @@ export function launchSuggestion(): boolean {
 
 export function launchInboxFeed(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FEED);
+}
+
+/** Whether a fixture launch stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128, as `pull-request-chip.yaml` asks with `-pullRequestChips true`, so no other flow's thread or feed card holds them. */
+export function launchPullRequestChips(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS);
 }
 
 export function launchDueReminder(): boolean {

@@ -1,7 +1,10 @@
 # pull-request-chip.yaml -- a pull request's chip held in a thread's message lifts its own preview over its own menu, Open link and Copy link, never the message's menu: the invitations agent's #128, whose task's row says its checks and GitHub's answer its lines, opener and branches, and #131, which the app holds nothing of, lifted at once with its key and the title its link was written with.
 #
 # Launched on the host's Inbox fixture, as `keep.yaml` is, so no server is
-# reached. Note that each chip leads its line, where it is no element of its
+# reached, with `-pullRequestChips true`, which lays the message of both chips
+# into the invite recording thread and stages GitHub's answer for #128
+# (`@repo/host/fixture-inbox`'s `pullRequestChipsAppState`), so no other
+# flow's thread or Inbox feed card holds them. Note that each chip leads its line, where it is no element of its
 # own, so it is held a tenth in from the line's leading edge, mid-line, which
 # stands inside its capsule however far its lead pulls it back, since a hold
 # at 4% in, as `keep.yaml` holds a task's chip, landed on the capsule's very
@@ -19,6 +22,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      pullRequestChips: "true"
 - runFlow:
     file: subflows/open-invite-recording.yaml
 - runFlow:
@@ -41,6 +45,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      pullRequestChips: "true"
 - runFlow:
     file: subflows/open-invite-recording.yaml
 - runFlow:

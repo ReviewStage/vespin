@@ -65,6 +65,7 @@ import {
   olderPageAnswer,
   olderPageAppState,
   type PullRequestMoves,
+  pullRequestChipsAppState,
   pullRequestMovedBy,
   pullRequestPartsAppState,
   queueAfter,
@@ -165,6 +166,9 @@ const INBOX_OFF = new WeakSet<object>();
 const INBOX_FEED_ON = new WeakSet<object>();
 
 const LONG_LISTS = new WeakSet<object>();
+
+/** The stores whose launch stages the pull requests' chips message and #128's standing (`-pullRequestChips true`). */
+const PULL_REQUEST_CHIPS = new WeakSet<object>();
 
 const LONG_LIST_AUTOMATIONS = [
   { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d01", name: "Triage new issues" },
@@ -623,8 +627,11 @@ export function stageFixture(
   longLists = false,
   descriptionDiagram = false,
   suggestion = false,
+  pullRequestChips = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
+
+  if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -647,9 +654,10 @@ export function stageFixture(
 
   if (!snapshot.run.fixtureMode || snapshot.run.profile === RUN_PROFILE.IDLE) return;
   const held: AppStateSnapshot = { ...snapshot, window: { fullScreen: false } };
-  const inbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
+  const stagedInbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
 
-  if (inbox === held) return;
+  if (stagedInbox === held) return;
+  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
 
   const parts = queuedAppState(
     olderPageAppState(
