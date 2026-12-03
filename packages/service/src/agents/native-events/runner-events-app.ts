@@ -192,7 +192,8 @@ const PLAN_ROW: Partial<
   },
 };
 
-const GEMINI_PLAN_LIMIT_RETRY = Duration.hours(1);
+/** How long a Google AI plan's limit Google named no reset for is passed over: Google's nearest documented reset, as a key's (`gemini-moments.ts`). */
+const GEMINI_PLAN_LIMIT_RETRY = Duration.minutes(10);
 
 function unnamedPlanReset(
   payer: AgentPayer | undefined,
