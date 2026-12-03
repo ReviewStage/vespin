@@ -8,6 +8,7 @@ import {
   lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { UNDELIVERED_WORDS } from "@repo/features/inbox-undelivered";
+import { VERB } from "@repo/features/words";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -70,10 +71,7 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
     <Menu label={label} modifiers={[accessibilityLabel(`${words}. ${line.why}`)]}>
       <Section title={line.why}>
         {line.onRetry === undefined ? null : (
-          <SwiftUIButton
-            {...actContent(UNDELIVERED_WORDS.RETRY, GLYPH.RETRY)}
-            onPress={line.onRetry}
-          />
+          <SwiftUIButton {...actContent(VERB.TRY_AGAIN, GLYPH.RETRY)} onPress={line.onRetry} />
         )}
         <SwiftUIButton
           {...actContent(UNDELIVERED_WORDS.EDIT, GLYPH.EDIT_MESSAGE)}

@@ -1,5 +1,6 @@
 import type { Failure } from "@repo/features/failure-remedy";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import { MessageFailedMark, MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
@@ -46,7 +47,7 @@ const UNDELIVERED_WORDS = "Not delivered";
 const NOT_SENT_WORDS = "Not sent";
 
 /** The acts a line refused for now offers, in its alert's menu. */
-const ACT_WORDS = { RETRY: "Retry", EDIT: "Edit", DELETE: "Delete" } as const;
+const ACT_WORDS = { EDIT: "Edit", DELETE: "Delete" } as const;
 
 /** The lines of a transcript that did not go, by the id each was drawn under, why, and the acts on one refused for now. */
 interface SentLineMarks {
@@ -242,7 +243,7 @@ export function UndeliveredMark({ messageId }: { messageId: string }): ReactNode
           ? []
           : [
               [
-                { label: ACT_WORDS.RETRY, icon: <GLYPH.RETRY />, onSelect: () => retry(messageId) },
+                { label: VERB.TRY_AGAIN, icon: <GLYPH.RETRY />, onSelect: () => retry(messageId) },
                 {
                   label: ACT_WORDS.EDIT,
                   icon: <GLYPH.RENAME />,
@@ -305,7 +306,7 @@ export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
       acts={[
         ...(retry === undefined
           ? []
-          : [{ label: ACT_WORDS.RETRY, onPress: () => retry(messageId) }]),
+          : [{ label: VERB.TRY_AGAIN, onPress: () => retry(messageId) }]),
         { label: ACT_WORDS.DELETE, onPress: () => marks.drop(messageId) },
       ]}
       failure={failureShown({

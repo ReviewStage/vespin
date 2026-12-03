@@ -247,7 +247,7 @@ function Hung({
   );
 }
 
-/** A menu whose read failed, which reads again on Retry and then lists its rows. */
+/** A menu whose read failed, which reads again on Try again and then lists its rows. */
 function Failed(): React.JSX.Element {
   const [read, setRead] = useState(false);
 

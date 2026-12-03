@@ -31,7 +31,7 @@ function FailureNotes(): React.JSX.Element {
           </FailureNote>
         </div>
       </CatalogSection>
-      <CatalogSection id="failure-note-alone" title="No Retry">
+      <CatalogSection id="failure-note-alone" title="No Try again">
         <div className="catalog-frame">
           <FailureNote failure={CATALOG_FAILURE}>The answer could not be sent.</FailureNote>
         </div>

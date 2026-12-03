@@ -65,7 +65,7 @@ function Looks(): React.JSX.Element {
         actions={
           <>
             <Button variant={BUTTON_VARIANT.OUTLINE}>Move to cloud</Button>
-            <Button variant={BUTTON_VARIANT.PRIMARY}>Retry</Button>
+            <Button variant={BUTTON_VARIANT.PRIMARY}>Try again</Button>
           </>
         }
       >
