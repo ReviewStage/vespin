@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import { buildCarriesDeveloperIdSigning } from "@repo/host/app-identity";
 import { DARWIN_HOST, launchdJobOf } from "@repo/host/daemon";
 import { THIS_MAC_AGENT_STATUS, ThisMacHost, type ThisMacHostSeam } from "@repo/host/effect";
@@ -27,8 +28,6 @@ const EXIT_WITHIN = Duration.seconds(30);
 const EXIT_READ_EVERY = Duration.millis(250);
 
 const INSTALL_WITHIN = Duration.minutes(10);
-
-const INSTALL_COMMAND = [".local", "bin", "vespin-host"] as const;
 
 const machine = Effect.sync(() => ({
   name: DARWIN_HOST.deviceName(),
@@ -222,7 +221,7 @@ function thisMacHost(facts: ThisMacHostFacts): ThisMacHostSeam {
       ),
     uninstall: (keepAgents) =>
       Effect.suspend(() => {
-        const command = path.join(os.homedir(), ...INSTALL_COMMAND);
+        const command = path.join(os.homedir(), ...HOST_INSTALL_PATH.COMMAND_LINK);
 
         return existsSync(command)
           ? completed(command, ["uninstall", ...(keepAgents ? ["--keep-agents"] : [])])

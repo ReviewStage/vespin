@@ -16,6 +16,7 @@ import {
   type DeviceMachine,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import type { AgentCliPins } from "../local-agent-setup.js";
 import { machineDeviceName } from "../node/mac-device-name.js";
 import { linuxMachine, macMachine } from "../node/machine-identity.js";
@@ -56,7 +57,7 @@ export const DARWIN_HOST: HostOs = {
     gh: GH_MAC_PIN,
     cursor: CURSOR_SDK_MAC_PIN,
   }),
-  stateRoot: (home) => path.join(home, ".local", "state", "vespin-host"),
+  stateRoot: (home) => path.join(home, ...HOST_INSTALL_PATH.STATE),
 };
 
 export function hostArch(hostOs: HostOs, arch: string): DeviceArch | undefined {

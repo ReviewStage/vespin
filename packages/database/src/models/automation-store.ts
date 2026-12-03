@@ -1,6 +1,7 @@
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
+  AUTOMATION_BOUNDS,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
@@ -73,7 +74,7 @@ import { isWorkspaceMember, managingRole } from "./workspace-store.js";
  */
 
 /** The longest history one read answers. */
-const MAX_RUNS_READ = 100;
+const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
 const AutomationRowSchema = Schema.Struct({
   id: Schema.String,

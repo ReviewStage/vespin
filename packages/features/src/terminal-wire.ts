@@ -102,6 +102,9 @@ export const sandboxResumedAnswerSchema = EffectSchema.Struct({
  * attached or has exited. How the socket ended says what the tab shows: the
  * close codes below, each a state of the connection rather than a failure.
  */
+/** The most bytes a terminal holds that were typed while its connection was away. */
+export const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
+
 export const TERMINAL_RELAY = {
   PATH: "/api/terminal/sessions",
   QUERY: { AGENT: "agent", TERMINAL: "terminal", COLUMNS: "cols", ROWS: "rows" },
