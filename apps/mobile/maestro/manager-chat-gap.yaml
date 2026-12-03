@@ -46,6 +46,13 @@ env:
           env:
             ELEMENT: "(Reading e|E)arlier messages"
             DIRECTION: UP
+      # Note that the scroll stops as the gap first shows, which is at the
+      # screen's top under the bar's glass, so a short drag more stands it
+      # clear of the bar for its picture.
+      - swipe:
+          start: "50%, 35%"
+          end: "50%, 55%"
+          duration: 1200
       - takeScreenshot: manager-chat-gap
 # Its page lands inside it, and the gap goes, its messages standing where it stood.
 - extendedWaitUntil:
