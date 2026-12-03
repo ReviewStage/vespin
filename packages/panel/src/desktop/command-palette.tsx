@@ -220,7 +220,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
@@ -2036,6 +2036,11 @@ export function CommandPalette({
     tasks.agentsCarried,
   );
 
+  // Note that Set Manager offers what the task's Manager chip offers, the reader's own Chief of Staff among them, read only while the palette is open.
+  const managerChoices = useManagerChoices(
+    tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
+  );
+
   const workspaceAgents = useUnarchivedAgents(
     agentsAsked && tasks.agentsCarried ? tasks.workspace?.id : undefined,
   );
@@ -2147,7 +2152,7 @@ export function CommandPalette({
           tasks,
           rows,
           reads,
-          managers,
+          managerChoices,
           tokens.length > 0,
           standingDoor.set,
           choose,
