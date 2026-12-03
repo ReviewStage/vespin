@@ -89,6 +89,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { useRegained } from "../use-regained.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import {
@@ -1881,6 +1882,8 @@ const UNANSWERED_TURN_CHANGES: AgentTurnChangesAnswerView = {
   failure: AGENT_CALL_FAILURE.UNANSWERED,
 };
 
+const SELECT_TURN_CHANGES = selectExperiment(EXPERIMENT.TURN_CHANGES);
+
 /** What Turn changes draws of its read, however it is read: the answer, none while it is out, and its Try again. */
 interface TurnChangesRead {
   readonly answer: AgentTurnChangesAnswerView | undefined;
@@ -1954,9 +1957,12 @@ export function TurnChangesTab({
   tree: TreeShown;
 }): React.JSX.Element {
   const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const queried = useQueriedTurnChanges(agentId, messageId, shown, !instant);
-  const held = useHeldTurnChanges(agentId, messageId, shown, instant);
-  const { answer, retry } = instant ? held : queried;
+  // Note that a tab restored after the account turned Turn changes off reads as before, so the service's refusal stands rather than files kept while it was on.
+  const turnChanges = useQuery({ ...appStateQuery, select: SELECT_TURN_CHANGES }).data === true;
+  const kept = instant && turnChanges;
+  const queried = useQueriedTurnChanges(agentId, messageId, shown, !kept);
+  const held = useHeldTurnChanges(agentId, messageId, shown, kept);
+  const { answer, retry } = kept ? held : queried;
   const files = answer !== undefined && "files" in answer ? answer.files : NO_TURN_FILES;
 
   const changed = useMemo(() => {

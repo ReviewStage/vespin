@@ -116,8 +116,13 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
     if (standing !== undefined) return standing;
     unlisted.delete(folder);
 
-    const listing = readFolder(folder).then(
+    // Note that a listing landing after its folder was taken away, as a parent listed again drops it, adds nothing, since adding its paths would draw the folder again.
+    const current = () => listings.get(folder) === listing;
+
+    const listing: Promise<boolean> = readFolder(folder).then(
       (entries) => {
+        if (!current()) return false;
+
         if (entries === undefined) return missed(folder);
 
         const added = entries.map((entry) => ({
@@ -140,7 +145,7 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
 
         return true;
       },
-      () => missed(folder),
+      () => current() && missed(folder),
     );
 
     listings.set(folder, listing);

@@ -2627,6 +2627,7 @@ function composed(
     yield* shownAgents.end;
     yield* models.end;
     yield* replyButtons.end;
+    yield* turnChanges.end;
     yield* parts.end;
     yield* repositoryParts.end;
   });
@@ -2647,6 +2648,7 @@ function composed(
     yield* tools.open;
     yield* shownAgents.open;
     yield* replyButtons.open;
+    yield* turnChanges.open;
     yield* parts.open;
     yield* repositoryParts.open;
     yield* layKept;

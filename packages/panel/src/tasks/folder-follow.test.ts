@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * folder-follow.test.ts -- a file tree's folder under Instant surfaces: the listing kept from an earlier launch answers at once, and the host's answer that replaces it is told to the tree.
+ * folder-follow.test.ts -- a file tree's folder under Instant surfaces: the listing kept from an earlier launch answers as soon as a launch lays it, and the host's answer that replaces it is told to the tree.
  */
 
 import assert from "node:assert/strict";
@@ -47,9 +47,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a folder kept from an earlier launch lists at once, and the host's answer with a file a teammate added is told after it", async () => {
+test("a folder whose kept listing a launch lays after the tree asked lists it, and the host's answer with a file a teammate added is told after it", async () => {
   fakeActPort({});
-  writeAppState(withRoot({ rows: rootListing("README.md"), kept: true }));
+  writeAppState(document);
   const told: { readonly path: string; readonly listing: FolderListing }[] = [];
 
   const follow = followFolders(
@@ -59,21 +59,23 @@ test("a folder kept from an earlier launch lists at once, and the host's answer 
     (path, listing) => told.push({ path, listing }),
   );
 
-  const first = await follow.read("");
+  const reading = follow.read("");
+
+  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  writeAppState(withRoot({ rows: rootListing("README.md"), kept: true }));
+  const first = await reading;
   writeAppState(withRoot({ rows: rootListing("README.md", "seats.ts") }));
   follow.release();
 
   assert.deepEqual(first, { entries: [{ name: "README.md", folder: false }], truncated: false });
-  assert.deepEqual(told, [
-    {
-      path: "",
-      listing: {
-        entries: [
-          { name: "README.md", folder: false },
-          { name: "seats.ts", folder: false },
-        ],
-        truncated: false,
-      },
+  assert.deepEqual(told.at(-1), {
+    path: "",
+    listing: {
+      entries: [
+        { name: "README.md", folder: false },
+        { name: "seats.ts", folder: false },
+      ],
+      truncated: false,
     },
-  ]);
+  });
 });

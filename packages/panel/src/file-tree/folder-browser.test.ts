@@ -43,3 +43,33 @@ test("a root listed again with a file added and a folder gone keeps an open fold
   browser.dispose();
   tree.cleanUp();
 });
+
+test("a folder's listing that lands after a parent listed again dropped the folder draws nothing of it", async () => {
+  const tree = new FileTree({
+    paths: [],
+    initialExpansion: "closed",
+    flattenEmptyDirectories: true,
+  });
+
+  let landDocs: (entries: readonly FolderEntry[]) => void = () => undefined;
+
+  const browser = browseFolders(tree, (path) =>
+    path === "docs"
+      ? new Promise((resolve) => {
+          landDocs = resolve;
+        })
+      : Promise.resolve(FIRST.get(path)),
+  );
+
+  const revealing = browser.reveal("docs/guide.md", { focus: false });
+
+  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  browser.relisted("", [folder("src"), file("README.md")]);
+  landDocs([file("guide.md")]);
+  await revealing;
+
+  assert.equal(tree.getItem("docs/"), null);
+  assert.equal(tree.getItem("docs/guide.md"), null);
+  browser.dispose();
+  tree.cleanUp();
+});

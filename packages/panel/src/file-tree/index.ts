@@ -288,6 +288,23 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
     present();
   };
 
+  // The root refused as a live answer lands, as when the repository's access is lost: every view is taken down, the refusal stands in their place, and its Retry lists the root anew, the tab's file revealed again.
+  const refused = (notice: string, retry: boolean) => {
+    unheard?.();
+    unheard = undefined;
+    browser?.dispose();
+    browser = undefined;
+
+    for (const view of [browse, shown, whole]) view?.tree.cleanUp();
+    browse = undefined;
+    shown = undefined;
+    whole = undefined;
+    cut = false;
+    waiting = marked === undefined ? undefined : { path: marked, options: { focus: false } };
+    host.replaceChildren();
+    tell({ kind: TREE_STANDING.FAILED, notice, retry });
+  };
+
   const list = () => {
     listing = true;
     host.replaceChildren();
@@ -405,7 +422,13 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
       }
     },
     listed: (path, listed) => {
-      if (browser === undefined || !("entries" in listed)) return;
+      if (browser === undefined) return;
+
+      if (!("entries" in listed)) {
+        if (path === "") refused(listed.notice, listed.retry);
+
+        return;
+      }
 
       if (listed.truncated) cut = true;
       browser.relisted(path, listed.entries);

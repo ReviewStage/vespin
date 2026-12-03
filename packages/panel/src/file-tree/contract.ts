@@ -170,8 +170,9 @@ export interface FileTreeHandle {
    * A folder the tree listed, listed again as a live answer lands: each
    * entry it gained added and each it lost taken away, in place by path, so
    * every folder open stays open and the tree stays where it is scrolled. A
-   * folder not yet listed, or a listing that says why it is none, changes
-   * nothing.
+   * folder not yet listed changes nothing, nor does a listing below the root
+   * that says why it is none; the root's takes the tree down to the words it
+   * says, as a failed first listing stands, its Retry listing it anew.
    */
   readonly listed: (path: string, listing: FolderListing) => void;
   /** Lists the root again, where it could not be listed; anywhere else, does nothing. */

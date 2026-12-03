@@ -771,6 +771,19 @@ it.effect.each([
     }),
 );
 
+it.effect("a turn's changed files a window held are let go as the account signs out", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject(LISTED);
+    yield* harness.acts.AGENTS_TURN_CHANGES_FOLLOW.hold({ agentId: AGENT_ID, messageId: "line-7" });
+    yield* settled;
+    const before = harness.turnChanges().at(-1)?.[AGENT_ID]?.["line-7"]?.rows;
+    yield* harness.reset;
+
+    assert.equal(before !== undefined && "files" in before, true);
+    assert.deepEqual(harness.turnChanges().at(-1), {});
+  }),
+);
+
 it.effect(
   "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
   () =>

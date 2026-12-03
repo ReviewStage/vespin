@@ -821,14 +821,30 @@ function folderNow(client: QueryClient, query: FolderQuery): FolderListed | unde
 /**
  * What a file tree reads of a folder to draw it as a surface holding it
  * draws it (`useHeld`): the listing the document holds now, a copy kept
- * from an earlier launch among it, at once; else as `readHeld` answers.
- * Note that a kept copy answered here is replaced in place by whoever
- * follows the folder (`followFolder`), since the tree keeps what it read.
+ * from an earlier launch among it, at once; else the first one it lays,
+ * kept or answered, as a launch lays the kept copy just after the folder
+ * is held. Note that a folder standing failed with nothing to show is asked
+ * again first, as `readHeld` asks it, and that a kept copy answered here is
+ * replaced in place by whoever follows the folder (`followFolder`), since
+ * the tree keeps what it read.
  */
-export function readFolderDrawn(client: QueryClient, query: FolderQuery): Promise<FolderListed> {
+export async function readFolderDrawn(
+  client: QueryClient,
+  query: FolderQuery,
+): Promise<FolderListed> {
   const listed = folderNow(client, query);
 
-  return listed === undefined ? readHeld(client, query) : Promise.resolve(listed);
+  if (listed !== undefined) return listed;
+  const [, ...ids] = query.queryKey;
+  const document = client.getQueryData(appStateQuery.queryKey);
+
+  if (heldAt(document, LIVE_READ.REPOSITORY_FOLDER, ids)?.failed === true) {
+    return readHeld(client, query);
+  }
+
+  const answer = await client.fetchQuery(query);
+
+  return folderNow(client, query) ?? answer;
 }
 
 /**
