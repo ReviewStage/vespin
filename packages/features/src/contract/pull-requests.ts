@@ -28,6 +28,8 @@ import {
   agentOverviewPullRequestAnswerSchema,
   agentPullRequestAnswerSchema,
   agentReviewOptionsAnswerSchema,
+  CONVERSATION_CURSOR_MAX_CHARS,
+  CONVERSATION_PAGE,
 } from "../agent-wire.js";
 import {
   pullRequestActionRequestSchema,
@@ -59,6 +61,22 @@ const pullRequestProcedure = declaredProcedure.errors(
 /** A GET of one of the reads, the pull request named in its query. */
 const read = (path: `/${string}`) =>
   pullRequestProcedure.meta(openapi({ method: HTTP_METHOD.GET, path })).input(numberedQuerySchema);
+
+/**
+ * The conversation's query: the pull request, and, from a client that reads
+ * it in pages, which page and the cursor it is read past or below. Note that
+ * a client that names no page, as every build before paging, is answered
+ * the newest entries up to the bound as before.
+ */
+export const conversationQuerySchema = EffectSchema.Struct({
+  ...numberedQuerySchema.fields,
+  page: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(CONVERSATION_PAGE))),
+  cursor: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(CONVERSATION_CURSOR_MAX_CHARS)),
+  ),
+});
+
+export type ConversationQuery = typeof conversationQuerySchema.Type;
 
 /** The change's input, detailed: the pull request in the query, beside whatever else a caller wrote there, and the change itself as the body, read exactly. */
 const actionInput = exactInput(
@@ -107,7 +125,8 @@ export const pullRequestsContract = {
     EffectSchema.flip(agentOverviewChecksAnswerSchema),
   ),
   /** Its conversation and where its reviewers stand, as its overview draws them. */
-  overviewConversation: read(PULL_REQUEST_PATH.OVERVIEW_CONVERSATION).output(
-    EffectSchema.flip(agentOverviewConversationAnswerSchema),
-  ),
+  overviewConversation: pullRequestProcedure
+    .meta(openapi({ method: HTTP_METHOD.GET, path: PULL_REQUEST_PATH.OVERVIEW_CONVERSATION }))
+    .input(conversationQuerySchema)
+    .output(EffectSchema.flip(agentOverviewConversationAnswerSchema)),
 };

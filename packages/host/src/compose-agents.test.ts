@@ -4,12 +4,16 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import type { ConversationPaging } from "@repo/features";
 import type { AgentBoot } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
 import {
   AGENT_STATUS,
   type AgentNewestAnswer,
   type AgentStatus,
+  CONVERSATION_ENTRY,
+  CONVERSATION_PAGE,
+  type ConversationEntry,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
@@ -845,5 +849,76 @@ it.effect(
         ],
       );
       assert.deepEqual(pool.queued(), []);
+    }),
+);
+
+/** A comment of a pull request's conversation, known by `id`, as its pages carry it. */
+function conversationEntry(id: string, body = id): ConversationEntry {
+  return {
+    id,
+    kind: CONVERSATION_ENTRY.COMMENT,
+    by: { login: "octo-dev", bot: false },
+    html: null,
+    body,
+    at: NOW,
+    url: `https://github.com/acme/relay/pull/42#${id}`,
+  };
+}
+
+/** The pull request a Pull request tab names by its repository and number. */
+const RELAY_PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
+
+it.effect(
+  "under Instant surfaces a pull request's conversation asked again past its cursor is sent only the new comment, laid after those drawn without moving any; with it off, no page is asked",
+  () =>
+    Effect.gen(function* () {
+      const asked: (ConversationPaging | undefined)[] = [];
+      const drawn = ["IC_1", "IC_2", "IC_3"].map((id) => conversationEntry(id));
+      const answer = (conversation: readonly ConversationEntry[], more: object) => ({
+        pullRequest: { reviewers: [], conversation, earlier: 4, ...more },
+      });
+
+      const overviewConversation = (_key: unknown, paging?: ConversationPaging) =>
+        Effect.sync(() => {
+          asked.push(paging);
+
+          return paging?.cursor === "c-1"
+            ? answer([conversationEntry("IC_4")], { cursor: "c-2", after: "IC_3" })
+            : answer(drawn, { cursor: "c-1" });
+        });
+
+      const conversations = (instant: boolean) =>
+        Effect.gen(function* () {
+          asked.length = 0;
+          const harness = yield* subject({
+            instantIn: (workspaceId) => instant && workspaceId === WORKSPACE_ID,
+            pullRequests: { overviewConversation },
+          });
+          const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+          yield* settled;
+          const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
+            "42"
+          ]?.rows;
+
+          return held === undefined || "failure" in held ? undefined : held.pullRequest;
+        });
+
+      const on = yield* conversations(true);
+      assert.deepEqual(asked, [
+        { page: CONVERSATION_PAGE.NEWEST, cursor: undefined },
+        { page: CONVERSATION_PAGE.NEWEST, cursor: "c-1" },
+      ]);
+      assert.deepEqual(
+        on?.conversation.map((entry) => entry.id),
+        ["IC_1", "IC_2", "IC_3", "IC_4"],
+      );
+      assert.equal(on?.earlier, 4);
+      assert.equal(on?.cursor, "c-2");
+
+      yield* conversations(false);
+      assert.deepEqual(asked, [undefined, undefined]);
     }),
 );

@@ -42,6 +42,7 @@
  * opened after one draws them at once while they are asked again.
  */
 
+import type { ConversationPaging } from "@repo/features";
 import {
   type AgentPullRequestAnswerView,
   PULL_REQUEST_PART,
@@ -53,7 +54,9 @@ import {
   agentOverviewChecksAnswerSchema,
   agentOverviewConversationAnswerSchema,
   agentOverviewPullRequestAnswerSchema,
+  CONVERSATION_PAGE,
   type ListedAgent,
+  OVERVIEW_BOUNDS,
 } from "@repo/features/agent-wire";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
@@ -98,6 +101,7 @@ import {
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
+import { conversationJoined, conversationJoins } from "./pull-request-conversation.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /** Whose part: one pull request named by its repository and number, by the workspace whose installation reaches the repository, the repository's full name, and the number. */
@@ -183,6 +187,7 @@ export interface RepositoryPullRequestPartsDependencies {
     ) => Effect.Effect<RepositoryOverviewChecksAnswerView>;
     readonly conversation: (
       key: RepositoryPullRequestKey,
+      paging?: ConversationPaging,
     ) => Effect.Effect<RepositoryOverviewConversationAnswerView>;
     readonly published: (
       key: RepositoryPullRequestKey,
@@ -366,6 +371,24 @@ function checksMergedOver(
   return Option.some({ ...laid.value, pullRequest: { ...pullRequest, checks } });
 }
 
+/**
+ * What the conversation holds after an ask under Instant surfaces: as
+ * `deniedOrKeptOver` lays it, but joined onto the entries held by id, or
+ * the entries read past its cursor laid after them (`conversationJoined`),
+ * so no drawn entry moves; nothing where it does not join, so what is held
+ * stands.
+ */
+function conversationJoinedOver(
+  answer: RepositoryOverviewConversationAnswerView,
+  held: RepositoryOverviewConversationAnswerView | undefined,
+): Option.Option<RepositoryOverviewConversationAnswerView> {
+  const laid = deniedOrKeptOver(answer, held);
+
+  if (Option.isNone(laid) || "failure" in laid.value) return laid;
+
+  return Option.fromUndefinedOr(conversationJoined(laid.value, held));
+}
+
 /** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
 const KEPT_PULL_REQUESTS = 20;
 
@@ -493,7 +516,7 @@ function keptPart<View extends object>(
 
 /**
  * What a conversation keeps across a launch: its newest entries that fit a
- * kept answer's room, those left out counted among the earlier ones left on
+ * kept answer's room, no more than one answer carries, those left out counted among the earlier ones left on
  * GitHub, as the service counts those past its own bound. Note that each
  * entry is measured alone, from the newest back, as a transcript's messages
  * are.
@@ -507,8 +530,10 @@ function keptConversation<Answer extends typeof agentOverviewConversationAnswerS
   const { conversation } = pullRequest;
   let room = KEPT_ENTRIES_CHARACTERS;
   let from = conversation.length;
+  // Note that a conversation read in pages may hold more entries than one answer carries, so it keeps no more than one answer would.
+  const floor = Math.max(0, conversation.length - OVERVIEW_BOUNDS.MAX_ENTRIES);
 
-  while (from > 0) {
+  while (from > floor) {
     const size = JSON.stringify(conversation[from - 1]).length;
 
     if (size > room) break;
@@ -736,11 +761,11 @@ export function repositoryPullRequestParts(
     /** One ask of a part, laid as `over` lays it: a refusal refusing the whole pull request, and any answer while it stands refused laid as that refusal. */
     const askedOver =
       <View extends object>(
-        ask: (key: RepositoryPullRequestKey) => Effect.Effect<View>,
+        ask: (key: RepositoryPullRequestKey, held: View | undefined) => Effect.Effect<View>,
         over: (answer: View, held: View | undefined) => Option.Option<View> = deniedOrKeptOver,
       ) =>
       (key: RepositoryPullRequestKey, held: View | undefined): Effect.Effect<Option.Option<View>> =>
-        Effect.flatMap(ask(key), (answer) => {
+        Effect.flatMap(ask(key, held), (answer) => {
           if (isDenied(answer)) return Effect.as(refusals.refuse(key), Option.some(answer));
 
           if (refusals.refused(key)) {
@@ -759,12 +784,34 @@ export function repositoryPullRequestParts(
     const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
     let moves = 0;
 
-    /** One ask of the conversation, which settles what a move owed of it where it answered, unless another move asked it again while it was out. */
-    const askConversation = (key: RepositoryPullRequestKey) =>
+    /**
+     * One ask of the conversation: under Instant surfaces its newest page,
+     * past the cursor the entries held were read to where they name one,
+     * asked again whole where what it answered past it does not join them
+     * (`conversationJoins`); else its newest entries up to the bound, as
+     * every build before paging asks. Note that an ask settles what a move
+     * owed of the conversation where it answered, unless another move asked
+     * it again while it was out.
+     */
+    const askConversation = (
+      key: RepositoryPullRequestKey,
+      held: RepositoryOverviewConversationAnswerView | undefined,
+    ) =>
       Effect.suspend(() => {
         const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+        const cursor =
+          held === undefined || "failure" in held ? undefined : held.pullRequest?.cursor;
+        const newest = { page: CONVERSATION_PAGE.NEWEST };
 
-        return Effect.tap(ask.conversation(key), (answer) =>
+        const asked = !instantIn(key.workspaceId)
+          ? ask.conversation(key)
+          : Effect.flatMap(ask.conversation(key, { ...newest, cursor }), (answer) =>
+              conversationJoins(answer, held)
+                ? Effect.succeed(answer)
+                : ask.conversation(key, newest),
+            );
+
+        return Effect.tap(asked, (answer) =>
           Effect.sync(() => {
             const owed = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
 
@@ -881,7 +928,11 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(askConversation),
+      fetch: (key, held) =>
+        askedOver(
+          askConversation,
+          instantIn(key.workspaceId) ? conversationJoinedOver : deniedOrKeptOver,
+        )(key, held),
       denied: isDenied,
       kept: kept?.conversation ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
