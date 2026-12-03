@@ -71,15 +71,13 @@ import {
   startRelationsOf,
   TASK_BLOCK_CHANGE,
   TASK_CREATE_RELATION_KIND,
-  TASK_PRIORITY,
   TASK_RELATION_KIND,
-  TASK_STATUS,
   type Task,
   type TaskCreateRelationKind,
   type TaskRelationKind,
   type TaskSkillsAnswer,
   taskCreateRequestSchema,
-  UNTITLED_TASK_NAME,
+  taskStartDefaults,
 } from "@repo/features/task-wire";
 import {
   type CodeLines,
@@ -2118,6 +2116,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     return undefined;
   }
 
+  function listedManager(agentId: string | null): Pick<Task, "manager"> {
+    const manager = view.tasks.find((row) => row.manager?.agentId === agentId)?.manager;
+
+    return manager === undefined ? {} : { manager };
+  }
+
   function startedRow(request: StartRequest): PlanRow | undefined {
     const ownerId = dependencies.accountId();
     const { workspaceId } = request;
@@ -2134,30 +2138,41 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const parentTaskId =
       request.parentTaskId ?? related(TASK_CREATE_RELATION_KIND.SUB_TASK_OF).at(0);
 
-    const tree =
-      listedTask(parentTaskId) ?? listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0));
+    const parent = listedTask(parentTaskId);
 
-    const status = request.status ?? TASK_STATUS.TODO;
+    const defaults = taskStartDefaults(request, {
+      parent:
+        parent === undefined
+          ? undefined
+          : {
+              repository: parent.repository,
+              assigneeId: parent.assignee?.userId ?? null,
+              managerAgentId: parent.manager?.agentId ?? null,
+            },
+      child: listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0)),
+    });
+
+    const { status, assigneeId } = defaults;
+    const managerAgentId = defaults.managerAgentId ?? defaults.inheritedManagerAgentId;
     const now = kernel.now();
-    const name = request.name ?? "";
 
     return {
       id: request.id,
       workspaceId,
-      name: name.length > 0 ? name : UNTITLED_TASK_NAME,
-      repository: tree === undefined ? (request.repository ?? null) : tree.repository,
+      name: defaults.name,
+      repository: defaults.repository,
       ownerId,
       ownerName: listedName(ownerId) ?? null,
-      assigneeId: request.assigneeId ?? null,
-      assigneeName:
-        request.assigneeId === undefined ? null : (listedName(request.assigneeId) ?? ""),
+      assigneeId,
+      assigneeName: assigneeId === null ? null : (listedName(assigneeId) ?? ""),
+      ...managerFieldsOf(listedManager(managerAgentId)),
       pinnedAt: null,
       pinPosition: null,
       completedAt: isTaskSettled(status) ? now : null,
       createdAt: now,
       updatedAt: now,
       status,
-      priority: request.priority ?? TASK_PRIORITY.NONE,
+      priority: defaults.priority,
       parentTaskId: parentTaskId ?? null,
       ...(request.mode === undefined ? undefined : { mode: request.mode }),
       ...(related(TASK_CREATE_RELATION_KIND.BLOCKED_BY).some(blocksNow)
