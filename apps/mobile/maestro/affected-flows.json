@@ -528,6 +528,17 @@
     },
     {
       "paths": [
+        "apps/mobile/src/use-mention-offer.ts",
+        "apps/mobile/src/use-mention-pills.ts",
+        "apps/mobile/src/mention-source.tsx",
+        "packages/ui-native/src/offer-tree.ts",
+        "packages/ui-native/src/mention-source-model.ts",
+        "apps/mobile/modules/pill-field/ios/OfferList.swift"
+      ],
+      "flows": ["compose", "inbox-feed", "mention-list", "pill-field"]
+    },
+    {
+      "paths": [
         "apps/mobile/src/keeping.ts",
         "apps/mobile/src/menu-photos.ts",
         "apps/mobile/modules/rich-pasteboard/",

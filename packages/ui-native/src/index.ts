@@ -374,6 +374,14 @@ export {
 
 export { NewerAskCard } from "./newer-ask-card.js";
 
+export {
+  type FieldOffer,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  useOfferTrees,
+} from "./offer-tree.js";
+
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";

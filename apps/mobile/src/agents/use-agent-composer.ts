@@ -61,7 +61,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
-import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
+import { useComposerMentions } from "../use-mention-offer.js";
+import { useMentionPills } from "../use-mention-pills.js";
 import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
@@ -136,7 +137,6 @@ export interface AgentComposer {
   readonly saving: ComposerSaving | undefined;
   readonly note: string | undefined;
   readonly skills: SkillsOffered | undefined;
-  readonly mentions: MentionsOffered | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
   readonly cancelMessageEdit: (() => void) | undefined;
@@ -272,10 +272,12 @@ export function useAgentComposer(
   const skills = useSkillOffer(words, setWords, taskId === undefined ? undefined : { taskId });
   const pillField = usePillField(words, setWords, pictures);
 
-  const mentions = useMentionOffer(
+  const mentions = useComposerMentions(
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
     pillField.mentions,
   );
+
+  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -896,8 +898,7 @@ export function useAgentComposer(
           },
     note,
     skills,
-    mentions: skills === undefined ? mentions : undefined,
-    pills: pillField.pills,
+    pills,
     editMessage,
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),
     sendingEdit: {

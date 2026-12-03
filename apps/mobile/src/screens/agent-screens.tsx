@@ -87,7 +87,6 @@ import {
   keptMembers,
   LatestFoot,
   ListSection,
-  MentionSuggestions,
   MenuRow,
   type MenuRowAct,
   managerChatItems,
@@ -461,7 +460,7 @@ function AgentComposerBar({
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
   const denies = waiting !== undefined && !composer.sendQueues;
-  const picking = composer.skills !== undefined || composer.mentions !== undefined;
+  const picking = composer.skills !== undefined;
 
   const dock = useAgentDock(
     {
@@ -483,7 +482,6 @@ function AgentComposerBar({
   const head =
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
-    composer.mentions === undefined &&
     otherCall === undefined &&
     dock.held === undefined &&
     !deniesLine &&
@@ -499,14 +497,6 @@ function AgentComposerBar({
             skills={composer.skills.skills}
             empty={composer.skills.empty}
             onPick={composer.skills.pick}
-          />
-        )}
-        {composer.mentions === undefined ? null : (
-          <MentionSuggestions
-            groups={composer.mentions.groups}
-            empty={composer.mentions.empty}
-            crumb={composer.mentions.crumb}
-            onPick={composer.mentions.pick}
           />
         )}
         {composer.cancelMessageEdit === undefined ? null : (

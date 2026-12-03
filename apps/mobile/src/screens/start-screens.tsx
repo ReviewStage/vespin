@@ -95,7 +95,8 @@ import { useTaskPlacing } from "../tasks/use-tasks.js";
 import { type KeptPictures, useAttachedPictures } from "../use-attached-pictures.js";
 import { useDictation } from "../use-dictation.js";
 import { DISCARD_WORDS, type KeptWords, useKeptWords } from "../use-kept-words.js";
-import { type MentionsOffered, useMentionOffer } from "../use-mention-offer.js";
+import { useComposerMentions } from "../use-mention-offer.js";
+import { useMentionPills } from "../use-mention-pills.js";
 import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
@@ -662,12 +663,6 @@ function useClosingStart(
   return { starting: sent, go };
 }
 
-function offeredMentions(offered: MentionsOffered | undefined, skills: SkillsOffered | undefined) {
-  return skills !== undefined || offered === undefined
-    ? undefined
-    : { groups: offered.groups, empty: offered.empty, crumb: offered.crumb, onPick: offered.pick };
-}
-
 function offered(skills: SkillsOffered | undefined) {
   return skills === undefined
     ? undefined
@@ -723,10 +718,12 @@ export function NewAgentScreen({
 
   const pillField = usePillField(prompt, setPrompt, pictures);
 
-  const mentions = useMentionOffer(
+  const mentions = useComposerMentions(
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
     pillField.mentions,
   );
+
+  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
 
   const startSuggested = async (
     suggestion: OpenedSuggestion["suggestion"],
@@ -849,7 +846,6 @@ export function NewAgentScreen({
           onLongPaste: pictures.pasteText,
         }}
         skills={offered(skills)}
-        mentions={offeredMentions(mentions, skills)}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
@@ -864,7 +860,7 @@ export function NewAgentScreen({
             : talk.onTalk
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
-        pills={pillField.pills}
+        pills={pills}
         onStart={start}
         startAsk={startAsk}
         chips={
@@ -1203,10 +1199,12 @@ export function NewTaskScreen({
 
   const pillField = usePillField(prompt, setPrompt, pictures);
 
-  const mentions = useMentionOffer(
+  const mentions = useComposerMentions(
     { workspaceId, taskId: undefined, repository: skillsRepository },
     pillField.mentions,
   );
+
+  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
 
   const unreached =
     tree !== undefined
@@ -1304,7 +1302,6 @@ export function NewTaskScreen({
           onLongPaste: pictures.pasteText,
         }}
         skills={offered(skills)}
-        mentions={offeredMentions(mentions, skills)}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, unreached, pick.failed)}
         dictation={dictated.dictation}
@@ -1325,7 +1322,7 @@ export function NewTaskScreen({
             : talk.onTalk
         }
         testIds={{ field: TEST_IDS.NEW_TASK.WORDS, add: TEST_IDS.NEW_TASK.ATTACH }}
-        pills={pillField.pills}
+        pills={pills}
         onStart={start}
         startAsk={startAsk}
         chips={
