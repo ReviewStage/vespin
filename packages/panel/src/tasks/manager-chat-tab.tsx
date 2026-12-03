@@ -64,6 +64,7 @@ import {
   CHAT_THREAD_LINE,
   type ChatAskResolve,
   type ChatThreadAsk,
+  chatAsksByMessage,
   chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
@@ -185,6 +186,7 @@ import {
   ChatMessageAsk,
   ChatThreadBox,
   type ManagerAsks,
+  ManagerAsksProvider,
   useChatAsks,
   useMessageResolve,
 } from "./manager-chat-ask.js";
@@ -1095,6 +1097,22 @@ function rootOfThreadRead(thread: AppManagerChatThread | undefined): string | un
   );
 }
 
+/** The Manager's asks the chat stands with those a thread's read carries beside them, keyed by their messages, the chat's own copy standing where both carry one; the chat's alone where the thread carries none. */
+function withThreadAsks(
+  asks: ManagerAsks | undefined,
+  thread: readonly InboxItem[] | undefined,
+  managerId: string,
+): ManagerAsks | undefined {
+  if (asks === undefined || thread === undefined || thread.length === 0) return asks;
+  const byMessage = new Map(asks.byMessage);
+
+  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
+    if (!byMessage.has(message)) byMessage.set(message, item);
+  }
+
+  return byMessage.size === asks.byMessage.size ? asks : { ...asks, byMessage };
+}
+
 /** No messages held, as a chat not read yet holds. */
 const NO_MESSAGES: readonly ManagerChatLiveMessage[] = [];
 
@@ -1529,6 +1547,9 @@ export function ManagerChatTab({
     [readerThreads, agent.id, sought, soughtRoot],
   );
 
+  // Note that a thread's read that answered with no message names no thread the message stands in.
+  const soughtGone = unplaced && heldValue(soughtRead) !== undefined && soughtRoot === undefined;
+
   // Note that the chat's older pages are read for a message only once its thread's read says it stands in the chat itself, or could not say.
   const seeksInChat =
     !unplaced || soughtRoot === sought || soughtRead.standing === HELD_STANDING.NEVER_FAILED;
@@ -1557,7 +1578,8 @@ export function ManagerChatTab({
     agentId: agent.id,
     shown,
     caughtUp: chat !== undefined,
-    whole: before === undefined,
+    // Note that a message its thread's read answered without, as one deleted, is settled as gone rather than read for page by page.
+    whole: before === undefined || soughtGone,
     olderFailed,
     loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
@@ -1942,7 +1964,14 @@ export function ManagerThreadTab({
   // The place at the log's end where the box holding an ask waiting on the reader stands whole, its options over its field, so it scrolls with the thread and nothing of it stays docked.
   const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
-  const asks = useChatAsks();
+  const chatAsks = useChatAsks();
+  const threadAsks = heldValue(threadRead)?.asks;
+
+  // Note that the thread's own read carries the asks on its messages, an answered one aged out of the Inbox's feed among them, which the tab lays among its replies beside the chat's.
+  const asks = useMemo(
+    () => withThreadAsks(chatAsks, threadAsks, agent.id),
+    [chatAsks, threadAsks, agent.id],
+  );
 
   // The message the thread stands on, as the chat or the thread's own read holds it: a reply's root never stands among its replies.
   const rootLine = view.top.find(
@@ -1963,7 +1992,12 @@ export function ManagerThreadTab({
   }, [lacksRoot, before, readOlder, agent.id, root]);
 
   const threadFailed = threadRead.standing === HELD_STANDING.NEVER_FAILED;
-  const ready = reached || (threadFailed && rootLine !== undefined);
+
+  // Note that a chat holding the root alone, as one read by its own messages does, says nothing of its replies, so a thread whose read failed says so unless the chat holds its replies or its summary counts none.
+  const chatHoldsThread =
+    (view.threads.get(root)?.length ?? 0) > 0 || rootLine?.message.thread?.count === 0;
+
+  const ready = reached || (threadFailed && rootLine !== undefined && chatHoldsThread);
 
   // Note that a thread read to its start without its root is gone, which a holder that lets the thread go hears once.
   const gone = chat !== undefined && ready && rootLine === undefined;
@@ -1998,7 +2032,8 @@ export function ManagerThreadTab({
     agentId: agent.id,
     root,
     readerId: control.me,
-    shown: shown && rootLine !== undefined,
+    // Note that the thread is looked at only once its replies are drawn, so opening it before they land marks nothing read.
+    shown: shown && ready && rootLine !== undefined,
     newestAt: replies?.at(-1)?.message.createdAt ?? rootLine?.message.createdAt,
   });
 
@@ -2011,7 +2046,7 @@ export function ManagerThreadTab({
     agentId: agent.id,
     root,
     readerId: control.me,
-    shown,
+    shown: shown && ready,
     rootLine,
     replies: replies ?? NO_LINES,
     opened,
@@ -2149,35 +2184,37 @@ export function ManagerThreadTab({
     );
 
   return (
-    <AgentTabFrame label={TAB_WORDS.THREAD}>
-      <AgentPicturesProvider value={pictures}>
-        <UndeliveredLines value={marks}>
-          {log}
-          <AgentTabFoot>
-            {/* Note that while an ask waits on the reader, its box, the Inbox's, stands after the thread's last message rather than here, once the log is drawn. */}
-            <ChatThreadBox
-              messages={threadIds}
-              shown={shown}
-              agent={agent}
-              replyScope={askScope}
-              inThread={composer.sendWords}
-              askAt={logDrawn ? askAt : undefined}
-              chatBox={chatBox.dock({
-                box: threadReplyBox(box),
-                approvalsWaiting: chatBox.approvals.waiting,
-                transcript: THREAD_USAGE,
-                queue: undefined,
-                wording: THREAD_BOX_WORDS,
-                talks: false,
-                inThread: true,
-                replyScope: logDrawn ? list : undefined,
-                takesFocus,
-              })}
-            />
-          </AgentTabFoot>
-        </UndeliveredLines>
-      </AgentPicturesProvider>
-    </AgentTabFrame>
+    <ManagerAsksProvider value={asks}>
+      <AgentTabFrame label={TAB_WORDS.THREAD}>
+        <AgentPicturesProvider value={pictures}>
+          <UndeliveredLines value={marks}>
+            {log}
+            <AgentTabFoot>
+              {/* Note that while an ask waits on the reader, its box, the Inbox's, stands after the thread's last message rather than here, once the log is drawn. */}
+              <ChatThreadBox
+                messages={threadIds}
+                shown={shown}
+                agent={agent}
+                replyScope={askScope}
+                inThread={composer.sendWords}
+                askAt={logDrawn ? askAt : undefined}
+                chatBox={chatBox.dock({
+                  box: threadReplyBox(box),
+                  approvalsWaiting: chatBox.approvals.waiting,
+                  transcript: THREAD_USAGE,
+                  queue: undefined,
+                  wording: THREAD_BOX_WORDS,
+                  talks: false,
+                  inThread: true,
+                  replyScope: logDrawn ? list : undefined,
+                  takesFocus,
+                })}
+              />
+            </AgentTabFoot>
+          </UndeliveredLines>
+        </AgentPicturesProvider>
+      </AgentTabFrame>
+    </ManagerAsksProvider>
   );
 }
 

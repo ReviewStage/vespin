@@ -23,6 +23,7 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -861,6 +862,17 @@ export function selectManagerChat(
   agentId: string,
 ): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
   return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
+}
+
+/** The replies one thread of a Manager's chat holds where a window holds its read apart, newest first; none where none holds it. */
+export function selectManagerChatThreadReplies(
+  agentId: string,
+  root: string,
+): (state: AppStateSnapshot) => readonly ManagerChatLiveMessage[] | undefined {
+  return memoizedSelect(
+    (state: AppStateSnapshot) => [state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root]?.rows],
+    (thread) => thread?.messages.filter((message) => message.threadRoot === root),
+  );
 }
 
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {

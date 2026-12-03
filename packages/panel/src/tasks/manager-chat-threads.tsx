@@ -26,13 +26,17 @@ import {
 } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import { heldValue } from "@repo/host/held-read";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
-import { createContext, type ReactNode, use } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
-import { useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
+import { appStateQuery, selectManagerChatThreadReplies } from "../use-app-state.js";
+import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
@@ -62,6 +66,43 @@ function replierFaces(
   );
 }
 
+/**
+ * `summary` as fresh as what else the window holds of its thread says: the
+ * thread's own read where a window holds it, and the reader's threads, both
+ * followed live, so a reply landing on a thread whose row a page read
+ * earlier stands counts at once, the most replies any says and the latest
+ * time. Note that a row's summary is the service's word as its page was
+ * read, which only the chat's newest page reads again.
+ */
+function useFresherSummary(
+  agentId: string,
+  root: string,
+  summary: ManagerChatThreadSummary | undefined,
+): ManagerChatThreadSummary | undefined {
+  const select = useMemo(() => selectManagerChatThreadReplies(agentId, root), [agentId, root]);
+  const held = useQuery({ ...appStateQuery, select }).data;
+  const readerId = useChatAsks()?.readerId;
+
+  const thread = heldValue(useHeld(managerThreadsQuery(readerId)))?.threads.find(
+    (each) => each.agentId === agentId && each.rootId === root,
+  );
+
+  return useMemo(() => {
+    if (summary === undefined) return undefined;
+    const count = Math.max(summary.count, held?.length ?? 0, thread?.replyCount ?? 0);
+
+    const times = [summary.lastAt, held?.[0]?.createdAt, thread?.lastActivityAt].filter(
+      (at): at is number => at !== null && at !== undefined,
+    );
+
+    const lastAt = times.length === 0 ? null : Math.max(...times);
+
+    return count === summary.count && lastAt === summary.lastAt
+      ? summary
+      : { ...summary, count, lastAt };
+  }, [summary, held, thread]);
+}
+
 /** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
 export function ThreadSummary({
   agentId,
@@ -85,17 +126,18 @@ export function ThreadSummary({
   onOpen: () => void;
 }): ReactNode {
   const answered = replies ?? NO_REPLIES;
+  const fresh = useFresherSummary(agentId, root, summary);
 
   // Note that where no reply is read, the replies an ask stands on are those the summary names, which mark the thread as its asks stand.
   const ids =
-    answered.length === 0 && summary !== undefined
-      ? summary.asked
+    answered.length === 0 && fresh !== undefined
+      ? fresh.asked
       : answered.map(({ message }) => message.id);
 
   const messages = [root, ...ids];
   const mark = useThreadMark(agentId, messages);
   // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one, its writer's face stands among the repliers', and it may be the latest, as the thread's tab lays it.
-  const { count, lastAt, repliers } = useThreadReplies(root, answered, summary);
+  const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh);
 
   if (count === 0 && mark === undefined) return null;
 
