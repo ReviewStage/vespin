@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { CLIENT_HEADER } from "@repo/features/client-identity";
+import "@orpc/experimental-effect/extensions/effect";
+import { it } from "@effect/vitest";
+import { oc } from "@orpc/contract";
+import { openapi } from "@orpc/openapi";
+import { implement } from "@orpc/server";
+import { HOSTED_API_ERROR } from "@repo/features";
+import { bodyCap, HOSTED_ERRORS } from "@repo/features/contract";
+import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
+import { HTTP_METHOD } from "@repo/wire";
+import { Context, Effect, Schema, SchemaTransformation } from "effect";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
+import { planLimitReached, repositoryNotReachable } from "../http/http-effect.js";
+import type { WebServices } from "../runtime.js";
+import type { HostedContext } from "./base.js";
+import { hostedFetch } from "./handler.js";
+
+const ORIGIN = "https://app.test";
+const WHEN_PATH = "/api/test/{id}/when";
+const REACH_PATH = "/api/test/reach";
+const ITEMS_PATH = "/api/test/items";
+const DEFECT_PATH = "/api/test/defect";
+const CAPPED_PATH = "/api/test/capped";
+const LIMITED_PATH = "/api/test/limited";
+const DECLARED_PATH = "/api/test/declared";
+const UNDECLARED_PATH = "/api/test/undeclared";
+
+const CAP = 64;
+
+const whenSchema = Schema.Struct({
+  id: Schema.String.pipe(Schema.decodeTo(Schema.String, SchemaTransformation.toLowerCase())),
+  at: Schema.DateFromString,
+});
+
+const itemSchema = Schema.Struct({ name: Schema.String });
+
+const AT = new Date(Date.UTC(2026, 9, 18, 12, 30));
+
+const UNREACHED = {
+  reason: REPOSITORY_UNREACHED.OTHER_OWNER,
+  repository: "acme/app",
+  connectedTo: "someone-else",
+} as const;
+
+const RESETS_AT = Date.UTC(2026, 9, 21, 15, 40);
+
+const testContract = {
+  when: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: WHEN_PATH }))
+    .input(Schema.Struct({ id: Schema.String }))
+    .output(Schema.flip(whenSchema)),
+  reach: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: REACH_PATH }))
+    .output(Schema.flip(itemSchema)),
+  limited: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: LIMITED_PATH }))
+    .output(Schema.flip(itemSchema)),
+  create: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.POST, path: ITEMS_PATH }))
+    .input(itemSchema)
+    .output(Schema.flip(itemSchema)),
+  defect: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.GET, path: DEFECT_PATH }))
+    .output(Schema.flip(itemSchema)),
+  capped: oc
+    .errors(HOSTED_ERRORS)
+    .meta(openapi({ method: HTTP_METHOD.POST, path: CAPPED_PATH }), bodyCap(CAP))
+    .input(itemSchema)
+    .output(Schema.flip(itemSchema)),
+  declared: oc
+    .errors({
+      [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE]:
+        HOSTED_ERRORS[HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE],
+    })
+    .meta(openapi({ method: HTTP_METHOD.GET, path: DECLARED_PATH }))
+    .output(Schema.flip(itemSchema)),
+  undeclared: oc
+    .meta(openapi({ method: HTTP_METHOD.GET, path: UNDECLARED_PATH }))
+    .output(Schema.flip(itemSchema)),
+};
+
+const test = implement(testContract).$context<HostedContext>();
+
+const testRouter = test.router({
+  when: test.when.handler(({ input }) => ({ id: input.id.toLowerCase(), at: AT })),
+  reach: test.reach.effect(function* () {
+    return yield* Effect.fail(repositoryNotReachable(UNREACHED));
+  }),
+  limited: test.limited.effect(function* () {
+    return yield* Effect.fail(planLimitReached(RESETS_AT));
+  }),
+  create: test.create.handler(({ input }) => ({ name: input.name })),
+  defect: test.defect.effect(function* () {
+    return yield* Effect.die(new Error("a defect"));
+  }),
+  capped: test.capped.handler(({ input }) => ({ name: input.name })),
+  declared: test.declared.effect(function* () {
+    return yield* Effect.fail(repositoryNotReachable(UNREACHED));
+  }),
+  undeclared: test.undeclared.effect(function* () {
+    return yield* Effect.fail(repositoryNotReachable(UNREACHED));
+  }),
+});
+
+it.effect(
+  "a build naming an API version below the floor is refused as needing an update, and one naming none is answered a path the router does not serve",
+  () =>
+    Effect.gen(function* () {
+      // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
+      const services = Context.empty() as Context.Context<WebServices>;
+      const handle = hostedFetch(testRouter);
+
+      const below = yield* Effect.promise(() =>
+        handle(
+          new Request(new URL("/api/tasks/ABC/edits", ORIGIN), {
+            headers: { [CLIENT_HEADER.CLIENT]: "ios/0.1.0", [CLIENT_HEADER.API_VERSION]: "10" },
+          }),
+          services,
+        ),
+      );
+
+      assert.deepEqual(
+        [below.status, yield* Effect.promise(() => below.json())],
+        [
+          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          { error: HOSTED_API_ERROR.HOST_UPGRADE_NEEDED, minimumVersion: "11" },
+        ],
+      );
+
+      const unnamed = yield* Effect.promise(() =>
+        handle(new Request(new URL("/api/tasks/ABC/edits", ORIGIN)), services),
+      );
+
+      assert.equal(unnamed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+    }),
+);
