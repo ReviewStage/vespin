@@ -85,6 +85,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChannelMessage,
@@ -94,12 +96,16 @@ import {
   ErrorState,
   FeedCard,
   FeedCardSkeleton,
+  GROUP_HEAD,
+  GROUP_LOOK,
+  GroupHeader,
   IconButton,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
   QuietWords,
+  RetryIcon,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -190,6 +196,21 @@ import {
 import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
+import {
+  PROTO,
+  PROTO_OPTION,
+  ProtoKeyContext,
+  protoArrive,
+  protoArriveItem,
+  protoItems,
+  protoListed,
+  protoNoteActivity,
+  protoRefresh,
+  protoSections,
+  protoStore,
+  protoThreads,
+  useProtoFresh,
+} from "./inbox-feed-proto.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
@@ -1023,8 +1044,10 @@ function TaskThreadBody({
     ]);
   }, [drawnThread, skipped, resolvedAfter]);
 
+  const protoFresh = useProtoFresh();
+
   const line = useNewLine(
-    row.id,
+    protoFresh === undefined ? row.id : `${row.id}:${protoFresh}`,
     item !== undefined && boxed,
     newLineOf({
       root: root === undefined ? undefined : itemLineMessage(root, readerId),
@@ -1033,9 +1056,12 @@ function TaskThreadBody({
     }),
   );
 
+  const protoLanded =
+    protoFresh === undefined || protoFresh <= 0 ? undefined : replies.at(-protoFresh);
+
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    line,
+    protoLanded === undefined ? line : { id: protoLanded.id, at: protoLanded.createdAt },
   );
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
@@ -1159,6 +1185,7 @@ function TaskThreadCard({
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
+  const protoFresh = useProtoFresh();
 
   const drafted: ItemDrafted =
     inboxes === undefined
@@ -1196,6 +1223,7 @@ function TaskThreadCard({
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDue)}
+      fresh={protoFresh}
     >
       <CardOptionKeys current={current}>
         <TaskThread
@@ -1555,9 +1583,10 @@ function ManagerThreadCard({
     });
 
   const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
+  const protoFresh = useProtoFresh();
 
   const newLine = useNewLine(
-    entry.key,
+    protoFresh === undefined ? entry.key : `${entry.key}:${protoFresh}`,
     near,
     newLineOf({
       root: threadLineMessage(thread.root, readerId),
@@ -1568,7 +1597,13 @@ function ManagerThreadCard({
     }),
   );
 
-  const newAt = newLineAt(replied, newLine);
+  const protoLanded =
+    protoFresh === undefined || protoFresh <= 0 ? undefined : replied.at(-protoFresh);
+
+  const newAt = newLineAt(
+    replied,
+    protoLanded === undefined ? newLine : { id: protoLanded.id, at: protoLanded.at },
+  );
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
@@ -1685,6 +1720,7 @@ function ManagerThreadCard({
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, onRemoveDue)}
+      fresh={protoFresh}
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -1742,6 +1778,7 @@ function AgentFailedCard({
       onOpenPlace={open}
       unread={entry.unread}
       current={current}
+      fresh={useProtoFresh()}
     >
       <FeedMessage
         messageId={agent.id}
@@ -1834,8 +1871,16 @@ const FeedSlot = memo(function FeedSlot({
   }, [near, onNear]);
 
   return (
-    <div ref={placed} data-place-key={entry.key}>
-      <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} />
+    <div
+      ref={placed}
+      data-place-key={entry.key}
+      className={
+        PROTO !== undefined && !entry.unread && entry.need === undefined ? "opacity-60" : undefined
+      }
+    >
+      <ProtoKeyContext.Provider value={entry.key}>
+        <FeedEntryCard entry={entry} whole={whole} doors={doors} near={near} />
+      </ProtoKeyContext.Provider>
     </div>
   );
 });
@@ -1884,6 +1929,47 @@ export function InboxFeedSkeleton(): React.JSX.Element {
         ))}
       </FeedCards>
     </SkeletonRegion>
+  );
+}
+
+function ProtoSections({
+  drawn,
+  slot,
+}: {
+  drawn: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
+}): React.JSX.Element {
+  const { needs, fresh } = protoSections(drawn);
+  const waiting = needs.filter((entry) => entry.need !== undefined).length;
+  const unreadNew = fresh.filter((entry) => entry.unread).length;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-section-gap">
+      <GroupHeader
+        look={GROUP_LOOK.SECTION}
+        head={GROUP_HEAD.SCROLLS}
+        label={FEED_WORDS.NEEDS_YOU}
+        count={waiting === 0 ? undefined : { value: waiting }}
+      >
+        {needs.length === 0 ? (
+          <QuietWords>{FEED_WORDS.CAUGHT_UP_LINE}</QuietWords>
+        ) : (
+          <FeedCards>{needs.map(slot)}</FeedCards>
+        )}
+      </GroupHeader>
+      <GroupHeader
+        look={GROUP_LOOK.SECTION}
+        head={GROUP_HEAD.SCROLLS}
+        label="New"
+        count={unreadNew === 0 ? undefined : { value: unreadNew }}
+      >
+        {fresh.length === 0 ? (
+          <QuietWords>Nothing new.</QuietWords>
+        ) : (
+          <FeedCards>{fresh.map(slot)}</FeedCards>
+        )}
+      </GroupHeader>
+    </div>
   );
 }
 
@@ -2241,8 +2327,8 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
 function OpenedFeed({
   tasks,
   agents,
-  groups,
-  whole,
+  groups: liveGroups,
+  whole: liveWhole,
   marks,
   reading,
   failed: readFailed = false,
@@ -2263,13 +2349,31 @@ function OpenedFeed({
   const readerId = tasks.me;
 
   const {
-    threads,
+    threads: liveThreads,
     pending: threadsPending,
     marksDrawn,
     instant,
     older: olderThreads,
     olderFailed,
   } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
+
+  const [protoTick, setProtoTick] = useState(0);
+
+  useEffect(() => {
+    if (PROTO === undefined) return undefined;
+    const heard = () => setProtoTick((tick) => tick + 1);
+    protoStore.listeners.add(heard);
+
+    return () => {
+      protoStore.listeners.delete(heard);
+    };
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: prototype re-reads its store on each tick
+  const threads = useMemo(
+    () => (PROTO === undefined ? liveThreads : protoThreads(liveThreads)),
+    [liveThreads, protoTick],
+  );
 
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks, marksDrawn);
@@ -2282,26 +2386,54 @@ function OpenedFeed({
     [allFailed, workspaceId],
   );
 
-  const entries = useMemo(
-    () => inboxFeedEntries({ groups, threads, agents: failed, readerId, now, managerId }),
-    [groups, threads, failed, readerId, now, managerId],
+  // biome-ignore lint/correctness/useExhaustiveDependencies: prototype re-reads its store on each tick
+  const landedOn = useMemo(
+    () =>
+      PROTO === undefined
+        ? { groups: liveGroups, whole: liveWhole }
+        : protoItems(liveGroups, liveWhole),
+    [liveGroups, liveWhole, protoTick],
   );
+
+  const { groups, whole } = landedOn;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: prototype re-reads its store on each tick
+  const entries = useMemo(() => {
+    const drawn = inboxFeedEntries({ groups, threads, agents: failed, readerId, now, managerId });
+
+    return PROTO === undefined
+      ? drawn
+      : drawn.map((entry) =>
+          protoStore.read.get(entry.key) === entry.activityAt ? { ...entry, unread: false } : entry,
+        );
+  }, [groups, threads, failed, readerId, now, managerId, protoTick]);
 
   const landed = !reading && !threadsPending;
   // Note that with Instant surfaces on, the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
   const holds = landed || instant;
-  const held = useRef<FeedOrder | undefined>(undefined);
+  const held = useRef<FeedOrder | undefined>(PROTO === undefined ? undefined : protoStore.order);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: prototype re-reads its store on each tick
   const ordered = useMemo(
-    () => feedOrder(holds ? held.current : undefined, entries),
-    [holds, entries],
+    () => feedOrder(holds || PROTO !== undefined ? held.current : undefined, entries),
+    [holds, entries, protoTick],
   );
 
-  const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
+  useMemo(() => {
+    if (PROTO !== undefined && holds) protoNoteActivity(ordered.entries);
+  }, [ordered, holds]);
+
+  const [keptList, chooseList] = useKept(
+    KEPT_LIST,
+    PROTO === PROTO_OPTION.C ? FEED_LIST.ALL : FEED_LIST.NEEDS_YOU,
+  );
+
+  const list =
+    PROTO === PROTO_OPTION.B && keptList === FEED_LIST.UNREAD ? FEED_LIST.NEEDS_YOU : keptList;
 
   const heldListed = useRef<{ readonly list: FeedList; readonly keys: readonly string[] }>({
     list,
-    keys: [],
+    keys: PROTO === undefined ? [] : (protoStore.listed.get(list) ?? []),
   });
 
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
@@ -2309,17 +2441,50 @@ function OpenedFeed({
   const listed = useMemo(() => {
     const kept = heldListed.current.list === list ? heldListed.current.keys : [];
 
-    return feedListed(ordered.entries, list, focusKey === undefined ? kept : [...kept, focusKey]);
+    const keys = focusKey === undefined ? kept : [...kept, focusKey];
+
+    return PROTO === undefined
+      ? feedListed(ordered.entries, list, keys)
+      : protoListed(PROTO, ordered.entries, list, keys);
   }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
-    held.current = holds ? ordered.order : undefined;
+    if (PROTO === undefined) {
+      held.current = holds ? ordered.order : undefined;
+    } else if (holds) {
+      held.current = ordered.order;
+      protoStore.order = ordered.order;
+      protoStore.listed.set(list, listed.held);
+    }
+
     heldListed.current = { list, keys: listed.held };
   });
+
+  const protoUpdates = useMemo(() => {
+    if (PROTO === undefined) return 0;
+    const fresh = new Set(protoListed(PROTO, entries, list, []).held);
+    const now = new Set(listed.held);
+    const gone = listed.held.filter((key) => !fresh.has(key)).length;
+    const came = [...fresh].filter((key) => !now.has(key)).length;
+    const replied = listed.held.filter((key) => (protoStore.fresh.get(key) ?? 0) > 0).length;
+
+    return gone + came + replied;
+  }, [entries, list, listed]);
+
+  const protoDoRefresh = () => {
+    protoRefresh();
+    held.current = undefined;
+    heldListed.current = { list, keys: [] };
+    newAbove.onShow();
+    setProtoTick((tick) => tick + 1);
+  };
 
   const cards = listed.entries;
   const unread = feedUnreadCount(ordered.entries);
   const needing = feedNeedsYouCount(ordered.entries);
+  const protoNewUnread = ordered.entries.filter(
+    (entry) => entry.unread && entry.need === undefined,
+  ).length;
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
   // Note that a list stands where the reader last left it, once every read landed, unless a link asks for a card of its own.
@@ -2334,7 +2499,10 @@ function OpenedFeed({
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
   const showList = (next: FeedList) => {
-    heldListed.current = { list: next, keys: [] };
+    heldListed.current = {
+      list: next,
+      keys: PROTO === undefined ? [] : (protoStore.listed.get(next) ?? []),
+    };
     // Note that a list never left opens at its top, each switch its own place to stand, so a second such list is not taken for the first.
     setOpened(places.get(next) ?? { held: undefined, top: 0 });
     chooseList(next);
@@ -2364,19 +2532,52 @@ function OpenedFeed({
     <ReplayUnmask>
       <ChoiceBar
         label={FEED_WORDS.LIST}
-        items={[
-          {
-            value: FEED_LIST.NEEDS_YOU,
-            label: FEED_WORDS.NEEDS_YOU,
-            count: needing === 0 ? undefined : String(needing),
-          },
-          {
-            value: FEED_LIST.UNREAD,
-            label: FEED_WORDS.UNREAD,
-            count: unread === 0 ? undefined : String(unread),
-          },
-          { value: FEED_LIST.ALL, label: FEED_WORDS.ALL },
-        ]}
+        items={
+          PROTO === PROTO_OPTION.B
+            ? [
+                {
+                  value: FEED_LIST.NEEDS_YOU,
+                  label: "Inbox",
+                  count:
+                    needing + protoNewUnread === 0 ? undefined : String(needing + protoNewUnread),
+                },
+                { value: FEED_LIST.ALL, label: FEED_WORDS.ALL },
+              ]
+            : PROTO === PROTO_OPTION.C
+              ? [
+                  { value: FEED_LIST.ALL, label: "Everything" },
+                  {
+                    value: FEED_LIST.NEEDS_YOU,
+                    label: FEED_WORDS.NEEDS_YOU,
+                    count: needing === 0 ? undefined : String(needing),
+                  },
+                  {
+                    value: FEED_LIST.UNREAD,
+                    label: FEED_WORDS.UNREAD,
+                    count: unread === 0 ? undefined : String(unread),
+                  },
+                ]
+              : [
+                  {
+                    value: FEED_LIST.NEEDS_YOU,
+                    label: FEED_WORDS.NEEDS_YOU,
+                    count: needing === 0 ? undefined : String(needing),
+                  },
+                  {
+                    value: FEED_LIST.UNREAD,
+                    label: FEED_WORDS.UNREAD,
+                    count:
+                      PROTO === PROTO_OPTION.A
+                        ? needing + protoNewUnread === 0
+                          ? undefined
+                          : String(needing + protoNewUnread)
+                        : unread === 0
+                          ? undefined
+                          : String(unread),
+                  },
+                  { value: FEED_LIST.ALL, label: FEED_WORDS.ALL },
+                ]
+        }
         value={list}
         look={CHOICE_BAR_LOOK.SEGMENTED}
         size={CHOICE_BAR_SIZE.COMPACT}
@@ -2388,6 +2589,16 @@ function OpenedFeed({
 
   const headActions = (
     <>
+      {PROTO === undefined || protoUpdates === 0 ? null : (
+        <Button
+          variant={BUTTON_VARIANT.OUTLINE}
+          size={BUTTON_SIZE.COMPACT}
+          icon={<RetryIcon />}
+          onClick={protoDoRefresh}
+        >
+          {protoUpdates === 1 ? "1 update" : `${protoUpdates} updates`}
+        </Button>
+      )}
       {phone ? null : listSwitch}
       <Tooltip label={MARK_ALL_READ}>
         <IconButton
@@ -2424,6 +2635,8 @@ function OpenedFeed({
     onView: (key) => {
       const entry = byKey.get(key);
 
+      if (PROTO === PROTO_OPTION.C) return;
+
       if (entry?.unread === true) readSeen(entry, READ_BY.VIEW, acts, undefined);
     },
   });
@@ -2446,6 +2659,112 @@ function OpenedFeed({
       },
     },
   });
+
+  const [protoPills, setProtoPills] = useState<{
+    readonly up: readonly HTMLElement[];
+    readonly down: readonly HTMLElement[];
+  }>({ up: [], down: [] });
+
+  const protoMeasure = useCallback(() => {
+    const box = stream.current;
+
+    if (PROTO === undefined || box === null) return;
+    const frame = box.getBoundingClientRect();
+    const up: HTMLElement[] = [];
+    const down: HTMLElement[] = [];
+
+    for (const key of [...protoStore.pending]) {
+      const card = [...box.querySelectorAll<HTMLElement>("[data-place-key]")].find(
+        (each) => each.dataset.placeKey === key,
+      );
+
+      if (card === undefined) continue;
+      const at = card.getBoundingClientRect();
+
+      if (at.bottom < frame.top + 24) up.push(card);
+      else if (at.top > frame.bottom - 24) down.push(card);
+      else protoStore.pending.delete(key);
+    }
+
+    up.sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top);
+    down.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+
+    setProtoPills((was) =>
+      was.up.length === up.length &&
+      was.down.length === down.length &&
+      was.up.every((each, at) => each === up[at]) &&
+      was.down.every((each, at) => each === down[at])
+        ? was
+        : { up, down },
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    protoMeasure();
+  });
+
+  useEffect(() => {
+    const box = stream.current;
+
+    if (PROTO === undefined || box === null) return undefined;
+    box.addEventListener("scroll", protoMeasure, { passive: true });
+
+    return () => box.removeEventListener("scroll", protoMeasure);
+  }, [protoMeasure]);
+
+  useEffect(() => {
+    if (PROTO === undefined) return;
+    Object.assign(window, {
+      __proto: {
+        arrive: (key: string) =>
+          protoArrive(liveThreads, key) || protoArriveItem(liveGroups, liveWhole, key),
+        read: (key: string) => {
+          const entry = ordered.entries.find((each) => each.key === key);
+
+          if (entry !== undefined) readEntry(entry, acts);
+          if (entry !== undefined) protoStore.read.set(key, entry.activityAt);
+          setProtoTick((tick) => tick + 1);
+        },
+        entries: () =>
+          ordered.entries.map((entry) => ({
+            key: entry.key,
+            kind: entry.kind,
+            unread: entry.unread,
+            need: entry.need,
+          })),
+      },
+    });
+  });
+
+  const protoPillWords = (cards: readonly HTMLElement[]) => {
+    const replies = cards.reduce(
+      (sum, card) => sum + (protoStore.fresh.get(card.dataset.placeKey ?? "") ?? 0),
+      0,
+    );
+    const name = cards[0]?.querySelector(".ui-feed-card-place > *")?.textContent ?? "";
+
+    return `${replies === 1 ? "1 new reply" : `${replies} new replies`}${name === "" ? "" : ` · ${name}`}`;
+  };
+
+  const protoJump = (card: HTMLElement | undefined) => {
+    const box = stream.current;
+
+    if (card === undefined || box === null) return;
+    const aim = (left: number) => {
+      const rule = card.querySelector<HTMLElement>(".ui-new-messages-rule");
+      const frame = box.getBoundingClientRect();
+      const head = card.getBoundingClientRect().top - frame.top - 16;
+
+      const line =
+        rule === null ? head : rule.getBoundingClientRect().top - frame.top - frame.height / 2;
+
+      box.scrollTop += Math.max(head, line);
+
+      if (left > 0) window.setTimeout(() => aim(left - 1), 120);
+    };
+
+    aim(6);
+  };
 
   const triage = useFeedTriage({
     cards,
@@ -2515,7 +2834,28 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
-        <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
+        {PROTO === undefined ? (
+          <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
+        ) : (
+          <>
+            {protoPills.up.length > 0 ? (
+              <NewItemsPill
+                toward={NEW_ITEMS_TOWARD.UP}
+                count={protoPills.up.length}
+                words={protoPillWords(protoPills.up)}
+                onShow={() => protoJump(protoPills.up[0])}
+              />
+            ) : null}
+            {protoPills.down.length > 0 ? (
+              <NewItemsPill
+                toward={NEW_ITEMS_TOWARD.DOWN}
+                count={protoPills.down.length}
+                words={protoPillWords(protoPills.down)}
+                onShow={() => protoJump(protoPills.down[0])}
+              />
+            ) : null}
+          </>
+        )}
         <KeysSheet
           open={triage.sheet}
           groups={TRIAGE_KEYS}
@@ -2569,23 +2909,44 @@ function OpenedFeed({
                     <ShownRepliesContext.Provider value={shownReplies}>
                       <CurrentCardContext.Provider value={triage.current}>
                         <KeysAsideContext.Provider value={keysAside}>
-                          <FeedCards>
-                            {drawn.map((entry, at) => (
-                              <FeedSlot
-                                key={entry.key}
-                                entry={entry}
-                                whole={whole}
-                                doors={doors}
-                                onNear={
-                                  at !== drawn.length - 1
-                                    ? undefined
-                                    : drawn.length < cards.length
-                                      ? nextPage
-                                      : olderThreads
-                                }
-                              />
-                            ))}
-                          </FeedCards>
+                          {PROTO === PROTO_OPTION.B && list === FEED_LIST.NEEDS_YOU ? (
+                            <ProtoSections
+                              drawn={drawn}
+                              slot={(entry) => (
+                                <FeedSlot
+                                  key={entry.key}
+                                  entry={entry}
+                                  whole={whole}
+                                  doors={doors}
+                                  onNear={
+                                    entry !== drawn.at(-1)
+                                      ? undefined
+                                      : drawn.length < cards.length
+                                        ? nextPage
+                                        : olderThreads
+                                  }
+                                />
+                              )}
+                            />
+                          ) : (
+                            <FeedCards>
+                              {drawn.map((entry, at) => (
+                                <FeedSlot
+                                  key={entry.key}
+                                  entry={entry}
+                                  whole={whole}
+                                  doors={doors}
+                                  onNear={
+                                    at !== drawn.length - 1
+                                      ? undefined
+                                      : drawn.length < cards.length
+                                        ? nextPage
+                                        : olderThreads
+                                  }
+                                />
+                              ))}
+                            </FeedCards>
+                          )}
                         </KeysAsideContext.Provider>
                       </CurrentCardContext.Provider>
                     </ShownRepliesContext.Provider>

@@ -338,7 +338,9 @@ export function NewItemsPill({
   toward,
   count,
   onShow,
+  words,
 }: {
+  readonly words?: string | undefined;
   readonly toward: NewItemsToward;
   readonly count: number;
   readonly onShow: () => void;
@@ -357,7 +359,7 @@ export function NewItemsPill({
           label={up ? showLabel(count) : downLabel(count)}
           onClick={onShow}
         >
-          {newWords(count)}
+          {words ?? newWords(count)}
         </Button>
       </div>
     );

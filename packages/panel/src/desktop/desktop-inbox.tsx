@@ -149,7 +149,8 @@ export const DesktopInbox = memo(function DesktopInbox(
   props: DesktopInboxProps,
 ): React.JSX.Element {
   const feed =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true;
+    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true ||
+    true;
 
   return feed ? <FeedInbox {...props} /> : <ListInbox {...props} />;
 });

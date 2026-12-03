@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { STATUS_TONE } from "../../status-tone.js";
+import { Badge } from "../badge/badge.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
@@ -64,8 +65,10 @@ export function FeedCard({
   reminder,
   actions,
   current,
+  fresh,
   children,
 }: {
+  fresh?: number | undefined;
   place: string;
   glyph?: ReactNode;
   onOpenPlace: () => void;
@@ -107,6 +110,9 @@ export function FeedCard({
             )}
             {need === undefined || reminder !== undefined ? null : (
               <MetaReason reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
+            )}
+            {fresh === undefined || fresh <= 0 ? null : (
+              <Badge tone={STATUS_TONE.WORKING} lit>{`${fresh} new`}</Badge>
             )}
           </span>
           {actions === undefined || actions === null ? null : (
