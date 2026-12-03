@@ -122,8 +122,27 @@ onFlowComplete:
           id: "BackButton"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
+      # Note that wide, the results stand the agent's row below the list's
+      # fold, while the task's page beside them stands its own row for the
+      # agent, which pushes the agent with a Back (run 47040950521); so the
+      # list is swiped until both rows stand, and the first, the list's, is
+      # picked.
       - assertVisible: "Fix ledger rounding"
-      - tapOn: "Fix ledger rounding"
+      - repeat:
+          times: 8
+          while:
+            notVisible:
+              text: "Fix ledger rounding"
+              index: 1
+          commands:
+            - swipe:
+                start: "41%, 75%"
+                end: "41%, 45%"
+                duration: 1200
+            - waitForAnimationToEnd
+      - tapOn:
+          text: "Fix ledger rounding"
+          index: 0
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
       - assertNotVisible:
