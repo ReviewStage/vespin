@@ -89,7 +89,7 @@ import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wi
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
-import type { WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
+import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type { MicrophoneRoute, MicrophoneStatus } from "@repo/settings/microphone";
@@ -526,6 +526,27 @@ export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
 /** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
+/** Each member's machines the windows hold, by the workspace and then the member. */
+export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
+
+/**
+ * A person's page as the host holds it under Instant surfaces: how many of
+ * their tasks and agents the service counted, and the first page of their
+ * tasks it answered, which their page draws beside the task list's while
+ * the answer is the one kept from an earlier session.
+ */
+export interface AppPersonPage {
+  readonly counts: {
+    readonly assigned: number;
+    readonly created: number;
+    readonly agents: number;
+  };
+  readonly tasks: readonly TaskSummary[];
+}
+
+/** Each person's page the windows hold, by the workspace and then the person. */
+export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
+
 export const WORKSPACE_OWN_MEMORIES = "workspace";
 
 export function memoriesHolder(managerId: string | undefined): string {
@@ -585,6 +606,8 @@ export interface AppHostReads {
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
+  [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
+  [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
   [LIVE_READ.INBOX_OLDER]: AppInboxItems;
   [LIVE_READ.INBOX_FOUND]: AppInboxFound;
@@ -682,6 +705,8 @@ export interface AppState {
   inbox: AppInboxSlice;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
+  [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
+  [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
   [LIVE_READ.INBOX_OLDER]: AppHostRead<AppInboxItems>;
@@ -805,6 +830,8 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.ROWS,

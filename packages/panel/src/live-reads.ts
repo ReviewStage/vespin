@@ -268,6 +268,16 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.PERSON_MACHINES]: ([workspaceId = "", userId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW, {
+      workspaceId: String(workspaceId),
+      userId: String(userId),
+    }),
+  [LIVE_READ.PERSON_PAGE]: ([workspaceId = "", personId = ""]) =>
+    askAct(ACT_KIND.TASKS_PERSON_PAGE_FOLLOW, {
+      workspaceId: String(workspaceId),
+      personId: String(personId),
+    }),
   [LIVE_READ.AGENT_FOLLOWERS]: ([workspaceId = "", agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_FOLLOWERS_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -439,6 +449,8 @@ const LIVE_QUERY_READS = [
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
   LIVE_READ.AGENT_FOLLOWERS,
+  LIVE_READ.PERSON_MACHINES,
+  LIVE_READ.PERSON_PAGE,
   LIVE_READ.INBOX_ITEMS,
   LIVE_READ.INBOX_OLDER,
   LIVE_READ.INBOX_FOUND,
@@ -824,6 +836,20 @@ export const agentFollowersQuery = (workspaceId: string | undefined, agentId: st
     workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
   );
 
+/** A member's machines, by their workspace and them, which their person page holds under Instant surfaces; disabled where either is none. */
+export const personMachinesQuery = (workspaceId: string | undefined, userId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.PERSON_MACHINES,
+    workspaceId === undefined || userId === undefined ? undefined : [workspaceId, userId],
+  );
+
+/** A person's counts and the first page of their tasks, by their workspace and them, which their page holds under Instant surfaces; disabled where either is none. */
+export const personPageQuery = (workspaceId: string | undefined, personId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.PERSON_PAGE,
+    workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
+  );
+
 /** The feed of every item the account reaches, which the host holds for the session. */
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
 
@@ -1098,6 +1124,10 @@ export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
 
 /** Try again on a Manager's followers. */
 export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOLLOWERS_RETRY);
+
+/** Try again on a member's machines. */
+export const personMachinesRetryMutation = () =>
+  actMutation(ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY);
 
 /** Try again on the feed of every item the account reaches. */
 export const inboxItemsRetryMutation = () => actMutation(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY);

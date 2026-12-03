@@ -507,6 +507,17 @@ export const TASKS_FOLLOWS = liveFollows({
       refusal: "Could not read your GitHub repositories again on this system.",
     },
   }),
+  TASKS_PERSON_PAGE_FOLLOW: liveFollow({
+    slice: LIVE_READ.PERSON_PAGE,
+    hold: HOLD.WINDOW,
+    key: tasksPersonPageParamsSchema,
+    refusal: "Could not follow that person's tasks on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_PERSON_PAGE_RETRY",
+      refusal: "Could not read that person's tasks again on this system.",
+    },
+  }),
   TASKS_LINK_STANDING_FOLLOW: liveFollow({
     slice: LIVE_READ.LINK_STANDINGS,
     hold: HOLD.WINDOW,

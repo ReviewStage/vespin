@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   LIVE_POLL_URL,
   LIVE_READ,
@@ -16,10 +17,24 @@ import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
-import type { AppWorkspaceMembers, AppWorkspaceVariable } from "./app-state.js";
+import type {
+  AppPersonMachines,
+  AppPersonPages,
+  AppWorkspaceMembers,
+  AppWorkspaceVariable,
+} from "./app-state.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import type { LiveFailure } from "./live-follow.js";
-import { ACME, fakeService, INVITES, PERSONAL, subject, task } from "./testing/tasks-subject.js";
+import { memoryKept } from "./testing/memory-kept.js";
+import {
+  ACME,
+  BILLING,
+  fakeService,
+  INVITES,
+  PERSONAL,
+  subject,
+  task,
+} from "./testing/tasks-subject.js";
 import { workspaceMembersReads } from "./workspace-members-read.js";
 
 /** The account signed in, a member of the workspace whose people a test holds. */
@@ -80,6 +95,86 @@ it.effect(
       yield* reset;
       assert.deepEqual(last()?.workspaces, []);
       assert.equal(service.live.workspaces.held(), 0, "a sign-out lets their poll go");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a member's machines and their person page are kept by the account that read them, drawn at once on its next launch, and never for another account",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+
+      const graceMac = {
+        id: "machine-grace",
+        name: "Grace's Mac",
+        platform: DEVICE_PLATFORM.DARWIN,
+        userId: GRACE.userId,
+        online: true,
+      };
+
+      const service = fakeService([
+        {
+          ...task(BILLING, "Billing", "# Draft", 10),
+          workspaceId: ACME.id,
+          assignee: { userId: GRACE.userId, name: GRACE.name },
+        },
+      ]);
+
+      service.memberships = [PERSONAL, ACME];
+
+      // One launch of the app signed in as `reader`, holding Grace's page in Acme, where the service answers or does not; what that page drew, Grace's machines and her page each.
+      const launch = (reader: string, answers: boolean) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            service.machines = answers ? { machines: [graceMac] } : undefined;
+
+            const { call, tasks, workspaces, pushed, settled, listed } = yield* subject(service, {
+              held: store,
+              instant: () => true,
+              accountId: () => reader,
+            });
+
+            if (answers) yield* call("TASKS_REFRESH", undefined);
+            yield* settled;
+            const grace = { workspaceId: ACME.id, userId: GRACE.userId };
+            yield* workspaces.acts.WORKSPACE_PERSON_MACHINES_FOLLOW.hold(grace);
+            yield* tasks.acts.TASKS_PERSON_PAGE_FOLLOW.hold({ ...grace, personId: GRACE.userId });
+            yield* settled;
+
+            // Note that her page, held before the task list stood, is read once it stands.
+            if (answers) yield* listed();
+            const shown = (read: LiveRead) => pushed.filter(([told]) => told === read).at(-1)?.[1];
+            // SAFETY: each held read's slice is told whole as its name's slice (`liveTold`).
+            const machines = shown(LIVE_READ.PERSON_MACHINES) as AppPersonMachines | undefined;
+            // SAFETY: as above.
+            const page = shown(LIVE_READ.PERSON_PAGE) as AppPersonPages | undefined;
+            // The last answer is kept as its stretch ends.
+            yield* TestClock.adjust(Duration.seconds(10));
+            yield* settled;
+
+            return {
+              machines: machines?.[ACME.id]?.[GRACE.userId],
+              page: page?.[ACME.id]?.[GRACE.userId],
+            };
+          }),
+        );
+
+      const read = yield* launch(DANA.userId, true);
+      assert.deepEqual(read.machines, { rows: [graceMac] });
+      assert.deepEqual(read.page?.rows?.counts, { assigned: 1, created: 0, agents: 0 });
+
+      const relaunched = yield* launch(DANA.userId, false);
+      assert.deepEqual(relaunched.machines, { rows: [graceMac], kept: true });
+      assert.equal(relaunched.page?.kept, true);
+      assert.deepEqual(relaunched.page?.rows?.counts, { assigned: 1, created: 0, agents: 0 });
+      assert.deepEqual(
+        relaunched.page?.rows?.tasks.map((each) => each.id),
+        [BILLING],
+      );
+
+      const another = yield* launch(ALAN.userId, false);
+      assert.equal(another.machines?.rows, undefined, "another account draws none of Dana's");
+      assert.equal(another.page?.rows, undefined, "another account draws none of Dana's");
     }),
 );
 

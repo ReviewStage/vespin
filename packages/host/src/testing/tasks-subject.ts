@@ -97,6 +97,7 @@ import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandb
 import {
   WORKSPACE_ROLE,
   type Workspace,
+  type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
 } from "@repo/features/workspace-wire";
@@ -207,6 +208,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
   /** The sandbox setup every workspace answers; none answers it unanswered. */
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
+  /** The machines every member's read answers; none answers it unanswered. */
+  machines: WorkspaceMachinesAnswer | undefined;
   /** What an install script's save waits on before it answers, refused as not permitted where `notPermitted` says. */
   installScriptAnswered: Effect.Effect<void>;
   pullRequestGate: Deferred.Deferred<void> | undefined;
@@ -617,6 +620,7 @@ export function fakeService(tasks: Task[]): FakeService {
     pullRequestQuota: undefined,
     tokenRepositorySet: undefined,
     sandboxSetup: undefined,
+    machines: undefined,
     installScriptAnswered: Effect.void,
     pullRequestGate: undefined,
     issues: {},
@@ -803,7 +807,12 @@ export function fakeService(tasks: Task[]): FakeService {
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.sandboxSetup } as const),
         ),
-      machines: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      machines: () =>
+        Effect.sync(() =>
+          service.machines === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.machines } as const),
+        ),
       putInstallScript: () =>
         Effect.andThen(
           service.installScriptAnswered,

@@ -49,7 +49,6 @@ import {
   type AppTranscript,
   OWN_TRANSCRIPT,
 } from "./app-state.js";
-import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -73,6 +72,7 @@ import {
   WORKSPACE_ID,
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
+import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 /** The transcript's statements as they stand: `seq` its newest message, `turns` how many it has opened. */
@@ -1472,25 +1472,6 @@ it.effect(
       assert.equal(relayConversation(harness)?.earlier, 2);
     }),
 );
-
-/** A store that keeps each read's last answer in memory, as the device's would across a launch. */
-function memoryKept(): HeldKeptStore {
-  /** Each read's kept answers, by the read, then its key. */
-  const kept = new Map<string, Map<string, string>>();
-
-  const readOf = (read: string) => {
-    const keys = kept.get(read) ?? new Map<string, string>();
-    kept.set(read, keys);
-
-    return keys;
-  };
-
-  return {
-    loaded: (name) => Effect.sync(() => kept.get(name.read)?.get(name.key)),
-    kept: (name, json) => Effect.sync(() => void readOf(name.read).set(name.key, json)),
-    forgotten: (name) => Effect.sync(() => void kept.get(name.read)?.delete(name.key)),
-  };
-}
 
 it.effect(
   "under Instant surfaces a conversation kept trimmed to fewer entries than its cursor vouches for is asked whole on the next launch, so its earlier count stands",

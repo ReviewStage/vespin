@@ -1,4 +1,5 @@
 import {
+  HOSTED_API_ERROR,
   type HostedAdminClient,
   type HostedGitHubConnectionClient,
   type HostedWorkspaceClient,
@@ -118,6 +119,7 @@ import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
 import { FOLLOW_BACKOFF, LIVE_GONE, LiveBroken } from "./live-follow.js";
+import { keptPersonMachines, PersonMachinesKey } from "./person-page-reads.js";
 import type { RunMode } from "./run-mode.js";
 import { type TokenRepositoryWrites, tokenRepositoryWrites } from "./token-repository-writes.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -923,6 +925,7 @@ interface WorkspaceParts {
   readonly integrated: Effect.Success<ReturnType<typeof workspaceIntegrations>>;
   readonly sandbox: Effect.Success<ReturnType<typeof workspaceSandboxPart>>;
   readonly environment: Effect.Success<ReturnType<typeof workspaceEnvironment>>;
+  readonly personMachines: Effect.Success<ReturnType<typeof workspacePersonMachines>>;
 }
 
 function workspaceWritten(
@@ -1520,6 +1523,39 @@ function workspaceMachinesActs(
   };
 }
 
+/** How often a member's machines are asked again while their page holds them, since where each stands moves by the minute. */
+const PERSON_MACHINES_EVERY = Duration.seconds(30);
+
+/**
+ * Each member's machines a person page holds under Instant surfaces, by the
+ * workspace and the member: asked as a window holds them and every half
+ * minute while one does, on the read the page asked before, so they are
+ * shown to no one it would not show them to; and kept across a launch by
+ * the account reading them, behind the experiment in their workspace.
+ */
+function workspacePersonMachines({ dependencies, served, gate }: WorkspacesReach) {
+  const { kernel, client } = dependencies;
+
+  return heldFetch<typeof LIVE_READ.PERSON_MACHINES, PersonMachinesKey>({
+    kept: keptPersonMachines({
+      store: dependencies.held,
+      instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
+      readerId: dependencies.accountId,
+    }),
+    empty: NO_KEYS_HELD,
+    path: ({ workspaceId, userId }) => [workspaceId, userId],
+    gate,
+    focus: dependencies.focus,
+    every: PERSON_MACHINES_EVERY,
+    fetch: ({ workspaceId, userId }) =>
+      Effect.flatMap(served(client.workspaces.machines(workspaceId, userId)), (read) =>
+        read.ok ? Effect.succeed(Option.some(read.answer.machines)) : unfetched(read.cause),
+      ),
+    refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
+    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_PERSON_MACHINES_FOLLOW),
+  });
+}
+
 /** The workspaces' sandbox setup and size the windows hold, read and written over the service's calls (`workspace-sandbox.ts`). */
 function workspaceSandboxPart({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client } = dependencies;
@@ -1666,6 +1702,7 @@ function workspaceFollowActs({
   integrated,
   sandbox,
   environment,
+  personMachines,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
   const { integrations, slackChannels } = integrated;
@@ -1704,6 +1741,10 @@ function workspaceFollowActs({
       hold: ({ workspaceId }) => tokenRepositories.hold(workspaceId),
       retry: ({ workspaceId }) => tokenRepositories.retry(workspaceId),
     },
+    WORKSPACE_PERSON_MACHINES_FOLLOW: {
+      hold: (key) => personMachines.hold(new PersonMachinesKey(key)),
+      retry: (key) => personMachines.retry(new PersonMachinesKey(key)),
+    },
   };
 }
 
@@ -1727,7 +1768,17 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const sandbox = yield* workspaceSandboxPart(reach);
   const environment = yield* workspaceEnvironment(reach);
   const github = yield* githubStanding(reach);
-  const parts: WorkspaceParts = { list, people, tokens, integrated, sandbox, environment };
+  const personMachines = yield* workspacePersonMachines(reach);
+
+  const parts: WorkspaceParts = {
+    list,
+    people,
+    tokens,
+    integrated,
+    sandbox,
+    environment,
+    personMachines,
+  };
 
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.WORKSPACES_REFRESH]: () =>
@@ -1769,6 +1820,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* integrated.slackChannels.open;
       yield* sandbox.open;
       yield* environment.held.open;
+      yield* personMachines.open;
 
       if (!gate()) return;
       yield* list.followed;
@@ -1787,6 +1839,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* integrated.slackChannels.end;
       yield* sandbox.end;
       yield* environment.held.end;
+      yield* personMachines.end;
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;
