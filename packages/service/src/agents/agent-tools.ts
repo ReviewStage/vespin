@@ -3139,24 +3139,16 @@ export function runUpdateAgent(
         return agentToolRejected(UPDATE_AGENT_REFUSAL.INSTRUCTIONS_NOT_PERMITTED);
       }
 
-      let standingAgent = found.value.agent;
+      const changes = { title, pinned, disabledServers, face, instructions };
 
-      if (choice !== undefined) {
-        const chosen = yield* Effect.result(agentChoiceWritten(member, standingAgent, choice));
+      const chosen = yield* Effect.result(
+        choice === undefined
+          ? changedAgent(member, found.value.agent, changes)
+          : agentChoiceWritten(member, found.value.agent, choice, changes),
+      );
 
-        if (Result.isFailure(chosen)) return yield* choiceWriteRejected(chosen.failure);
-
-        if (Option.isNone(chosen.success)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
-        standingAgent = chosen.success.value.agent;
-      }
-
-      const written = yield* changedAgent(member, standingAgent, {
-        title,
-        pinned,
-        disabledServers,
-        face,
-        instructions,
-      });
+      if (Result.isFailure(chosen)) return yield* choiceWriteRejected(chosen.failure);
+      const written = chosen.success;
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = written.value;

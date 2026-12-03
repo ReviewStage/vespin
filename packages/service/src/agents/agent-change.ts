@@ -113,7 +113,13 @@ function settingsMoved(agent: Agent, choice: ModelChoice) {
   ];
 }
 
-const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
+/** The changes written in one transaction, with a pick of model first where one is given (`agentChoiceWritten`), re-checked under the conversation's lock; one the store drops rolls them all back. */
+const writtenChanges = (
+  userId: string,
+  agent: Agent,
+  changes: AgentChanges,
+  choice?: ModelChoice,
+) =>
   Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -125,6 +131,11 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
         const { title, pinned, position, disabledServers, permissionMode, face } = changes;
         const { instructions } = changes;
         let last: AgentCommitted = { agent };
+
+        if (choice !== undefined) {
+          yield* choiceStandsOnHarness(agent, choice);
+          last = yield* kept(yield* updateAgentChoiceCommitted(userId, agent.id, choice));
+        }
 
         if (title !== undefined) {
           last = yield* kept(
@@ -165,12 +176,16 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
     ),
   );
 
-/** The agent's changes but its model written, in one transaction, as above; none where the agent is gone. A model goes through `agentChoiceWritten`. */
-export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>
-  writtenChanges(userId, agent, changes).pipe(
+/** The changes written as `writtenChanges` writes them; none where the agent is gone. */
+const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choice?: ModelChoice) =>
+  writtenChanges(userId, agent, changes, choice).pipe(
     Effect.map(Option.some),
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
   );
+
+/** The agent's changes but its model written, in one transaction, as above; none where the agent is gone. A model goes through `agentChoiceWritten`. */
+export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>
+  changesOrGone(userId, agent, changes);
 
 /**
  * The way a choice of model reaches the agent, read off its conversation's
@@ -205,23 +220,17 @@ export const choiceRouteOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
- * The pick written on the harness the agent runs on, under its
- * conversation's lock (`choiceStandsOnHarness`), handed to its runner, and
+ * The pick written on the harness the agent runs on with the other changes
+ * given, in one transaction (`writtenChanges`), handed to its runner, and
  * counted; none where the agent is gone.
  */
 const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
   choice: ModelChoice,
+  changes: AgentChanges,
 ) {
-  const written = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.andThen(
-        choiceStandsOnHarness(agent, choice),
-        updateAgentChoiceCommitted(userId, agent.id, choice),
-      ),
-    ),
-  );
+  const written = yield* changesOrGone(userId, agent, changes, choice);
 
   if (Option.isNone(written)) return written;
   yield* runnerChoiceApplied(written.value.agent);
@@ -244,7 +253,9 @@ const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
  * runs it, re-checked under the conversation's lock; moved by a switch to
  * the model's harness where another provider's runs it, at once or at the
  * end of the turn under way; refused otherwise, as `choiceRouteOf` reads
- * it. Answers the agent as it then stands, none where it is gone.
+ * it. The other changes given are written with a pick in its transaction,
+ * and after a switch, as a switch is written apart. Answers the agent as it
+ * then stands, none where it is gone.
  * `[check: scripts/repository-checks.sh]` nothing outside this module and
  * `switch.ts` imports the store's writes of an agent's model or its
  * conversation's harness.
@@ -253,12 +264,17 @@ export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
   account: string,
   agent: Agent,
   choice: ModelChoice,
+  changes: AgentChanges = {},
 ) {
   const route = yield* choiceRouteOf(agent, choice);
 
-  if (route.kind === CHOICE_ROUTE.PICK) return yield* pickedChoice(account, agent, choice);
+  if (route.kind === CHOICE_ROUTE.PICK) {
+    return yield* pickedChoice(account, agent, choice, changes);
+  }
 
-  return Option.some<AgentCommitted>({ agent: yield* switchedAgent(account, agent, choice) });
+  const switched = yield* switchedAgent(account, agent, choice);
+
+  return yield* changedAgent(account, switched, changes);
 });
 
 /** A change answered in the hosted vocabulary: a choice refused or overtaken by a switch as an invalid request, a store failure as an outage, and a refusal of the switch's as it is. */
