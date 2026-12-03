@@ -9,6 +9,7 @@ import {
   type InstalledSkillContentView,
 } from "@repo/features/installed-skill-view";
 import type { LIVE_READ } from "@repo/features/live-wire";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -21,7 +22,6 @@ import type { ExperimentOn, HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
-  drawsAtOnce,
   heldInstalledSkills,
   SKILL_MADE,
   skillRemoved,
@@ -216,7 +216,7 @@ function composed(
       Effect.tap(
         Effect.suspend(() =>
           gate() && savedAtOnce(update.skillId)
-            ? pool.write(updated, { ...update, drawn: drawsAtOnce(update.form) })
+            ? pool.write(updated, { ...update, drawn: skillDrawsAtOnce(update.form) })
             : drawnWritten(asked(client.update(update.skillId, update.form))),
         ),
         (view) =>
