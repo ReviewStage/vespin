@@ -2888,8 +2888,8 @@ export interface GapReads {
 const GapReach = createContext<{
   readonly reads: GapReads | undefined;
   readonly reached: boolean;
-  /** The gaps on screen now, by where each is read below, which alone are read as the reader reaches them. */
-  readonly shown: ReadonlySet<GapCursor>;
+  /** The gaps on screen now, by their rows' keys (`itemKey`), which stand while each gap narrows, so a gap whose row stays on screen as its cursor moves goes on being read; only these are read as the reader reaches them. */
+  readonly shown: ReadonlySet<string>;
   /** Lets the list's end go and holds the row where it stands, as a row the reader opens is held (`letGo`). */
   readonly hold: (item: TranscriptItem) => void;
 }>({ reads: undefined, reached: false, shown: new Set(), hold: () => undefined });
@@ -2912,7 +2912,7 @@ function GapRow({
   const { before } = item;
   const colors = useColors();
   const { reads, reached, shown, hold } = useContext(GapReach);
-  const onScreen = shown.has(before);
+  const onScreen = shown.has(itemKey(item));
   const standing = reads?.standing(before) ?? GAP_STANDING.WAITING;
   // The reads as they stand now, which the row's reach reads without reading again as each read moves.
   const readsNow = useRef(reads);
@@ -3209,8 +3209,8 @@ export function AgentTranscript({
     shownTold.current = onRowsShown;
   }, [onRowsShown]);
 
-  // The gaps on screen, by where each is read below, kept as the same set while they stand, so a scroll that shows no gap anew draws no gap again.
-  const [shownGaps, setShownGaps] = useState<ReadonlySet<GapCursor>>(() => new Set());
+  // The gaps on screen, by their rows' keys, kept as the same set while they stand, so a scroll that shows no gap anew draws no gap again.
+  const [shownGaps, setShownGaps] = useState<ReadonlySet<string>>(() => new Set());
 
   const onShown = useCallback(
     ({
@@ -3221,7 +3221,7 @@ export function AgentTranscript({
       const items = viewableItems.map(({ item }) => item);
 
       const gaps = new Set(
-        items.flatMap((item) => (item.kind === TRANSCRIPT_ITEM.GAP ? [item.before] : [])),
+        items.flatMap((item) => (item.kind === TRANSCRIPT_ITEM.GAP ? [itemKey(item)] : [])),
       );
 
       setShownGaps((was) =>
