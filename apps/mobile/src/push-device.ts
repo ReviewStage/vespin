@@ -44,7 +44,7 @@ import {
   type DevicePushToken,
   getDevicePushTokenAsync,
 } from "expo-notifications";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Settings } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
@@ -330,6 +330,16 @@ function keepStanding(accountId: string, token: string, standing: PushDeviceStat
   Settings.set({
     [KEPT_STANDING_KEY]: Schema.encodeSync(keptStandingSchema)({ accountId, token, standing }),
   });
+}
+
+/** Forgets the kept standing when the account signs out, as the host's stores go with the account's folder, so no standing outlasts its account in the phone's defaults. */
+export function useKeptStandingSignOut(signedIn: boolean): void {
+  const wasSignedIn = useRef(signedIn);
+
+  useEffect(() => {
+    if (wasSignedIn.current && !signedIn) Settings.set({ [KEPT_STANDING_KEY]: null });
+    wasSignedIn.current = signedIn;
+  }, [signedIn]);
 }
 
 // Note that "Notify me" belongs to the account's phone, not to a workspace, so Instant surfaces is asked of any workspace the account is in.
