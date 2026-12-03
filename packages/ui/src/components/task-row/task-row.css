@@ -1,40 +1,3 @@
-/* task-row.css -- a task's row (`task-row.tsx`): what its state restyles
-   beyond its utilities.
-
-   The row holding the keyboard, or whose menu is open, stands over its
-   neighbors, so its ring is drawn whole. A quick add's draft fills the
-   name's room with its title, so the caret's line reaches the row's end as a
-   plan's line reaches its page's; an add still out stands muted until its
-   row draws.
-
-   The ⋯ stands out of the row's columns in its end inset, centered on the
-   row's middle, and comes in there while the row is in hand, holds the
-   keyboard, or has its menu open (`row-menu.css` fades it), as a
-   `NavItem`'s and a `ListRow`'s acts do, nothing else in the row moving.
-   Where the row's last column only says something, its time, the ⋯ keeps
-   no column, so that cell ends at the row's end inset, and gives way under
-   the ⋯ by its opacity while it stands (`data-under-more`); where the last
-   column holds a control, or the name is the last, the list keeps the ⋯ a
-   narrow column of its own (`taskRowColumns`), so neither is ever covered.
-
-   An unweighed priority's chip stands unseen at rest, so a list of tasks
-   no one weighed is not a column of dots, and comes in where the ⋯ does,
-   and while its own menu is open, so it is still set from the row. A
-   screen with no hover draws it at rest. Note that the cell gives way by its opacity,
-   never its visibility, so a reader reaching the row still hears it, and
-   takes no press while it is gone, so a press there is the ⋯'s. A screen
-   with no hover never has a row in hand, so there the ⋯ stands at rest,
-   and, where it would stand over the last cell, the cells after the name
-   step aside for it on transform alone, rather than that cell standing
-   hidden for good. At rest the ⋯ takes no press, so a press at the row's
-   end opens the task.
-
-   A row folding the rows nested under it stands its
-   chevron over its status mark, as a sidebar row's stands over its glyph
-   (`list-row.css`): the mark gives way to it while the pointer rests on the
-   row or the keyboard is on the chevron, and on a screen with no hover the
-   chevron stands at rest. */
-
 @layer components {
   .ui-task-row:is(
     :where(:root[data-keyboard="true"]) :focus-within,
@@ -61,10 +24,6 @@
     pointer-events: none;
   }
 
-  /* Note that what fades in the row stands as a stacking context of its
-     own at rest too (`isolation`), because a box fading from whole
-     (`opacity: 1`) becomes one and lays its row out again, and its list
-     with it, where a box already one only repaints. */
   .ui-task-row-cell:is([data-under-more="true"], [data-cell="priority"]) {
     isolation: isolate;
     transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
