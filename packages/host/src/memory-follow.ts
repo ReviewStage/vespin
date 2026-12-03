@@ -22,7 +22,7 @@ import {
 } from "@repo/sync";
 import { Data, Effect, Schema, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -106,6 +106,7 @@ function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly Memo
     keep: (key, memories) =>
       key.managerId === undefined ? kept.keep(key.workspaceId, memories) : Effect.void,
     forget: (key) => (key.managerId === undefined ? kept.forget(key.workspaceId) : Effect.void),
+    ...turningOf(kept),
   };
 }
 

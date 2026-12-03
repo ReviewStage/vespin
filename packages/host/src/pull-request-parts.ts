@@ -111,6 +111,7 @@ import {
   type HeldKeptStore,
   keptHeld,
   NOT_STORED,
+  turningOf,
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -491,6 +492,7 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
             kept: (name, json, bound) =>
               refused.has(name.key) ? Effect.void : store.kept(name, json, bound),
             forgotten: store.forgotten,
+            ...turningOf(store),
           },
     refuse: (key) =>
       Effect.suspend(() => {
@@ -548,6 +550,7 @@ function keptPart<View extends object>(
     loaded: kept.loaded,
     keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
     forget: kept.forget,
+    ...turningOf(kept),
   };
 }
 
@@ -657,6 +660,7 @@ export function keptAgentPublished(
     loaded: kept.loaded,
     keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
     forget: kept.forget,
+    ...turningOf(kept),
   };
 }
 

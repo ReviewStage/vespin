@@ -12,7 +12,7 @@ import {
 import { type EntityPool, ephemeral, fieldKind, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -190,6 +190,7 @@ function keptThreads(
       return threads === undefined ? Effect.void : kindOf(subject).keep(subject, threads);
     },
     forget: (subject) => kindOf(subject).forget(subject),
+    ...turningOf(description),
   };
 }
 

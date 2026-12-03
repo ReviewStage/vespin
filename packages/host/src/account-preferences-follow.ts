@@ -43,7 +43,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -275,6 +275,7 @@ export function heldAccountPreferences(
         : {
             loaded: kept.loaded,
             forget: kept.forget,
+            ...turningOf(kept),
             keep: (userId) => {
               const answered = confirmed.get(userId);
 

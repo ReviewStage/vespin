@@ -41,7 +41,7 @@ import {
   type ManagerChatGap,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -322,6 +322,7 @@ function keptChats(
       ),
     keep: kept.keep,
     forget: kept.forget,
+    ...turningOf(kept),
   };
 }
 
