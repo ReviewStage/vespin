@@ -345,14 +345,14 @@ function SignInCard({
   body: string;
   footnote: string | undefined;
 }): React.JSX.Element {
-  const { pending, failed, begin } = useSocialSignIn(authClient);
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient);
 
   return (
     <SocialSignInCard
-      mark={<AuthMark />}
       title={title}
       description={body}
       footnote={footnote}
+      lastUsed={lastUsed}
       pending={pending}
       error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}

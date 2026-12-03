@@ -1,6 +1,6 @@
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { type SocialProvider, socialProviderFromState } from "@repo/features/sign-in-provider";
-import { AuthMark, SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/ui";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/ui";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { captureSiteEvent, SITE_EVENT, startSiteAnalytics } from "./analytics";
@@ -10,7 +10,6 @@ import { APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM } from "@repo/features/link-open";
 import { previewSignInReturn } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { readLastSignIn } from "@repo/panel/last-sign-in";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { browserLinkPlatform } from "./link-platform";
 import { mountPrerenderedPage } from "./mount-page";
@@ -29,56 +28,47 @@ function providerHint(): SocialProvider | undefined {
 }
 
 /**
- * What the card reads from this browser alone: the provider it last signed
- * in with, and the way to the Mac app, offered on a Mac where the page
- * carries no flow to go on with (an app's authorization, a preview's
- * return), as the app's own gate offers it. Note that both are read once the
- * page has mounted, because the page is prerendered with neither and its
- * markup must hydrate as it stands.
+ * The way to the Mac app, offered on a Mac where the page carries no flow
+ * to go on with (an app's authorization, a preview's return), as the app's
+ * own gate offers it. Note that it is read once the page has mounted,
+ * because the page is prerendered without it and its markup must hydrate as
+ * it stands.
  */
-function useBrowserSignIn(): { lastUsed?: SocialProvider; macAppLink?: string } {
-  const [browser, setBrowser] = useState<{ lastUsed?: SocialProvider; macAppLink?: string }>({});
+function useMacAppLink(): string | undefined {
+  const [link, setLink] = useState<string>();
 
   useEffect(() => {
     const search = window.location.search;
-    const lastUsed = readLastSignIn();
 
     const onlySignIn =
       !new URLSearchParams(search).has(AUTHORIZATION_PARAM) &&
       previewSignInReturn(search) === undefined;
 
-    setBrowser({
-      ...(lastUsed === undefined ? undefined : { lastUsed }),
-      ...(onlySignIn && browserLinkPlatform() === LINK_PLATFORM.MAC
-        ? { macAppLink: APP_HOME_LINK }
-        : undefined),
-    });
+    if (onlySignIn && browserLinkPlatform() === LINK_PLATFORM.MAC) setLink(APP_HOME_LINK);
   }, []);
 
-  return browser;
+  return link;
 }
 
 /**
  * The page is `@repo/ui`'s one sign-in card, the same one the app's gate
- * draws. Where the desktop's `state` names the provider its card chose, it
- * opens on that provider's mark offering that provider's button alone, and
- * starts that sign-in at once. Otherwise, a page opened by hand or an
- * authorization whose `state` names no provider, another client's, opens on
- * the app's mark and offers every provider, the one last used here marked;
- * either sign-in resumes the authorization, which goes on to consent. It
- * drops the closing note there, since the browser goes on to that client
- * rather than back to the app.
+ * draws, offering every provider with the one last used here marked. Where
+ * the desktop's `state` names the provider its card chose, it starts that
+ * sign-in at once, so the card opens with that provider's button opening,
+ * and says the window may be closed once the app confirms. Either sign-in
+ * resumes the authorization the page was opened for, if any, which goes on
+ * to consent.
  */
 function SignIn(): React.JSX.Element {
   const [provider] = useState(providerHint);
 
-  const { pending, failed, begin } = useSocialSignIn(authClient, {
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
     // Note that a preview's sign-in step sends its browser here and asks to be returned to, so it can go on to the preview.
     callbackURL: () => previewSignInReturn(window.location.search),
     onBegin: () => captureSiteEvent(SITE_EVENT.SIGN_IN_START),
   });
 
-  const browser = useBrowserSignIn();
+  const macAppLink = useMacAppLink();
   const startedFromHint = useRef(false);
 
   useEffect(() => {
@@ -87,28 +77,17 @@ function SignIn(): React.JSX.Element {
     begin(provider);
   }, [provider, begin]);
 
-  const error = failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined;
-
-  if (!provider) {
-    return (
-      <SocialSignInCard
-        title={`Sign in to ${PRODUCT_NAME}`}
-        error={error}
-        lastUsed={browser.lastUsed}
-        macAppLink={browser.macAppLink}
-        pending={pending}
-        onPress={begin}
-      />
-    );
-  }
-
   return (
     <SocialSignInCard
-      mark={<AuthMark provider={provider} />}
       title={`Sign in to ${PRODUCT_NAME}`}
-      error={error}
-      footnote={`You can close this window after ${PRODUCT_NAME} confirms the sign-in.`}
-      providers={[provider]}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
+      footnote={
+        provider === undefined
+          ? undefined
+          : `You can close this window after ${PRODUCT_NAME} confirms the sign-in.`
+      }
+      lastUsed={lastUsed}
+      macAppLink={macAppLink}
       pending={pending}
       onPress={begin}
     />

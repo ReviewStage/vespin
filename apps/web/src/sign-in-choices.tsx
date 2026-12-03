@@ -1,6 +1,8 @@
 import type { SocialProvider } from "@repo/features/sign-in-provider";
+import { readLastSignIn } from "@repo/panel/last-sign-in";
 import { useMutation } from "@tanstack/react-query";
 import type { createAuthClient } from "better-auth/react";
+import { useEffect, useState } from "react";
 
 /**
  * sign-in-choices.tsx -- the one social sign-in path a page on the browser's session takes: the Better Auth call behind the `@repo/ui` sign-in card's buttons.
@@ -15,6 +17,8 @@ interface SocialSignInState {
   readonly pending: SocialProvider | undefined;
   /** Whether the last sign-in could not start. */
   readonly failed: boolean;
+  /** The provider this browser last signed in with, as the web app keeps it; absent while none is kept. */
+  readonly lastUsed: SocialProvider | undefined;
   readonly begin: (provider: SocialProvider) => void;
 }
 
@@ -35,7 +39,9 @@ const CURRENT_ADDRESS = () => `${window.location.pathname}${window.location.sear
  * started stays pending, since the browser is on its way to the provider.
  * Better Auth answers a sign-in that cannot start as a result rather than a
  * throw, so the refusal is thrown here, and the choices offer every provider
- * again.
+ * again. The provider this browser last signed in with is read once the
+ * page has mounted, because the pages that offer it are prerendered without
+ * it and their markup must hydrate as it stands.
  */
 export function useSocialSignIn(
   client: SocialSignIn,
@@ -51,6 +57,10 @@ export function useSocialSignIn(
     onSuccess: () => onStarted?.(),
   });
 
+  const [lastUsed, setLastUsed] = useState<SocialProvider>();
+
+  useEffect(() => setLastUsed(readLastSignIn()), []);
+
   const begin = (provider: SocialProvider) => {
     if (opening.isPending || opening.isSuccess) return;
     opening.mutate(provider);
@@ -59,6 +69,7 @@ export function useSocialSignIn(
   return {
     pending: opening.isPending || opening.isSuccess ? opening.variables : undefined,
     failed: opening.isError,
+    lastUsed,
     begin,
   };
 }

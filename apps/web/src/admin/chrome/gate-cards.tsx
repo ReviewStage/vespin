@@ -24,15 +24,15 @@ function AdminMark(): React.JSX.Element {
 }
 
 export function SignInCard(): React.JSX.Element {
-  const { pending, failed, begin } = useSocialSignIn(authClient, {
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
     callbackURL: () => window.location.pathname,
     onStarted: () => SIGN_IN_CHOSEN.write(true),
   });
 
   return (
     <SocialSignInCard
-      mark={<AdminMark />}
       title={`${PRODUCT_NAME} admin`}
+      lastUsed={lastUsed}
       pending={pending}
       error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}

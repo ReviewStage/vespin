@@ -160,7 +160,6 @@ function AuthPages(): React.JSX.Element {
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
             <SocialSignInCard
-              mark={<Mark />}
               title={`${PRODUCT_NAME} admin`}
               pending={undefined}
               onPress={() => undefined}
@@ -168,7 +167,6 @@ function AuthPages(): React.JSX.Element {
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <SocialSignInCard
-              mark={<Mark />}
               title="Sign in to accept your invitation"
               description="Sign in with the account that uses someone@acme-corporation.example."
               pending="github"

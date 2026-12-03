@@ -122,7 +122,6 @@ function footnoteOf(footnote: ReactNode, macAppLink: string | undefined): ReactN
 
 /** The sign-in card, alone on its page: the mark over the title, the providers, and its footnote. */
 export function SocialSignInCard({
-  mark = <SignInMark />,
   title,
   description,
   footnote,
@@ -130,8 +129,6 @@ export function SocialSignInCard({
   error,
   ...choices
 }: Parameters<typeof SocialSignInChoices>[0] & {
-  /** The product's own mark unless the page names whose sign-in it is. */
-  mark?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   footnote?: ReactNode;
@@ -142,7 +139,7 @@ export function SocialSignInCard({
 }): React.JSX.Element {
   return (
     <AuthPage
-      mark={mark}
+      mark={<SignInMark />}
       title={title}
       description={description}
       error={error}
