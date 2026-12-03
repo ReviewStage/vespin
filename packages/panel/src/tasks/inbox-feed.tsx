@@ -375,7 +375,7 @@ function readItems(
   const keeps = (item: InboxRow) => (drafted === undefined ? !isUnread(item) : drafted(item));
   const settling = items.filter((item) => !keeps(item));
 
-  if (settling.length > 0) acts.marks.onMarkEach(settling);
+  if (settling.length > 0) void acts.marks.onMarkEach(settling);
 
   for (const item of items) {
     if (keeps(item) && isUnread(item)) void acts.marks.onOpenRead(item, false);
@@ -2462,7 +2462,10 @@ function OpenedFeed({
           : [],
     );
 
-    (managerId === undefined ? marks.onMarkAll : marks.onMarkEach)(rows);
+    // Note that a refused mark brings the list up to date, so the threads it laid aside while their reads were on their way come back as they stand.
+    void (managerId === undefined ? marks.onMarkAll : marks.onMarkEach)(rows).then((landed) => {
+      if (!landed) onBringUpToDate();
+    });
 
     for (const entry of ordered.entries) {
       if (entry.kind !== FEED_ENTRY.TASK_THREAD && entry.unread) readEntry(entry, acts);

@@ -76,10 +76,10 @@ export interface InboxReadMarks {
   readonly onMark: (item: InboxRow, unread: boolean, saying?: MarkSaying) => Promise<Kept>;
   /** Marks an item read as opening it does, acknowledging nothing, since opening acknowledges a notice on its own (`useNodOnOpen`). */
   readonly onOpenRead: (item: InboxFields, unread: boolean) => Promise<Kept>;
-  /** Marks every item given that is unread as read, as the service marks the listed workspace's, and acknowledges the notices among them (`settledOnRead`). */
-  readonly onMarkAll: (items: readonly InboxRow[]) => void;
-  /** Marks every item given that is unread as read, each on its own, as a task's are marked, the rest of the workspace's left as they are, and acknowledges the notices among them (`settledOnRead`). */
-  readonly onMarkEach: (items: readonly InboxRow[]) => void;
+  /** Marks every item given that is unread as read, as the service marks the listed workspace's, and acknowledges the notices among them (`settledOnRead`); answers whether every mark landed, a refusal toasted. */
+  readonly onMarkAll: (items: readonly InboxRow[]) => Promise<boolean>;
+  /** Marks every item given that is unread as read, each on its own, as a task's are marked, the rest of the workspace's left as they are, and acknowledges the notices among them (`settledOnRead`); answers whether every mark landed, a refusal toasted. */
+  readonly onMarkEach: (items: readonly InboxRow[]) => Promise<boolean>;
   /** Sets one item's reminder for an instant, offering Undo, or cancels it where none is given, leaving whether it is read alone; answers whether the service took it, and a refusal is toasted. */
   readonly onRemind: InboxReminder;
 }
@@ -160,15 +160,18 @@ export function useInboxReadMarks({
       nodAll(items);
       const itemIds = items.flatMap((item) => (isUnread(item) ? [item.id] : []));
 
-      if (itemIds.length === 0) return;
-      sendReadAll({
+      if (itemIds.length === 0) return Promise.resolve(true);
+
+      return sendReadAll({
         ...(workspaceId === undefined ? undefined : { workspaceId }),
         itemIds,
       })
         .catch(unreached)
         .then((answer) => {
-          if ("failure" in answer)
-            refused(markedNote(false, 0, itemIds.length), answer, { workspaceId });
+          if (!("failure" in answer)) return true;
+          refused(markedNote(false, 0, itemIds.length), answer, { workspaceId });
+
+          return false;
         });
     },
     [sendReadAll, nodAll, workspaceId, refused],
@@ -180,15 +183,18 @@ export function useInboxReadMarks({
       nodAll(items);
       const marking = items.filter(isUnread);
 
-      if (marking.length === 0) return;
-      void Promise.all(marking.map((item) => sendMark(item, false, { quiet: true }))).then(
+      if (marking.length === 0) return Promise.resolve(true);
+
+      return Promise.all(marking.map((item) => sendMark(item, false, { quiet: true }))).then(
         (taken) => {
           const landed = taken.filter((each) => each.kept).length;
 
-          if (landed === marking.length) return;
+          if (landed === marking.length) return true;
           refused(markedNote(false, landed, marking.length - landed), firstNotKept(taken)?.cause, {
             workspaceId,
           });
+
+          return false;
         },
       );
     },

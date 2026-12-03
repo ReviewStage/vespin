@@ -703,7 +703,7 @@ export const FEED_SECTION = {
   NEW: "new",
 } as const;
 
-export type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
+type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
 
 /**
  * What the feed holds of its cards as it first laid them, until the reader
