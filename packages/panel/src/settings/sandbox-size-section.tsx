@@ -73,7 +73,7 @@ function SizeRow({
   );
 }
 
-/** Sandbox over one workspace: its size, drawn from what the device kept under Instant surfaces, else read as the page opens. */
+/** Sandbox over one workspace: its size, drawn from what the device kept. */
 export function SandboxSizeSection({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const size = useSandboxSize(workspace.id);
 

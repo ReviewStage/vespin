@@ -87,16 +87,10 @@ import {
 } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import {
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useRef, useState } from "react";
-import { type ActVariables, actFailureWords, askAct } from "../act.js";
+import { type ActVariables, actFailureWords } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
@@ -110,15 +104,9 @@ import {
   workspaceEnvironmentRetryMutation,
 } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
 import { parseDotenv } from "./dotenv.js";
-import {
-  DRAWN_AT_ONCE,
-  rejectedWith,
-  useInstantWorkspaceWrites,
-  useRefusalToast,
-} from "./instant-writes.js";
+import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -148,11 +136,10 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * one saved; edits one's value from its row's ⋯ (Edit), a variable never
  * renamed but deleted and added again;
  * makes a config secret from the same ⋯, which asks first since it is never
- * undone; and deletes one, which asks first too. Each write answers the variables as they then
- * stand, which the section draws at once, the rows it wrote lit once.
+ * undone; and deletes one, which asks first too. The rows a write wrote are
+ * lit once it lands.
  *
- * Under Instant surfaces in the workspace, the variables are the host's
- * followed read (`LIVE_READ.WORKSPACE_ENVIRONMENT`), kept from the last
+ * The variables are the host's followed read (`LIVE_READ.WORKSPACE_ENVIRONMENT`), kept from the last
  * launch with no value at all and drawn at once, and a teammate's change
  * draws as it lands. A save or a delete is drawn by the host the moment it
  * is asked, its rows marked saving, so the card or question goes at once;
@@ -243,34 +230,12 @@ function rejected(cause: unknown): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(cause) };
 }
 
-/** The workspace's variables, read as the page opens and on Try again. */
-function environmentQuery(workspaceId: string) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_ENVIRONMENT, workspaceId],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_ENVIRONMENT_LIST, { workspaceId }),
-    retry: false,
-  });
-}
-
-/** A write's answer drawn over the list, a read still under way canceled first so its older variables cannot land over it. */
-async function drawAnswer(
-  queries: QueryClient,
-  workspaceId: string,
-  answer: WorkspaceEnvironmentAnswer,
-): Promise<void> {
-  const { queryKey } = environmentQuery(workspaceId);
-  await queries.cancelQueries({ queryKey, exact: true });
-  queries.setQueryData(queryKey, answer);
-}
-
 /**
- * How the section's writes are sent: under Instant surfaces, drawn by the
- * host at once, the card or question that asked going at once, `landed`
- * run once the service took it and a refusal said in a toast; otherwise
- * waited on, the variables it answers drawn over the list before `landed`.
+ * How the section's writes are sent: drawn by the host at once, the card
+ * or question that asked going at once, `landed` run once the service took
+ * it and a refusal said in a toast.
  */
-function useVariablesWrites(workspaceId: string, instant: boolean) {
-  const queries = useQueryClient();
+function useVariablesWrites(workspaceId: string) {
   const savedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE);
   const deletedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE);
 
@@ -287,18 +252,9 @@ function useVariablesWrites(workspaceId: string, instant: boolean) {
     landed: () => void,
     refusal: (result: ActionResult) => void,
   ): Promise<ActionResult> => {
-    if (instant) {
-      void sent().then(landed, (refused: Error) => refusal(rejectedWith(actFailureWords(refused))));
+    void sent().then(landed, (refused: Error) => refusal(rejectedWith(actFailureWords(refused))));
 
-      return Promise.resolve(DRAWN_AT_ONCE);
-    }
-
-    return sent().then(async (answer) => {
-      await drawAnswer(queries, workspaceId, answer);
-      landed();
-
-      return ACCEPTED;
-    });
+    return Promise.resolve(DRAWN_AT_ONCE);
   };
 
   return {
@@ -434,7 +390,6 @@ function VariableRow({
   actor,
   manages,
   landed,
-  instant,
   onWritten,
 }: {
   workspaceId: string;
@@ -442,14 +397,13 @@ function VariableRow({
   actor: Actor | undefined;
   manages: boolean;
   landed: boolean;
-  instant: boolean;
   onWritten: (names: readonly string[]) => void;
 }): React.JSX.Element {
   const { name, value } = variable;
   // Note that a config drawn from the device's kept copy holds no value until the service answers, so nothing that writes its value is offered until then.
-  const awaitingValue = instant && variable.secret === false && value === undefined;
-  const writes = useVariablesWrites(workspaceId, instant);
-  const edit = useEditDialog(workspaceId, variable, onWritten, instant);
+  const awaitingValue = variable.secret === false && value === undefined;
+  const writes = useVariablesWrites(workspaceId);
+  const edit = useEditDialog(workspaceId, variable, onWritten);
   const asked = useSameVariable(variable);
 
   const deleting = useMutation({ mutationFn: () => writes.remove(name) });
@@ -613,9 +567,8 @@ function useEditDialog(
   workspaceId: string,
   variable: WorkspaceVariable,
   onWritten: (names: readonly string[]) => void,
-  instant: boolean,
 ) {
-  const writes = useVariablesWrites(workspaceId, instant);
+  const writes = useVariablesWrites(workspaceId);
   const wasSecret = variable.secret !== false;
   const [value, setValue] = useState(variable.value ?? "");
   // Note that a secret's field opens empty, so only a value typed into it changes it, while a config may be cleared to an empty value.
@@ -754,9 +707,8 @@ function useAddDialog(
   workspaceId: string,
   existing: readonly WorkspaceVariable[],
   onWritten: (names: readonly string[]) => void,
-  instant: boolean,
 ) {
-  const writes = useVariablesWrites(workspaceId, instant);
+  const writes = useVariablesWrites(workspaceId);
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => [blankDraft()]);
   const [kind, setKind] = useState<Kind>(KIND.SECRET);
   // The first line's name, where focus lands as the card opens.
@@ -1000,7 +952,6 @@ function VariableList({
   manages,
   readerId,
   landed,
-  instant,
   onWritten,
 }: {
   workspaceId: string;
@@ -1008,7 +959,6 @@ function VariableList({
   manages: boolean;
   readerId: string | undefined;
   landed: ReadonlySet<string>;
-  instant: boolean;
   onWritten: (names: readonly string[]) => void;
 }): React.JSX.Element {
   const { members, former } = useMemberDirectory();
@@ -1072,7 +1022,6 @@ function VariableList({
               actor={byName.get(variable.name)?.actor}
               manages={manages}
               landed={landed.has(variable.name)}
-              instant={instant}
               onWritten={onWritten}
             />
           ))
@@ -1088,20 +1037,7 @@ interface VariablesRead {
   readonly failure: { readonly error: unknown; readonly retry: () => void } | undefined;
 }
 
-/** The workspace's variables as the window asks the host for them, held in the query's memory, as the section read them before Instant surfaces. */
-function useAskedVariables(workspaceId: string): VariablesRead {
-  const environment = useQuery(environmentQuery(workspaceId));
-
-  // Note that a failed read again keeps the variables held from before, which Add variables checks the names typed against.
-  return {
-    variables: environment.data?.variables,
-    failure: environment.isError
-      ? { error: environment.error, retry: () => void environment.refetch() }
-      : undefined,
-  };
-}
-
-/** The workspace's variables as the host follows them under Instant surfaces, kept from the last launch and drawn at once. */
+/** The workspace's variables as the host follows them, kept from the last launch and drawn at once. */
 function useFollowedVariables(workspaceId: string): VariablesRead {
   const read = useHeld(workspaceEnvironmentQuery(workspaceId));
   const { mutate: retry } = useMutation(workspaceEnvironmentRetryMutation());
@@ -1118,7 +1054,7 @@ function useFollowedVariables(workspaceId: string): VariablesRead {
   return { variables: read.value, failure: undefined };
 }
 
-/** Variables over one workspace, Add variables on its heading for an owner or admin; followed and drawn at once under Instant surfaces. */
+/** Variables over one workspace, Add variables on its heading for an owner or admin; followed and drawn at once. */
 export function EnvironmentVariablesSection({
   workspace,
   readerId,
@@ -1127,65 +1063,10 @@ export function EnvironmentVariablesSection({
   /** The signed-in account, whose own changes read as You. */
   readerId: string | undefined;
 }): React.JSX.Element {
-  const instant = useInstantWorkspaceWrites(workspace.id);
-
-  return instant ? (
-    <FollowedVariablesSection workspace={workspace} readerId={readerId} />
-  ) : (
-    <AskedVariablesSection workspace={workspace} readerId={readerId} />
-  );
-}
-
-function AskedVariablesSection({
-  workspace,
-  readerId,
-}: {
-  workspace: Workspace;
-  readerId: string | undefined;
-}): React.JSX.Element {
-  return (
-    <VariablesSection
-      workspace={workspace}
-      readerId={readerId}
-      read={useAskedVariables(workspace.id)}
-      instant={false}
-    />
-  );
-}
-
-function FollowedVariablesSection({
-  workspace,
-  readerId,
-}: {
-  workspace: Workspace;
-  readerId: string | undefined;
-}): React.JSX.Element {
-  return (
-    <VariablesSection
-      workspace={workspace}
-      readerId={readerId}
-      read={useFollowedVariables(workspace.id)}
-      instant
-    />
-  );
-}
-
-function VariablesSection({
-  workspace,
-  readerId,
-  read,
-  instant,
-}: {
-  workspace: Workspace;
-  readerId: string | undefined;
-  read: VariablesRead;
-  instant: boolean;
-}): React.JSX.Element {
   const manages = managesWorkspace(workspace);
   const { landed, land } = useLanded();
-  const { variables, failure } = read;
-
-  const add = useAddDialog(workspace.id, variables ?? [], land, instant);
+  const { variables, failure } = useFollowedVariables(workspace.id);
+  const add = useAddDialog(workspace.id, variables ?? [], land);
 
   return (
     <>
@@ -1227,7 +1108,6 @@ function VariablesSection({
               manages={manages}
               readerId={readerId}
               landed={landed}
-              instant={instant}
               onWritten={land}
             />
           </MemberDirectory>

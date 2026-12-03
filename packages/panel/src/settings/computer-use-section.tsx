@@ -4,7 +4,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { ComputerUseStatus } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AccessibilityIcon, ScreenRecordingIcon } from "@repo/ui";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
 import { refusalShown } from "../failure-report.js";
@@ -12,7 +12,6 @@ import { computerUseStatusQuery, computerUseStatusRetryMutation, useHeld } from 
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useForwardOnGrant, useGrantFlow } from "./forward-on-grant.js";
-import { useInstantAccountWrites } from "./instant-writes.js";
 import { PERMISSION_STANDING, PermissionRow } from "./permission-row.js";
 import type { SettingRefusal } from "./row-write.js";
 
@@ -35,19 +34,6 @@ import type { SettingRefusal } from "./row-write.js";
 /** How often computer use is read while it is shown, in milliseconds. */
 const STATUS_READ_EVERY_MS = 1000;
 
-/**
- * Computer use on this Mac, read through the host's helper every second
- * while it is shown. Note that it is polled rather than read again on focus,
- * because the developer grants and takes back these in System Settings, and
- * a desktop window that another app covers stays visible, so the focus
- * refetch, which follows the document's visibility, never fires.
- */
-const computerUseStatusRead = queryOptions({
-  queryKey: [QUERY_ROOT.COMPUTER_USE_STATUS],
-  queryFn: () => askAct(ACT_KIND.COMPUTER_USE_STATUS, {}),
-  refetchInterval: STATUS_READ_EVERY_MS,
-});
-
 /** Computer use on this Mac as the grants read it. */
 interface ComputerUseRead {
   readonly status: ComputerUseStatus | undefined;
@@ -58,47 +44,39 @@ interface ComputerUseRead {
 }
 
 /**
- * Computer use on this Mac as the grants draw it: under Instant surfaces in
- * any of the account's workspaces, the host holds it for the account
- * (`LIVE_READ.COMPUTER_USE_STATUS`) and keeps it across a launch, so the
- * grants draw at once, and it is asked again every second as the read it
- * replaces was, through the same query's schedule, so a hidden window still
- * asks nothing unless `background`; otherwise read here as before. None
- * while it was never read.
+ * Computer use on this Mac as the grants draw it: the host holds it for
+ * the account (`LIVE_READ.COMPUTER_USE_STATUS`) and keeps it across a
+ * launch, so the grants draw at once, and it is asked again every second
+ * through a query's schedule, so a hidden window asks nothing unless
+ * `background`. Note that it is polled rather than read again on focus,
+ * because the developer grants and takes back these in System Settings, and
+ * a desktop window that another app covers stays visible, so the focus
+ * refetch, which follows the document's visibility, never fires. None while
+ * it was never read.
  */
 function useComputerUseStatus(background: boolean): ComputerUseRead {
-  const instant = useInstantAccountWrites();
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const held = useHeld(computerUseStatusQuery(instant ? accountId : undefined));
+  const held = useHeld(computerUseStatusQuery(accountId));
   const { mutateAsync: askAgain } = useMutation(computerUseStatusRetryMutation());
-  const queries = useQueryClient();
-
-  const read = useQuery({
-    ...computerUseStatusRead,
-    enabled: !instant,
-    refetchIntervalInBackground: background,
-  });
 
   // Note that this query answers nothing the page draws: its schedule only asks the host's held read again, which the page draws through `useHeld`.
   useQuery({
     queryKey: [QUERY_ROOT.COMPUTER_USE_STATUS_ASKED, accountId],
     queryFn: () =>
       accountId === undefined ? null : askAgain({ userId: accountId }).then(() => null),
-    enabled: instant && accountId !== undefined,
+    enabled: accountId !== undefined,
     refetchInterval: STATUS_READ_EVERY_MS,
     refetchIntervalInBackground: background,
     notifyOnChangeProps: [],
   });
 
   return {
-    status: instant ? heldValue(held) : read.data,
-    fresh: instant ? (held.standing === HELD_STANDING.LIVE ? held.value : undefined) : read.data,
+    status: heldValue(held),
+    fresh: held.standing === HELD_STANDING.LIVE ? held.value : undefined,
     readAgain: () =>
-      void (instant
-        ? accountId === undefined
-          ? undefined
-          : askAgain({ userId: accountId }).catch(() => undefined)
-        : queries.invalidateQueries({ queryKey: computerUseStatusRead.queryKey })),
+      void (accountId === undefined
+        ? undefined
+        : askAgain({ userId: accountId }).catch(() => undefined)),
   };
 }
 

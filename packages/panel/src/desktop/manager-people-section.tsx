@@ -24,9 +24,9 @@ import {
 } from "@repo/ui";
 import { actorName, personActor } from "@repo/ui/actor-model";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
-import { askAct, type Unreached, unreachedAs } from "../act.js";
+import { type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
 import {
@@ -37,9 +37,7 @@ import {
 } from "../live-reads.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { AddMenuButton } from "../settings/add-menu-button.js";
-import { useInstantWorkspaceWrites } from "../settings/instant-writes.js";
 import { ReadFailed } from "../settings/marks.js";
 import { MenuRow } from "../settings/menu-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
@@ -63,44 +61,15 @@ type FollowerAnswer =
 
 const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
 
-class FollowersUnread extends Error {
-  constructor(answer: Extract<AgentFollowersAnswerView, { readonly failure: unknown }>) {
-    super("The Manager's followers could not be read.", { cause: answer.cause });
-  }
-}
-
-function readFollowers(agentId: string): Promise<AgentFollowersAnswerView> {
-  return askAct(ACT_KIND.AGENTS_FOLLOWERS, { agentId }).then((answer) => {
-    if ("failure" in answer && answer.failure !== AGENT_FOLLOWER_FAILURE.NOT_FOUND) {
-      throw new FollowersUnread(answer);
-    }
-
-    return answer;
-  });
-}
-
 /**
- * The Manager's followers and the writes to them. Under Instant surfaces the
- * host follows them live and keeps them across a launch
- * (`LIVE_READ.AGENT_FOLLOWERS`), and draws each write over them the moment
- * it is asked, taking it back where the service refused it, so a write's
- * answer only says a refusal. With it off they are asked once, and a write
- * draws once the service answers it.
+ * The Manager's followers and the writes to them. The host follows them
+ * live and keeps them across a launch (`LIVE_READ.AGENT_FOLLOWERS`), and
+ * draws each write over them the moment it is asked, taking it back where
+ * the service refused it, so a write's answer only says a refusal.
  */
 function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
-  const queries = useQueryClient();
   const toast = useToast();
-  const key = [QUERY_ROOT.MANAGER_FOLLOWERS, agentId];
-  const instant = useInstantWorkspaceWrites(workspaceId);
-
-  const read = useQuery({
-    queryKey: key,
-    queryFn: () => readFollowers(agentId),
-    retry: false,
-    enabled: !instant,
-  });
-
-  const held = useHeld(agentFollowersQuery(instant ? workspaceId : undefined, agentId));
+  const held = useHeld(agentFollowersQuery(workspaceId, agentId));
   const { mutate: retryHeld } = useMutation(agentFollowersRetryMutation());
 
   // The machines switch asked with a Follow and sent once that Follow lands, which an Unfollow asked meanwhile cancels, so it never lands on a later Follow.
@@ -119,16 +88,9 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
   const asked = (sent: () => Promise<AgentFollowersAnswerView>): Promise<boolean> =>
     sent()
       .catch(followerUnreached)
-      .then(async (answer: FollowerAnswer) => {
-        if (!("failure" in answer)) {
-          // Note that a write drawn at once already stands over the followers the host holds, so only a write that waited lays its answer.
-          if (!instant) {
-            await queries.cancelQueries({ queryKey: key, exact: true });
-            queries.setQueryData(key, answer);
-          }
-
-          return true;
-        }
+      .then((answer: FollowerAnswer) => {
+        // Note that a write drawn at once already stands over the followers the host holds, so only a refusal is said here.
+        if (!("failure" in answer)) return true;
 
         toast({
           replayUnmasked: true,
@@ -141,8 +103,6 @@ function useManagerFollowers(agentId: string, workspaceId: string | undefined) {
       });
 
   return {
-    read,
-    instant,
     held,
     retryHeld: () => {
       if (workspaceId !== undefined) retryHeld({ workspaceId, agentId });
@@ -334,9 +294,7 @@ export function ManagerPeopleSection({
     workspaceId === undefined ? undefined : { id: workspaceId },
   );
 
-  const answer = writes.read.data;
-  const asked = answer === undefined || "failure" in answer ? undefined : answer.followers;
-  const followers = writes.instant ? heldValue(writes.held) : asked;
+  const followers = heldValue(writes.held);
 
   const list =
     followers !== undefined ? (
@@ -349,33 +307,18 @@ export function ManagerPeopleSection({
           writes={writes}
         />
       ))
-    ) : writes.instant ? (
-      writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
-        <ReadFailed
-          line={MANAGER_PEOPLE_WORDS.UNREAD}
-          surface={FAILURE_SURFACE.MANAGER_SETTINGS}
-          about={{ agentId }}
-          error={writes.held}
-          onRetry={writes.retryHeld}
-        />
-      ) : (
-        <SettingsRowsSkeleton
-          label={MANAGER_PEOPLE_WORDS.READING}
-          rows={Array.from({ length: FOLLOWERS_SKELETON_ROWS }, followerRowSkeleton)}
-        />
-      )
-    ) : answer === undefined && !writes.read.isError ? (
-      <SettingsRowsSkeleton
-        label={MANAGER_PEOPLE_WORDS.READING}
-        rows={Array.from({ length: FOLLOWERS_SKELETON_ROWS }, followerRowSkeleton)}
-      />
-    ) : (
+    ) : writes.held.standing === HELD_STANDING.NEVER_FAILED ? (
       <ReadFailed
         line={MANAGER_PEOPLE_WORDS.UNREAD}
         surface={FAILURE_SURFACE.MANAGER_SETTINGS}
         about={{ agentId }}
-        error={writes.read.error ?? answer}
-        onRetry={() => void writes.read.refetch()}
+        error={writes.held}
+        onRetry={writes.retryHeld}
+      />
+    ) : (
+      <SettingsRowsSkeleton
+        label={MANAGER_PEOPLE_WORDS.READING}
+        rows={Array.from({ length: FOLLOWERS_SKELETON_ROWS }, followerRowSkeleton)}
       />
     );
 

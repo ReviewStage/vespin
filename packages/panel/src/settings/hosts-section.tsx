@@ -74,7 +74,7 @@ import { type MachineLanding, useSettingsMachineLanding } from "../places/routed
 import { showToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { HostConnectDialog, useHostConnect } from "./host-connect-dialog.js";
-import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import {
   CommandMachineRow,
   DefaultMachineRow,
@@ -631,8 +631,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   // Note that Remove asks over the section rather than its row, because the host draws a removal gone on the list the moment it is asked, so the row is gone before a refusal comes back to be said.
   const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
 
-  // Note that a host is the account's, in no workspace, so its removal goes at once where any of the account's workspaces has Instant surfaces on.
-  const removeAtOnce = useInstantAccountWrites();
   const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.HOST_REMOVE);
 
   const removeAnswered = (answer: NonNullable<typeof hostRemoving.data>) =>
@@ -648,7 +646,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
     },
     {
-      on: removeAtOnce,
       answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
       said: removeRefusalToast,
     },

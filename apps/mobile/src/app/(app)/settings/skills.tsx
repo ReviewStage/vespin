@@ -84,7 +84,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
     select: useCallback(heldSkills(workspaceId), [workspaceId]),
   });
 
-  // Note that a skill created under Instant surfaces stands as Saving… among them until the list carries it.
+  // Note that a skill just created stands as Saving… among them until the list carries it.
   const skills = useWithPendingSkills(readerId, workspaceId, held?.skills?.rows);
 
   // Note that a question does not outlive its subject: a skill deleted elsewhere meanwhile lets its Delete go.

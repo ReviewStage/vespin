@@ -214,8 +214,7 @@ export const tasksViewSchema = EffectSchema.Struct({
    * Whether the device holds a kept list it is still drawing, its tasks and
    * agents together, so a surface draws neither a reading line nor a
    * skeleton for the moment it takes: the list stands at once with the rows
-   * the device kept. Only while the list is not yet `READY`, and only where
-   * Instant surfaces is on in one of the account's workspaces.
+   * the device kept. Only while the list is not yet `READY`.
    */
   listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**

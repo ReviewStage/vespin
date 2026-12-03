@@ -15,11 +15,10 @@ import { ErrorState } from "@repo/ui";
 import { ACTOR_KIND, type Actor, actorName } from "@repo/ui/actor-model";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import type { UnparsedWireValue } from "@repo/wire";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { useHeld, workspaceToolsQuery } from "../live-reads.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { appStateQuery, selectCapability, selectMachineCommandDevice } from "../use-app-state.js";
 import { OnMachine, useMacOwner } from "./transcript-blocks.js";
 
@@ -89,14 +88,12 @@ export function ComputerPermissionNote({
   tool: string;
   output: UnparsedWireValue | undefined;
 }): ReactNode {
-  const queries = useQueryClient();
   const owner = useMacOwner();
   const machine = callMachineOf(output);
   const thatMac = useOnMachine(machineCommandMachineId(output));
 
   const asked = useMutation({
     mutationFn: () => askAct(ACT_KIND.COMPUTER_USE_ASK_PERMISSIONS, {}),
-    onSettled: () => queries.invalidateQueries({ queryKey: [QUERY_ROOT.COMPUTER_USE_STATUS] }),
   });
 
   const missing = tool === AGENT_TOOL.COMPUTER ? computerPermissionsMissing(output) : undefined;

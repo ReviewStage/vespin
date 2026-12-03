@@ -46,9 +46,8 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * nothing and answers no transaction, so it settles on its own answer. A
  * correction (`memorySave` naming the memory it replaces) draws its new
  * words over the memory at once and takes the memory the service answered
- * in its place, since a keep answers no transaction; a new memory draws
- * once the read carries it, but under Instant surfaces, where it is drawn at
- * once on its own read under a key the host mints and stands as the memory
+ * in its place, since a keep answers no transaction; a new memory is drawn
+ * at once on its own read under a key the host mints and stands as the memory
  * the service answered until the read carries it (`memoryDrawn`). A read of
  * a workspace the account is no member
  * of is told unanswered and ends. Each workspace's own memories last read
@@ -85,8 +84,6 @@ export interface MemoriesFollowDependencies {
   readonly held?: HeldKeptStore | undefined;
   /** The new memories being drawn at once, whose read adopts each; none draws none. */
   readonly made?: MemoriesMade | undefined;
-  /** Whether Instant surfaces is on in the workspace named, behind which a Manager's own memories are kept; off keeps them not, as before. */
-  readonly instant?: ((workspaceId: string) => boolean) | undefined;
 }
 
 /**
@@ -122,13 +119,9 @@ const KEPT_MEMORIES = { WORKSPACES: 10, MANAGERS: 20 } as const;
  * Each workspace's own memories last read, kept in `store` by the workspace,
  * and each Manager's own by the Manager alone, since its id names the
  * workspace it stands in, whole where they fit the kept bound and not kept
- * past it. Note that a Manager's are kept only behind Instant surfaces in
- * its workspace (`instant`), as its Settings › Memory reads them.
+ * past it.
  */
-function keptMemories(
-  store: HeldKeptStore,
-  instant: (workspaceId: string) => boolean,
-): HeldKept<MemoriesKey, readonly MemorySummary[]> {
+function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly MemorySummary[]> {
   const managers = keptHeld(store, {
     read: "manager-memories",
     version: 1,
@@ -150,26 +143,14 @@ function keptMemories(
   });
 
   return {
-    loaded: ({ workspaceId, managerId }) => {
-      if (managerId === undefined) return kept.loaded(workspaceId);
-
-      return Effect.suspend(() =>
-        instant(workspaceId) ? managers.loaded(managerId) : Effect.undefined,
-      );
-    },
-    keep: ({ workspaceId, managerId }, memories) => {
-      if (managerId === undefined) return kept.keep(workspaceId, memories);
-
-      return Effect.suspend(() =>
-        instant(workspaceId) ? managers.keep(managerId, memories) : Effect.void,
-      );
-    },
-    // Note that a Manager's copy is let go whether or not the experiment is on, so none stands to draw once it is.
+    loaded: ({ workspaceId, managerId }) =>
+      managerId === undefined ? kept.loaded(workspaceId) : managers.loaded(managerId),
+    keep: ({ workspaceId, managerId }, memories) =>
+      managerId === undefined
+        ? kept.keep(workspaceId, memories)
+        : managers.keep(managerId, memories),
     forget: ({ workspaceId, managerId }) =>
       managerId === undefined ? kept.forget(workspaceId) : managers.forget(managerId),
-    turnedOn: kept.turnedOn,
-    // Note that a Manager's own memories are drawn behind the experiment in its workspace, so its hold lays them again once it turns on.
-    behindExperiment: true,
   };
 }
 
@@ -210,13 +191,7 @@ export function heldMemories(
       );
     },
     tell: dependencies.tell,
-    kept:
-      dependencies.held === undefined
-        ? NOT_STORED
-        : keptMemories(
-            dependencies.held,
-            (workspaceId) => dependencies.instant?.(workspaceId) === true,
-          ),
+    kept: dependencies.held === undefined ? NOT_STORED : keptMemories(dependencies.held),
   });
 }
 

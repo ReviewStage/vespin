@@ -15,12 +15,12 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
-import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
+import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { Badge, PlayIcon, SplitButton, STATUS_TONE, useMenu } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { useAppCommand } from "../app-commands.js";
@@ -39,7 +39,6 @@ import {
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
@@ -81,15 +80,6 @@ const WORDS = {
 /** The keys the button offers on the agent shown, which its menu prints. */
 const RUN_KEYS = [APP_COMMAND.RUN_ACTION] as const;
 
-/** The workspace's sandbox setup, as Settings › Cloud environment reads it, its run actions among it. */
-function sandboxSetupQuery(workspaceId: string, enabled: boolean) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_SANDBOX_SETUP, workspaceId],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ, { workspaceId }),
-    enabled,
-  });
-}
-
 /**
  * The run actions of the agent's repository, as the workspace keeps them,
  * where `reached` says the panel reaches where the
@@ -100,16 +90,8 @@ function useRepositoryRunActions(agentId: string, reached: boolean) {
   const place = useRunPlace(agentId);
   const repository = place?.repository ?? null;
   const asks = reached && repository !== null && place !== undefined;
-  // Note that under Instant surfaces the setup is the host's held read, drawn at once from what the device kept and asked again as a teammate saves it.
-  const instant = useWorkspaceExperiment(place?.workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const asked = useQuery(sandboxSetupQuery(place?.workspaceId ?? "", asks && !instant)).data;
-
-  const held = heldValue(
-    useHeld(sandboxSetupHeldQuery(asks && instant ? place?.workspaceId : undefined)),
-  );
-
-  const setup = instant ? held : asked;
-
+  // Note that the setup is the host's held read, drawn at once from what the device kept and asked again as a teammate saves it.
+  const setup = heldValue(useHeld(sandboxSetupHeldQuery(asks ? place?.workspaceId : undefined)));
   const actions = asks ? repositoryRunActions(setup?.runActions, repository) : [];
 
   return { place, actions, read: setup !== undefined };
