@@ -31,7 +31,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import {
   agentVisibleTo,
-  roleAmong,
+  managingRole,
   workspaceReachableBy,
 } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -52,7 +52,6 @@ import {
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MEMORY_RECALL_WINDOW_DAYS } from "@repo/features/memory-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, eq, exists, gte, isNull, or, sql } from "drizzle-orm";
 import { Clock, Duration, Effect } from "effect";
 import { instantParam } from "../../sync/live-param.js";
@@ -83,11 +82,7 @@ function forgettableBy(readerId: string, workspaceId: string) {
       .select({ one: member.id })
       .from(member)
       .where(
-        and(
-          eq(member.organizationId, workspaceId),
-          eq(member.userId, readerId),
-          roleAmong([WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]),
-        ),
+        and(eq(member.organizationId, workspaceId), eq(member.userId, readerId), managingRole()),
       ),
   );
 

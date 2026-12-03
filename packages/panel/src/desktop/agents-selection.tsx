@@ -1,7 +1,7 @@
 import { teammateStarter } from "@repo/features/agent-starter";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { archiveStopWords } from "@repo/features/tasks-model";
 import { countWords, IRREVERSIBLE_WORDS, TERM } from "@repo/features/words";
 import {
@@ -165,7 +165,7 @@ export function useAgentsSelection(
       (agent) => teammateStarter(agent.startedBy, agents.me) !== undefined,
     );
 
-    if (chosen.some((agent) => agentStillWriting(agent.status))) {
+    if (chosen.some((agent) => agentAtWork(agent.status))) {
       askArchive(agentIds);
 
       return;
@@ -182,7 +182,7 @@ export function useAgentsSelection(
     void Promise.all(teammates.map((agent) => agents.readAgent(agent.id))).then((now) => {
       setReading(false);
 
-      if (now.some((read) => read === undefined || agentStillWriting(read.status))) {
+      if (now.some((read) => read === undefined || agentAtWork(read.status))) {
         askArchive(agentIds);
 
         return;

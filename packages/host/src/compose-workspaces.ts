@@ -234,6 +234,9 @@ export interface WorkspacesClient {
     | "billingStatus"
     | "billingMembers"
     | "billingDaily"
+    | "billingBreakdown"
+    | "billingTokens"
+    | "billingActivity"
     | "billingSetup"
     | "billingPortal"
     | "changeRole"
@@ -1964,6 +1967,9 @@ function workspaceBillingActs(
   | "WORKSPACE_BILLING_STATUS"
   | "WORKSPACE_BILLING_MEMBERS"
   | "WORKSPACE_BILLING_DAILY"
+  | "WORKSPACE_BILLING_BREAKDOWN"
+  | "WORKSPACE_BILLING_TOKENS"
+  | "WORKSPACE_BILLING_ACTIVITY"
   | "WORKSPACE_BILLING_SETUP"
   | "WORKSPACE_BILLING_PORTAL"
 > {
@@ -1976,6 +1982,12 @@ function workspaceBillingActs(
       workspaceAsked(reach, client.workspaces.billingMembers(workspaceId)),
     WORKSPACE_BILLING_DAILY: ({ workspaceId, month }) =>
       workspaceAsked(reach, client.workspaces.billingDaily(workspaceId, month)),
+    WORKSPACE_BILLING_BREAKDOWN: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingBreakdown(workspaceId, month)),
+    WORKSPACE_BILLING_TOKENS: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingTokens(workspaceId, month)),
+    WORKSPACE_BILLING_ACTIVITY: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingActivity(workspaceId, month)),
     WORKSPACE_BILLING_SETUP: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingSetup(workspaceId)),
     WORKSPACE_BILLING_PORTAL: ({ workspaceId }) =>

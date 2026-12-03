@@ -1,6 +1,7 @@
 import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
+  AUTOMATION_BOUNDS,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
@@ -25,7 +26,6 @@ import {
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
-import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import {
   and,
   asc,
@@ -47,13 +47,15 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { conversations } from "../schemas/storage.js";
+import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { isWorkspaceMember, roleAmong } from "./workspace-store.js";
+import { isWorkspaceMember, managingRole } from "./workspace-store.js";
 
 /**
  * automation-store.ts -- an account's automations and their runs: made, listed, changed, and deleted by the account, and a run recorded once per firing.
@@ -74,7 +76,7 @@ import { isWorkspaceMember, roleAmong } from "./workspace-store.js";
  */
 
 /** The longest history one read answers. */
-const MAX_RUNS_READ = 100;
+const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
 const AutomationRowSchema = Schema.Struct({
   id: Schema.String,
@@ -278,10 +280,10 @@ export type AutomationAccess = (typeof AUTOMATION_ACCESS)[keyof typeof AUTOMATIO
 
 const automationAccessSchema = Schema.Literals(Object.values(AUTOMATION_ACCESS));
 
-/** The condition that the account is a member of the automation's workspace, in one of `roles` where it names any. */
+/** The condition that the account is a member of the automation's workspace, one who manages it where `managing` is set. */
 export function memberOfAutomationWorkspace(
   userId: string | typeof automation.userId,
-  roles?: readonly WorkspaceRole[],
+  managing = false,
 ): SQL {
   return exists(
     queryBuilder
@@ -291,7 +293,7 @@ export function memberOfAutomationWorkspace(
         and(
           eq(member.organizationId, automation.organizationId),
           eq(member.userId, userId),
-          roles === undefined ? undefined : roleAmong(roles),
+          managing ? managingRole() : undefined,
         ),
       ),
   );
@@ -307,7 +309,7 @@ export function failedRunToldTo(userId: string): SQL | undefined {
   return or(
     and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
     and(
-      memberOfAutomationWorkspace(userId, [WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]),
+      memberOfAutomationWorkspace(userId, true),
       not(memberOfAutomationWorkspace(automation.userId)),
       eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
     ),
@@ -324,10 +326,7 @@ function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL |
   const mine = eq(automation.userId, userId);
   const shared = eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE);
 
-  const managing = memberOfAutomationWorkspace(userId, [
-    WORKSPACE_ROLE.OWNER,
-    WORKSPACE_ROLE.ADMIN,
-  ]);
+  const managing = memberOfAutomationWorkspace(userId, true);
 
   const rule = (() => {
     switch (access) {
@@ -805,18 +804,20 @@ const ArchivableAgentSchema = Schema.Struct({
   agentId: Schema.String,
   conversationId: Schema.String,
   createdAt: InstantColumnSchema,
+  brief: Schema.Literals(Object.values(AGENT_BRIEF)),
+  boot: BootPhaseColumnSchema,
   archivedAt: Schema.NullOr(InstantColumnSchema),
   conversationSeq: Schema.Number,
   runAgents: Schema.Number,
 });
 
-/** An agent of a run that its automation archives once it finishes well: its run, the task the run made for itself, and how many agents that run has, whose it is, its id, its conversation and how far its lines had run when read, when it was made, and when it was put away where it already was. */
+/** An agent of a run that its automation archives once it finishes well: its run, the task the run made for itself, and how many agents that run has, whose it is, its id, its conversation and how far its lines had run when read, when it was made, what it was handed, where its first launch stands, and when it was put away where it already was. */
 export type ArchivableRunAgent = typeof ArchivableAgentSchema.Type;
 
 /** An agent of the same run, counted beside the one read. */
 const runAgent = alias(agentTable, "run_agent");
 
-/** What an archivable agent is read as: its run and the task it made, the agent, how far its lines had run, and how many agents its run has. */
+/** What an archivable agent is read as: its run and the task it made, the agent, what it was handed and where its first launch stands, which its status is read with, how far its lines had run, and how many agents its run has. */
 const archivableAgentColumns = {
   runId: automationRun.id,
   runTaskId: automationRun.taskId,
@@ -824,6 +825,8 @@ const archivableAgentColumns = {
   agentId: agentTable.id,
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
+  brief: AGENT_BRIEF_OF_ROW,
+  boot: agentBootTable.phase,
   archivedAt: agentTable.archivedAt,
   conversationSeq: conversations.nextMessageSeq,
   runAgents: sql<number>`(${queryBuilder
@@ -882,6 +885,7 @@ const findRunArchivableAgentsOf = SqlSchema.findAll({
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(agentTable, eq(agentTable.automationRunId, automationRun.id))
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             archivableAgent,

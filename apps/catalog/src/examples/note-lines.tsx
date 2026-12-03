@@ -46,7 +46,7 @@ function NoteLines(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="note-line-status" title="Centered, announced">
         <div className="catalog-frame">
-          <NoteLine status>Reading the task’s agents…</NoteLine>
+          <NoteLine status>Reading the task’s agents</NoteLine>
         </div>
       </CatalogSection>
       <CatalogSection id="note-line-list" title="List">

@@ -15,7 +15,7 @@ import {
   type AutomaticArchiveReason,
   archivedUnmovedAgent,
 } from "../agents/agent-change.js";
-import { agentStatusOf } from "../agents/coder-host/status.js";
+import { statusOfStanding } from "../agents/coder-host/status.js";
 import { discardedOrLogged } from "../agents/device-discard.js";
 import { releasedAtNextSweep } from "../agents/session-sandboxes.js";
 
@@ -26,7 +26,14 @@ const ENDED_UNWELL: ReadonlySet<AgentStatus> = new Set([
 
 type FinishedAgentRead = Pick<
   ArchivableRunAgent,
-  "userId" | "agentId" | "conversationId" | "createdAt" | "archivedAt" | "conversationSeq"
+  | "userId"
+  | "agentId"
+  | "conversationId"
+  | "createdAt"
+  | "brief"
+  | "boot"
+  | "archivedAt"
+  | "conversationSeq"
 >;
 
 interface FinishedAgentArchive<A extends FinishedAgentRead> {
@@ -44,7 +51,11 @@ function finishedStatuses(agents: readonly FinishedAgentRead[], now: number) {
     return new Map(
       agents.map((agent) => [
         agent.agentId,
-        agentStatusOf(turns.get(agent.conversationId), { createdAt: agent.createdAt, now }),
+        statusOfStanding(
+          agent,
+          { turn: turns.get(agent.conversationId), boot: agent.boot ?? undefined },
+          now,
+        ),
       ]),
     );
   });

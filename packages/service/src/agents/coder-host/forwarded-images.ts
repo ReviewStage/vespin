@@ -1,13 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readConversationPicture } from "@repo/database/models/conversation-pictures";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import {
-  AGENT_ATTACHMENT_TYPE,
-  AGENT_BOUNDS,
-  type AgentAttachment,
-} from "@repo/features/agent-wire";
-import { isPlayedType } from "@repo/features/conversation-picture-wire";
-import type { InboxImageType } from "@repo/features/inbox-wire";
+import { AGENT_BOUNDS, type AgentAttachment } from "@repo/features/agent-wire";
+import { isPlayedType, MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { Effect, Option, Result } from "effect";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
@@ -57,13 +52,6 @@ export interface ImageForwarder {
   readonly userId: string;
   readonly conversationId: string | undefined;
 }
-
-/** The extension a forwarded file is named with, by its type. */
-const IMAGE_EXTENSION = {
-  [AGENT_ATTACHMENT_TYPE.PNG]: "png",
-  [AGENT_ATTACHMENT_TYPE.JPEG]: "jpg",
-  [AGENT_ATTACHMENT_TYPE.WEBP]: "webp",
-} as const satisfies Record<InboxImageType, string>;
 
 /** Megabytes as a refusal says them, rounded up to a tenth so a picture just past a bound never reads as at it. */
 function megabytes(bytes: number): string {
@@ -124,7 +112,7 @@ export function forwardedImages(
 
       total += bytes.byteLength;
       files.push({
-        name: `${id}.${IMAGE_EXTENSION[contentType]}`,
+        name: `${id}.${MEDIA_EXTENSION[contentType]}`,
         mediaType: contentType,
         data: Buffer.from(bytes).toString("base64"),
       });

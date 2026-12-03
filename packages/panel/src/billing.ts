@@ -27,6 +27,15 @@ import { QUERY_ROOT } from "./query-keys.js";
 import { useInstantWorkspaceWrites } from "./settings/instant-writes.js";
 import { useTaskWorkspaceOf } from "./tasks/use-task-relation-writes.js";
 
+const MICRO_USD_PER_USD = 1_000_000;
+
+/** Micro-dollars as dollars and cents, as an invoice would say them. */
+export function dollarsOf(microUsd: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
+    microUsd / MICRO_USD_PER_USD,
+  );
+}
+
 /** The workspace's billing, read as a place drawing it opens and on Try again. */
 export function billingStatusQuery(workspaceId: string) {
   return queryOptions({
@@ -67,6 +76,68 @@ function billingDailyQuery(workspaceId: string, month: string | undefined, manag
     // Note that it reads again on regained focus as the status does, so the days advance with the total above them.
     refetchOnWindowFocus: true,
     // Note that the month read before stands while another is read, so the month's pop-up and chart do not fall back to a skeleton.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * A UTC month of the workspace's usage by repository and its most costly
+ * agents, this month where none is named. Note that it is keyed by whether
+ * the reader manages the workspace, because a member's answer is their own
+ * alone and its rows by repository say no member to pick them by.
+ */
+export function billingBreakdownQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_BREAKDOWN, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_BREAKDOWN,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** A UTC month of the workspace's tokens by member and model, this month where none is named, keyed by whether the reader manages the workspace as the breakdown is. */
+export function billingTokensQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_TOKENS,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** A UTC month of the workspace's coding agents started and pull requests merged, this month where none is named, keyed by whether the reader manages the workspace as the breakdown is. */
+export function billingActivityQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
   });
 }

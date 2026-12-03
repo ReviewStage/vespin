@@ -1,4 +1,4 @@
-import { offersStop } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -58,7 +58,6 @@ import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
-  agentStillWriting,
   agentTree,
   type StartedAgentsStanding,
   TASK_AGENTS_STATUS,
@@ -1520,6 +1519,21 @@ function treeEmpty(tree: TaskTree): boolean {
   return treeGroups(tree).every((group) => group.rows.length === 0);
 }
 
+/**
+ * Whether the workspace's tasks have loaded once, their rows drawn or their
+ * read answered, latched for that workspace. Note that it is latched rather
+ * than read from the read's status, because a reconnect that fails later
+ * (`READY` to `FAILED`, its rows kept) must not count as a first load again.
+ */
+function useTasksFirstLoaded(workspaceId: string | undefined, loaded: boolean): boolean {
+  const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined }>();
+  const held = latched !== undefined && latched.workspaceId === workspaceId;
+
+  if (loaded && !held) setLatched({ workspaceId });
+
+  return held || loaded;
+}
+
 type TasksTreeProps = {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
@@ -1547,15 +1561,22 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   };
 
   const found = listing.found;
+  const workspaceId = listing.workspace?.id;
+
+  // Note that the first load narrows the list, so the tasks it lands under a reader who scrolled Unread's Managers meanwhile are the baseline, not news.
+  const firstLoaded = useTasksFirstLoaded(
+    workspaceId,
+    read === TASKS_READ.READY || !treeEmpty(tree),
+  );
 
   const newAbove = useMemo(
     () => ({
       keys: newAboveKeys(home, tree),
       rising: unreadTaskIds(home),
       shown: shownTaskIds(home, hold),
-      narrowing: [listing.workspace?.id],
+      narrowing: [workspaceId, firstLoaded],
     }),
-    [home, tree, hold, listing.workspace?.id],
+    [home, tree, hold, workspaceId, firstLoaded],
   );
 
   if (search.trim() !== "") {
@@ -1866,7 +1887,7 @@ function useNewSubTask(): (task: TaskSummary) => void {
 }
 
 function agentState(status: AgentStatus): AgentRowState {
-  if (agentStillWriting(status)) return AGENT_ROW_STATE.WORKING;
+  if (agentAtWork(status)) return AGENT_ROW_STATE.WORKING;
 
   return status === AGENT_STATUS.FAILED ? AGENT_ROW_STATE.FAILED : AGENT_ROW_STATE.REST;
 }
@@ -2229,7 +2250,7 @@ function agentSwipes(
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
   // Note that a working agent is never swiped to Archive, so one that may not be stopped yet offers nothing.
-  if (agentStillWriting(agent.status)) {
+  if (agentAtWork(agent.status)) {
     if (!offersStop(agent)) return [];
 
     return [

@@ -45,6 +45,7 @@ import {
   type PagePlace,
   pageLineSchema,
 } from "@repo/features/page-wire";
+import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
@@ -2424,12 +2425,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     change:
       ({ pinned: pin, position }) =>
       (row) =>
-        pin
-          ? {
-              pinnedAt: row.pinnedAt ?? kernel.now(),
-              pinPosition: position ?? (row.pinnedAt === null ? null : row.pinPosition),
-            }
-          : { pinnedAt: null, pinPosition: null },
+        pinStampsAfter(row, { pinned: pin, position }, kernel.now()),
     send: ({ taskId, pinned: pin, position }, { key }) =>
       gate()
         ? serial(

@@ -3,7 +3,7 @@ import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { withinIncludedUsage } from "@repo/database/usage-vocabulary";
 import { BILLING_REFUSAL } from "@repo/features/billing-refusal-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { managesAs } from "@repo/features/workspace-role";
 import { causeKind, unlessInterrupted } from "@repo/runtime/effect";
 import { Clock, Duration, Effect, Option } from "effect";
 import { billingRequired, type HostedRefusal } from "../http/http-effect.js";
@@ -12,8 +12,6 @@ import { BillingEnvironment } from "./billing-environment.js";
 const WOULD_REFUSE = "billing.gate.would_refuse";
 
 const GATE_READ_TIMEOUT = Duration.millis(300);
-
-const BILLING_ROLES: ReadonlySet<string> = new Set([WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]);
 
 export interface CloudStartStanding {
   readonly usageMicroUsd: number;
@@ -53,7 +51,7 @@ const refusalOf = (userId: string, workspaceId: string, blocked: boolean) =>
       blocked ? BILLING_REFUSAL.BLOCKED : BILLING_REFUSAL.SET_UP,
       Option.match(workspace, {
         onNone: () => false,
-        onSome: (held) => BILLING_ROLES.has(held.role),
+        onSome: (held) => managesAs(held.role),
       }),
     ),
   );

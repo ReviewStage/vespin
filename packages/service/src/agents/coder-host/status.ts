@@ -45,6 +45,7 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { CODER_REFUSAL } from "./bounds.js";
@@ -207,7 +208,7 @@ const LAUNCH_UNSTARTED_DETAIL = ", because of ";
  * model's failure, and a newer window names the host from the page's
  * `hostLost`, or the step from its `launch`.
  */
-export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
+const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [
     AGENT_FAILURE.GITHUB,
     [
@@ -244,13 +245,12 @@ export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]]
 /**
  * The failures the service settles a turn with itself, each read as the
  * wire's word for it whatever the turn's detail says: the sweep's
- * (`reconcile.ts`), a runner a newer launch replaced, a session that
- * ended for good, and a Manager's turn that said nothing to the person
- * whose message opened it (`manager-turn-end.ts`). A turn past its cap
- * reads as one that ran out of time, as an abandoned one does. Every failure word neither here nor the
+ * (`reconcile.ts`), a runner a newer launch replaced, and a session that
+ * ended for good. A turn past its cap reads as one that ran out of time,
+ * as an abandoned one does. Every failure word neither here nor the
  * model's reads as `other`.
  */
-export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
+const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
   [TURN_FAILURE.ABANDONED, AGENT_FAILURE.ABANDONED],
   [TURN_FAILURE.DEADLINE, AGENT_FAILURE.ABANDONED],
   [TURN_FAILURE.SESSION_ENDED, AGENT_FAILURE.SESSION_ENDED],
@@ -259,7 +259,6 @@ export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[]
   [TURN_FAILURE.LINE_UNTAKEN, AGENT_FAILURE.LINE_UNTAKEN],
   [TURN_FAILURE.PLAN_LIMIT, AGENT_FAILURE.PLAN_LIMIT],
   [TURN_FAILURE.REFUSAL, AGENT_FAILURE.REFUSAL],
-  [TURN_FAILURE.NO_REPLY, AGENT_FAILURE.NO_REPLY],
 ];
 
 /** The host that lost a failed turn's run, by the name its turn records; nothing for any other turn. */
@@ -352,6 +351,50 @@ export function agentFailureOf(
   const named = FAILURE_WORDS.find(([, words]) => words.some((word) => detail.includes(word)));
 
   return named?.[0] ?? AGENT_FAILURE.MODEL;
+}
+
+/** The columns of an agent's newest turn a live statement reads its failure from. */
+type LatestTurnColumns = {
+  readonly id: SQLWrapper;
+  readonly status: SQLWrapper;
+  readonly failure: SQLWrapper;
+  readonly failureDetail: SQLWrapper;
+};
+
+/**
+ * Why the agent would read as failed, in the wire's word, as
+ * `agentFailureOf` above names it, as a fragment a live statement selects
+ * beside its newest turn (`live/agent-standing.ts`'s `latestTurnOf`): a
+ * session that never started where no turn stands, the sweep's word or the
+ * host's refusal a failed turn carries, and none for a turn that did not
+ * fail. The reader says it only where the status it reads is failed. Note
+ * that the turn's detail is matched here, so it never leaves the database.
+ * Its branch order is `agentFailureOf`'s, and `status.test.ts` runs both
+ * over one table.
+ */
+export function failureWordOf(latest: LatestTurnColumns): SQL<string | null> {
+  const named = FAILURE_WORDS.map(
+    ([word, refusals]) =>
+      sql`when ${sql.join(
+        refusals.map(
+          (refusal) => sql`strpos(coalesce(${latest.failureDetail}, ''), ${refusal}) > 0`,
+        ),
+        sql` or `,
+      )} then ${word}`,
+  );
+
+  const settled = SETTLED_FAILURES.map(
+    ([failure, word]) => sql`when ${latest.failure} = ${failure} then ${word}`,
+  );
+
+  return sql<string | null>`case
+    when ${latest.id} is null then ${AGENT_FAILURE.NOT_STARTED}
+    when ${latest.status} <> ${TURN_STATUS.FAILED} then null
+    ${sql.join(settled, sql` `)}
+    when ${latest.failure} is distinct from ${TURN_FAILURE.MODEL} then ${AGENT_FAILURE.OTHER}
+    ${sql.join(named, sql` `)}
+    else ${AGENT_FAILURE.MODEL}
+  end`;
 }
 
 /** The newest turn as a summary carries it (`AgentSummary`'s `turn`); none before the first. */

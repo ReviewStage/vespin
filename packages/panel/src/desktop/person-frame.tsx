@@ -1,4 +1,4 @@
-import type { Noun } from "@repo/features/words";
+import { type Noun, readingWords } from "@repo/features/words";
 import {
   DetailPage,
   GAP,
@@ -105,7 +105,7 @@ export function PersonBody({ children }: { children: ReactNode }): React.JSX.Ele
 
 /** What says, to a reader, that the members are read: the header's blocks are decoration. */
 export function PersonReadingSkeleton(): React.JSX.Element {
-  return <SkeletonRegion label="Reading who they are…">{null}</SkeletonRegion>;
+  return <SkeletonRegion label={readingWords("who they are")}>{null}</SkeletonRegion>;
 }
 
 /**

@@ -17,7 +17,8 @@ import type { TaskStandingAgent } from "@repo/database/models/task-store";
 import { workspaceSandboxVcpusOf } from "@repo/database/models/workspace-sandbox-size-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { StoreWriter } from "@repo/database/models/writer";
-import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
+import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, DateTime, Effect, Exit, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -315,7 +316,7 @@ export const stoppedForGood = /* @__PURE__ */ Effect.fnUntraced(function* (
 const endedOrNotReady = /* @__PURE__ */ Effect.fnUntraced(function* (agent: Agent) {
   const status = yield* statusOf(agent);
 
-  if (status === AGENT_STATUS.STARTING || status === AGENT_STATUS.RUNNING) {
+  if (agentAtWork(status)) {
     return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
   }
 });
@@ -452,17 +453,13 @@ const standingTurns = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-/** Whether a status the sidebar reads is neither starting nor running. */
-const settledStatus = (status: AgentStatus) =>
-  status !== AGENT_STATUS.STARTING && status !== AGENT_STATUS.RUNNING;
-
 /**
  * Whether every agent stands stopped, as `standingTurns` reads each: none
  * starting, nor running, nor holding a turn queued for its runner, a turn whose
  * Stop is on its way to its harness reading as stopped, as `stoppedForGood` reads it.
  */
 export const standsStopped = (agents: readonly TaskStandingAgent[]) =>
-  Effect.map(standingTurns(agents), (read) => read.every(({ status }) => settledStatus(status)));
+  Effect.map(standingTurns(agents), (read) => read.every(({ status }) => !agentAtWork(status)));
 
 /**
  * The ids of the agents idle enough to archive, as `standingTurns` reads
@@ -478,7 +475,7 @@ export const idleStandingAgents = (agents: readonly TaskStandingAgent[]) =>
         read
           .filter(
             ({ turn, status }) =>
-              settledStatus(status) &&
+              !agentAtWork(status) &&
               (turn === undefined || !RUNNING_TURN_STATUSES.has(turn.status)),
           )
           .map(({ agent }) => agent.id),

@@ -44,6 +44,9 @@ export type PlayableVideoType = (typeof PLAYABLE_VIDEO_TYPE)[keyof typeof PLAYAB
 /** A playable video type as a request or an act carries it. */
 export const playableVideoTypeSchema = Schema.Literals(Object.values(PLAYABLE_VIDEO_TYPE));
 
+/** The most bytes one video or sound clip may hold, decoded: the one bound the inbox, a transcript, and the phone copy keep it under. */
+export const MAX_VIDEO_BYTES = 4_000_000;
+
 /**
  * The bound on a recording's MP4 copy, which the service keeps beside its
  * WebM for a player that plays no WebM (iOS's AVPlayer): the most bytes a
@@ -51,7 +54,7 @@ export const playableVideoTypeSchema = Schema.Literals(Object.values(PLAYABLE_VI
  * either. It is counted in no owner's bound, which count the WebM alone.
  */
 export const PHONE_VIDEO_BOUNDS = {
-  MAX_BYTES: 4_000_000,
+  MAX_BYTES: MAX_VIDEO_BYTES,
 } as const;
 
 /** The four bytes every EBML file opens with: the EBML header's ID. */

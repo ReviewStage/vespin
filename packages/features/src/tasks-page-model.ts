@@ -1,4 +1,5 @@
-import { repositoryParts, TASK_ORDER, tasksById, taskTime, topTasks } from "./task-list-model.js";
+import { repositoryParts } from "@repo/wire";
+import { TASK_ORDER, tasksById, taskTime, topTasks } from "./task-list-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -792,7 +793,7 @@ function groupingRule(grouping: TasksGrouping, context: GroupingContext): Groupi
         compare: (a, b) =>
           a === null || b === null
             ? Number(a === null) - Number(b === null)
-            : repositoryParts(a).name.localeCompare(repositoryParts(b).name) || a.localeCompare(b),
+            : repositoryParts(a).repo.localeCompare(repositoryParts(b).repo) || a.localeCompare(b),
       };
     case TASKS_GROUPING.ASSIGNEE: {
       const kept = filterValues(filter, TASKS_FILTER_FIELD.ASSIGNEE);

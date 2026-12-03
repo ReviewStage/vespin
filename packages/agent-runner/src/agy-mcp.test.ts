@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { eagerToolsOf, runAgyMcpRelay } from "./agy-mcp.js";
+import {
+  agyToolPlanFor,
+  agyToolPlanOf,
+  agyTrimNoteOf,
+  runAgyMcpRelay,
+  writeAgyMcpConfig,
+} from "./agy-mcp.js";
+import { mcpServersOf } from "./mcp-servers.js";
 
 /**
  * The stdio relay agy runs for each of our MCP servers: what agy writes goes
@@ -149,17 +159,161 @@ it.effect(
     }),
 );
 
-it.effect("starts agy with every tool lazy where the server stalls on its tools/list", () =>
-  Effect.gen(function* () {
-    const stalled = () => new Promise<Response>(() => undefined);
+it.effect(
+  "names a tool afresh in each new listing, so one a gone tool's name held is listed and called",
+  () =>
+    Effect.gen(function* () {
+      const called: unknown[] = [];
+      const catalogs = [[{ name: "profile.get" }], [{ name: "profile_get" }]];
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      const written: string[] = [];
 
-    const listing = yield* eagerToolsOf(SERVER, Redacted.make(BEARER), stalled).pipe(
-      Effect.forkChild,
-    );
+      const server = async (_url: string | URL, init?: RequestInit): Promise<Response> => {
+        if (init?.method !== "POST") return new Response(null, { status: 405 });
 
-    // Note that the listing is bounded at ten seconds, past which agy's launch goes on.
-    yield* TestClock.adjust("10 seconds");
+        const asked = JSON.parse(String(init.body));
 
-    assert.deepEqual(yield* Fiber.join(listing), []);
-  }),
+        if (asked.method === "tools/call") called.push(asked.params.name);
+
+        const tools = (catalogs.shift() ?? []).map((tool) => ({
+          ...tool,
+          inputSchema: { type: "object" },
+        }));
+
+        const result = asked.method === "tools/list" ? { tools } : { content: [] };
+
+        return Response.json({ jsonrpc: "2.0", id: asked.id, result });
+      };
+
+      const lines = (count: number) =>
+        new Promise<void>((done) => {
+          const check = () => {
+            if (written.length < count) return;
+
+            stdout.off("data", take);
+            done();
+          };
+
+          const take = (chunk: Buffer) => {
+            written.push(...String(chunk).split("\n").filter(Boolean));
+            check();
+          };
+
+          stdout.on("data", take);
+          check();
+        });
+
+      const relay = yield* runAgyMcpRelay(
+        SERVER,
+        "ycombinator",
+        Redacted.make(BEARER),
+        { stdin, stdout },
+        server,
+      ).pipe(Effect.forkChild);
+
+      for (const id of [1, 2]) {
+        stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" })}\n`);
+        yield* Effect.promise(() => lines(id));
+      }
+
+      stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "profile_get", arguments: {} } })}\n`,
+      );
+      yield* Effect.promise(() => lines(3));
+      stdin.end();
+      yield* Fiber.join(relay);
+
+      const second = written.map((line) => JSON.parse(line)).find((answer) => answer.id === 2);
+
+      assert.deepEqual(
+        [second.result.tools.map((tool: { name: string }) => tool.name), called],
+        [["profile_get"], ["profile_get"]],
+      );
+    }),
 );
+
+it.effect(
+  "gives up on a server's listing that stalls at ten seconds, so agy's launch is held no longer",
+  () =>
+    Effect.gen(function* () {
+      const stalled = () => new Promise<Response>(() => undefined);
+
+      const planning = yield* agyToolPlanFor(
+        SERVERS.slice(0, 1),
+        Redacted.make(BEARER),
+        stalled,
+      ).pipe(Effect.forkChild);
+
+      yield* TestClock.adjust("10 seconds");
+
+      // Note that our own server unlisted leaves the agent no way to answer, so there is no plan to launch on.
+      assert.equal(yield* Fiber.join(planning), undefined);
+    }),
+);
+
+/** Our server, then the integrations "big", "small", and "down", as the runner reads them. */
+const SERVERS = mcpServersOf({
+  mcpUrl: SERVER,
+  integrations: ["big", "small", "down"].map((name) => ({
+    name,
+    url: `${SERVER}/integrations/${name}`,
+  })),
+});
+
+function tool(name: string, readOnly = false) {
+  return {
+    name,
+    inputSchema: { type: "object" as const },
+    annotations: { readOnlyHint: readOnly },
+  };
+}
+
+it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
+  // Note that 2,500 names of 10 characters spend 11 each with their line's end, past the 24,000 left once "small" keeps its 6.
+  const bigTools = Array.from({ length: 2_500 }, (_, index) =>
+    tool(`tool_${String(index).padStart(5, "0")}`, index === 2_499),
+  );
+
+  const listings = [
+    [tool("chat_send"), tool("read_task"), tool("message_agent")],
+    bigTools,
+    [tool("a"), tool("b"), tool("c")],
+    undefined,
+  ];
+
+  const plan = agyToolPlanOf(SERVERS.map((server, index) => [server, listings[index]] as const));
+
+  const handed = plan?.servers.map(({ server, eager, enabled }) => ({
+    server: server.name,
+    eager,
+    enabled: enabled === undefined ? "all" : [enabled.length, enabled[0], enabled[1]],
+  }));
+
+  // Note that 23,994 characters keep 2,181 of big's names, its one read-only tool first.
+  assert.deepEqual(handed, [
+    { server: "team", eager: ["chat_send", "message_agent"], enabled: "all" },
+    { server: "small", eager: [], enabled: "all" },
+    { server: "big", eager: [], enabled: [2_181, "tool_02499", "tool_00000"] },
+  ]);
+  assert.deepEqual(plan === undefined ? undefined : agyTrimNoteOf(plan)?.split("\n").slice(1, 3), [
+    "- big: 2181 of its 2500 tools",
+    "- down: none of its tools, since it could not be reached as you started",
+  ]);
+
+  // Note that an earlier launch's entry for "down" would hand agy all of its names past the allowance, so it is taken out.
+  const home = mkdtempSync(join(tmpdir(), "agy-mcp-"));
+  const config = join(home, ".gemini", "config", "mcp_config.json");
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(
+    config,
+    JSON.stringify({ mcpServers: { down: { command: "old" }, mine: { command: "kept" } } }),
+  );
+
+  if (plan !== undefined) writeAgyMcpConfig(home, plan, { command: "node", script: "runner.mjs" });
+
+  const written = Object.keys(JSON.parse(readFileSync(config, "utf8")).mcpServers);
+  rmSync(home, { recursive: true, force: true });
+
+  assert.deepEqual(written.sort(), ["big", "mine", "small", "team"]);
+});

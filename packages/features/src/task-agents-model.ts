@@ -1,3 +1,4 @@
+import { agentAtWork } from "./agent-status.js";
 import {
   AGENT_FAILURE,
   AGENT_MACHINE,
@@ -115,12 +116,6 @@ export function standingFailures(
   ).length;
 }
 
-/** The statuses under which an agent is at work. */
-const WORKING: ReadonlySet<ListedAgent["status"]> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
 /** What ordering a task's agents reads of each. */
 type OrderedAgent = Pick<ListedAgent, "id" | "taskId" | "status" | "createdAt" | "archivedAt">;
 
@@ -141,7 +136,7 @@ export function newestStarted(
 
 /** Those at work first, then the rest, newest started first within each (`newestStarted`). */
 function workingFirst(a: OrderedAgent, b: OrderedAgent): number {
-  const working = Number(WORKING.has(b.status)) - Number(WORKING.has(a.status));
+  const working = Number(agentAtWork(b.status)) - Number(agentAtWork(a.status));
 
   return working === 0 ? newestStarted(a, b) : working;
 }
@@ -160,7 +155,7 @@ export function agentsOfTask<Agent extends OrderedAgent>(
 export function agentMovedAt(
   agent: Pick<ListedAgent, "status" | "runStartedAt" | "settledAt">,
 ): number | undefined {
-  return WORKING.has(agent.status) ? agent.runStartedAt : agent.settledAt;
+  return agentAtWork(agent.status) ? agent.runStartedAt : agent.settledAt;
 }
 
 /** When an agent last moved, as its row's time says it (`agentMovedAt`); else when its newest run began, else when it was started. */
@@ -206,17 +201,6 @@ export function taskAgentsStatus(
   return pullRequest === undefined
     ? NO_STATUS
     : { kind: TASK_AGENTS_STATUS.PULL_REQUEST, pullRequest };
-}
-
-/** The statuses an agent may still write under, which is when it can be stopped. */
-const FOLLOWED_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
-/** Whether an agent in this status may still write more. */
-export function agentStillWriting(status: AgentStatus): boolean {
-  return FOLLOWED_STATUSES.has(status);
 }
 
 /** What decides who may steer an agent and change its queue: its starter, and what of the starter's own it runs on. */
@@ -422,7 +406,7 @@ export function agentTree<Entry>(
     const nested = kids.flatMap(everyUnder).flatMap((kid) => agentOf(kid) ?? []);
 
     const started = {
-      working: nested.filter((agent) => agentStillWriting(agent.status)).length,
+      working: nested.filter((agent) => agentAtWork(agent.status)).length,
       failed: nested.filter(agentFailedByFault).length,
     };
 

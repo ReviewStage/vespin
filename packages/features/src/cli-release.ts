@@ -1,12 +1,18 @@
-import { HOST_TARGET, type HostTarget } from "./host-release.js";
-
-const RELEASE_REPOSITORY = "ReviewStage/vespin";
+import { HOST_TARGET, type HostTarget, RELEASE_REPOSITORY } from "./host-release.js";
 
 const CLI_PACKAGE = "vespin";
 
 export const CLI_INSTALL_MODE = "cli";
 
-export const CLI_LINK_FOLDER = "~/.local/bin";
+const LINK_FOLDER = [".local", "bin"] as const;
+
+export const CLI_LINK_FOLDER = `~/${LINK_FOLDER.join("/")}`;
+
+/** Where the curl-installed CLI keeps its releases and its command link under an account's home, as path segments. */
+export const CLI_INSTALL_PATH = {
+  RELEASES: [".local", "share", "vespin-cli", "versions"],
+  LINK: [...LINK_FOLDER, "vespin"],
+} as const;
 
 export const CLI_COMMAND = {
   NPM_INSTALL: `npm i -g ${CLI_PACKAGE}`,

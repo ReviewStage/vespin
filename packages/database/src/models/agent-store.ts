@@ -2019,10 +2019,18 @@ const updateAgentPublishedReadForgotten = SqlSchema.void({
     ),
 });
 
+/** The order an agent's pull requests are listed in: the newest linked first, and by number between those linked at one instant. */
+const PULL_REQUESTS_NEWEST_FIRST = sql`order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc`;
+
 /** Every pull request the agent a statement reads opened (`agent_pull_request`), newest first, as one JSON list. */
 const PULL_REQUESTS_OF_AGENT = sql<
   readonly AgentPullRequest[]
->`(select coalesce(jsonb_agg(${agentPullRequest.pullRequest} order by ${agentPullRequest.createdAt} desc, ${agentPullRequest.number} desc), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
+>`(select coalesce(jsonb_agg(${agentPullRequest.pullRequest} ${PULL_REQUESTS_NEWEST_FIRST}), '[]'::jsonb) from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id})`;
+
+/** The same pull requests as `PULL_REQUESTS_OF_AGENT`, in its order, as a Postgres array, which a live statement reads. */
+export const PULL_REQUEST_ARRAY_OF_AGENT = sql<
+  readonly AgentPullRequest[]
+>`array(select ${agentPullRequest.pullRequest} from ${agentPullRequest} where ${agentPullRequest.agentId} = ${agentTable.id} ${PULL_REQUESTS_NEWEST_FIRST})`;
 
 /**
  * The pull request an agent opened from a branch of one of its repositories

@@ -861,6 +861,9 @@ export function fakeService(tasks: Task[]): FakeService {
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.billingUsage } as const),
         ),
+      billingBreakdown: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingTokens: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingActivity: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.

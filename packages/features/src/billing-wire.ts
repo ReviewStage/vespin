@@ -75,6 +75,97 @@ export const billingDailyUsageAnswerSchema = EffectSchema.Struct({
 
 export type BillingDailyUsageAnswer = typeof billingDailyUsageAnswerSchema.Type;
 
+/**
+ * A UTC month of the workspace's usage by where it went, as the ledger
+ * totals it: each repository its agents ran in, the sessions of none on
+ * record under a null one, so the rows sum to the month's total, and the
+ * month's most costly agents, the most first; every member's to an owner or
+ * admin, and the reader's own alone to any other member. Each row carries
+ * its sessions' count and billed minutes beside their amount.
+ */
+export const billingBreakdownAnswerSchema = EffectSchema.Struct({
+  month: EffectSchema.String,
+  repositories: EffectSchema.Array(
+    EffectSchema.Struct({
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      amountMicroUsd: EffectSchema.Number,
+      sessions: EffectSchema.Number,
+      billedMinutes: EffectSchema.Number,
+    }),
+  ),
+  agents: EffectSchema.Array(
+    EffectSchema.Struct({
+      agentId: EffectSchema.String,
+      title: EffectSchema.NullOr(EffectSchema.String),
+      taskId: EffectSchema.NullOr(EffectSchema.String),
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      userId: EffectSchema.String,
+      amountMicroUsd: EffectSchema.Number,
+      sessions: EffectSchema.Number,
+      billedMinutes: EffectSchema.Number,
+    }),
+  ),
+});
+
+export type BillingBreakdownAnswer = typeof billingBreakdownAnswerSchema.Type;
+
+/**
+ * A UTC month of the tokens the workspace's agents and their workers used,
+ * by member and model, as each settled turn recorded them: every member's
+ * to an owner or admin, the reader's own alone to any other member. Each
+ * row's `listPriceMicroUsd` is what its tokens come to at the model
+ * catalog's list prices, an estimate and never a charge, since tokens run
+ * on members' own plans and keys; null where the catalog names no price.
+ */
+export const billingTokensAnswerSchema = EffectSchema.Struct({
+  month: EffectSchema.String,
+  rows: EffectSchema.Array(
+    EffectSchema.Struct({
+      userId: EffectSchema.String,
+      model: EffectSchema.NullOr(EffectSchema.String),
+      turns: EffectSchema.Number,
+      inputTokens: EffectSchema.Number,
+      outputTokens: EffectSchema.Number,
+      cachedInputTokens: EffectSchema.Number,
+      cacheWriteTokens: EffectSchema.Number,
+      reasoningTokens: EffectSchema.Number,
+      listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),
+    }),
+  ),
+});
+
+export type BillingTokensAnswer = typeof billingTokensAnswerSchema.Type;
+
+/** One row of a month's work: how many coding agents were started and how many pull requests they merged. */
+const activityCountsFields = {
+  agentsStarted: EffectSchema.Number,
+  pullRequestsMerged: EffectSchema.Number,
+};
+
+/**
+ * A UTC month of the workspace's work: the coding agents its members
+ * started in it and the pull requests their agents merged in it, by member
+ * and by repository, and in all, a pull request linked to agents of two
+ * members counting once in all; every member's to an owner or admin, the
+ * reader's own alone to any other member. Only what is still on record
+ * counts: an agent deleted with its task takes its pull requests with it.
+ */
+export const billingActivityAnswerSchema = EffectSchema.Struct({
+  month: EffectSchema.String,
+  ...activityCountsFields,
+  members: EffectSchema.Array(
+    EffectSchema.Struct({ userId: EffectSchema.String, ...activityCountsFields }),
+  ),
+  repositories: EffectSchema.Array(
+    EffectSchema.Struct({
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      ...activityCountsFields,
+    }),
+  ),
+});
+
+export type BillingActivityAnswer = typeof billingActivityAnswerSchema.Type;
+
 export const billingSessionRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });

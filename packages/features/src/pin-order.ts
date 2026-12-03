@@ -206,3 +206,28 @@ export function pinPositionsForInsert<Row>(
 
   return positionsAfterDrop(after, row, placeOf);
 }
+
+/** What a row stands pinned by: when, and at what position, each none where it is not pinned or holds none. */
+export interface PinStamps {
+  readonly pinnedAt: number | null;
+  readonly pinPosition: string | null;
+}
+
+/**
+ * The stamps a pin write leaves on a row, as the service leaves them: a pin
+ * keeps the instant already standing, or takes `now`; it takes the position
+ * given, or keeps the one standing, or none where the row was not pinned; an
+ * unpin clears both.
+ */
+export function pinStampsAfter(
+  standing: PinStamps,
+  request: { readonly pinned: boolean; readonly position?: string | undefined },
+  now: number,
+): PinStamps {
+  if (!request.pinned) return { pinnedAt: null, pinPosition: null };
+
+  return {
+    pinnedAt: standing.pinnedAt ?? now,
+    pinPosition: request.position ?? (standing.pinnedAt === null ? null : standing.pinPosition),
+  };
+}
