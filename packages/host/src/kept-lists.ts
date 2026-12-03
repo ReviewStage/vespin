@@ -1,19 +1,3 @@
-/**
- * kept-lists.ts -- the names the kept reads' rows are kept under in the account's local database, each read by its own name and its rows by their kind's.
- *
- * Each pool read that is kept declares one of these as its `kept`
- * (`PoolRead.kept`), with its workspace where it reads one. A list that
- * stands on two kinds, as the task list stands on plans and agents, is two
- * reads, one for each kind, as are the tasks read outside it (`coldTasks`,
- * `task-list-collections.ts`), kept apart from the list's own so its
- * answers never let them go. The names are stored, so each is kept as it
- * first shipped, and a name a list was kept under at another row shape is
- * never named again: `members` and its kind `workspacePeople` held each
- * workspace's people whole in one row, before each member and each who left
- * was kept as a row of their own, so what they hold is never read.
- */
-
-/** The kind each kept row is stored under, by its entity. */
 const KEPT_KIND = {
   PLAN: "plan",
   AGENT: "agent",
@@ -27,7 +11,6 @@ const KEPT_KIND = {
   INBOX_ITEM: "inboxItem",
 } as const;
 
-/** Every kept read, by its stored name and the kind its rows are kept under. */
 export const KEPT_LIST = {
   TASK_LIST_PLANS: { name: "taskList.plans", kind: KEPT_KIND.PLAN },
   TASK_LIST_AGENTS: { name: "taskList.agents", kind: KEPT_KIND.AGENT },

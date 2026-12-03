@@ -59,7 +59,6 @@ function madeOn(
 
   const permissionMode = startingPermissionMode(runtime, mode, false);
 
-  // Note that a default its harness cannot honor short of full access makes no Chief of Staff, rather than one on full access.
   return permissionMode === undefined
     ? undefined
     : { model: choice.model, effort: choice.effort, runtime, permissionMode };
@@ -69,7 +68,6 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
     const preferences = yield* readAccountPreferences(membership.userId);
 
-    // Note that nothing is made before setup is behind the member, since one made then could not run its introduction.
     if (
       preferences?.preferences.setupFinished !== true &&
       !(yield* hasChiefOfStaff(membership.userId))
@@ -113,14 +111,6 @@ export function chiefOfStaffEnsured(
   );
 }
 
-/**
- * The member's Chief of Staff ensured in every workspace they are in that
- * has none yet (`chiefOfStaffEnsured`), one after another; a failure is
- * logged. Note that the workspaces missing one are found in a single read
- * before anything else is, because every client's workspaces read asks
- * this on each poll, and a member with one everywhere is then asked nothing
- * more.
- */
 export function chiefsOfStaffEnsured(
   userId: string,
 ): Effect.Effect<void, never, ChiefOfStaffServices> {
@@ -130,7 +120,6 @@ export function chiefsOfStaffEnsured(
     }),
   );
 
-  // Note that a runtime holding no agent sessions, as the live socket's, makes none, since one made there could never be introduced; an ask over HTTP makes it.
   return catchAllButInterrupt(
     Effect.flatMap(Effect.serviceOption(NativeAgentSessions), (sessions) =>
       Option.isNone(sessions) ? Effect.void : ensured,

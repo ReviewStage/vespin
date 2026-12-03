@@ -1,26 +1,3 @@
-/**
- * share-page.tsx -- the share page: where a share goes, ticked in one list over the composer that holds what was shared, as Dean picked it (STAG-5328's C, Nov 27, 2026).
- *
- * One page, as a share to a few people goes in Messages: the list of where a
- * share may go stands over the docked composer as a pick list (`RowList`'s
- * `picking`), so a tap picks a row and several may be picked, each picked
- * row standing the copper check at its end, as Dean picked it over Select
- * mode's leading circles (Nov 28, 2026), since edit mode set the rows in past
- * their headers. New task stands first, then Recent and each kind under its
- * heading (`shareSections`), each header's glyph and title on its rows' lead
- * column and title edge (`leadColumn`), every row drawn
- * by the app's own row for its kind and read from the snapshot the app left
- * (`ios-share-wire.ts`), so it says what names the place and never a live
- * state it cannot keep current. The system's search field narrows the list.
- * The composer stands its field over a row, as a page that starts work does,
- * so its row holds the "To" capsule: the one place
- * ticked, or how many, in the ink, whose menu unticks one. What was shared
- * stands inside the field as its pills, a link as its chip and a picture as
- * its thumbnail's (`ComposerPills`), never in a block of its own. Send stands
- * held until a place is ticked, then goes once the field holds something,
- * handing the places ticked and the words to `onSend`.
- */
-
 import {
   SHARE_KIND_HEADING,
   SHARE_NEW_TASK_ID,
@@ -62,14 +39,12 @@ import {
 import { Stack } from "expo-router";
 import { useMemo, useState } from "react";
 
-/** The names a flow finds the page's pieces by. */
 export const SHARE_PAGE_TEST_ID = {
   FIELD: "share-field",
   ADD: "share-add",
   TO: "share-to",
 } as const;
 
-/** The glyph each kind of place leads the "To" capsule with, as its row's mark says it. */
 const KIND_GLYPH = {
   [SHARE_DESTINATION_KIND.MANAGER]: GLYPH.AGENT,
   [SHARE_DESTINATION_KIND.AGENT]: GLYPH.AGENT,
@@ -77,14 +52,12 @@ const KIND_GLYPH = {
   [SHARE_DESTINATION_KIND.TASK]: GLYPH.TASK,
 } as const;
 
-/** One place ticked, as the "To" capsule names it. */
 interface Ticked {
   readonly id: string;
   readonly name: string;
   readonly glyph: Glyph;
 }
 
-/** The page's bar: its title, the system's search field under it, and the system's ✕. */
 function ShareBar({
   onSearch,
   onCancel,
@@ -94,7 +67,6 @@ function ShareBar({
 }) {
   const colors = useColors();
 
-  // Note that the options are made once, because the stack sets a screen's options again whenever a new object comes.
   const options = useMemo(
     () => ({
       headerShown: true,
@@ -108,7 +80,6 @@ function ShareBar({
 
   return (
     <>
-      {/* Note that the field stands open under the title, rather than behind a button, since searching is how a place beyond Recent is found. */}
       <Stack.Screen options={options}>
         <Stack.SearchBar
           placeholder={SHARE_PAGE_WORDS.SEARCH}
@@ -131,7 +102,6 @@ function ShareBar({
   );
 }
 
-/** A place a share may go, by the app's own row for its kind, with no live state the snapshot cannot keep current. */
 function DestinationRow({ row }: { readonly row: ShareDestination }) {
   switch (row.kind) {
     case SHARE_DESTINATION_KIND.MANAGER:
@@ -173,7 +143,6 @@ function DestinationRow({ row }: { readonly row: ShareDestination }) {
   }
 }
 
-/** The "To" capsule: the one place ticked, or how many, in the ink, whose menu lists them ticked so one may be unticked. */
 function ToChip({
   ticked,
   onUntick,
@@ -208,32 +177,23 @@ function ToChip({
   );
 }
 
-/** What the share page is handed: where a share may go, what was shared as the composer's words and pills, and what Send and ✕ do. */
 export interface SharePageProps {
-  /** Where a share may go, as the snapshot holds it; none where the app wrote none, when New task stands alone. */
   readonly destinations: ShareDestinations | undefined;
   readonly words: string;
   readonly onWords: (words: string) => void;
-  /** The field's pills, which hold what was shared: its link as a chip, its pictures as theirs. */
   readonly pills: ComposerPills;
-  /** Whether the field holds a picture, which a share may go with alone. */
   readonly holdsPictures: boolean;
-  /** The places ticked as the page opens, such as a kept draft's, by their ids; none ticked where none is given. */
   readonly initialTicked?: readonly string[] | undefined;
-  /** What a send that did not go said, standing over the field; none while nothing did. */
   readonly note?: string | undefined;
-  /** Sends the words to the places ticked, by their ids (`SHARE_NEW_TASK_ID` for New task); whether it took them. */
   readonly onSend: (to: readonly string[], words: string) => boolean;
   readonly onCancel: () => void;
 }
 
-/** The share page: the places to tick over the composer that holds what was shared. */
 export function SharePage(props: SharePageProps) {
   const { destinations, words, onWords, pills, holdsPictures, note, onSend, onCancel } = props;
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>(props.initialTicked ?? []);
 
-  // Note that a tap on a row picks it, or takes its pick back, in the order places were picked, as a To line lists its names.
   const togglePick = (id: string) =>
     setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
 
@@ -241,7 +201,6 @@ export function SharePage(props: SharePageProps) {
   const sections = useMemo(() => shareSections(rows, search), [rows, search]);
   const searching = search.trim() !== "";
 
-  // Note that the capsule names the places in the order they were ticked, as a To line lists its names.
   const ticked = chosen.flatMap((id): readonly Ticked[] => {
     if (id === SHARE_NEW_TASK_ID) {
       return [{ id, name: SHARE_PAGE_WORDS.NEW_TASK, glyph: GLYPH.NEW_TASK }];
@@ -254,7 +213,6 @@ export function SharePage(props: SharePageProps) {
       : [{ id, name: shareDestinationName(row), glyph: KIND_GLYPH[row.kind] }];
   });
 
-  // Note that Send is held, dimmed, until a place is ticked, as Messages holds it until a recipient is named, and lit with no words where a picture goes alone.
   const held = ticked.length === 0;
 
   const nothingFound = searching && sections.kinds.length === 0;

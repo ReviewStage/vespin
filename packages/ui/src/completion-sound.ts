@@ -1,41 +1,3 @@
-/**
- * completion-sound.ts -- plays the completion sounds, each synthesized with Web Audio, so there is no file to ship or license, and the account's own clip beside them.
- *
- * DOM-only and app-agnostic: the desktop's panel window, the web's tab, and
- * Settings' preview all call `playCompletionSound`. Every sound is a
- * recipe: a few oscillators under a gain envelope, a filtered sweep, or a
- * short burst of noise, scheduled on the one shared `AudioContext` and
- * ended well under 1.2 s. The envelopes keep the set at about one loudness,
- * so the softest pick is never drowned by the loudest. A sine or triangle
- * note is two voices a few cents apart, which warms a bare tone.
- *
- * Every sound leaves through one bus made with the context (`Bus`): a
- * short room, a convolution with decaying noise mixed under the dry sound,
- * then a master level that lifts the set toward a system alert's loudness.
- *
- * A browser keeps a context made outside a press suspended (Safari on iOS
- * runs a context only from a gesture), so a sound asked for while the
- * context is not running is dropped, never queued: a chime that sounded
- * minutes later, on some unrelated press, would say nothing true. The ask
- * tries to resume the context, and the first press anywhere on the page
- * resumes it, so the chimes after that play.
- *
- * One sound sounds at a time. The same sound asked for while it sounds is
- * dropped, so a burst is never a loud stack; another sound cuts the one
- * sounding short and plays, since the news it tells is the newer.
- *
- * Two sounds are no recipe: the account's own clips, one for an agent's
- * finish and one for something that needs it (`CUSTOM_COMPLETION_SOUNDS`),
- * each of which the window that holds it hands the player as its bytes
- * (`setCustomSoundClip`) and the player decodes once, ahead of any ask, so
- * a finish plays it at once. It leaves through the same bus, at the bus's
- * own level rather than the lift, since a clip comes mastered. Where no
- * clip is loaded, or it did not decode, it plays the chime.
- *
- * A sound never raises an error: where Web Audio is missing or refuses, it
- * is silent.
- */
-
 import {
   COMPLETION_SOUND,
   type CompletionSound,
@@ -43,57 +5,36 @@ import {
   isCustomCompletionSound,
 } from "@repo/wire/app-settings";
 
-/** A gain envelope cannot ramp from or to zero, so it rests here. */
 const SILENCE = 0.0001;
 
-/** How long a note takes to reach its peak, which keeps its start from clicking. */
 const ATTACK = 0.01;
 
-/** How long an oscillator runs past its envelope's end before it is stopped. */
 const TAIL = 0.02;
 
-/** The bandpass Q a filtered sweep is shaped by: wide enough that a sawtooth keeps most of its level through it. */
 const SWEEP_FILTER_Q = 1.5;
 
-/** How far apart, in cents, the two voices of a sine or triangle note sit. */
 const DETUNE_CENTS = 4;
 
-/** How long the room rings, in seconds. */
 const ROOM_LENGTH = 0.7;
 
-/** How steeply the room's ring dies away: higher is a smaller room. */
 const ROOM_DECAY = 3.2;
 
-/** How much of the room is mixed under the dry sound. */
 const ROOM_MIX = 0.22;
 
-/**
- * The bus's lift, about 5.5 dB, which brings the set closer to a system
- * alert's loudness while the loudest recipe's peak, Pop's, stays about 1 dB
- * under clipping. Note that there is no limiter behind it, because a
- * browser's compressor pulls a short sound down by several decibels more
- * than a long one and would undo the set's even loudness.
- */
 const MASTER_LEVEL = 1.9;
 
-/** How long a sound cut short takes to fade, which keeps the cut from clicking. */
 const CUT = 0.03;
 
-/** One sound being scheduled: where it starts, where it plays into, and how far its latest note reaches. */
 interface Stage {
   readonly context: AudioContext;
-  /** The sound's own gain, into the bus, which cutting it short fades. */
   readonly out: GainNode;
   readonly at: number;
-  /** Seconds from `at` to the end of the last note, which is how long the sound occupies the speakers. */
   end: number;
 }
 
 interface Tone {
-  /** Seconds after the sound's start. */
   when: number;
   hz: number;
-  /** Seconds from the note's start to silence. */
   length: number;
   gain: number;
   wave?: OscillatorType;
@@ -106,7 +47,6 @@ interface Sweep {
   length: number;
   gain: number;
   wave?: OscillatorType;
-  /** A bandpass centered here, which turns a raw wave into a voice. */
   filterHz?: number;
 }
 
@@ -114,13 +54,10 @@ interface Burst {
   when: number;
   length: number;
   gain: number;
-  /** The bandpass's center: low is a thud, high is a tick. */
   filterHz: number;
-  /** The bandpass's Q: higher rings more like a struck body. */
   q?: number;
 }
 
-/** A gain node that swells to `gain` and dies away over `length`. */
 function envelope(stage: Stage, when: number, length: number, gain: number): GainNode {
   const { context, at } = stage;
   const amp = context.createGain();
@@ -137,7 +74,6 @@ function reach(stage: Stage, until: number): void {
 
 function tone(stage: Stage, { when, hz, length, gain, wave = "sine" }: Tone): void {
   const { context, at, out } = stage;
-  // Note that a square wave keeps one voice, because two beating squares sound broken rather than warm.
   const detunes = wave === "sine" || wave === "triangle" ? [-DETUNE_CENTS, DETUNE_CENTS] : [0];
   const amp = envelope(stage, when, length, gain / detunes.length);
   amp.connect(out);
@@ -182,7 +118,6 @@ function sweep(
   reach(stage, when + length + TAIL);
 }
 
-/** White noise fading to nothing, through a bandpass: a key's strike, not a note. */
 function burst(stage: Stage, { when, length, gain, filterHz, q }: Burst): void {
   const { context, at, out } = stage;
   const frames = Math.floor(context.sampleRate * length);
@@ -207,20 +142,17 @@ function burst(stage: Stage, { when, length, gain, filterHz, q }: Burst): void {
   reach(stage, when + length);
 }
 
-/** A struck bell: the fundamental over two inharmonic partials that die sooner. */
 function bell(stage: Stage, when: number, hz: number, length: number, gain: number): void {
   tone(stage, { when, hz, length, gain });
   tone(stage, { when, hz: hz * 2.76, length: length * 0.5, gain: gain * 0.3 });
   tone(stage, { when, hz: hz * 5.4, length: length * 0.25, gain: gain * 0.12 });
 }
 
-/** A knuckle on wood: a sharp tick of noise over a low thud that drops in pitch. */
 function knock(stage: Stage, when: number): void {
   burst(stage, { when, length: 0.06, gain: 1.1, filterHz: 900, q: 3 });
   sweep(stage, { when, fromHz: 220, toHz: 140, length: 0.12, gain: 0.3 });
 }
 
-/** The sounds a recipe plays: every one but the account's own clip. */
 type RecipeSound = Exclude<CompletionSound, CustomCompletionSound>;
 
 const RECIPES: Record<RecipeSound, (stage: Stage) => void> = {
@@ -229,17 +161,14 @@ const RECIPES: Record<RecipeSound, (stage: Stage) => void> = {
     tone(stage, { when: 0.12, hz: 1760, length: 0.6, gain: 0.22 });
   },
   [COMPLETION_SOUND.DONE]: (stage) => {
-    // A rising major third that settles: finished, nothing asked.
     tone(stage, { when: 0, hz: 784, length: 0.5, gain: 0.24 });
     tone(stage, { when: 0.11, hz: 987.8, length: 0.8, gain: 0.24 });
   },
   [COMPLETION_SOUND.KNOCK]: (stage) => {
-    // No pitch at all, so it is never mistaken for a finish.
     knock(stage, 0);
     knock(stage, 0.16);
   },
   [COMPLETION_SOUND.QUESTION]: (stage) => {
-    // Three rising notes that stop short of home, as a question does.
     tone(stage, { when: 0, hz: 659.3, length: 0.18, gain: 0.28, wave: "triangle" });
     tone(stage, { when: 0.12, hz: 880, length: 0.18, gain: 0.28, wave: "triangle" });
     tone(stage, { when: 0.24, hz: 1108.7, length: 0.5, gain: 0.28, wave: "triangle" });
@@ -287,7 +216,6 @@ const RECIPES: Record<RecipeSound, (stage: Stage) => void> = {
     });
   },
   [COMPLETION_SOUND.TRAIN_HORN]: (stage) => {
-    // A minor chord's three voices, each sagging a little as the horn dies.
     for (const hz of [311.1, 392, 466.2]) {
       sweep(stage, {
         when: 0,
@@ -327,15 +255,12 @@ const RECIPES: Record<RecipeSound, (stage: Stage) => void> = {
   },
 };
 
-/** The one context every sound plays on, and the bus every sound leaves through. */
 interface Player {
   readonly context: AudioContext;
   readonly bus: AudioNode;
 }
 
-/** The sound sounding now: which, its own gain, and the context's time at which it ends. */
 interface Sounding {
-  /** The sound of the set sounding, or none for a clip played alone. */
   readonly sound: CompletionSound | undefined;
   readonly out: GainNode;
   readonly until: number;
@@ -344,13 +269,10 @@ interface Sounding {
 let shared: Player | undefined;
 let sounding: Sounding | undefined;
 
-/** Each of the account's clips as last handed in, decoded; none until one decodes. */
 const customClips = new Map<CustomCompletionSound, AudioBuffer>();
 
-/** How many clips have been handed in for each sound, so a slow decode of one handed in before the latest never lands. */
 const clipsHanded = new Map<CustomCompletionSound, number>();
 
-/** A small room's ring: two channels of noise dying away, which a convolver turns into a room around the sound. */
 function roomOf(context: AudioContext): ConvolverNode {
   const frames = Math.floor(context.sampleRate * ROOM_LENGTH);
   const ring = context.createBuffer(2, frames, context.sampleRate);
@@ -369,7 +291,6 @@ function roomOf(context: AudioContext): ConvolverNode {
   return room;
 }
 
-/** The bus: the dry sound and its room, lifted by the master level, out to the speakers. */
 function busOf(context: AudioContext): AudioNode {
   const input = context.createGain();
   const master = context.createGain();
@@ -383,19 +304,15 @@ function busOf(context: AudioContext): AudioNode {
   return input;
 }
 
-/** Resumes a context a browser kept suspended, on the first press anywhere. */
 function resumeOnPress(): void {
   shared?.context.resume().catch(() => undefined);
 }
 
-/** Tries to bring a context that is not running back, now and on the next press anywhere. */
 function resumeSoon(context: AudioContext): void {
   context.resume().catch(() => undefined);
-  // Adding the same listener twice is one listener, so a run of drops arms one.
   document.addEventListener("pointerdown", resumeOnPress, { capture: true, once: true });
 }
 
-/** The one player every sound plays on, made on first use; absent where the platform has no Web Audio. */
 function sharedPlayer(): Player | undefined {
   if (shared?.context.state === "closed") {
     shared = undefined;
@@ -411,13 +328,11 @@ function sharedPlayer(): Player | undefined {
   return shared;
 }
 
-/** Fades the sound sounding now to nothing, so the next one plays alone. */
 function cut(context: AudioContext, { out }: Sounding): void {
   out.gain.setValueAtTime(out.gain.value, context.currentTime);
   out.gain.linearRampToValueAtTime(0, context.currentTime + CUT);
 }
 
-/** The account's clip for `sound`, at the bus's own level, or the chime where none is decoded. */
 function clipOrChime(sound: CustomCompletionSound, stage: Stage): void {
   const customClip = customClips.get(sound);
 
@@ -430,7 +345,6 @@ function clipOrChime(sound: CustomCompletionSound, stage: Stage): void {
   clip(stage, customClip);
 }
 
-/** A decoded clip, at the bus's own level rather than its lift, since a clip comes mastered. */
 function clip(stage: Stage, buffer: AudioBuffer): void {
   const { context, at, out } = stage;
   const source = context.createBufferSource();
@@ -442,30 +356,21 @@ function clip(stage: Stage, buffer: AudioBuffer): void {
   reach(stage, buffer.duration);
 }
 
-/** Plays one sound's recipe, or the account's clip, on `stage`. */
 function perform(sound: CompletionSound, stage: Stage): void {
   if (isCustomCompletionSound(sound)) clipOrChime(sound, stage);
   else RECIPES[sound](stage);
 }
 
-/** The bytes decoded on the shared context; nothing where Web Audio is missing or they are no audio it reads. */
 async function decoded(bytes: Uint8Array): Promise<AudioBuffer | undefined> {
   try {
     const player = sharedPlayer();
 
-    // Note that the bytes are copied, because a decode takes the buffer it is handed away.
     return await player?.context.decodeAudioData(bytes.slice().buffer);
   } catch {
     return undefined;
   }
 }
 
-/**
- * The account's clip for `sound`, one of its own (`CUSTOM_COMPLETION_SOUNDS`),
- * as its bytes, for that sound to play from now on; none to let it go, after
- * which that sound plays the chime. Settles once the clip is decoded, or
- * refused as no audio, which plays the chime as well. Throws nothing.
- */
 export async function setCustomSoundClip(
   sound: CustomCompletionSound,
   bytes: Uint8Array | undefined,
@@ -480,39 +385,20 @@ export async function setCustomSoundClip(
   else customClips.set(sound, clip);
 }
 
-/** How long a clip plays, in seconds, as Web Audio decodes it; nothing where it is no audio Web Audio reads, or there is no Web Audio. */
 export async function soundClipSeconds(bytes: Uint8Array): Promise<number | undefined> {
   return (await decoded(bytes))?.duration;
 }
 
-/**
- * Plays `sound` now. The same sound asked for while it still sounds plays
- * nothing, so a burst of finishes is one chime and never a loud stack;
- * another sound cuts it short and plays. A context that is not running, as
- * a browser leaves one made outside a press, plays nothing. Returns nothing
- * and throws nothing.
- */
 export function playCompletionSound(sound: CompletionSound): void {
   sounded(sound, (stage) => perform(sound, stage));
 }
 
-/**
- * Plays a clip of the account's own now, as its bytes, as Settings' list of
- * them plays one: decoded first, then sounded as any sound is, cutting the
- * one sounding short. A clip that is no audio Web Audio reads plays
- * nothing. Settles once it starts or is dropped; throws nothing.
- */
 export async function playSoundClip(bytes: Uint8Array): Promise<void> {
   const buffer = await decoded(bytes);
 
   if (buffer !== undefined) sounded(undefined, (stage) => clip(stage, buffer));
 }
 
-/**
- * Sounds what `draw` schedules on a stage of its own, as `sound`, or as no
- * sound of the set where it is a clip played alone, which is never dropped
- * as one already sounding.
- */
 function sounded(sound: CompletionSound | undefined, draw: (stage: Stage) => void): void {
   try {
     const player = sharedPlayer();
@@ -536,7 +422,5 @@ function sounded(sound: CompletionSound | undefined, draw: (stage: Stage) => voi
     const stage: Stage = { context, out, at: now, end: 0 };
     draw(stage);
     sounding = { sound, out, until: stage.at + stage.end };
-  } catch {
-    // A sound is never worth an error.
-  }
+  } catch {}
 }

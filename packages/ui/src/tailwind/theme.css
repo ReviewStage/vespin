@@ -453,6 +453,8 @@
   --text-section--line-height: var(--ui-type-section-leading);
   --text-hover-card-code: var(--ui-hover-card-code-size);
   --font-sans: var(--ui-font-sans);
+  /* An emoji drawn alone in a box that centers it: its own color faces first, so its line box takes their metrics and not the UI face's, whose baseline would seat the glyph high or low. */
+  --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ease-motion-exit: var(--ui-motion-exit);
   --ease-pane: var(--ui-motion-pane);
 

@@ -31,7 +31,6 @@ export const REPOSITORY_REFUSAL = {
 
 const REPOSITORY_SHELL_BOUNDS = {
   CHECKOUT_TIMEOUT: Duration.minutes(5),
-  BATCH_TIMEOUT: Duration.minutes(10),
   BATCH_PARALLEL: 8,
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
@@ -52,13 +51,6 @@ export const GROUP_WRITES = "umask 0002";
 
 const SHARED_CLONE = "-c core.sharedRepository=group";
 
-/**
- * The clone at the branch into `$partial`, single-branch, as one round
- * trip; where that fails, a repository made afresh there with its origin
- * set and put on the branch (`on_branch`), which checks an empty repository
- * out on the branch unborn and refuses one whose branch is gone, with no
- * clone of the rest of it.
- */
 const CLONED_AT_BRANCH = [
   `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
   '  rm -rf "$partial"',
@@ -82,7 +74,6 @@ const CHECKOUT_SCRIPT = [
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
 
-/** A clone into `$folder` where none stands there, made beside it and moved in whole. */
 const FOLDER_CLONED = [
   'partial="$folder.$$"',
   'rm -rf "$partial"',
@@ -277,12 +268,6 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
   yield* underCloneCredential(sandbox, confirmed.fullName, token, access, clone);
 });
 
-/**
- * A batch of the workspace's repositories synced under one firewall write
- * of their credentials, each repository its own command, so each one that
- * lands is `synced` as it lands and a batch cut off keeps what it cloned.
- * Answers the folders whose sync failed.
- */
 export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   "web/syncWorkspaceRepositories",
 )(function* (
@@ -317,17 +302,12 @@ export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
       Effect.flatMap((ran) =>
         ran.exitCode === 0 ? Effect.as(synced(each.folder), []) : Effect.succeed([each.folder]),
       ),
+      Effect.catchTag("RepositoryRefusal", () => Effect.succeed([each.folder])),
     );
 
   const run = Effect.forEach(batch, syncedOne, {
     concurrency: REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL,
-  }).pipe(
-    Effect.map((failed) => failed.flat()),
-    Effect.timeoutOrElse({
-      duration: REPOSITORY_SHELL_BOUNDS.BATCH_TIMEOUT,
-      orElse: () => Effect.fail(refused()),
-    }),
-  );
+  }).pipe(Effect.map((failed) => failed.flat()));
 
   const clones = batch.map(({ fullName, token, access }) => ({ fullName, token, access }));
 

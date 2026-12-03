@@ -1,14 +1,3 @@
-/**
- * voices.ts -- every voice GPT-Live speaks with, what OpenAI publishes about each, and the one a call takes when nothing chose.
- *
- * The set is the API's, not ours: a voice outside it is refused when the
- * session is created, so offering one would be a control that cannot work. A
- * voice is chosen at creation and cannot change after the call starts, so a
- * changed setting is heard on the next call rather than this one. The voice
- * session route (`voice-wire.ts`) takes one, and the Voice settings page
- * offers them in `LIVE_VOICE_LIST`'s order.
- */
-
 import { Schema } from "effect";
 
 export const LIVE_VOICE = {
@@ -47,20 +36,12 @@ export const LIVE_VOICE = {
 
 export type LiveVoice = (typeof LIVE_VOICE)[keyof typeof LIVE_VOICE];
 
-/** A voice the API offers, as a schema a wire value carrying one is declared with. */
 export const LiveVoiceSchema = Schema.Literals(Object.values(LIVE_VOICE));
 
-/** Settings offers the voices in this order. */
 export const LIVE_VOICE_LIST: readonly LiveVoice[] = Object.values(LIVE_VOICE);
 
-/**
- * The voice a call takes when nothing chose otherwise. `marin` is the API's
- * own default for GPT-Live, so a session that names no voice and one that
- * names this one sound the same.
- */
 export const DEFAULT_LIVE_VOICE: LiveVoice = LIVE_VOICE.MARIN;
 
-/** The language a voice is made to speak, as OpenAI's guide names it. */
 export const LIVE_VOICE_LANGUAGE = {
   ENGLISH: "english",
   PORTUGUESE: "portuguese",
@@ -73,7 +54,6 @@ export const LIVE_VOICE_LANGUAGE = {
 
 export type LiveVoiceLanguage = (typeof LIVE_VOICE_LANGUAGE)[keyof typeof LIVE_VOICE_LANGUAGE];
 
-/** The regional speaking style a voice carries, as OpenAI's guide names it. */
 export const LIVE_VOICE_REGION = {
   NORTH_AMERICAN: "north-american",
   SOUTHERN_US: "southern-us",
@@ -86,7 +66,6 @@ export const LIVE_VOICE_REGION = {
 
 export type LiveVoiceRegion = (typeof LIVE_VOICE_REGION)[keyof typeof LIVE_VOICE_REGION];
 
-/** How a voice presents, as OpenAI's guide names it. */
 export const LIVE_VOICE_PRESENTATION = {
   FEMININE: "feminine",
   MASCULINE: "masculine",
@@ -95,7 +74,6 @@ export const LIVE_VOICE_PRESENTATION = {
 export type LiveVoicePresentation =
   (typeof LIVE_VOICE_PRESENTATION)[keyof typeof LIVE_VOICE_PRESENTATION];
 
-/** What OpenAI publishes about one voice: its language, and where it names them, its region and how it presents. */
 export interface LiveVoiceProfile {
   readonly language: LiveVoiceLanguage;
   readonly region?: LiveVoiceRegion;
@@ -105,15 +83,6 @@ export interface LiveVoiceProfile {
 const { ENGLISH, PORTUGUESE, FRENCH, GERMAN, HINDI, JAPANESE, KOREAN } = LIVE_VOICE_LANGUAGE;
 const { FEMININE, MASCULINE } = LIVE_VOICE_PRESENTATION;
 
-/**
- * Each voice as OpenAI describes it. The "Voice options" table of the GPT-Live
- * guide (developers.openai.com/api/docs/guides/live-conversations) covers the
- * voices GPT-Live added: language, regional influence, and presentation. The
- * earlier ten (alloy through verse, marin, and cedar) it leaves out, and
- * OpenAI says of them only that they "are currently optimized for English"
- * (the text-to-speech guide), so they stand as English with no region and no
- * presentation, rather than with one guessed at by ear.
- */
 export const LIVE_VOICE_PROFILE = {
   alloy: { language: ENGLISH },
   ash: { language: ENGLISH },

@@ -23,33 +23,10 @@ import { useHandedWords } from "./box-words.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
 import { PENDING_WORDS } from "./pending-comments.js";
 
-/**
- * review-panel.tsx -- a review the member finishes: the Review press, its count of pending comments at the corner, and the Finish your review panel it opens, the Pull request tab's and a page's alike.
- *
- * The panel says where the review goes, lists the pending comments it
- * holds, offers what the review says of a pull request (Comment, Approve,
- * Request changes) where the caller offers it, a page offering none, and
- * ends in the optional summary, written in the composer's own box
- * (`MessageBox`) as every comment is, so it takes `@` where the review's
- * comments do, a page's, and none where they go to GitHub, whose owner
- * stands it under no `@` list. The review's presses stand in the box's
- * foot, as every comment's do: Discard, while a review is held, a trash at
- * the foot's start where a message box keeps its +, then a quiet Cancel and
- * the send, in words, since it sends the whole review, and takes a press
- * with no summary written. Why the last send did not land stands under it.
- * Escape closes it, Enter in the summary sends, a press outside or the
- * focus leaving it closes it with its words kept, and a review on its way,
- * or a question or a menu opened over the window from inside it, holds it
- * open.
- */
-
-/** What the press and the panel say, by the review they finish. */
 export interface ReviewWords {
   readonly open: string;
-  /** The press's name to a reader while comments are pending. */
   readonly openWith: (count: number) => string;
   readonly title: string;
-  /** Where the review goes, and what sending it publishes. */
   readonly lead: (count: number) => string;
   readonly body: string;
   readonly placeholder: string;
@@ -57,53 +34,36 @@ export interface ReviewWords {
   readonly sending: string;
 }
 
-/** The panel's words every review shares. */
 export const REVIEW_PANEL_WORDS = {
   TITLE: "Finish your review",
   CLOSE: "Close",
   CANCEL: "Cancel",
   DISCARD: "Discard",
   BODY: "Review comment",
-  /** How many comments a review holds, as its lead says it. */
   pending: pendingCommentsWords,
 } as const;
 
-/** One pending comment the panel lists, each drawn as its review draws it, with its own acts. */
 export interface PendingItem {
   readonly key: string;
   readonly comment: ReactNode;
 }
 
-/** The width the panel asks for, stage-cli's own; the side panel may narrow it. */
 const PANEL_WIDTH = 480;
 
-/**
- * Whether a press or the focus went to what a pending comment in the panel
- * opened over the window, a question its Delete asks or the menu its ⋯
- * drops, which stands outside the panel in the document and leaves it open.
- */
 function overPanel(target: EventTarget | null): boolean {
   return (
     target instanceof Element && target.closest('[role="alertdialog"], [role="menu"]') !== null
   );
 }
 
-/** The summary the panel asks for, and what the review says beside it where the caller asks that too. */
 interface ReviewDraft {
   readonly body: string;
   readonly setBody: (body: string) => void;
-  /** Whether the summary may not be sent as it stands, past what a comment carries. */
   readonly over: boolean;
-  /** The most a summary carries, as a comment where the review goes does. */
   readonly maxLength: number;
   readonly submit: () => void;
 }
 
-/**
- * The panel: its head and lead, the pending comments, `choices` where the
- * caller offers them, the summary's box with Discard, Cancel, and the send
- * in its foot, and `note` where the last send did not land.
- */
 function ReviewPanel({
   open,
   id,
@@ -140,7 +100,6 @@ function ReviewPanel({
     onSubmit: () => {
       if (!sending) draft.submit();
     },
-    // Note that Esc in the words closes the panel as its own Esc does, handing the focus back to the Review press, once no list or dictation took it; a review on its way holds the panel open.
     onLeave: sending ? undefined : onClose,
     held: sending,
     takesFiles: false,
@@ -148,7 +107,6 @@ function ReviewPanel({
     focusedByOwner: true,
   });
 
-  // Note that the field is read as the panel asks for it, once the panel stands, because the panel hands the focus before an effect of its owner could find the words; where the editor lands later, the words take the focus themselves.
   const { room } = box;
 
   const field = useMemo<RefObject<HTMLElement | null>>(
@@ -205,7 +163,6 @@ function ReviewPanel({
             <ReplayUnmask>{REVIEW_PANEL_WORDS.CANCEL}</ReplayUnmask>
           </Button>
         }
-        // Note that the summary is optional, so the send takes a press with none written, and only words past what a comment carries hold it.
         send={{
           label: words.send,
           inWords: true,
@@ -219,11 +176,6 @@ function ReviewPanel({
   );
 }
 
-/**
- * The Review press and the panel it opens: a narrow row folds the press to a
- * square around its glyph, which wears the count at its corner, so the word
- * stands in the hint and the name.
- */
 export function ReviewPress({
   className,
   words,
@@ -238,33 +190,23 @@ export function ReviewPress({
   onDiscard,
   onSent,
 }: {
-  /** The press's own class, which names and places it in its row. */
   className: string;
   words: ReviewWords;
-  /** How many comments the review holds, worn at the press's corner and said in the lead. */
   count: number;
-  /** Whether the panel stands, held by the owner, whose discard question and send answer it. */
   open: boolean;
   onOpen: (open: boolean) => void;
   draft: Omit<ReviewDraft, "submit">;
-  /** Whether the review, or its discard, is on its way, which holds the panel open. */
   sending: boolean;
-  /** The pending comments the panel lists, in order; none lists none. */
   pending?: readonly PendingItem[] | undefined;
-  /** What the review says beside its summary, where the caller asks it. */
   choices?: ReactNode;
-  /** Why the last send did not land, under the summary. */
   note?: ReactNode;
-  /** Asks to throw the review away; offered only while one is held. */
   onDiscard: (() => void) | undefined;
-  /** Sends the review, calling `done` once it landed, which closes the panel and lets its summary go. */
   onSent: (done: () => void) => void;
 }): React.JSX.Element {
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  // Note that we hand focus back to the press, as a menu returns it to its trigger, because closing takes the focused field away with it.
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -294,10 +236,6 @@ export function ReviewPress({
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(!open)}
       />
-      {/* Note that a press outside closes it too, as a menu's does, because
-          the field keeps the focus through a press on words nothing can
-          focus, so no blur says it was left; a review on its way, or the
-          question it asked, holds it open all the same. */}
       <AnchoredPopover
         open={open}
         align={POPOVER_ALIGN.END}
@@ -318,10 +256,6 @@ export function ReviewPress({
           onDiscard={onDiscard}
           onClose={close}
           onLeave={(left) => {
-            // Note that a review on its way holds the panel open, because the
-            // press it was sent from is disabled as it goes, which drops the
-            // focus the way a click outside would, and the answer is drawn
-            // in the panel.
             if (sending || overPanel(left)) return;
 
             if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);

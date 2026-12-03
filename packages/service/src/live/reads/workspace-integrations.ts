@@ -1,22 +1,3 @@
-/**
- * workspace-integrations.ts -- a workspace's own integrations' live read bound: its three statements, the tables they read, the topics that wake it, who it admits, and whether this deployment holds each integration beside them.
- *
- * Its active Sentry installations, Sentry's id for each and its
- * organization's slug, null where none was read; its Slack bot, the team it
- * is connected to and the default repository for Slack starts, no row while
- * it is not connected; and each Slack channel's default repository. Each
- * reads nothing once the reader is no member of the workspace, so a
- * subscription stays bound to the rule its endpoint checked
- * (`WORKSPACE_INTEGRATIONS_READ`). Whether this deployment holds each
- * integration is its configuration, which no statement reads, so it is
- * answered beside them.
- *
- * It is woken on the workspace's integrations topic by an install finished
- * in the browser, a disconnect, Sentry's own uninstall, and a repository
- * named, and on the reader's own by their membership made or ended, which
- * decides whether they read it at all.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import { workspaceReachableBy } from "@repo/database/models/workspace-store";

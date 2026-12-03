@@ -1,23 +1,9 @@
-/**
- * usage-tokens.tsx -- Settings › Billing's Tokens by model and Tokens by member: the tokens the picked month's agents and their workers used.
- *
- * Both are the month Usage by day picked (`billing.tokens`), every settled
- * turn's recorded tokens summed: by model, each with its input, output, and
- * cached input and how many turns ran on it, and, to an owner or admin, by
- * member, its tokens alone. The counts are exact. Their dollars are an estimate at the model
- * catalog's list prices, marked ≈, since tokens run on members' own plans
- * and keys and we charge nothing for them; a model the catalog names no
- * price for reads Not priced, and a member's total says when part of it is
- * not priced. Any other member reads their own tokens alone. Names and
- * figures are a member's own, so session replay masks them.
- */
-
 import type { BillingTokensAnswer } from "@repo/features/billing-wire";
 import { modelLabel } from "@repo/features/model-label";
 import { formatCompact, formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -33,7 +19,6 @@ import { billingTokensQuery, dollarsOf } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/** The words the sections say. */
 const WORDS = {
   modelsCaption: (month: string) =>
     `What agents and their workers read and wrote in ${month}. ≈ is an estimate at list price: tokens run on members' own plans and keys.`,
@@ -46,7 +31,6 @@ const WORDS = {
   READ_FAILED: "Tokens could not be read.",
 } as const;
 
-/** A row while the month's tokens are read: its words, its counts, and its estimate. */
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
@@ -54,7 +38,6 @@ const ROW_SKELETON: SettingsRowSkeletonLayout = {
 
 type TokenRow = BillingTokensAnswer["rows"][number];
 
-/** Several rows' counts and estimate summed: the estimate of those priced, and whether any was not. */
 interface TokenTotal {
   readonly turns: number;
   readonly inputTokens: number;
@@ -75,7 +58,6 @@ const NO_TOKENS: TokenTotal = {
   anyUnpriced: false,
 };
 
-/** The rows summed into one total per key, the most tokens first. */
 function totalsBy<Key>(
   rows: readonly TokenRow[],
   keyOf: (row: TokenRow) => Key,
@@ -101,7 +83,6 @@ function totalsBy<Key>(
   );
 }
 
-/** What a total's tokens were: input, output, and cached input, compact. */
 function tokensWords(total: TokenTotal): string {
   return [
     `${formatCompact(total.inputTokens)} input`,
@@ -110,21 +91,14 @@ function tokensWords(total: TokenTotal): string {
   ].join(" · ");
 }
 
-/**
- * A model's tokens and the turns that ran on it. Note that a member's total
- * says no turns, because a turn that changed model counts once on each, so
- * a sum over models would count it twice.
- */
 function modelWords(total: TokenTotal): string {
-  return `${tokensWords(total)} · ${formatCount(total.turns)} ${total.turns === 1 ? "turn" : "turns"}`;
+  return `${tokensWords(total)} · ${countWords(total.turns, TERM.TURN, { grouped: true })}`;
 }
 
-/** A total's estimate at list price, marked ≈, or Not priced where none of it has a price. */
 function estimateWords(total: TokenTotal): string {
   return total.anyPriced ? `≈ ${dollarsOf(total.pricedMicroUsd)}` : WORDS.NOT_PRICED;
 }
 
-/** A row of tokens: its name, its counts, and its estimate, all masked as a member's own. */
 function TokenTotalRow({
   label,
   detail,
@@ -148,7 +122,6 @@ function TokenTotalRow({
   );
 }
 
-/** A section's line where the month has no tokens. */
 function NoTokensRow(): React.JSX.Element {
   return (
     <SettingsRow label={WORDS.NONE}>
@@ -157,7 +130,6 @@ function NoTokensRow(): React.JSX.Element {
   );
 }
 
-/** Tokens by model: each model's month, the most tokens first. */
 function ModelsSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.Element {
   const models = totalsBy(answer.rows, (row) => row.model);
 
@@ -183,7 +155,6 @@ function ModelsSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.E
   );
 }
 
-/** Tokens by member, for an owner or admin: each member's month, the most tokens first, saying where part of it has no price. */
 function MembersSection({
   answer,
   nameOf,
@@ -219,11 +190,6 @@ function MembersSection({
   );
 }
 
-/**
- * Tokens by model, and Tokens by member to an owner or admin, over the month
- * Usage by day picked, this one where none is. `nameOf` names a member to an
- * owner or admin; a member's tokens are all their own, so it is left out.
- */
 export function UsageTokensSections({
   workspaceId,
   month,

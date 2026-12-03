@@ -1,5 +1,3 @@
-// native-provider-marks.ts -- writes or checks the iOS app's integration and link site marks, each the desktop's own vector, from `ProviderMark`.
-
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { argv, exit } from "node:process";
@@ -14,22 +12,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProviderMark } from "../src/marks/provider-mark.js";
 
-/**
- * Where the marks are written: `@repo/ui-native`'s, which the app's config
- * writes into its asset catalog under `IntegrationMarks/`
- * (`apps/mobile/app.config.ts`'s `INTEGRATION_MARKS`).
- */
 const OUT = fileURLToPath(new URL("../../ui-native/assets/provider-marks/", import.meta.url));
 
-/** A mark the phone holds: an integration's, or a well-known site's a link's chip leads with, as the panel's `entity-mark.tsx` draws a link. */
 type NativeMark = IntegrationProvider | LinkSite;
 
-/** Every mark the phone holds, each once, since a site such as Gmail is an integration too. */
 const MARKS: readonly NativeMark[] = [
   ...new Set<NativeMark>([...INTEGRATION_PROVIDER_LIST, ...LINK_SITE_LIST]),
 ];
 
-/** What a mark is called, its title in its file: an integration's name, else its site's. */
 function markName(mark: NativeMark): string {
   const integration = INTEGRATION_PROVIDER_LIST.find((each) => each === mark);
 
@@ -41,14 +31,11 @@ function markName(mark: NativeMark): string {
   return linkSiteName(site, "");
 }
 
-/** The desktop's stylesheet, which inks each mark a brand names one ink per ground for. */
 const DESKTOP_CSS = fileURLToPath(new URL("../../panel/src/styles/desktop.css", import.meta.url));
 
-/** A named ink as the desktop's stylesheet declares it: `--integration-ink-<provider>: light-dark(<light>, <dark>);`. */
 const NAMED_INK_RULE =
   /--integration-ink-([a-z-]+):\s*light-dark\(\s*([^,\s]+)\s*,\s*([^)\s]+)\s*\)/gu;
 
-/** The light and dark ink of each provider the desktop inks by its ground, read from its stylesheet, so the phone's marks follow it. */
 async function namedInks(): Promise<ReadonlyMap<NativeMark, readonly [string, string]>> {
   const css = await readFile(DESKTOP_CSS, "utf8");
   const inks = new Map<NativeMark, readonly [string, string]>();
@@ -63,12 +50,10 @@ async function namedInks(): Promise<ReadonlyMap<NativeMark, readonly [string, st
   return inks;
 }
 
-/** Words set into the markup as text, their markup characters escaped. */
 function escapedText(words: string): string {
   return words.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-/** Each mark's files by name: a mark in `currentColor` with no named ink is a template, which iOS draws in the ink of its row. */
 function filesOf(
   provider: NativeMark,
   inks: ReadonlyMap<NativeMark, readonly [string, string]>,

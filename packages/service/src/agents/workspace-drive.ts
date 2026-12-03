@@ -112,10 +112,17 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
 
 class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
+  readonly landed: number;
 }> {
   override get message(): string {
     return "a workspace's drive fill ran past its deadline";
   }
+}
+
+export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
+  const failure = Cause.squash(cause);
+
+  return failure instanceof WorkspaceDriveDeadline && failure.landed > 0;
 }
 
 const isSandboxFailure = (failure: unknown): failure is SandboxError =>
@@ -123,11 +130,6 @@ const isSandboxFailure = (failure: unknown): failure is SandboxError =>
   Predicate.isString(failure._tag) &&
   isSandboxError({ _tag: failure._tag });
 
-/**
- * Why a fill failed, as a log line may say it: a sandbox failure's own
- * message, which names the call and what Vercel answered with its secrets
- * redacted, and any other failure's kind alone.
- */
 export function brokenDetail(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
 
@@ -228,11 +230,6 @@ const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
     ? Effect.failCause(cause)
     : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
 
-/**
- * A batch of the held repositories synced onto the drive, each pushed onto
- * `landed` as its clone lands, so a fill cut off at its deadline records
- * every repository it cloned.
- */
 const heldBatch = (
   sandbox: RepositorySandbox,
   workspaceId: string,
@@ -344,7 +341,9 @@ const lockedFill = <E, R, E2, R2>(
     if (!filled) return false;
     yield* whole;
 
-    if (cutOff) return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId });
+    if (cutOff) {
+      return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId, landed: 0 });
+    }
 
     return true;
   });
@@ -373,6 +372,12 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       }),
     Effect.flatMap(DateTime.nowAsDate, (now) =>
       recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
+    ),
+  ).pipe(
+    Effect.mapError((failure) =>
+      failure instanceof WorkspaceDriveDeadline
+        ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })
+        : failure,
     ),
   );
 

@@ -30,6 +30,7 @@ import { builtBootResumed } from "./coder-host/boot.js";
 import { type QueueSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import {
   brokenDetail,
+  cutOffWithProgress,
   DRIVE_BROKEN,
   fillWorkspaceDrive,
   pruneWorkspaceDriveTo,
@@ -83,20 +84,24 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
           : Effect.as(
-              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
+              Effect.andThen(
+                reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
+                cutOffWithProgress(cause) ? fillContinued(workspaceId) : Effect.void,
+              ),
               BUILD.DONE,
             ),
       ),
     );
   });
 
-/**
- * A workspace's drive build: the repositories its building boots wait for,
- * and, for a fill (`everyRepository`), every repository the workspace
- * connects, cloned where the drive misses them; then each building boot
- * booted. Note that a boot in no repository waits for no repository, so it
- * is booted as soon as the other boots' repositories are filled.
- */
+const fillContinued = (workspaceId: string) =>
+  Effect.andThen(
+    Effect.logInfo(
+      "a workspace's drive fill was cut off with progress; another round fills the rest",
+    ),
+    workspaceDriveBuildPublished(workspaceId, { everyRepository: true }),
+  );
+
 const consumeWorkspaceDriveBuild = (
   workspaceId: string,
   everyRepository: boolean,
@@ -271,10 +276,6 @@ export const workspaceDriveBuildsFromEnvironment = Layer.effect(
   ),
 );
 
-/**
- * A workspace's drive build published: for its building boots, and with
- * `everyRepository`, a fill of every repository the workspace connects.
- */
 export const workspaceDriveBuildPublished = (
   workspaceId: string,
   { everyRepository }: { readonly everyRepository: boolean } = { everyRepository: false },

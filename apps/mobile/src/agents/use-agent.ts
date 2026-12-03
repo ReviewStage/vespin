@@ -28,6 +28,7 @@ import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
+import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   isAgentGone,
@@ -68,7 +69,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
@@ -952,12 +953,6 @@ export function usePageHtml(
   return { read, again };
 }
 
-interface OlderAsk<Before> {
-  readonly agentId: string;
-  readonly before: Before;
-  readonly failed: boolean;
-}
-
 export function useOlderPages(
   agentId: string,
   before: string | undefined,
@@ -1010,63 +1005,34 @@ function useOlderReads<Before extends string | number>(
   ask: (before: Before) => Promise<AgentTranscriptOlderAnswer>,
   what: string,
 ): OlderPages | undefined {
-  const [asked, setAsked] = useState<OlderAsk<Before> | undefined>(undefined);
-  const out = useRef<OlderAsk<Before> | undefined>(undefined);
+  // Note that the screen's ask of a page is the shared controller's (`@repo/features/older-reads`), which a scroll in the same tick as another reads before either is drawn.
+  const [reads] = useState(() => olderReads<Before>());
+  useSyncExternalStore(reads.subscribe, reads.now);
 
+  // Note that a page that landed stays out until the pages it laid move the cursor past it, so it is never asked twice.
   const read = useCallback(
     (again: boolean) => {
       if (before === undefined) return;
-      const held = out.current;
 
-      if (
-        held !== undefined &&
-        held.agentId === agentId &&
-        held.before === before &&
-        (!held.failed || !again)
-      ) {
-        return;
-      }
-
-      const asking: OlderAsk<Before> = { agentId, before, failed: false };
-      out.current = asking;
-      setAsked(asking);
-
-      const settle = (next: OlderAsk<Before> | undefined) => {
-        if (out.current !== asking) return;
-        out.current = next;
-        setAsked(next);
-      };
-
-      ask(before).then(
-        (answer) => {
-          if ("failure" in answer) settle({ ...asking, failed: true });
-          else if (!answer.landed) settle(undefined);
-        },
-        (cause: unknown) => {
+      reads.ask(agentId, before, again, () =>
+        ask(before).then(olderAnswerStanding, (cause: unknown) => {
           refused(what)(cause);
-          settle({ ...asking, failed: true });
-        },
+
+          return OLDER_READ.FAILED;
+        }),
       );
     },
-    [ask, agentId, before, what],
+    [reads, ask, agentId, before, what],
   );
 
-  useEffect(() => {
-    const held = out.current;
-
-    if (held === undefined || held.failed) return;
-
-    if (held.agentId === agentId && held.before === before) return;
-    out.current = undefined;
-    setAsked(undefined);
-  }, [agentId, before]);
+  useEffect(() => reads.moved(agentId, before), [reads, agentId, before]);
 
   if (before === undefined) return undefined;
-  const here = asked !== undefined && asked.agentId === agentId && asked.before === before;
+  const standing = reads.standing(agentId, before);
 
   return {
-    reading: here && !asked.failed,
-    failed: here && asked.failed,
+    reading: standing === OLDER_READ.READING,
+    failed: standing === OLDER_READ.FAILED,
     onRead: () => read(false),
     onRetry: () => read(true),
   };

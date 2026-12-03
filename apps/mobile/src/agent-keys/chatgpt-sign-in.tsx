@@ -1,5 +1,3 @@
-// chatgpt-sign-in.tsx -- a Codex plan connected through ChatGPT's device-code sign-in, which the service runs, as a sheet: the code, the page it is entered on in the app's Safari sheet, and the wait on Codex.
-
 import { CHATGPT_DEVICE_WORDS } from "@repo/features/agent-credentials-model";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
@@ -32,17 +30,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { useHostActs } from "../host/host-provider.js";
 
-/** The sheet's own words beside the shared ones. */
 const WORDS = {
   TITLE: "Codex plan",
   CANCEL: "Cancel",
   TRY_AGAIN: TRY_AGAIN_WORDS,
-  /** What the code's section says: where it is entered, and that the page's row copies it first. */
   STEPS:
     "Sign in with your Codex account, select your workspace if prompted, and enter this code. It's copied when the page opens.",
 } as const;
 
-/** Where the sign-in stands: getting a code, waiting on it, or ended in a failure Try again starts over from. */
 const STANDING = {
   STARTING: "starting",
   WAITING: "waiting",
@@ -56,7 +51,6 @@ type Standing =
 
 const STARTING: Standing = { kind: STANDING.STARTING };
 
-/** The sign-in as the sheet draws it: where it stands, and Try again. */
 interface DeviceLogin {
   readonly standing: Standing;
   readonly retry: () => void;
@@ -64,16 +58,9 @@ interface DeviceLogin {
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/**
- * The sign-in while the sheet stands, as the panel's device login runs it: a
- * code asked for as it opens and on Try again, the login waited on, and
- * withdrawn as the sheet goes with it still waiting. A plan connected is
- * added after the account's others. `onConnected` hears it connected.
- */
 function useDeviceLogin(onConnected: () => void): DeviceLogin {
   const acts = useHostActs();
   const [standing, setStanding] = useState<Standing>(STARTING);
-  // Note that a ref counts the starts, because a start's answer reads it as it lands, which no render stands between.
   const starts = useRef(0);
   const connected = useRef(onConnected);
   useEffect(() => {
@@ -107,7 +94,6 @@ function useDeviceLogin(onConnected: () => void): DeviceLogin {
     start();
 
     return () => {
-      // Note that going away counts as a start, so a code still on its way lands nowhere and is withdrawn.
       starts.current += 1;
     };
   }, [start]);
@@ -137,7 +123,6 @@ function useDeviceLogin(onConnected: () => void): DeviceLogin {
           return;
         }
 
-        // Note that the host answers only once the login settles, so a pending answer is none it gives.
         if (outcome === CHATGPT_DEVICE_LOGIN.PENDING) return;
         setStanding({
           kind: STANDING.FAILED,
@@ -155,13 +140,6 @@ function useDeviceLogin(onConnected: () => void): DeviceLogin {
   return { standing, retry: start };
 }
 
-/**
- * The sheet: while a code is asked for, a line saying so; then the step that
- * turns device codes on in ChatGPT, the code, and the verification page,
- * which copies the code and opens in the app's Safari sheet; once Codex
- * answers, the Safari sheet and this one close, the plan standing in the
- * list beneath. A sign-in that ended says why, with Try again.
- */
 export function ChatGptSignIn() {
   const colors = useColors();
   const close = useCloseSheet();

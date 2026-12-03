@@ -13,50 +13,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { providerModelOf } from "./model-catalog.js";
 
-/**
- * provider-key-check.ts -- whether a provider accepts a key, asked before an account's own key is kept.
- *
- * One authenticated read that bills nothing: Anthropic's and OpenAI's list
- * of models, and Cursor's read of the key's own owner. A 200 is a key the
- * provider accepts; a 401 or a 403 is one it refuses; anything else, a
- * failure to connect, or no answer inside the deadline is a provider that
- * could not be asked, which keeps nothing and may be tried again. The provider's body is never read and nothing of the
- * exchange is logged, since a provider's refusal can echo part of the key.
- *
- * A key spelled as another provider's is refused before it is sent
- * anywhere, so an Anthropic key pasted into OpenAI's row never reaches
- * OpenAI, and neither reaches Cursor.
- *
- * An Anthropic key is also asked whether its organization may run fast
- * mode, which Anthropic grants organization by organization and offers no
- * read of: one fast request for one output token, a fraction of a cent on
- * the key, sent beside the check above rather than after it, so a save
- * waits on the slower of the two and stays inside the desktop's deadline. A 200 is an organization granted
- * fast mode, and Anthropic's 429 against a fast limit of 0 is one never
- * granted it; anything else says neither, and the key is kept without an
- * answer. That 429's body is read for its words and for nothing else.
- *
- * A Gemini key is asked instead whether it may run the model a Google key
- * starts agents on (`AGENT_FALLBACK_CHOICE`, Gemini 4 Neon), through
- * Google's own SDK, because Google answers its list of models for any key
- * it knows: "A `200 OK` response from `models.list` doesn't guarantee that
- * inference calls … are enabled for your project"
- * (https://aistudio.google.com/docs/troubleshooting.md), while "Gemini 4
- * Neon is not available on the Free tier"
- * (https://aistudio.google.com/docs/models/gemini-4-neon.md). Google's docs
- * name no free call that checks this (`countTokens` only "Runs a model's
- * tokenizer"), so it is one `generateContent` for one output token at the
- * least thinking Gemini 4 takes, a fraction of a cent on a billed key and
- * nothing on a key Google refuses, sent once per save. A refusal is read
- * from the SDK's `ApiError`, its status and Google's documented words alone
- * (`MODEL_REFUSALS`): a free tier or billing to set up, Prepay credit run
- * out, a key Google refuses unrestricted, one blocked as leaked, and a
- * project needing verification or payment. Any other rate limit is a key
- * that runs the model, only not now; any other error, a failure to connect,
- * or no answer in time is Google not asked.
- */
-
-/** Where the SDK sends a Gemini key, set rather than read from the environment, so no variable can send a member's key elsewhere. */
 const GEMINI_API = {
   BASE_URL: "https://generativelanguage.googleapis.com",
   VERSION: "v1beta",
@@ -75,7 +31,6 @@ const PROVIDER_CHECK = {
   },
 } as const;
 
-/** The one fast request a fast check sends: the model our fast versions lead with, at its least effort, for one token. */
 const FAST_CHECK = {
   URL: "https://api.anthropic.com/v1/messages",
   BETA: "fast-mode-2026-02-01",
@@ -88,25 +43,19 @@ const FAST_CHECK = {
   },
 } as const;
 
-/** The model a Gemini key is asked to run: the one a Google key starts agents on. */
 const GEMINI_CHECK_MODEL =
   providerModelOf(AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.GOOGLE].model)?.modelId ?? "";
 
-/** Anthropic's words, in a 429's body, for an organization fast mode was never enabled for: a fast limit of 0. */
 const FAST_LIMIT_ZERO = /rate limit of 0 fast mode/iu;
 
-/** How long a fast check is given: less than the check's own, so the save it rides beside answers inside the desktop's deadline even where both are slow. */
 const FAST_CHECK_TIMEOUT = Duration.seconds(8);
 
-/** How long the provider is given to answer before the save is answered unreachable. */
 const CHECK_TIMEOUT = Duration.seconds(10);
 
-/** Every Anthropic key's own prefix; an OpenAI key begins `sk-` without it, and a Cursor key `crsr_`. */
 const ANTHROPIC_KEY_PREFIX = "sk-ant-";
 const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "crsr_";
 
-/** What a check answers: the key accepted, or why it is not kept. */
 export const PROVIDER_KEY_CHECK = {
   ACCEPTED: "accepted",
   INVALID: PROVIDER_KEY_REJECTION.INVALID,
@@ -130,7 +79,6 @@ const HTTP_STATUS = {
   TOO_MANY_REQUESTS: 429,
 } as const;
 
-/** What a Gemini refusal says of the key, by its status and words. */
 type ModelRefusal = (typeof PROVIDER_KEY_CHECK)[
   | "INVALID"
   | "NEEDS_BILLING"
@@ -139,26 +87,8 @@ type ModelRefusal = (typeof PROVIDER_KEY_CHECK)[
   | "LEAKED_KEY"
   | "NEEDS_VERIFICATION"];
 
-/**
- * Google's refusals of a model check, first match wins, each from its own
- * page: https://aistudio.google.com/docs/api-errors.md (402
- * `payment_required`, "Your Prepay credit balance is depleted", 400 `failed_precondition` "for example, disabled
- * billing", 403 `permission_denied`),
- * https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
- * ("reported as leaked", `FREE_TIER_VERIFICATION_REQUIRED`,
- * "citing an outstanding balance", **Free tier unavailable**), and
- * https://aistudio.google.com/docs/api-key.md ("rejects requests from
- * **unrestricted standard keys**"). A free-tier project asking a paid-only
- * model is refused with a 429 against a limit of 0. The words are matched
- * whatever shape Google wraps them in, and a 400 none of these words name
- * is no answer, since it may be our request Google refused rather than the
- * key. Note that a 400 naming the key as invalid is the one Google answers
- * a key it does not know with, and that "blocked" alone is not read as leaked, because Google also
- * blocks a key its own restrictions keep from the caller.
- */
 const MODEL_REFUSALS: ReadonlyArray<{
   readonly statuses: ReadonlyArray<number>;
-  /** The words that name it; any answer at its status where none are given. */
   readonly words?: RegExp;
   readonly refusal: ModelRefusal;
 }> = [
@@ -202,14 +132,12 @@ const MODEL_REFUSALS: ReadonlyArray<{
   },
 ];
 
-/** The refusal Google's answer to a model check names, by its status and words; nothing where it names none. */
 function modelRefusalOf(status: number, text: string): ModelRefusal | undefined {
   return MODEL_REFUSALS.find(
     (each) => each.statuses.includes(status) && (each.words?.test(text) ?? true),
   )?.refusal;
 }
 
-/** Whether the key is spelled as another provider's. */
 function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
   const anthropic = key.startsWith(ANTHROPIC_KEY_PREFIX);
   const openai = !anthropic && key.startsWith(OPENAI_KEY_PREFIX);
@@ -235,7 +163,6 @@ function checkRequest(
     case PROVIDER_KEY_PROVIDER.ANTHROPIC: {
       const check = PROVIDER_CHECK[PROVIDER_KEY_PROVIDER.ANTHROPIC];
 
-      // The key is revealed here alone, into the one header the provider reads it from.
       return HttpClientRequest.get(check.URL).pipe(
         HttpClientRequest.setHeaders({
           "x-api-key": Redacted.value(key),
@@ -256,17 +183,10 @@ function checkRequest(
   }
 }
 
-/** The hint an account is shown of a key: its prefix and its last four characters, as `sk-ant-…abcd`. */
 export function providerKeyHint(key: Redacted.Redacted<string>): string {
   return pastedKeyHint(Redacted.value(key));
 }
 
-/**
- * Asks Gemini, through its SDK, to run the model a Google key starts agents
- * on for one token. The key is revealed here alone, into the client, which
- * sends it in Google's own header; neither the answer nor the error is logged,
- * since a refusal can echo part of the key.
- */
 const checkGeminiKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
 ): Effect.fn.Return<ProviderKeyCheck> {
@@ -297,7 +217,6 @@ const checkGeminiKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isSuccess(answered)) return PROVIDER_KEY_CHECK.ACCEPTED;
   const error = answered.failure;
 
-  // Note that only the SDK's ApiError is Google's answer; any other failure is Google not asked.
   if (!(error instanceof ApiError)) return PROVIDER_KEY_CHECK.UNREACHABLE;
   const refused = modelRefusalOf(error.status, error.message);
 
@@ -308,7 +227,6 @@ const checkGeminiKey = /* @__PURE__ */ Effect.fnUntraced(function* (
     : PROVIDER_KEY_CHECK.UNREACHABLE;
 });
 
-/** Asks the provider whether it accepts the key, over the ambient client; never fails, since every outcome is an answer. */
 export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ProviderKeyProvider,
   key: Redacted.Redacted<string>,
@@ -319,7 +237,6 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const client = yield* HttpClient.HttpClient;
 
-  // A request that failed or timed out is no answer, and its cause is dropped unread.
   const answered = Option.getOrUndefined(
     yield* client.execute(checkRequest(provider, key)).pipe(
       Effect.map((response) => response.status),
@@ -338,19 +255,12 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   return PROVIDER_KEY_CHECK.UNREACHABLE;
 });
 
-/**
- * Asks Anthropic whether the key's organization may run fast mode, over the
- * ambient client: enabled, not enabled, or nothing where the answer says
- * neither or never came. Never fails, since a key is kept either way.
- */
 export const checkFastAccess = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
 ): Effect.fn.Return<FastAccess | undefined, never, HttpClient.HttpClient> {
-  // A key spelled as OpenAI's is never sent to Anthropic, as the check above refuses it unsent.
   if (spelledForOther(PROVIDER_KEY_PROVIDER.ANTHROPIC, Redacted.value(key))) return undefined;
   const client = yield* HttpClient.HttpClient;
 
-  // The key is revealed here alone, into the one header the provider reads it from.
   const request = HttpClientRequest.post(FAST_CHECK.URL).pipe(
     HttpClientRequest.setHeaders({
       "x-api-key": Redacted.value(key),
@@ -360,7 +270,6 @@ export const checkFastAccess = /* @__PURE__ */ Effect.fnUntraced(function* (
     HttpClientRequest.bodyJsonUnsafe(FAST_CHECK.BODY),
   );
 
-  // Note that only a 429's body is read, and only for the limit's words, because a refusal can echo part of the key.
   const answered = yield* client.execute(request).pipe(
     Effect.flatMap((response) =>
       response.status === HTTP_STATUS.TOO_MANY_REQUESTS

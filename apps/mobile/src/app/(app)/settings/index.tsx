@@ -1,5 +1,3 @@
-// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment and its Memory; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills; Experimental; and the build, What's new, Help, Send feedback, and Email us.
-
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
@@ -51,10 +49,8 @@ import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js"
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** What the row that writes the team a mail is called, as the panel's Help menu names it. */
 const CONTACT_WORDS = { EMAIL: "Email us" } as const;
 
-/** Opens one of our public pages, the changelog or the docs, in the app's own Safari sheet, tinted copper, so the member stays in Settings. */
 function openInSheet(address: string, tint: string): void {
   openBrowserAsync(address, { controlsColor: tint }).catch((cause: unknown) =>
     console.error("The page did not open.", cause),
@@ -76,13 +72,11 @@ export default function SettingsScreen() {
   const fixture = useFixtureRun();
   const allowed = notificationsAllowed(fixture, notifications.standing);
 
-  // Note that Notifications is offered once the phone has a say in it: allowed, refused, or not yet asked.
   const notificationsShown =
     allowed ||
     notifications.standing === NOTIFICATION_STANDING.REFUSED ||
     notifications.standing === NOTIFICATION_STANDING.UNASKED;
 
-  // What the row reads at its end: when the phone takes them once it may, as the Settings app's rows say an app's choice.
   const notificationsDetail = !allowed
     ? PUSH_NOTIFICATIONS_STATE.OFF
     : push.standing === undefined
@@ -136,7 +130,6 @@ export default function SettingsScreen() {
               />
             </ListSection>
           )}
-          {/* Note that the account's pages stand in the panel's order, Notifications in the place of its Preferences page, which holds the desktop's notifications. */}
           <ListSection>
             {notificationsShown ? (
               <PushRow
@@ -181,7 +174,6 @@ export default function SettingsScreen() {
               />
             )}
           </ListSection>
-          {/* Note that Experimental stands alone, as it does at the foot of the panel's sidebar, since it holds both the workspace's experiments and the account's own. */}
           <ListSection>
             <PushRow
               symbol={GLYPH.EXPERIMENTAL}

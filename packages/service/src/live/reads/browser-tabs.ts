@@ -1,23 +1,3 @@
-/**
- * browser-tabs.ts -- one task's Browser tabs, every one of its agents', and one coding agent's, bound: their one statement each, the tables they read, the topics that wake them, who they admit, and how often a held poll looks.
- *
- * Each statement delivers every tab `listBrowserTabs` lists the account,
- * the agent's pointer on each among it, under the same rule of who may read
- * it: a tab of an agent the account sees whole, its task included where it
- * is on one (`agentVisibleTo`), read through the agent's own row, never the
- * task the tab's row was written under, so a tab follows its agent. The
- * account is joined through its membership of the agent's workspace. It
- * reads no clock, as a live read must (`live-statement.ts`), so a takeover
- * past its instant is delivered as it stands and lapsed by the reader.
- *
- * A task's tabs are woken by a tab opened, moved, pointed at, taken over,
- * or closed under the task, and by the agents on the task, all of which
- * name the task; an agent's by the agent's own row. Note that a tab names
- * no agent's topic, its own row holding only its agent's conversation, so a
- * tab's move reaches an agent's reader on the watched look rather than by a
- * wake, which both reads take, since a window watches the pointer move.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -40,7 +20,6 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement, WATCHED_LOOK } from "../live-read-binding.js";
 
-/** The tabs of the agents `ofAgent` names, each as the wire's tab line reads it, to the account that sees each agent whole. */
 function tabsStatement(userId: string, ofAgent: SQL) {
   return liveRowsStatement(
     TASK_BROWSER_TABS_READ.parts.tabs,
@@ -71,7 +50,6 @@ function tabsStatement(userId: string, ofAgent: SQL) {
       queryBuilder
         .select(selection)
         .from(agentBrowserTab)
-        // Note that a tab no coding agent's conversation names is listed to no one, as the held list reads it.
         .innerJoin(agentTable, eq(agentTable.conversationId, agentBrowserTab.conversationId))
         .innerJoin(
           member,
@@ -81,7 +59,6 @@ function tabsStatement(userId: string, ofAgent: SQL) {
   );
 }
 
-/** What the tabs are read through and admitted by: the tab, its agent, and what admits the reader to the agent's workspace and task. */
 const TAB_READS = [
   agentBrowserTabSync,
   agentSync,

@@ -10,7 +10,9 @@
 # taller than a screen, so no scroll collapses it; its list is a `RowList`,
 # which `vespin/scroll-names-bar` holds to the bar the same way. An iPad's lists stand their titles in their columns'
 # bars, with no stack bar to collapse into, so the flow passes there
-# unchecked.
+# unchecked. The folded Duo's side rail stands no bar over the title, which
+# shares the switcher's row, so `subflows/large-title.yaml` places it there
+# under `SIDE_RAIL`.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
