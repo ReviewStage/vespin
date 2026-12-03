@@ -68,6 +68,7 @@ import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-firs
 import {
   agentPlaces,
   answeredLocalAgentRequest,
+  type HostAnchors,
   sharedFilesOwned,
   writtenAgentFile,
 } from "./local-agent-requests.js";
@@ -260,6 +261,9 @@ export function composeLocalAgents(
     });
 
     const layoutIn = (home: string, agentId: string) => deviceAgentLayoutIn(rootsOf(home), agentId);
+
+    /** The folders an agent's places stand under that the host trusts as they resolve. */
+    const anchorsOf = (home: string): HostAnchors => [home, kernel.stateRoot, platform.tempFolder];
 
     const sharedFilesSecured = (layout: DeviceAgentLayout) =>
       Effect.gen(function* () {
@@ -800,7 +804,9 @@ export function composeLocalAgents(
             for (const file of files.value.files) {
               const fresh = { name: kernel.createId(), write: platform.freshFile };
 
-              if (!(yield* writtenAgentFile(layout, file, fresh))) wroteAll = false;
+              if (!(yield* writtenAgentFile(layout, anchorsOf(folder), file, fresh))) {
+                wroteAll = false;
+              }
             }
 
             return wroteAll;
@@ -998,6 +1004,7 @@ export function composeLocalAgents(
 
             const answer = yield* answeredLocalAgentRequest(
               layout,
+              anchorsOf(folder),
               { env: shellVariables, gh: platform.clis.paths.gh },
               claimed,
             ).pipe(Effect.provideContext(services));
