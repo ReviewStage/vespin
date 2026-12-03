@@ -228,6 +228,13 @@
     padding-inline-end: 0;
   }
 
+  /* An end pressed apart holds the gap before it (`list-row.tsx`'s
+     `END_APART_CLASS`), so the press before it ends on the words' track and
+     a cut title fades one icon gap short of the metadata. */
+  .ui-list-row[data-end-apart="true"] > .ui-list-row-main {
+    padding-inline-end: 0;
+  }
+
   .ui-list-row[data-end-apart="true"] > .ui-list-row-end {
     padding-block: var(--ui-list-row-inset-block);
     padding-inline-end: var(--ui-list-row-inset-inline);
@@ -664,7 +671,8 @@
       );
     }
 
-    .ui-list-row[data-actions="hover"][data-more="true"] > .ui-list-row-main {
+    .ui-list-row[data-actions="hover"][data-more="true"]:not([data-end-apart="true"])
+      > .ui-list-row-main {
       padding-inline-end: var(--ui-list-row-inset-inline);
     }
 
