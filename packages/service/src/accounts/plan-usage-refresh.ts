@@ -29,6 +29,16 @@ const PLAN_USAGE_FRESH = Duration.minutes(1);
 /** The longest a launch waits for its plans' providers to answer. */
 const PLAN_USAGE_WAIT = Duration.seconds(1);
 
+/**
+ * Runs a read of a plan's usage on a fiber of its own and waits for it at
+ * most `PLAN_USAGE_WAIT`, so a slow provider holds its caller no longer and
+ * a reading that comes later is still written.
+ */
+export const readWithinWait = <E, R>(read: Effect.Effect<void, E, R>) =>
+  Effect.flatMap(Effect.forkDetach(read), (fiber) =>
+    Effect.asVoid(Effect.timeoutOption(Fiber.await(fiber), PLAN_USAGE_WAIT)),
+  );
+
 /** The ask of the plan's provider for its usage, by the plan's kind; none for a kind whose provider names none. */
 function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing) {
   switch (row.kind) {
@@ -82,7 +92,12 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
 
           if (reread === undefined) return [];
 
-          if (!(yield* claimPlanUsageAsk(userId, row.id, now, since))) return [];
+          const claimed = yield* claimPlanUsageAsk(userId, row.id, now, since).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.orElseSucceed(() => false),
+          );
+
+          if (!claimed) return [];
 
           return [yield* Effect.forkDetach(reread)];
         }),
