@@ -1,16 +1,3 @@
-/**
- * workspace-activity.ts -- one workspace's month of work: the coding agents its members started and the pull requests those agents merged.
- *
- * An agent counts in the UTC month it was started in, under its starter and
- * the repository it was started on. A pull request counts in the UTC month
- * GitHub says it merged in (`mergedAt` of its row's last read), once for each
- * member whose coding agent it is linked to (a Manager's are left out, as its
- * start is), under the repository it is in; two
- * agents of one member linked to it count it once. Only rows still on record
- * count: an agent deleted with its task takes its pull requests with it.
- * Every read names its workspace, so none answers another workspace's work.
- */
-
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 import { Schema } from "effect";
@@ -34,7 +21,6 @@ const StartedSchema = Schema.Struct({
   agents: Schema.Number,
 });
 
-/** How many coding agents a member started on a repository in a month; none on record under a null one. */
 export type WorkspaceAgentsStarted = typeof StartedSchema.Type;
 
 const MergedSchema = Schema.Struct({
@@ -43,13 +29,10 @@ const MergedSchema = Schema.Struct({
   number: Schema.Number,
 });
 
-/** One pull request merged in a month, by the repository it is in and its number, under a member whose agent it is linked to. */
 export type WorkspaceMergedPullRequest = typeof MergedSchema.Type;
 
-/** When a pull request merged, in milliseconds, as its row's last read of GitHub says. */
 const MERGED_AT = sql<number>`(${agentPullRequest.pullRequest}->>'mergedAt')::bigint`;
 
-/** The workspace's agents, the named member's alone where one is named. */
 function ofWorkspace(organizationId: string, member: string | null) {
   return member === null
     ? eq(agentTable.organizationId, organizationId)
@@ -104,7 +87,6 @@ const findMerged = SqlSchema.findAll({
     ),
 });
 
-/** The coding agents the workspace's members started in the UTC month the instant falls in, by starter and repository, or the named member's own alone. */
 export function workspaceMonthAgentsStarted(
   organizationId: string,
   instant: Date,
@@ -113,7 +95,6 @@ export function workspaceMonthAgentsStarted(
   return findStarted({ organizationId, member, ...utcMonthOf(instant) });
 }
 
-/** The pull requests the workspace's agents merged in the UTC month the instant falls in, once for each member whose agent each is linked to, or the named member's own alone. */
 export function workspaceMonthMergedPullRequests(
   organizationId: string,
   instant: Date,

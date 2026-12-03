@@ -14,12 +14,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * nested-rows.tsx -- a flat list whose rows nest under the rows that fold
- * them, as a task's Overview nests an agent's started agents: a fold opened
- * stands its rows under it, and a fold shut takes them away.
- */
-
 interface Nested {
   readonly id: string;
   readonly name: string;
@@ -41,13 +35,11 @@ const TREE: readonly Nested[] = [
   { id: "agent-5", name: "Rate limit search", status: TASK_STATUS.TODO },
 ];
 
-/** One row as drawn: its node, and how deep it nests. */
 interface Row {
   readonly node: Nested;
   readonly depth: number;
 }
 
-/** The rows the tree draws, each fold's rows standing only while it is open. */
 function rowsOf(tree: readonly Nested[], opened: ReadonlySet<string>, depth = 0): Row[] {
   return tree.flatMap((node) => [
     { node, depth },

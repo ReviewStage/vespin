@@ -1,6 +1,3 @@
-// html-tokens.ts -- raw HTML written into Markdown read as a flat run of tags and words, with no HTML engine: what GitHub's words carry (a picture, a table, a folded section), for the Markdown reader to draw from an allowlist.
-
-/** What a piece of raw HTML is: a tag that opens, one that closes, or words between tags. */
 export const HTML_TOKEN = {
   OPEN: "open",
   CLOSE: "close",
@@ -10,17 +7,13 @@ export const HTML_TOKEN = {
 export type HtmlToken =
   | {
       readonly kind: typeof HTML_TOKEN.OPEN;
-      /** The tag's name, lowercased. */
       readonly name: string;
-      /** Its attributes by their lowercased names, each value with its character references read. */
       readonly attributes: ReadonlyMap<string, string>;
-      /** Whether it stands alone, a void tag (`<img>`, `<br>`) or one written `<tag />`, which no tag closes. */
       readonly alone: boolean;
     }
   | { readonly kind: typeof HTML_TOKEN.CLOSE; readonly name: string }
   | { readonly kind: typeof HTML_TOKEN.TEXT; readonly text: string };
 
-/** The tags HTML never closes. */
 const VOID_TAGS: ReadonlySet<string> = new Set([
   "area",
   "base",
@@ -37,16 +30,12 @@ const VOID_TAGS: ReadonlySet<string> = new Set([
   "wbr",
 ]);
 
-/** A tag's name: a letter, then letters, digits, `-` and `:`. */
 const TAG_NAME = /^[a-zA-Z][\w:-]*/u;
 
-/** One attribute of a tag's: its name, then its value quoted either way or bare, or none. */
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
 
-/** The longest tag read, past which it is dropped whole as no tag GitHub writes, so no attribute read runs over a page of words. */
 const MAX_TAG_CHARS = 4_096;
 
-/** The named character references GitHub's words use; any other stays as written. */
 const NAMED_REFERENCE: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],
   ["lt", "<"],
@@ -62,15 +51,12 @@ const NAMED_REFERENCE: ReadonlyMap<string, string> = new Map([
 
 const REFERENCE = /&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|([a-zA-Z]+));/gu;
 
-/** The highest code point a reference may name. */
 const MAX_CODE_POINT = 0x10ffff;
 
-/** A character a numeric reference names, or the reference as written where it names none. */
 function codePointWords(written: string, point: number): string {
   return point > 0 && point <= MAX_CODE_POINT ? String.fromCodePoint(point) : written;
 }
 
-/** Words with their character references read (`&amp;`, `&#39;`, `&#x1F44D;`). */
 export function htmlWords(words: string): string {
   return words.replace(REFERENCE, (written, decimal?: string, hex?: string, name?: string) => {
     if (decimal !== undefined) return codePointWords(written, Number.parseInt(decimal, 10));
@@ -91,7 +77,6 @@ function attributesOf(written: string): ReadonlyMap<string, string> {
   return attributes;
 }
 
-/** A tag written between `<` and `>`, `body` its name and attributes after any `/`: one that closes, one that opens, or nothing where it names no tag. */
 function tagToken(body: string): HtmlToken | undefined {
   const closing = body.startsWith("/");
   const rest = closing ? body.slice(1) : body;
@@ -111,20 +96,12 @@ function tagToken(body: string): HtmlToken | undefined {
   };
 }
 
-/** Where a comment opened at `at` ends, past its `-->`; none where it never ends, which drops the rest, as a browser does. */
 function commentEnd(html: string, at: number): number | undefined {
   const end = html.indexOf("-->", at + 4);
 
   return end === -1 ? undefined : end + 3;
 }
 
-/**
- * Where a tag opened at `at` ends, past its `>`: the first `>` outside a
- * quoted value, either quote opening one only right after an attribute's
- * `=`, and only the same quote closing it, so `alt='13" display'` and
- * `title="a > b"` hold theirs inside; none where it never ends within
- * `MAX_TAG_CHARS`, which drops the rest, as a browser drops a tag left open.
- */
 function tagEnd(html: string, at: number): number | undefined {
   const last = Math.min(html.length, at + MAX_TAG_CHARS);
   let quote: string | undefined;
@@ -141,25 +118,12 @@ function tagEnd(html: string, at: number): number | undefined {
       quote = character;
     }
 
-    // Note that space between an `=` and its value keeps the value's quote a quote.
     if (quote === undefined && !/\s/u.test(character)) afterEquals = character === "=";
   }
 
   return undefined;
 }
 
-/**
- * Raw HTML as the tags and words it is written in, in order: each tag by its
- * name and attributes, each run of words between tags with its references
- * read, and every comment, declaration and instruction left out. A `<`
- * that opens no markup, as in `a < b`, stays words, and markup left
- * unclosed drops the words after it, as a browser does. Note that it reads
- * in one pass: each tag is read from its `<` to its `>` once, and runs no
- * further than `MAX_TAG_CHARS`, so no input of any length or shape costs
- * much more than its length. Nothing is nested or checked here: a
- * tag left open, or closed twice, is read as written, and the reader that
- * draws them decides what each means.
- */
 export function htmlTokens(html: string): readonly HtmlToken[] {
   const tokens: HtmlToken[] = [];
   let words = 0;

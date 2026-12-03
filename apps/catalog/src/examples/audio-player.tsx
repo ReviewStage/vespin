@@ -1,10 +1,3 @@
-/**
- * audio-player.tsx -- a sound clip played in place of a picture, with its
- * Expand, and as the file viewer plays it, both on a short WAV the page
- * writes as it opens, since the catalog fetches nothing: a tone that swells
- * and fades twice, so its waveform has a shape to draw.
- */
-
 import {
   AUDIO_PLAYER_PLACE,
   AudioPlayer,
@@ -18,16 +11,12 @@ import { useMemo, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** The stand-in clip: its rate, its length in seconds, its pitch in hertz, and how many times it swells. */
 const CLIP = { RATE: 8_000, SECONDS: 3, PITCH_HZ: 440, SWELLS: 2 } as const;
 
-/** The bytes of a WAV's header before its samples, for mono 16-bit PCM. */
 const WAV_HEADER_BYTES = 44;
 
-/** The loudest a 16-bit sample stands. */
 const SAMPLE_MAX = 0x7fff;
 
-/** The stand-in clip as a 16-bit mono WAV's `data:` URL: a tone whose loudness swells and fades. */
 function standInWav(): string {
   const count = CLIP.RATE * CLIP.SECONDS;
   const view = new DataView(new ArrayBuffer(WAV_HEADER_BYTES + count * 2));

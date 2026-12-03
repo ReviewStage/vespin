@@ -32,8 +32,9 @@ const BeatSchema = Schema.Struct({
 const before = (at: Date, bound: Duration.Duration) =>
   new Date(at.getTime() - Duration.toMillis(bound));
 
-const upsertBeat = SqlSchema.void({
+const upsertBeat = SqlSchema.findAll({
   Request: Schema.Struct({ ...BeatSchema.fields, at: Schema.Date, writtenBefore: Schema.Date }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
   execute: ({ sandboxName, kind, holder, at, writtenBefore }) =>
     Database.use((db) =>
       db
@@ -57,7 +58,8 @@ const upsertBeat = SqlSchema.void({
           ],
           set: { beatAt: at },
           setWhere: sql`${agentSandboxBeatTable.beatAt} <= ${writtenBefore.toISOString()}::timestamptz`,
-        }),
+        })
+        .returning({ sandboxName: agentSandboxBeatTable.sandboxName }),
     ),
 });
 
@@ -181,17 +183,21 @@ const findHeldLive = SqlSchema.findAll({
     ),
 });
 
+/** Whether the beat was written: at most once a beat interval for each holder, and only for a sandbox on record. */
 export function recordAgentSandboxBeat(
   sandboxName: string,
   beat: AgentSandboxBeat,
   at: Date,
-): HoldEffect<void> {
-  return upsertBeat({
-    sandboxName,
-    ...beat,
-    at,
-    writtenBefore: before(at, AGENT_SANDBOX_HOLD.BEAT_EVERY),
-  });
+): HoldEffect<boolean> {
+  return Effect.map(
+    upsertBeat({
+      sandboxName,
+      ...beat,
+      at,
+      writtenBefore: before(at, AGENT_SANDBOX_HOLD.BEAT_EVERY),
+    }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function releaseAgentSandboxBeat(

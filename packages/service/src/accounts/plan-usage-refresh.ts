@@ -17,8 +17,9 @@
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimPlanUsageAsk, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
-import { DateTime, Duration, Effect, Fiber, Option, Result } from "effect";
+import { DateTime, Deferred, Duration, Effect, Exit, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
+import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { rereadPlanUsage } from "./chatgpt-usage.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
@@ -30,13 +31,28 @@ const PLAN_USAGE_FRESH = Duration.minutes(1);
 const PLAN_USAGE_WAIT = Duration.seconds(1);
 
 /**
- * Runs a read of a plan's usage on a fiber of its own and waits for it at
- * most `PLAN_USAGE_WAIT`, so a slow provider holds its caller no longer and
- * a reading that comes later is still written.
+ * Starts a read of a plan's usage past the answer (`afterResponse`), so the
+ * function stays alive until it ends, answering a signal that it ended.
+ */
+const readPastAnswer = <E, R>(read: Effect.Effect<void, E, R>) =>
+  Effect.gen(function* () {
+    const ended = yield* Deferred.make<void>();
+    yield* afterResponse(
+      "a plan's usage read",
+      Effect.ensuring(read, Deferred.done(ended, Exit.void)),
+    );
+
+    return ended;
+  });
+
+/**
+ * Runs a read of a plan's usage past the answer and waits for it at most
+ * `PLAN_USAGE_WAIT`, so a slow provider holds its caller no longer and a
+ * reading that comes later is still written.
  */
 export const readWithinWait = <E, R>(read: Effect.Effect<void, E, R>) =>
-  Effect.flatMap(Effect.forkDetach(read), (fiber) =>
-    Effect.asVoid(Effect.timeoutOption(Fiber.await(fiber), PLAN_USAGE_WAIT)),
+  Effect.flatMap(readPastAnswer(read), (ended) =>
+    Effect.asVoid(Effect.timeoutOption(Deferred.await(ended), PLAN_USAGE_WAIT)),
   );
 
 /** The ask of the plan's provider for its usage, by the plan's kind; none for a kind whose provider names none. */
@@ -68,9 +84,10 @@ export const usageStale = (row: ProviderKeyRow, now: number): boolean =>
 /**
  * Asks the providers of the account's plans given for their usage, where
  * the last reading of it is stale and no other launch asked within the
- * span, answering whether it asked any. Each ask runs on a fiber of its
- * own, which the launch waits for at most `PLAN_USAGE_WAIT`, so one that
- * answers later still writes its reading for the next launch. Never fails,
+ * span, answering whether it asked any. Each ask runs past the answer
+ * (`afterResponse`), so the function stays alive until it ends, and the
+ * launch waits for it at most `PLAN_USAGE_WAIT`, so one that answers later
+ * still writes its reading for the next launch. Never fails,
  * since a launch that cannot read afresh chooses on what is stored.
  */
 export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKeyRow[]) =>
@@ -99,15 +116,18 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
 
           if (!claimed) return [];
 
-          return [yield* Effect.forkDetach(reread)];
+          return [yield* readPastAnswer(reread)];
         }),
       { concurrency: "unbounded" },
     );
 
-    const fibers = asked.flat();
+    const reads = asked.flat();
 
-    if (fibers.length === 0) return false;
-    yield* Effect.timeoutOption(Fiber.awaitAll(fibers), PLAN_USAGE_WAIT);
+    if (reads.length === 0) return false;
+    yield* Effect.timeoutOption(
+      Effect.forEach(reads, Deferred.await, { discard: true }),
+      PLAN_USAGE_WAIT,
+    );
 
     return true;
   }).pipe(

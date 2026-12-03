@@ -21,29 +21,14 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * settings-ordered-rows.tsx -- a run of settings rows the reader orders, as
- * the account's Codex plans and its API key are tried top to bottom, under
- * the card's header row: each led by its grip in the gutter the card keeps,
- * so the header's mark and every row's stand in one column, a plan's usage
- * under its name as a meter for each of its windows (`SettingsRowUsage`), in
- * place of the words where it has room, or a thin meter full in the attention
- * ink at its limit where no window was heard (`SettingsRowMeter`), with the
- * one small press a plan at its limit offers under it (`SettingsRowAction`);
- * and a run of one, which draws no grip.
- */
-
 interface Plan {
   readonly id: string;
   readonly name: string;
-  /** Its line's words; none where its usage says it. */
   readonly state?: string;
   readonly limited?: boolean;
   readonly meter?: { readonly value: number; readonly tone: ProgressTone };
   readonly usage?: readonly UsageMeterRow[];
-  /** When its usage was heard, where that is not fresh. */
   readonly heard?: string;
-  /** The press it offers under its meters, a plan at its limit's Use reset. */
   readonly offer?: string;
 }
 
@@ -51,7 +36,6 @@ const NOW = Date.now();
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-/** Codex's mark, which each of its plans' rows and its card's header lead with. */
 const CODEX = <HarnessMark provider={MODEL_PROVIDER.OPENAI} />;
 
 const PLANS: readonly Plan[] = [
@@ -75,7 +59,6 @@ const PLANS: readonly Plan[] = [
   { id: "key", name: "API key · sk-proj-…a91F", state: "Ready" },
 ];
 
-/** One plan's row, as Settings › Agents draws it. */
 function PlanRow({
   name,
   state,
@@ -114,7 +97,6 @@ function PlanRow({
   );
 }
 
-/** The card's header row, as Settings › Agents opens a harness's card. */
 function HeaderRow(): React.JSX.Element {
   return (
     <SettingsRow leading={<SettingsRowMark>{CODEX}</SettingsRowMark>} label="Codex">
