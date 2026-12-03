@@ -584,6 +584,112 @@ test("a gap the reader's wheel read once asks for no next page as that page land
   );
 });
 
+test("a gap the reader's wheel read once reads no page after the reader's moment ends, however fast its pages land", async () => {
+  let now = 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+
+  const { container, older } = await openKept(
+    { messages: [...said_(152, 151), ...said_(3, 1)], gaps: [{ above: 151, below: 3 }] },
+    [],
+  );
+
+  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  // Note that each page lands 400 ms after the last, within the reader's 500 ms but 2 s past their one wheel, the reader still.
+  for (const above of [101, 51, 21]) {
+    now += 400;
+    lay(() => ({
+      [LIVE_READ.MANAGER_CHAT]: chatSlice({
+        messages: [...said_(152, above), ...said_(3, 1)],
+        gaps: [{ above, below: 3 }],
+      }),
+    }));
+    await act(async () => {
+      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+    });
+    await settleQueries();
+  }
+
+  assert.ok(
+    older.length <= 2,
+    `a page landing never extends the reader's moment, so the gap stops reading once it ends: read ${JSON.stringify(older)}`,
+  );
+});
+
+test("one wheel turn reads one page of a gap, however fast its pages land", async () => {
+  vi.spyOn(performance, "now").mockReturnValue(10_000);
+
+  const { container, older } = await openKept(
+    { messages: [...said_(152, 151), ...said_(3, 1)], gaps: [{ above: 151, below: 3 }] },
+    [],
+  );
+
+  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  // Note that the pages land 0 ms apart, as a read the device answers from what it holds.
+  for (const above of [101, 51, 21]) {
+    lay(() => ({
+      [LIVE_READ.MANAGER_CHAT]: chatSlice({
+        messages: [...said_(152, above), ...said_(3, 1)],
+        gaps: [{ above, below: 3 }],
+      }),
+    }));
+    await act(async () => {
+      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+    });
+    await settleQueries();
+  }
+
+  assert.deepEqual(older, [151], "the reader's one wheel turn reads one page");
+});
+
+test("a chat asks for no older page as its own scrolls run on past the reader's moment", async () => {
+  let now = 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  stand(400);
+  const { container, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+  // The reader turns the wheel down, away from the top, once.
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 }));
+    scrollLogTo(log, 340);
+  });
+
+  // Note that the log's own scrolls follow every 400 ms (rows measured, a link brought in), each within 500 ms of the last but 1.2 s past the reader's wheel, the last moving up.
+  await act(async () => {
+    now += 400;
+    scrollLogTo(log, 360);
+    now += 400;
+    scrollLogTo(log, 380);
+    now += 400;
+    scrollLogTo(log, 260);
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    older,
+    [],
+    "no page is read above the drawn rows by scrolls the reader did not make",
+  );
+});
+
 test("the message over a gap holds its head as the reader's read closes the gap under it", async () => {
   const { frames } = await openKept(
     { messages: [...said_(12, 11), ...said_(3, 1)], gaps: [{ above: 11, below: 3 }] },

@@ -66,11 +66,14 @@ function typesWords(target: EventTarget | null): boolean {
 
 /**
  * The reader's own moves of a log (`useReaderMoves`): whether now is still
- * theirs, as a scroll that runs now is, and a door that hears each move as
- * it is made, saying whether it goes toward the log's top.
+ * theirs, as a scroll that runs now is; taking the one read of older
+ * messages their latest move licenses, where it is still theirs; and a door
+ * that hears each move as it is made, saying whether it goes toward the
+ * log's top.
  */
 interface ReaderMoves {
   readonly theirs: () => boolean;
+  readonly take: () => boolean;
   readonly hear: (heard: (towardTop: boolean) => void) => () => void;
 }
 
@@ -104,26 +107,32 @@ const ConversationContext = createContext<ConversationScroll | undefined>(undefi
 
 /**
  * The reader's own moves of the log `list` holds: a wheel, a scrolling key
- * not typed into a field, or a touch each make the next moment theirs, as
- * does holding the main button down on it, as on its scrollbar, until it is
- * let go however it goes (a context menu or the window losing focus among
- * them), and each scroll that runs while it is theirs keeps the next one
- * theirs, as momentum runs on. Note that time is read from `performance`, the
- * clock every check reads alike, whether an event or a page landing asks.
+ * not typed into a field, a touch, or a press of the main button, as on its
+ * scrollbar, each make the next moment theirs, and holding the button keeps
+ * it theirs until it is let go however it goes (a context menu or the window
+ * losing focus among them). Checking never extends it. Each move licenses at
+ * most one read of older messages, by the log's top or a gap, spent as it
+ * asks (`take`), so one move reads one page however fast pages land. Note
+ * that time is read from `performance`, the clock every check reads alike,
+ * whether an event or a page landing asks.
  */
 function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
   const at = useRef(Number.NEGATIVE_INFINITY);
   const pressed = useRef(false);
+  const licensed = useRef(false);
   const listeners = useRef(new Set<(towardTop: boolean) => void>());
 
-  const theirs = useCallback(() => {
-    const now = performance.now();
+  const theirs = useCallback(
+    () => pressed.current || performance.now() - at.current <= READER_SCROLL_MS,
+    [],
+  );
 
-    if (!pressed.current && now - at.current > READER_SCROLL_MS) return false;
-    at.current = now;
+  const take = useCallback(() => {
+    if (!licensed.current || !theirs()) return false;
+    licensed.current = false;
 
     return true;
-  }, []);
+  }, [theirs]);
 
   const hear = useCallback((heard: (towardTop: boolean) => void) => {
     listeners.current.add(heard);
@@ -143,6 +152,7 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
 
     const moved = (towardTop: boolean) => {
       at.current = performance.now();
+      licensed.current = true;
 
       for (const heard of listeners.current) heard(towardTop);
     };
@@ -166,7 +176,9 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
     };
 
     const held = (event: PointerEvent) => {
-      if (event.button === MAIN_BUTTON) pressed.current = true;
+      if (event.button !== MAIN_BUTTON) return;
+      pressed.current = true;
+      licensed.current = true;
     };
 
     const letGo = () => {
@@ -198,7 +210,7 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
     };
   }, [list]);
 
-  return useMemo(() => ({ theirs, hear }), [theirs, hear]);
+  return useMemo(() => ({ theirs, take, hear }), [theirs, take, hear]);
 }
 
 function useConversation(): ConversationScroll {
@@ -213,6 +225,8 @@ function useConversation(): ConversationScroll {
 export type ConversationProps = ComponentProps<"div"> & {
   list?: RefObject<HTMLDivElement | null> | undefined;
   onNearTop?: (() => void) | undefined;
+  /** Whether older messages stand above the log, which keeps its tab stop while a read of them is out; whether it reads them (`onNearTop`) where none is said. */
+  older?: boolean | undefined;
   overEnd?: number | undefined;
   keys?: readonly string[] | undefined;
   place?: ConversationPlace | undefined;
@@ -223,6 +237,7 @@ export function Conversation({
   children,
   list: handed,
   onNearTop,
+  older = onNearTop !== undefined,
   overEnd = 0,
   keys,
   place,
@@ -312,9 +327,11 @@ export function Conversation({
           ? element.scrollHeight - element.clientHeight
           : element.scrollTop;
 
-      if (top >= 0 && top <= element.clientHeight * NEAR_TOP_SCREENS) nearTop.current?.();
+      if (top < 0 || top > element.clientHeight * NEAR_TOP_SCREENS) return;
+
+      if (nearTop.current !== undefined && reader.take()) nearTop.current();
     },
-    [list],
+    [list, reader],
   );
 
   // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a wheel turned up, a touch drawn down, or a key toward the top asks for it at once, which reaches it where the log stands too short to scroll.
@@ -330,7 +347,7 @@ export function Conversation({
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
 
-      if (reader.theirs() && up) askOlder(true);
+      if (up && reader.theirs()) askOlder(true);
     },
     [reader, askOlder],
   );
@@ -351,7 +368,7 @@ export function Conversation({
       hold,
       onScroll,
       reader,
-      older: onNearTop !== undefined,
+      older,
     }),
     [
       stuck,
@@ -367,7 +384,7 @@ export function Conversation({
       hold,
       onScroll,
       reader,
-      onNearTop,
+      older,
     ],
   );
 
@@ -618,6 +635,8 @@ export function ConversationGap({
       const stands = element.getBoundingClientRect();
 
       if (stands.bottom < view.top - view.height || stands.top > view.bottom + view.height) return;
+
+      if (!reader.take()) return;
       asked = true;
       reach.current();
     };
