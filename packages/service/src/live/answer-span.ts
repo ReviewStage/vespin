@@ -38,7 +38,8 @@ export const LIVE_ANSWER_ATTRIBUTE = {
  * does; it was asked with no sync id at all and answered as a snapshot, as
  * a host asks around a sync id that stalled (`SYNC_STALL`); its id stood
  * past the settled one, or below the oldest the log kept, or more than the
- * log carries in one answer behind; its admission to the rows moved; or it
+ * log carries in one answer behind; its admission to the rows moved; a row
+ * of a read answered whole on every move moved (`WHOLE_ON_MOVE`); or it
  * may hold a first page taken for the whole answer, or a row its read
  * withholds from it since.
  */
@@ -49,6 +50,7 @@ export const WHOLE_REASON = {
   BELOW_LOG: "below_log",
   TOO_FAR_BEHIND: "too_far_behind",
   ADMISSION_MOVED: "admission_moved",
+  MOVED: "moved",
   FIRST_PAGE_HELD: "first_page_held",
   WITHHELD_HELD: "withheld_held",
 } as const;

@@ -24,6 +24,9 @@
  * the mark, which wakes it (`markAwayDevices`). A box collecting its secret writes only columns Sync
  * ignores, but deletes its pairing, which wakes it on the account that
  * approved it (`hostPairingSync`), so the host's lapse instant goes with it.
+ * A reader past a sync id is answered whole each time one of those moves
+ * (`WHOLE_ON_MOVE`), since an account's hosts are a few rows, and held
+ * otherwise.
  */
 
 import { queryBuilder } from "@repo/database/core/query";
@@ -34,7 +37,7 @@ import { HOSTS_READ } from "@repo/features/host-live";
 import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { installScriptUrlOf } from "../../agents/hosts-procedures.js";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
 
 /** When the pairing that names the host lapses; null where none does, as once its box collected its secret. */
 const pairingLapsesAt: SQL<Date | null> = sql`(select ${hostPairing.expiresAt} from ${hostPairing} where ${eq(hostPairing.deviceId, device.id)} limit 1)`;
@@ -48,6 +51,7 @@ const away: SQL<boolean> = sql<boolean>`${device.awayAt} is not null`;
 export const hostsRead = bindLiveRead(HOSTS_READ, {
   reads: [deviceSync, hostPairingSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  delta: WHOLE_ON_MOVE,
   statements: ({ userId }) => ({
     hosts: liveRowsStatement(
       HOSTS_READ.parts.hosts,
