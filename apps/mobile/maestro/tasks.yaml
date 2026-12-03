@@ -481,7 +481,16 @@ env:
       BESIDE: ${FLOATING_TABS}
 - tapOn: "Status, .*"
 - takeScreenshot: task-status-menu
-- tapOn: "Todo"
+# Note that the menu's Todo is the one right of a status ring, because a
+# ring hears its status as its words, and the sub-task Invite email copy's
+# ring, at the list's leading edge, comes before the menu in the tree, where
+# Maestro takes the first, so its Todo was tapped and put the menu away (run
+# 47040415268, iPhone and iPad), as `subflows/menu-status.yaml` takes a
+# row menu's Status.
+- tapOn:
+    text: "Todo"
+    rightOf:
+      text: "Status"
 - waitForAnimationToEnd
 - assertVisible: "Status, Todo"
 - takeScreenshot: task-status-set
