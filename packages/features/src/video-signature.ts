@@ -50,8 +50,11 @@ export const playableVideoTypeSchema = Schema.Literals(Object.values(PLAYABLE_VI
  * function answers whole, as the WebM's own bound is, so the read serves
  * either. It is counted in no owner's bound, which count the WebM alone.
  */
+/** The most bytes one video or sound clip may hold, decoded: the one bound the inbox, a transcript, and the phone copy keep it under. */
+export const MAX_VIDEO_BYTES = 4_000_000;
+
 export const PHONE_VIDEO_BOUNDS = {
-  MAX_BYTES: 4_000_000,
+  MAX_BYTES: MAX_VIDEO_BYTES,
 } as const;
 
 /** The four bytes every EBML file opens with: the EBML header's ID. */
