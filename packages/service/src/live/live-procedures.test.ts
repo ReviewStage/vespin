@@ -92,6 +92,7 @@ import {
   LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_USER_QUERY,
+  liveDigestOf,
 } from "@repo/features/live-wire";
 import {
   MACHINE_COMMANDS_READ,
@@ -2315,9 +2316,33 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const answered = yield* startOnPage(dana, taskId, shown, "Add a chart.");
         const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
 
-        const released = yield* askComments(dana, taskId, shown);
+        const path = "/api/live/task-comments";
+
+        // A released build asks as it did while the read was a snapshot: its page named, polled, past the digest it last saw where it saw one, and no sync id.
+        const askReleased = (after?: string) =>
+          Effect.gen(function* () {
+            const asked = yield* askTask({
+              bearer: dana,
+              taskId,
+              path,
+              page: shown,
+              poll: true,
+              ...(after === undefined ? undefined : { after }),
+            });
+
+            assert.equal(asked.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(asked.body));
+            const { queries } = Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(asked.body);
+
+            for (const part of Object.values(queries)) {
+              assert.equal(part.sync, undefined, "a released build is answered no sync id");
+              assert.equal(part.gone, undefined, "nor any row gone");
+            }
+
+            return queries;
+          });
+
+        const released = yield* askReleased();
         assert.deepEqual(idsOf(released.threads), [answered, deleted].toSorted());
-        assert.equal(released.threads.sync, undefined, "a released build is answered no sync id");
 
         const whole = yield* askComments(dana, taskId, shown, "");
         assert.deepEqual(idsOf(whole.threads), [answered, deleted].toSorted());
@@ -2345,6 +2370,9 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         );
         const elsewhere = yield* startOnPage(dana, taskId, other, "Seven days?");
         const moved = yield* askComments(dana, taskId, shown, past);
+        const releasedAgain = yield* askReleased(liveDigestOf(released));
+        assert.deepEqual(idsOf(releasedAgain.threads), [answered], "answered every thread whole");
+        assert.equal(releasedAgain.entries.rows?.length, 2, "the first comment and the reply");
 
         assert.equal(moved.threads.sync?.past, past);
         assert.deepEqual(idsOf(moved.threads), [answered]);
