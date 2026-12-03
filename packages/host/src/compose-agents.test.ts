@@ -1202,6 +1202,60 @@ it.effect(
     }),
 );
 
+it.effect(
+  "under Instant surfaces a thread started from an item's box is sent once however often it is pressed under its key, and one still out across a relaunch is drawn beside that item at once and sent once",
+  () =>
+    Effect.gen(function* () {
+      const start = {
+        agentId: AGENT_ID,
+        text: "Split this out",
+        clientKey: "start-1",
+        from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
+      };
+
+      const instantIn = (workspaceId: string) => workspaceId === WORKSPACE_ID;
+      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const first = yield* subject({ pool: before, instantIn });
+      first.leaveWritesUnanswered(true);
+
+      // Note that the start waits for the service, its caller held, so a press again under its key joins it.
+      yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
+      yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
+      yield* settled;
+
+      assert.deepEqual(
+        first.asked.filter((each) => each.startsWith("inbox-start:")),
+        [`inbox-start:${AGENT_ID}:undefined:Split this out:start-1`],
+      );
+
+      const kept = before.queued();
+      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const relaunched = yield* subject({ pool: after, instantIn });
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      yield* after.requeue(kept, relaunched.queueable);
+      yield* settled;
+
+      const drawn = relaunched.inboxStarts().at(-1);
+
+      assert.deepEqual(
+        isRecord(drawn) && Array.isArray(drawn.starts)
+          ? drawn.starts.map((each) => (isRecord(each) ? [each.key, each.itemId] : []))
+          : [],
+        [["start-1", ITEM.id]],
+      );
+
+      yield* after.resend;
+      yield* settled;
+
+      assert.deepEqual(
+        relaunched.asked.filter((each) => each.startsWith("inbox-start:")),
+        [`inbox-start:${AGENT_ID}:undefined:Split this out:start-1`],
+      );
+      assert.deepEqual(relaunched.inboxStarts().at(-1), { starts: [] });
+    }),
+);
+
 /** A comment of a pull request's conversation, known by `id`, as its pages carry it. */
 function conversationEntry(id: string, body = id): ConversationEntry {
   return {

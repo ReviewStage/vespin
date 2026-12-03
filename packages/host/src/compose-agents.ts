@@ -230,6 +230,7 @@ import {
   keptInboxOlder,
   type OlderPageRead,
 } from "./inbox-older-kept.js";
+import { inboxStarts } from "./inbox-starts.js";
 import { threadPageOf } from "./inbox-threads-laid.js";
 import {
   AgentPictureKey,
@@ -2005,6 +2006,14 @@ function composed(
     };
   };
 
+  const threadStarts = inboxStarts({
+    pool: dependencies.pool,
+    send: (request) => asked(client.startInboxThread(request)),
+    confirm: accountWide.confirm,
+    tell: (starts) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried({ starts })),
+    now: () => kernel.now(),
+  });
+
   const inboxWrites =
     dependencies.inboxKeeping === INBOX_KEEPING.LEAN
       ? inboxWritesOn(INBOX_THREAD, threadItemOf)
@@ -2195,10 +2204,13 @@ function composed(
     AGENTS_INBOX_CLOSE: inboxWrites.close,
     AGENTS_INBOX_TAKE_BACK: inboxWrites.takeBack,
     AGENTS_INBOX_MESSAGE: inboxWrites.message,
-    AGENTS_INBOX_START: (start) =>
-      Effect.tap(asked(client.startInboxThread(start)), (answer) =>
-        accountWide.confirm("failure" in answer ? undefined : answer.txid),
-      ),
+    // Note that a start from an item's box, where Instant surfaces is on in its workspace, is drawn beside that item while it is out and waits across a relaunch (`inbox-starts.ts`); any other is sent and answered as the service answers it.
+    AGENTS_INBOX_START: ({ from, ...start }) =>
+      from !== undefined && dependencies.instantIn?.(from.workspaceId) === true
+        ? threadStarts.start({ ...start, from })
+        : Effect.tap(asked(client.startInboxThread(start)), (answer) =>
+            accountWide.confirm("failure" in answer ? undefined : answer.txid),
+          ),
     AGENTS_INBOX_READ_STATE: inboxWrites.readState,
     AGENTS_INBOX_REMIND: inboxWrites.remind,
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
@@ -2481,7 +2493,7 @@ function composed(
     acts,
     modelsMoved: models.wake(() => true),
     instantMoved,
-    lifetime: Effect.void,
+    lifetime: threadStarts.watch,
     open,
     openInbox,
     reset,
@@ -2495,6 +2507,12 @@ function composed(
         ),
       forgotten: queues.refusedForgotten,
     },
-    queueable: [anyWrite(started), anyWrite(renamed), anyWrite(pinned), ...inboxWrites.queueable],
+    queueable: [
+      anyWrite(started),
+      anyWrite(renamed),
+      anyWrite(pinned),
+      ...inboxWrites.queueable,
+      threadStarts.queueable,
+    ],
   };
 }

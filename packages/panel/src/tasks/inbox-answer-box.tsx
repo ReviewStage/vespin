@@ -113,6 +113,8 @@ export interface NewThreadStart {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly clientKey: string;
+  /** The workspace of the item it is started from, where Instant surfaces is on there, so the host draws it beside that item while it goes and keeps it across a relaunch. */
+  readonly instantIn?: string | undefined;
 }
 
 export interface AnswerNewThread {

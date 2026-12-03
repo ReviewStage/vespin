@@ -8,8 +8,11 @@ import type {
   AutomationCreateParams,
 } from "@repo/features/automation-view";
 import {
+  AUTOMATION_FIRING,
+  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
+  type AutomationRunSummary,
   type AutomationSummary,
 } from "@repo/features/automation-wire";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
@@ -80,6 +83,36 @@ export function writtenFields(
     ...(archiveSuccessful === undefined ? undefined : { archiveSuccessful }),
     ...(slackDelivery === undefined ? undefined : { slackDelivery }),
     ...(preset === undefined ? undefined : { preset }),
+  };
+}
+
+/** The run a Run now still out is drawn as, queued, under the press's own key until the service answers. */
+export function startingRun(key: string, firedAt: number): AutomationRunSummary {
+  return {
+    id: key,
+    firing: { kind: AUTOMATION_FIRING.MANUAL },
+    status: AUTOMATION_RUN_STATUS.QUEUED,
+    reason: null,
+    agent: null,
+    firedAt,
+    settledAt: null,
+  };
+}
+
+/**
+ * An automation's last run as `run` stands, drawn on its row. Note that the
+ * run's agent is left for the read to carry, since the row draws one from
+ * its turn's fields, which the service's answer does not name.
+ */
+export function ranFields(run: AutomationRunSummary): Partial<AutomationRow> {
+  return {
+    ...NO_RUN,
+    runId: run.id,
+    runFiring: run.firing,
+    runStatus: run.status,
+    runReason: run.reason,
+    runFiredAt: run.firedAt,
+    runSettledAt: run.settledAt,
   };
 }
 

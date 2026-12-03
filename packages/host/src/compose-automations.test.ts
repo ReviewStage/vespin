@@ -29,7 +29,7 @@ import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
@@ -124,6 +124,8 @@ type Replies = {
   create: Effect.Success<ReturnType<AutomationsClient["create"]>>;
   createAnswered: Effect.Effect<void>;
   run: Effect.Success<ReturnType<AutomationsClient["runNow"]>>;
+  /** What happens while a Run now is out, before it answers. */
+  runAnswered: Effect.Effect<void>;
   runs: Effect.Success<ReturnType<AutomationsClient["runs"]>>;
   /** What happens while an older page of runs is out, before it answers. */
   runsAnswered: Effect.Effect<void>;
@@ -155,6 +157,7 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
     create: { automation: SUMMARY },
     createAnswered: Effect.void,
     run: { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND },
+    runAnswered: Effect.void,
     runs: { runs: [] },
     runsAnswered: Effect.void,
   };
@@ -176,7 +179,11 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
       ),
     change: answer("change", () => replies.change),
     remove: answer("remove", () => ({ deleted: true }) as const),
-    runNow: answer("run", () => replies.run),
+    runNow: (params) =>
+      Effect.andThen(
+        Effect.suspend(() => replies.runAnswered),
+        answer("run", () => replies.run)(params),
+      ),
     runs: (params) =>
       Effect.andThen(
         Effect.suspend(() => replies.runsAnswered),
@@ -498,5 +505,64 @@ it.effect(
       assert.deepEqual(yield* off.acts.AUTOMATIONS_RUNS_OLDER(older), { more: false });
       assert.deepEqual(drawn(off), firedAts(59, 10));
       assert.deepEqual(runsAsked(off), []);
+    }),
+);
+
+it.effect(
+  "with Instant surfaces on, Run now draws a queued run under the press's key at once on the automation's row and atop its runs, the run the service made standing in its place, and a refusal takes it back from both; off, nothing is drawn before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const KEY = "7d2c1b0a-9e8f-4a6b-8c5d-3e2f1a0b9c8d";
+      const runs = { kind: AUTOMATION_FOLLOW.RUNS, id: AUTOMATION_ID } as const;
+      const press = { automationId: AUTOMATION_ID, idempotencyKey: KEY };
+      const instant = yield* subject({ instant: true });
+      const off = yield* subject();
+
+      const lastRun = (each: typeof instant) =>
+        each.toldOf(LIVE_READ.AUTOMATIONS).at(-1)?.[WORKSPACE_ID]?.rows?.[0]?.lastRun;
+
+      const drawn = (each: typeof instant) =>
+        each
+          .toldOf(LIVE_READ.AUTOMATION_RUNS)
+          .at(-1)
+          ?.[AUTOMATION_ID]?.rows?.map((run) => run.id);
+
+      for (const each of [instant, off]) {
+        each.live.list.set({ automations: [ROW] });
+        each.live.runsLive = polledLive<"runs">(["runs"]);
+        each.live.runsLive.set({ runs: [runAt(5).row] });
+        yield* each.hold(WORKSPACE);
+        yield* each.hold(runs);
+      }
+
+      yield* settled;
+
+      // The press waits on the service, which is refused.
+      instant.replies.runAnswered = settled;
+      off.replies.runAnswered = settled;
+      const refused = yield* Effect.forkChild(instant.acts.AUTOMATIONS_RUN(press));
+      const offRefused = yield* Effect.forkChild(off.acts.AUTOMATIONS_RUN(press));
+      yield* settled;
+
+      assert.equal(lastRun(instant)?.id, KEY);
+      assert.equal(lastRun(instant)?.status, AUTOMATION_RUN_STATUS.QUEUED);
+      assert.deepEqual(drawn(instant), [KEY, runAt(5).summary.id]);
+      assert.equal(lastRun(off), null);
+      assert.deepEqual(drawn(off), [runAt(5).summary.id]);
+
+      yield* Fiber.joinAll([refused, offRefused]);
+      yield* settled;
+
+      assert.equal(lastRun(instant), null, "the refusal takes the run off the row");
+      assert.deepEqual(drawn(instant), [runAt(5).summary.id], "and off the runs");
+
+      // The service takes the next press, and the run it made stands in the queued one's place.
+      const made = runAt(6).summary;
+      instant.replies.run = { run: made };
+      yield* instant.acts.AUTOMATIONS_RUN({ ...press, idempotencyKey: KEY.replace("7d", "8e") });
+      yield* settled;
+
+      assert.equal(lastRun(instant)?.id, made.id);
+      assert.deepEqual(drawn(instant), [made.id, runAt(5).summary.id]);
     }),
 );

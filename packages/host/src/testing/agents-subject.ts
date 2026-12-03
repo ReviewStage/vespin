@@ -94,9 +94,14 @@ import {
   type AppTranscripts,
   OWN_TRANSCRIPT,
 } from "../app-state.js";
-import { type AccountAsksClient, composeAccountAsks } from "../compose-account-asks.js";
+import {
+  type AccountAsksClient,
+  type AccountAsksComposer,
+  composeAccountAsks,
+} from "../compose-account-asks.js";
 import {
   type AgentClient,
+  type AgentsComposer,
   composeAgents,
   type KeptModels,
   type PullRequestClient,
@@ -1073,6 +1078,13 @@ function fakeService() {
           `inbox-start:${request.agentId}:${request.title}:${request.text}:${request.clientKey}`,
         );
 
+        if (writesUnanswered) {
+          return {
+            failure: AGENT_CALL_FAILURE.UNANSWERED,
+            cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+          };
+        }
+
         return {
           item: {
             ...ITEM,
@@ -1484,6 +1496,9 @@ type PullRequestPartRead =
   | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
   | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED;
 
+/** The acts a subject answers, declared rather than inferred, since the inferred type passes what the compiler will serialize. */
+type SubjectActs = AgentsComposer["acts"] & AccountAsksComposer["acts"];
+
 export function subject(
   options: {
     signedIn?: boolean;
@@ -1642,10 +1657,12 @@ export function subject(
       return laid;
     };
 
+    const acts: SubjectActs = { ...composer.acts, ...accountAsks.acts };
+
     return {
       call,
       focus,
-      acts: { ...composer.acts, ...accountAsks.acts },
+      acts,
       /** The fake service's client, which a test spies on to answer one call its own way. */
       client: service.client,
       queueable: composer.queueable,
@@ -1711,6 +1728,13 @@ export function subject(
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_FOUND_CHANGED ? [event.payload] : [],
         ),
+      /** The Inbox thread starts out, each time the host told them. */
+      inboxStarts: () =>
+        events.flatMap((event) =>
+          event.kind === GATEWAY_EVENT.INBOX_STARTS_CHANGED ? [event.payload] : [],
+        ),
+      /** The composer's own work for as long as the caller's scope, as the host runs it. */
+      lifetime: composer.lifetime,
       accountItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],

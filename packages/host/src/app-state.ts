@@ -18,6 +18,7 @@ import {
   type SendingMessage,
 } from "@repo/features/agent-view";
 import type {
+  AgentAttachment,
   AgentMessagesAnswer,
   AgentOrigin,
   AgentPage,
@@ -221,6 +222,25 @@ export interface AppInboxSlice {
   tasks: readonly AppInboxTaskHolding[];
   failedRuns: readonly AccountFailedRun[];
 }
+
+/** A new Inbox thread still on its way, as a window draws it at the end of the thread it was started from (`inbox-starts.ts`). */
+export interface AppInboxStartOut {
+  /** The start's client key, which its line is known by. */
+  readonly key: string;
+  /** The item it was started from. */
+  readonly itemId: string;
+  readonly text: string;
+  readonly attachments: readonly AgentAttachment[];
+  /** When it was pressed, in epoch milliseconds. */
+  readonly at: number;
+}
+
+/** The Inbox thread starts still on their way, oldest pressed first. */
+export interface AppInboxStarts {
+  readonly starts: readonly AppInboxStartOut[];
+}
+
+export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
 
 export interface AppHostRead<Rows> {
   rows?: Rows;
@@ -741,6 +761,8 @@ export interface AppState {
   tasks: TasksView;
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
+  /** The Inbox thread starts still on their way; none before the host first told them. */
+  inboxStarts?: AppInboxStarts;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;

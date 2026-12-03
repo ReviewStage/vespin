@@ -7,6 +7,7 @@ import {
   MANAGER_TEMPLATES,
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
+import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import type { CatalogModel, MacOffer, ModelChoice } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
@@ -30,6 +31,7 @@ import {
   FormField,
   Inline,
   Spinner,
+  STATUS_TONE,
   Stack,
   SUGGESTION_CARD_COLUMNS,
   SuggestionCard,
@@ -49,7 +51,8 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { askAct } from "../act.js";
+import { askAct, unreachedAs } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
@@ -62,8 +65,10 @@ import {
 } from "../tasks/runs-on.js";
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useToast } from "../toast.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
+import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
 export const NEW_MANAGER = "New Manager";
@@ -71,6 +76,9 @@ export const NEW_MANAGER = "New Manager";
 const NO_DEVICES: readonly never[] = [];
 
 const NAME_ASKED = "Name the Manager.";
+
+/** A refused create's toast action, which opens the form again as it was left. */
+const EDIT_AGAIN = "Edit";
 
 function createFailureWords(failure: AgentCallFailure): string {
   return managerCreateRefusalWords(failure) ?? startFailureWords(failure);
@@ -374,11 +382,56 @@ export function useNewManagerDialog({
   const devicesRead = useDevicesRead(modelsRead, runsOnPick.onDevice, openedOn);
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
   const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const toast = useToast();
 
   const models = useMemo(
     () => modelsRunOn(newTask.models, device, geminiOn),
     [newTask.models, device, geminiOn],
   );
+
+  /** Reopens the form as it was left, under a key of its own, so the words of a refused create are there to change. */
+  const editAgain = () => {
+    key.current = crypto.randomUUID();
+    sentOn.current = undefined;
+    setStep(MANAGER_STEP.FORM);
+    confirm.ask();
+  };
+
+  const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
+
+  const createAtOnce = (request: ManagerCreateRequest) => {
+    const { idempotencyKey } = request;
+
+    managerAsked({
+      key: idempotencyKey,
+      workspaceId: request.workspaceId,
+      name: request.name,
+      face: request.face,
+      model: request.model,
+      effort: request.effort,
+      at: Date.now(),
+    });
+    void createManager(request)
+      .catch(unreachedAs(AGENT_CALL_FAILURE.UNANSWERED))
+      .then((answer) => {
+        if ("agent" in answer) {
+          managerMade(idempotencyKey, answer.agent.id);
+          onOpen(answer.agent.id);
+
+          return;
+        }
+
+        managerLetGo(idempotencyKey);
+        toast({
+          words: createFailureWords(answer.failure),
+          tone: STATUS_TONE.DANGER,
+          failure: { surface: FAILURE_SURFACE.MANAGER_CREATE, cause: answer },
+          action: { label: EDIT_AGAIN, onPress: editAgain, replayUnmasked: true },
+          persists: true,
+        });
+      });
+  };
 
   const creating = useMutation({
     mutationKey: [ACT_KIND.AGENTS_CREATE_MANAGER, workspaceId],
@@ -399,7 +452,7 @@ export function useNewManagerDialog({
 
       sentOn.current = runsOn;
 
-      const answer = await askAct(ACT_KIND.AGENTS_CREATE_MANAGER, {
+      const request = {
         idempotencyKey: key.current,
         workspaceId,
         name: trimmed,
@@ -408,7 +461,16 @@ export function useNewManagerDialog({
         effort: choice.effort,
         ...(face === undefined ? undefined : { face }),
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
-      });
+      };
+
+      // Note that with Instant surfaces on, the dialog closes at once and the Manager stands in the sidebar as Starting until the service answers (`pending-managers.tsx`).
+      if (instant) {
+        createAtOnce(request);
+
+        return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      }
+
+      const answer = await askAct(ACT_KIND.AGENTS_CREATE_MANAGER, request);
 
       if (!("agent" in answer)) return refused(createFailureWords(answer.failure));
       onOpen(answer.agent.id);
