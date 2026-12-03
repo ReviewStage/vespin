@@ -272,7 +272,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
             "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-            "Each line above is its own message: call `chat_send` once per line, in this order, and do nothing else this turn.",
+            "Each line above is its own message: call `chat_send` once per line, in this order. A message that reaches you while you send them is work for you: once they are sent, take it up as you would any.",
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
         );

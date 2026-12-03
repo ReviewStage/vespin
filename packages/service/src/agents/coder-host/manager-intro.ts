@@ -73,7 +73,7 @@ function managerKickoff(agent: Pick<Agent, "managerRole" | "title" | "instructio
   return [
     "Send exactly these as separate messages in your chat, filling in the braces, and nothing else:",
     ...script,
-    `Each line above is its own message: call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, and do nothing else this turn.`,
+    `Each line above is its own message: call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. A message that reaches you while you send them is work for you: once they are sent, take it up as you would any.`,
   ].join("\n");
 }
 
