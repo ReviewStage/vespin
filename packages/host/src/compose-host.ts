@@ -45,7 +45,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
-import { experimentInAnyWorkspace } from "./app-state-reads.js";
+import { experimentInAnyWorkspace, workspaceExperimentChoices } from "./app-state-reads.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -388,6 +388,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     let workspacesNow: () => TasksView["workspaces"] = () => [];
     const instant = () => experimentInAnyWorkspace(workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
 
+    /** Whether Instant surfaces is on in the workspace named, as its parts read what one under it holds. */
+    const instantIn = (workspaceId: string) =>
+      experimentOn(
+        workspaceExperimentChoices(workspacesNow(), workspaceId),
+        EXPERIMENT.INSTANT_SURFACES,
+      );
+
     const integrations = yield* served(
       composeIntegrations({
         instant,
@@ -495,6 +502,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held: local?.held,
         keptManagerThreads: local?.held,
         keptPullRequests: local?.held,
+        instantIn,
         reader: () => {
           const signedIn = account.session.snapshot();
 

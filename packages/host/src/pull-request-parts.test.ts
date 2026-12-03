@@ -14,6 +14,7 @@ import {
   type AgentStatus,
   CHANGED_FILE_STATUS,
   CHANGES_BOUNDS,
+  CHECK_STATE,
   CHECK_SUMMARY,
   type ListedAgent,
   MERGE_STATE,
@@ -23,6 +24,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import {
   REPOSITORY_PULL_REQUEST_CALL_FAILURE,
   type RepositoryChangesAnswerView,
+  type RepositoryOverviewChecksAnswerView,
 } from "@repo/features/pull-request-view";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { listedAgentOf } from "@repo/features/task-list-live";
@@ -350,6 +352,8 @@ function repositorySubject(
     readonly refusing?: ReadonlySet<PullRequestPart>;
     readonly waiting?: ReadonlyMap<PullRequestPart, Deferred.Deferred<void>>;
     readonly changes?: RepositoryChangesAnswerView;
+    readonly checks?: { answer: RepositoryOverviewChecksAnswerView };
+    readonly instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -388,7 +392,11 @@ function repositorySubject(
       focus: yield* windowFocus,
       ask: {
         pullRequest: answering(PULL_REQUEST_PART.PULL_REQUEST, overview(OWN, 42)),
-        checks: answering(PULL_REQUEST_PART.CHECKS, { pullRequest: { checks: [] } }),
+        checks: (key) =>
+          answering(
+            PULL_REQUEST_PART.CHECKS,
+            options.checks?.answer ?? { pullRequest: { checks: [] } },
+          )(key),
         conversation: answering(PULL_REQUEST_PART.CONVERSATION, {
           pullRequest: { reviewers: [], conversation: [], earlier: 0 },
         }),
@@ -413,6 +421,7 @@ function repositorySubject(
         accountId: () => "user-reader",
       },
       refusals: pullRequestRefusals(options.held),
+      instantIn: (workspaceId) => options.instant === true && workspaceId === WORKSPACE,
       tell: {
         [LIVE_READ.REPOSITORY_PULL_REQUEST]: telling(LIVE_READ.REPOSITORY_PULL_REQUEST),
         [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: telling(
@@ -458,6 +467,89 @@ it.effect(
         asked.toSorted(),
         [...MOVING, PULL_REQUEST_PART.VIEWED, PULL_REQUEST_PART.CHANGES].toSorted(),
       );
+    }),
+);
+
+/** A check as the service answers it: `name` of the app `app`, in `state`. */
+const check = (
+  app: string,
+  name: string,
+  state: (typeof CHECK_STATE)[keyof typeof CHECK_STATE],
+) => ({
+  name,
+  app,
+  state,
+  url: null,
+  startedAt: null,
+  completedAt: null,
+});
+
+it.effect(
+  "under Instant surfaces a move of the checks alone asks again all but the conversation, unless a read of it a move asked failed, and the checks are merged by app and name over those held",
+  () =>
+    Effect.gen(function* () {
+      const lint = check("actions", "lint", CHECK_STATE.PASSED);
+      const checks = { answer: { pullRequest: { checks: [lint] } } };
+
+      const failing = new Set<PullRequestPart>();
+
+      const { parts, asked, told, live } = yield* repositorySubject(failing, {
+        checks,
+        instant: true,
+      });
+
+      const overviewMovedAt = movedRow(0, "a1b2c3d").movedAt;
+      live.set({ moved: [{ ...movedRow(0, "a1b2c3d"), overviewMovedAt }] });
+
+      yield* Effect.forEach(PARTS, (part) => parts.hold({ part, ...HELD }));
+      yield* nextPoll;
+      asked.length = 0;
+
+      // A new check run: GitHub moved the pull request, but nothing beyond its checks.
+      const test = check("actions", "test", CHECK_STATE.PENDING);
+      checks.answer = { pullRequest: { checks: [{ ...lint }, test] } };
+      live.set({ moved: [{ ...movedRow(5, "a1b2c3d"), overviewMovedAt }] });
+      yield* nextPoll;
+
+      assert.deepEqual(
+        asked.toSorted(),
+        [
+          PULL_REQUEST_PART.PULL_REQUEST,
+          PULL_REQUEST_PART.CHECKS,
+          PULL_REQUEST_PART.PUBLISHED,
+        ].toSorted(),
+      );
+
+      const held = told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS);
+
+      // SAFETY: the checks' slice holds the checks' answers, keyed as the window holds them.
+      const rows = (held as AppRepositoryPullRequestParts["repositoryPullRequestChecks"])?.[
+        WORKSPACE
+      ]?.["acme/relay"]?.["42"]?.rows;
+
+      assert.ok(rows !== undefined && !("failure" in rows));
+      assert.deepEqual(rows.pullRequest?.checks, [lint, test]);
+      assert.equal(rows.pullRequest?.checks[0], lint);
+
+      // A comment after it moves more than the checks, so every part that moves with it is asked; its conversation's read fails.
+      asked.length = 0;
+      failing.add(PULL_REQUEST_PART.CONVERSATION);
+
+      live.set({
+        moved: [{ ...movedRow(9, "a1b2c3d"), overviewMovedAt: movedRow(9, "").movedAt }],
+      });
+      yield* nextPoll;
+      assert.deepEqual(asked.toSorted(), MOVING.toSorted());
+
+      // A check after it asks the conversation again, since no read has drawn the comment yet.
+      asked.length = 0;
+      failing.clear();
+
+      live.set({
+        moved: [{ ...movedRow(12, "a1b2c3d"), overviewMovedAt: movedRow(9, "").movedAt }],
+      });
+      yield* nextPoll;
+      assert.deepEqual(asked.toSorted(), MOVING.toSorted());
     }),
 );
 
