@@ -70,7 +70,11 @@ function freshParts(
 
   if (open === undefined) return summary;
 
-  return { ...open, asked: [...new Set([...summary.asked, ...open.asked])] };
+  return {
+    count: open.count,
+    lastAt: open.lastAt,
+    asked: [...new Set([...summary.asked, ...open.asked])],
+  };
 }
 
 /** The chat's own messages its newest page holds, by id, as its live read answers them anew (`MANAGER_CHAT_TOP_PAGE`), from its messages held, newest first. */
