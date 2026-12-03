@@ -136,6 +136,36 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
 
 export type BillingTokensAnswer = typeof billingTokensAnswerSchema.Type;
 
+/** One row of a month's work: how many coding agents were started and how many pull requests they merged. */
+const activityCountsFields = {
+  agentsStarted: EffectSchema.Number,
+  pullRequestsMerged: EffectSchema.Number,
+};
+
+/**
+ * A UTC month of the workspace's work: the coding agents its members
+ * started in it and the pull requests their agents merged in it, by member
+ * and by repository, and in all, a pull request linked to agents of two
+ * members counting once in all; every member's to an owner or admin, the
+ * reader's own alone to any other member. Only what is still on record
+ * counts: an agent deleted with its task takes its pull requests with it.
+ */
+export const billingActivityAnswerSchema = EffectSchema.Struct({
+  month: EffectSchema.String,
+  ...activityCountsFields,
+  members: EffectSchema.Array(
+    EffectSchema.Struct({ userId: EffectSchema.String, ...activityCountsFields }),
+  ),
+  repositories: EffectSchema.Array(
+    EffectSchema.Struct({
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      ...activityCountsFields,
+    }),
+  ),
+});
+
+export type BillingActivityAnswer = typeof billingActivityAnswerSchema.Type;
+
 export const billingSessionRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });

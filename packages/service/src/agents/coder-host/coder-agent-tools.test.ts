@@ -84,6 +84,7 @@ import {
   unparsedWire,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
 import { afterAll, test } from "vitest";
@@ -988,6 +989,44 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   }
 
   assert.equal(agentSessions.sent.length, 0, "a read sends nothing");
+});
+
+test("list_agents and read_agent say an agent whose turn its usage limit holds is waiting, and until when, rather than plain running with no activity", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const { teammates } = agents;
+  const target = { userId: teammates.userId, conversationId: teammates.conversationId };
+  const resetsAt = Date.parse("2027-01-15T14:00:00.000Z");
+  const held = "Claude usage limit reached; resumes at 2027-01-15T14:00:00.000Z";
+
+  // The runner's turn hit its harness's limit, so the turn is held open until the reset, as the runner's events hold it.
+  const turnId = await turnOn(teammates, false);
+  await database.run(
+    Effect.gen(function* () {
+      yield* writer.consume(target, {
+        conversationId: sessionKey(target.conversationId),
+        turnId,
+        kind: RUN_EVENT.USAGE_LIMIT_REACHED,
+        sequence: 2,
+        notice: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt },
+      });
+      yield* writer.holdTurn(target, { turnId, until: new Date(resetsAt) });
+    }),
+  );
+
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  assert.ok(Array.isArray(listed.agents), JSON.stringify(listed));
+  const reading = listed.agents.find((agent) => isRecord(agent) && agent.id === teammates.id);
+  assert.ok(isRecord(reading), JSON.stringify(listed));
+  assert.equal(reading.status, AGENT_STATUS.RUNNING);
+  assert.equal(reading.waiting, held);
+  assert.equal(reading.activity, held);
+
+  const read = await call(AGENT_TOOL.READ_AGENT, { agentId: teammates.id });
+  assert.ok(isRecord(read.agent), JSON.stringify(read));
+  assert.equal(read.agent.waiting, held);
+  assert.deepEqual(tailTexts(read), [held]);
 });
 
 /** A Manager the account started in the workspace, on no task, its session recorded as the store hook records it. */

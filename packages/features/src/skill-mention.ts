@@ -1,39 +1,20 @@
-/**
- * skill-mention.ts -- a skill named in a message as `/name`: where one is being typed, what choosing one writes, and where the chosen ones stand.
- *
- * A message names one of its repository's skills the way Claude Code and
- * Codex take one: a slash at the start of a word, then the skill's name
- * (`/release-notes`), which the coding agent loads before it acts. The
- * composer opens its list while the caret stands in such a word, so a
- * slash typed inside a word (`a/b`), a path, or code (between backticks or
- * inside a fenced block) opens nothing. A chosen skill stands in the message
- * as its own word, `/name`, which the composer's editor holds as a chip
- * (the desktop's `description-editor/composer-editor.ts`) and a sent message draws
- * as one (its `tasks/skill-chip.tsx`). Nothing here draws, and nothing here is the panel's
- * alone: the editor bundle reads the same words.
- */
-
 import { lineInFence } from "./markdown-fence.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { skillWord } from "./skill-word.js";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal, type TaskSkill } from "./task-wire.js";
 import type { TasksSkillsAnswer } from "./tasks-view.js";
-import { noMatchWords, noneYetWords, TERM } from "./words.js";
+import { noMatchWords, noneYetWords, readingWords, TERM } from "./words.js";
 
-/** A skill as the composer offers it: its name, what it is for, where it comes from, and, for one of the repository's, its `SKILL.md`, named from the repository's root. */
 export type SkillOption = TaskSkill;
 
-/** The skills a composer offers, as it reads them: the skills, or why they were not read. */
 export type SkillsRead = { readonly skills: readonly SkillOption[] } | { readonly unread: string };
 
-/** What a composer's list of skills says where it has none to offer: still reading, none at all, or none the words typed match. */
 export const SKILL_LIST_NOTE = {
-  READING: "Reading skills…",
+  READING: readingWords("skills"),
   NONE: noneYetWords(TERM.SKILL),
   NO_MATCH: noMatchWords(TERM.SKILL),
 } as const;
 
-/** Why a repository's skills were not read, in the list's words. */
 const SKILLS_REFUSAL_LINE = {
   [TASK_FILE_REFUSAL.NO_REPOSITORY]: "This task has no repository.",
   [TASK_FILE_REFUSAL.NOT_REACHABLE]: `${PRODUCT_NAME}'s GitHub App no longer reaches this task's repository.`,
@@ -43,10 +24,8 @@ const SKILLS_REFUSAL_LINE = {
   [TASK_FILE_REFUSAL.NOT_TEXT]: "This repository's skills could not be read.",
 } as const satisfies Record<TaskFileRefusal, string>;
 
-/** What the list says where a read of the skills never answered. */
 export const SKILLS_UNANSWERED = SKILLS_REFUSAL_LINE[TASK_FILE_REFUSAL.UNAVAILABLE];
 
-/** A read of a repository's skills as the list reads it: the skills, or why there are none to offer. */
 export function skillsReadOf(answer: TasksSkillsAnswer): SkillsRead {
   if ("skills" in answer) return { skills: answer.skills.skills };
 
@@ -55,13 +34,11 @@ export function skillsReadOf(answer: TasksSkillsAnswer): SkillsRead {
   return { unread: SKILLS_REFUSAL_LINE[answer.refusal] };
 }
 
-/** A `/` word the caret stands at the end of: where its slash is, and the letters typed after it. */
 export interface SkillMention {
   readonly start: number;
   readonly query: string;
 }
 
-/** A stretch of the message, from its first character to the one after its last. */
 export interface TextRange {
   readonly start: number;
   readonly end: number;
@@ -69,16 +46,12 @@ export interface TextRange {
 
 const SLASH = "/";
 
-/** A run of backticks, which opens a code span the next run of the same length closes. */
 const TICKS = /`+/gu;
 
-/** A character a skill's name is spelled in, typed in either case. */
 const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
-/** A character that ends a word. */
 const SPACE = /\s/u;
 
-/** Whether the index stands inside a code span on its own line: between a run of backticks and the next run of the same length. */
 function insideSpan(text: string, at: number): boolean {
   const lineStart = text.lastIndexOf("\n", at - 1) + 1;
   const lineEnd = text.indexOf("\n", at);
@@ -98,7 +71,6 @@ function insideSpan(text: string, at: number): boolean {
     const length = opening.end - opening.start;
     const closing = runs.findIndex((run, later) => later > index && run.end - run.start === length);
 
-    // A run no later run closes is backticks as words.
     if (closing === -1) continue;
 
     if (offset >= opening.end && offset < (runs[closing]?.start ?? 0)) return true;
@@ -108,12 +80,10 @@ function insideSpan(text: string, at: number): boolean {
   return false;
 }
 
-/** Whether the index stands in code: inside a fenced block, or inside a code span on its own line. */
 export function insideCode(text: string, at: number): boolean {
   return lineInFence(text, at) || insideSpan(text, at);
 }
 
-/** Whether a slash at the index starts a word: the message's start or a space before it, and no code around it. */
 function startsWord(text: string, at: number): boolean {
   if (text[at] !== SLASH) return false;
   const before = text[at - 1];
@@ -123,7 +93,6 @@ function startsWord(text: string, at: number): boolean {
   return !insideCode(text, at);
 }
 
-/** Whether the message holds a `/` that starts a word anywhere, outside code. */
 export function holdsSlashWord(text: string): boolean {
   for (let at = text.indexOf(SLASH); at !== -1; at = text.indexOf(SLASH, at + 1)) {
     if (startsWord(text, at)) return true;
@@ -132,7 +101,6 @@ export function holdsSlashWord(text: string): boolean {
   return false;
 }
 
-/** The `/` word the caret ends, as far as it has been typed; nothing where the caret stands in no such word. */
 export function mentionAt(text: string, caret: number): SkillMention | undefined {
   let at = caret;
 
@@ -144,11 +112,6 @@ export function mentionAt(text: string, caret: number): SkillMention | undefined
   return { start, query: text.slice(at, caret) };
 }
 
-/**
- * The skills whose name or description holds the query, in either case:
- * those whose name starts with it first, then those whose name holds it,
- * then those whose description does, each in the order given.
- */
 export function matchingSkills(
   skills: readonly SkillOption[],
   query: string,
@@ -167,20 +130,17 @@ export function matchingSkills(
   return [...starts, ...holds, ...describes];
 }
 
-/** One skill a `/` being typed offers: its name, the word a pick writes, and what it is for. */
 interface OfferedSkill {
   readonly name: string;
   readonly word: string;
   readonly detail: string;
 }
 
-/** The skills a `/` being typed offers, and what stands in their place where none is offered. */
 export interface SkillOffer {
   readonly skills: readonly OfferedSkill[];
   readonly empty: string | undefined;
 }
 
-/** The skills offered for a `/` word's query from the read as it stands: still reading, why none were read, none at all, or those the query matches. */
 export function skillOffer(read: SkillsRead | undefined, query: string): SkillOffer {
   if (read === undefined) return { skills: [], empty: SKILL_LIST_NOTE.READING };
 
@@ -199,7 +159,6 @@ export function skillOffer(read: SkillsRead | undefined, query: string): SkillOf
   };
 }
 
-/** Every chosen skill the message names, as `/name` words of the skills given, in order. */
 export function skillTokens(text: string, names: ReadonlySet<string>): readonly TextRange[] {
   const tokens: TextRange[] = [];
 
@@ -218,12 +177,6 @@ export function skillTokens(text: string, names: ReadonlySet<string>): readonly 
   return tokens;
 }
 
-/**
- * The command the message opens with, as its first word, where it is one of
- * the commands given (`/compact`): the one place a command acts, so a
- * command's chip stands there alone, never later in the words. Nothing
- * where the first word is no such command.
- */
 export function leadingCommandToken(
   text: string,
   names: ReadonlySet<string>,

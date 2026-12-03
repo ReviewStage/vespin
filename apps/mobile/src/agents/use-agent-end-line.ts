@@ -18,11 +18,11 @@ import {
   unheardAfter,
 } from "@repo/features/agent-end-line";
 import { messageRefusalWords, NOT_HEARD_BACK } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentStatus } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel } from "@repo/features/failure-remedy";
 import { providerOf } from "@repo/features/model-label";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { BUZZ, type EndPress, type TranscriptEnd } from "@repo/ui-native";
@@ -61,7 +61,7 @@ function endLineOf(input: {
   | undefined {
   const { agent, status, readerId } = input;
 
-  if (!input.loaded || agent === undefined || status === undefined || agentStillWriting(status))
+  if (!input.loaded || agent === undefined || status === undefined || agentAtWork(status))
     return undefined;
   const failure = settledFailure({ status, turn: agent.turn });
   const { startedBy } = agent;

@@ -1,12 +1,3 @@
-/**
- * fixture-worker-agent.ts -- the Inbox fixture's agent that hands its work to workers: one still at work, one finished, one whose worker never started, and a Claude Code subagent, so its page draws each delegation's row as the panel's subagent row stands it, and the finished worker's own transcript, which its row opens.
- *
- * The Inbox fixture stages it on the rounding task, answering its page and
- * laying its transcript and its finished worker's where the host holds them
- * (`LIVE_READ.TRANSCRIPT`), but lists it in no task's agents, so every list
- * the fixture stages counts as it did. Every word here is invented.
- */
-
 import { AGENT_TOOL, CLAUDE_CODE_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_DELEGATE_TOOL,
@@ -20,34 +11,23 @@ import type { AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
 
-/** The agent's id, which a fixture run opens its page by (`-agent <id>`). */
 export const FIXTURE_WORKER_AGENT_ID = "e3b7a9d1-58c2-4f06-b1d4-6a9c2e7f3b18";
 
-/** The agent's title, as its page names it in the bar. */
 const TITLE = "Audit the CSV export's rounding";
 
-/** The model the agent's workers run on, which their rows name. */
 const WORKER_MODEL = "anthropic/claude-sonnet-5.5";
 
-/** The effort the agent's workers run at. */
 const WORKER_EFFORT = "medium";
 
-/** The delegation calls the agent's turn made, each the worker it started is read under. */
 const CALL = {
-  /** A worker still at work. */
   RUNNING: "fixture-worker-running",
-  /** A worker that finished, whose own transcript its row opens. */
   DONE: "fixture-worker-done",
-  /** A delegation refused before its worker began. */
   FAILED: "fixture-worker-failed",
-  /** A Claude Code subagent, whose work no page keeps. */
   NATIVE: "fixture-worker-native",
 } as const;
 
-/** The call whose finished worker's transcript the fixture holds, which a flow opens. */
 export const FIXTURE_DONE_WORKER_CALL = CALL.DONE;
 
-/** The tasks the agent handed its workers, each a worker's first line. */
 const TASK = {
   RUNNING:
     "Read every CSV writer under src/export and list each place a total is rounded, with its file and line.",
@@ -55,11 +35,9 @@ const TASK = {
   FAILED: "Compare the ledger's rounding with the export's on last month's statements.",
 } as const;
 
-/** What the finished worker answered. */
 const DONE_ANSWER =
   "The suite covers half-cent totals for USD and EUR, but not for JPY, which has no minor unit. Two cases are missing: a JPY total and a negative half-cent refund.";
 
-/** One stored tool part: answered where `output` is given, still running where not. */
 function toolPart(
   tool: string,
   callId: string,
@@ -71,18 +49,10 @@ function toolPart(
     : { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
 }
 
-/** The agent as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, at work while a worker is. */
 export function fixtureWorkerAgent(base: AgentSummary): AgentSummary {
   return { ...base, id: FIXTURE_WORKER_AGENT_ID, title: TITLE, status: AGENT_STATUS.RUNNING };
 }
 
-/**
- * The agent's transcript, its instants counted from `startedAt`: `starter`'s
- * ask, then its turn, still under way, handing the audit to three workers
- * and a Claude Code subagent; and where each worker stands, as the agent's
- * page says it (`subagents`), the one still at work counting from when it
- * began (`delegations`).
- */
 export function fixtureWorkerTranscript(
   startedAt: number,
   starter: { readonly userId: string; readonly name: string },
@@ -156,7 +126,6 @@ export function fixtureWorkerTranscript(
   };
 }
 
-/** The finished worker's own transcript, its instants counted from `startedAt`: the task it was handed, as the service keeps it, then its one turn, which reads the export's tests and answers. */
 export function fixtureDoneWorkerTranscript(startedAt: number): AppTranscript {
   const turnAt = startedAt + MINUTE;
 

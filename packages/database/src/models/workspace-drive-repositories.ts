@@ -1,13 +1,3 @@
-/**
- * workspace-drive-repositories.ts -- the repositories each workspace's drive holds, read and written by workspace.
- *
- * A name is lower-cased on its way in, as the drive's folder is named, so a
- * read, a record, and a forget agree however GitHub or a caller spelled it.
- * Recording a repository already held moves its instant to the new fill's.
- * A repository no agent of its workspace started in since a cutoff is
- * unused (`unusedWorkspaceDriveRepositories`), for the daily cleanup to drop.
- */
-
 import { and, asc, eq, gte, inArray, notExists, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -100,19 +90,16 @@ const findUnusedRepositories = SqlSchema.findAll({
     ),
 });
 
-/** Each name lower-cased once, as the drive's folder is named. */
 function driveNames(repositories: readonly string[]): readonly string[] {
   return [...new Set(repositories.map((repository) => repository.toLowerCase()))];
 }
 
-/** The repositories the workspace's drive holds, lower-cased `owner/name`, in name order. */
 export function workspaceDriveRepositories(
   organizationId: string,
 ): AgentStoreEffect<readonly string[]> {
   return Effect.map(findRepositories(organizationId), (rows) => rows.map((row) => row.repository));
 }
 
-/** Records that a fill at `at` added the repositories to the workspace's drive; one already recorded takes the new instant. */
 export function recordWorkspaceDriveRepositories(
   organizationId: string,
   repositories: readonly string[],
@@ -125,7 +112,6 @@ export function recordWorkspaceDriveRepositories(
   return upsertRepositories({ organizationId, repositories: names, at });
 }
 
-/** Forgets the repositories from the workspace's drive; a name it never held moves nothing. */
 export function forgetWorkspaceDriveRepositories(
   organizationId: string,
   repositories: readonly string[],
@@ -137,19 +123,11 @@ export function forgetWorkspaceDriveRepositories(
   return deleteRepositories({ organizationId, repositories: names });
 }
 
-/** A workspace and the repositories its drive holds that no agent of it started in since the cutoff. */
 export interface UnusedWorkspaceDriveRepositories {
   readonly workspaceId: string;
   readonly repositories: readonly string[];
 }
 
-/**
- * Every workspace drive's repositories that no agent of its workspace started
- * in at or past `since`, by workspace, each lower-cased `owner/name` in name
- * order, of the one workspace given or of every one; a workspace with none
- * is left out. Note that only an agent's own repository counts, since a fill
- * adds only that one to the drive.
- */
 export function unusedWorkspaceDriveRepositories(
   since: Date,
   organizationId?: string,

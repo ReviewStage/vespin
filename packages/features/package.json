@@ -99,6 +99,7 @@
     "./task-list-live": "./src/task-list-live.js",
     "./task-record-live": "./src/task-record-live.js",
     "./task-pages-live": "./src/task-pages-live.js",
+    "./checkout-branch": "./src/checkout-branch.js",
     "./checkout-identity": "./src/checkout-identity.js",
     "./checkout-restore": "./src/checkout-restore.js",
     "./cli-exit": "./src/cli-exit.js",
@@ -250,6 +251,7 @@
     "./mention-kind": "./src/mention-kind.js",
     "./mention-offer": "./src/mention-offer.js",
     "./mermaid-diagram": "./src/mermaid-diagram.js",
+    "./older-reads": "./src/older-reads.js",
     "./open-address": "./src/open-address.js",
     "./integration-row-wire": "./src/integration-row-wire.js",
     "./integration-view": "./src/integration-view.js",
@@ -265,6 +267,7 @@
     "./page-wire": "./src/page-wire.js",
     "./picture-wire": "./src/picture-wire.js",
     "./pill-words": "./src/pill-words.js",
+    "./function-duration-limit": "./src/function-duration-limit.js",
     "./request-body-limit": "./src/request-body-limit.js",
     "./sound-clip-wire": "./src/sound-clip-wire.js",
     "./view-choice-live": "./src/view-choice-live.js",
@@ -460,7 +463,7 @@
   "scripts": {
     "emoji:data": "tsx scripts/emoji-data.ts",
     "strict-read-sets": "tsx scripts/strict-read-sets.ts --write",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

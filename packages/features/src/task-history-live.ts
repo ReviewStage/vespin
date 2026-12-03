@@ -1,14 +1,3 @@
-/**
- * task-history-live.ts -- one task's newest page of description history as the version history follows it over the service's held poll: the read declared, and the page as the history's held read answers it.
- *
- * The service answers one statement that delivers the newest revisions as
- * the history's held read of its newest page reads them, newest first, one
- * past the page among them to say whether an older page stands. The desktop
- * follows it while the task's version history stands. The service answers
- * `not-found` for a task the account does not reach; asked with
- * `?poll=true`, the rows inline at the poll address.
- */
-
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
@@ -33,7 +22,6 @@ import {
   UNKNOWN_AGENT_LABEL,
 } from "./task-wire.js";
 
-/** One task's newest page of description history, by the task its query names under `?id=`. */
 export const TASK_HISTORY_READ = liveRead({
   name: "taskHistory",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_HISTORY,
@@ -41,16 +29,8 @@ export const TASK_HISTORY_READ = liveRead({
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     revisions: liveRows({
-      /**
-       * One revision as its row delivers it: who wrote it, the member and
-       * the agent as their rows name them now, and its instants in epoch
-       * milliseconds. Note that the row still carries `liveSessionId` and
-       * `callId`, always null, for a released desktop that decodes them;
-       * this build reads neither.
-       */
       row: EffectSchema.Struct({
         seq: descriptionRevisionSeqSchema,
-        /** A writer this build does not know reads as one nobody can be named for, as the revision's own line does. */
         actor: literalsReadingUnknown(Object.values(DESCRIPTION_ACTOR), DESCRIPTION_ACTOR.EARLIER),
         editorId: EffectSchema.NullOr(EffectSchema.String),
         editorName: EffectSchema.NullOr(EffectSchema.String),
@@ -74,7 +54,6 @@ export const TASK_HISTORY_READ = liveRead({
 
 type TaskHistoryLiveRow = LiveRowOf<typeof TASK_HISTORY_READ.parts.revisions>;
 
-/** A revision's line as the version history lists it, from its row, a coding agent named as its row names it now. */
 function revisionLineOf(row: TaskHistoryLiveRow): DescriptionRevisionLine {
   return {
     seq: row.seq,
@@ -99,11 +78,6 @@ function revisionLineOf(row: TaskHistoryLiveRow): DescriptionRevisionLine {
   };
 }
 
-/**
- * The history's newest page as its held read answers it, from its rows:
- * the newest revisions first, a page of them, and where the next older page
- * is read before where one past the page was delivered.
- */
 export function revisionsOfLiveRows(
   rows: typeof TASK_HISTORY_READ.rows.Type,
 ): DescriptionRevisionsAnswer {

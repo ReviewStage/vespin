@@ -1521,18 +1521,12 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
-    instant?: boolean;
-    /** Whether Instant surfaces is on in the workspace named, which an agent's transcript keeps more behind; none reads `instant`. */
-    instantIn?: (workspaceId: string) => boolean;
     /** The pull requests' reads by repository and number; none answers. */
     pullRequests?: Partial<PullRequestClient>;
     /** The agents' reads answered otherwise than the fake service answers them. */
     agentClient?: Partial<AgentClient>;
     /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
     keptPullRequests?: HeldKeptStore;
-    /** Whether Instant surfaces is on in any of the account's workspaces, which the account's Manager threads are held behind; off where none is said. */
-    instantSurfaces?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1591,8 +1585,6 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      instantIn: options.instantIn ?? (() => options.instant === true),
-      instantSurfaces: () => (options.instantSurfaces ?? options.instant) === true,
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1616,10 +1608,6 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
-      instant: (workspaceId) =>
-        workspaceId === undefined || options.instantIn === undefined
-          ? options.instant === true
-          : options.instantIn(workspaceId),
       member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       ...(options.repositoriesMoved === undefined
         ? undefined
@@ -1771,7 +1759,6 @@ export function subject(
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
-      instantMoved: composer.instantMoved,
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

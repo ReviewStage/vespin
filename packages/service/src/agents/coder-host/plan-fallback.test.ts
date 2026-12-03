@@ -26,6 +26,7 @@ import {
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
+  DEVICE_CAPABILITY,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -413,12 +414,14 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const deviceId = randomUUID();
 
+    // Note that a Mac past no fallback is one whose host takes no credential handed, as one from before the capability.
     if (onMac) {
       yield* registerDevice(userId, {
         id: deviceId,
         name: "Studio",
         ...DEVICE_LAYOUT,
         codexExecutable: CODEX_EXECUTABLE,
+        capabilities: fallback === FALLBACK.NONE ? [] : [DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS],
       });
     }
 
@@ -450,6 +453,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
       eventsUrl: `${RIG_ORIGIN}/api/agents/runner/events`,
       linesUrl: `${RIG_ORIGIN}/api/agents/runner-lines`,
       mcpUrl: `${RIG_ORIGIN}/api/agents/mcp`,
+      mcpToolTimeoutSeconds: 800,
       transcriptsUrl: `${RIG_ORIGIN}/api/agents/runner-transcripts`,
       picturesUrl: `${RIG_ORIGIN}/api/agents/runner-pictures`,
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
@@ -541,7 +545,9 @@ interface FallbackCase {
 /**
  * Each harness on each machine, past each fallback, and who its relaunch
  * must run on: in the cloud, past each fallback; on a Mac, which runs on
- * its own login whatever the account saved, only at the reset.
+ * its own login first, past it onto the account's credentials its host
+ * takes handed, the Claude plan ahead of the key and never a ChatGPT plan,
+ * and on a host that takes none, only at the reset.
  */
 const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].flatMap(
   (harness): FallbackCase[] => [
@@ -561,6 +567,16 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
       onMac: true,
       fallback: FALLBACK.NONE,
       payer: AGENT_PAYER.MAC_SIGN_IN,
+    },
+    {
+      name: `${harness} on a Mac, ${FALLBACK.API_KEY}`,
+      harness,
+      onMac: true,
+      fallback: FALLBACK.API_KEY,
+      payer:
+        harness === CONVERSATION_RUNTIME.CLAUDE_CODE
+          ? AGENT_PAYER.CLAUDE_SUBSCRIPTION
+          : AGENT_PAYER.API_KEY,
     },
   ],
 );

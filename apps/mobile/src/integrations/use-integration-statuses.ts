@@ -1,16 +1,3 @@
-/**
- * use-integration-statuses.ts -- where each of the account's integrations stands on the phone, and the sign-ins its Settings waits on: the panel's book (`@repo/panel`'s `integration-statuses.ts`) for the one screen that draws them.
- *
- * The account's integrations are followed while the screen stands
- * (`INTEGRATIONS_FOLLOW`), and a sign-in pressed for is waited on as the
- * panel waits on one (`@repo/features/integration-sign-in`): ended once a
- * read finds it connected, failed where a read says so, and given up on as
- * unfinished past its own deadline, three minutes after the press. A
- * Cancel ends it as the panel's does (`signInCanceled`): at the service,
- * or in the screen alone for GitHub's connect, which the service holds no
- * sign-in of.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { serverStandings } from "@repo/features/agent-servers-model";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
@@ -41,32 +28,24 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 
-/** No sign-in waited on. */
 const NO_SIGN_INS: SignIns = new Map();
 
 const NO_ACCOUNTS: readonly IntegrationAccount[] = [];
 
 const NO_PROVIDERS: readonly IntegrationProvider[] = [];
 
-/** Where the account's integrations stand, and the sign-ins the screen waits on. */
 export interface IntegrationStatuses {
-  /** The host's read, or none until it first answers. */
   readonly answer: IntegrationStatusesAnswer | undefined;
-  /** Whether the read failed before it ever answered. */
   readonly readFailed: boolean;
   readonly statusOf: (server: string) => IntegrationStatus | undefined;
   readonly accountsOf: (provider: IntegrationProvider) => readonly IntegrationAccount[];
   readonly canAdd: (provider: IntegrationProvider) => boolean;
-  /** Whether the host's read lists this account, which a sign-in begun for it again needs the service to still hold. */
   readonly listed: (server: string) => boolean;
   readonly signIns: SignIns;
-  /** A sign-in begun: the server stands pending and the screen waits on it, unless a connection already stands. */
   readonly signInBegun: (server: string) => void;
-  /** Ends a sign-in waited on, at the service too; answers whether the service answered. */
   readonly cancelSignIn: (server: string) => Promise<boolean>;
 }
 
-/** The sign-ins with `server`'s set to `next`, or let go where none. */
 function withSignIn(signIns: SignIns, server: string, next: SignIn | undefined): SignIns {
   const changed = new Map(signIns);
 
@@ -76,7 +55,6 @@ function withSignIn(signIns: SignIns, server: string, next: SignIn | undefined):
   return changed;
 }
 
-/** The account's integrations, followed while `active` (a screen that reads them stands), and the sign-ins it waits on. */
 export function useIntegrationStatuses(active = true): IntegrationStatuses {
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -86,14 +64,12 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
   const held = useQuery({ ...appStateQuery, select: selectIntegrations }).data;
   const answer = held?.rows;
   const [signIns, setSignIns] = useState<SignIns>(NO_SIGN_INS);
-  // Note that the marks and the read last told are kept apart from the drawing, as the panel's ledger is, so each read is told once.
   const marks = useRef(0);
 
   const told = useRef<{ answer: IntegrationStatusesAnswer; standing: ServerStanding } | undefined>(
     undefined,
   );
 
-  /** The sign-ins told where the read stands: of what moved in it, or of every server where a deadline asks. */
   const tell = useCallback((latest: IntegrationStatusesAnswer, deadline: boolean) => {
     const before = told.current?.standing;
 
@@ -114,7 +90,6 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
     if (answer !== undefined && told.current?.answer !== answer) tell(answer, false);
   }, [answer, tell]);
 
-  // The earliest deadline of a sign-in waited on: past it, the read as it stands gives up on one still pending.
   const deadline = nextSignInDeadline(signIns);
   useEffect(() => {
     if (deadline === undefined) return;
@@ -157,7 +132,6 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
       const canceled = await signInCanceled(server, acts[ACT_KIND.INTEGRATIONS_CANCEL]);
 
       if (canceled === undefined) {
-        // Note that the sign-in is put back where the service did not answer, unless one was begun meanwhile.
         if (waited !== undefined) {
           setSignIns((now) => (now.has(server) ? now : withSignIn(now, server, waited)));
         }
@@ -165,7 +139,6 @@ export function useIntegrationStatuses(active = true): IntegrationStatuses {
         return false;
       }
 
-      // A sign-in begun again while the Cancel was out still stands, and is waited on for its own whole wait.
       if (canceled === INTEGRATION_STATUS.PENDING) {
         marks.current += 1;
         const begun = signInBegun(marks.current, Date.now(), true);

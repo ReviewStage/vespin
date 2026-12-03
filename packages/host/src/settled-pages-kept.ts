@@ -1,11 +1,10 @@
 /**
- * settled-pages-kept.ts -- the pages of a workspace's settled tasks its Tasks list read, kept behind Instant surfaces so the next launch draws them at once and pages on past them.
+ * settled-pages-kept.ts -- the pages of a workspace's settled tasks its Tasks list read, kept so the next launch draws them at once and pages on past them.
  *
  * A list showing finished work in full reads a workspace's Done and
  * Canceled tasks past what the task list holds a page at a time
  * (`TASKS_SETTLED_PAGE`, `compose-tasks.ts`), each drawn into the list as a
- * cold task for the session. Behind Instant surfaces in that workspace the
- * pages read are held as well as a log of their own
+ * cold task for the session. The pages read are held as well as a log of their own
  * (`kept-older-pages.ts`), and the newest of them a bound allows are kept on
  * the account's disk (`keptSettledPages`), each task with its agents as the
  * page answered them.
@@ -24,6 +23,7 @@ import {
   TASK_PAGE_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
+import { taskFinishedAt } from "@repo/features/task-wire";
 import { Effect, Schema } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
@@ -100,11 +100,6 @@ interface SettledPagesKeep {
       readonly gone: (taskIds: readonly string[]) => Effect.Effect<void>;
     },
   ) => Effect.Effect<SettledPageAnswer>;
-  /** Lets go through `gone` of the tasks a launch before kept that drew and no page has said of since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says, or the account no longer reads, and of what its pages held. */
-  readonly instantMoved: (
-    instantIn: (workspaceId: string) => boolean,
-    gone: (taskIds: readonly string[]) => Effect.Effect<void>,
-  ) => Effect.Effect<void>;
   /** Lets go of every workspace's pages held, as a list drawn anew, or a sign-out, does. */
   readonly clear: () => void;
 }
@@ -133,11 +128,6 @@ function pageOf(read: SettledPageRead): LogPage<SettledTask, SettledPageCursor> 
 /** Whether two cursors name one place, as one handed back through a window is a copy of the one the host answered. */
 function sameCursor(one: SettledPageCursor | undefined, other: SettledPageCursor): boolean {
   return one?.finishedAt === other.finishedAt && one.taskId === other.taskId;
-}
-
-/** When `task` was finished, as its list orders settled tasks (`settledPageCursorOf`). */
-function finishedAt(task: SettledTask): number {
-  return task.completedAt ?? task.updatedAt;
 }
 
 /** The answer that pages on below `next`, none after the last. */
@@ -181,8 +171,8 @@ export function settledPagesKeep(
     gone: (taskIds: readonly string[]) => Effect.Effect<void>,
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
-      const unverified = reconciledBelow(held.unverified, page, above, finishedAt);
-      const apart = reconciledBelow(held.apart, page, above, finishedAt);
+      const unverified = reconciledBelow(held.unverified, page, above, taskFinishedAt);
+      const apart = reconciledBelow(held.apart, page, above, taskFinishedAt);
       held.unverified = unverified.unverified;
       held.apart = apart.unverified;
 
@@ -288,7 +278,7 @@ export function settledPagesKeep(
 
             return pageOf(landed);
           }),
-        finishedAt,
+        taskFinishedAt,
       );
 
       // Note that what a read again that did not finish drew stands apart from the window, said of by the next.
@@ -310,18 +300,8 @@ export function settledPagesKeep(
       return answerOf(span.window.before);
     });
 
-  const instantMoved: SettledPagesKeep["instantMoved"] = (instantIn, gone) =>
-    Effect.suspend(() => {
-      const off = [...holdings].filter(([workspaceId]) => !instantIn(workspaceId));
-
-      for (const [workspaceId] of off) holdings.delete(workspaceId);
-
-      return gone(off.flatMap(([, held]) => held.unverified.map((task) => task.id)));
-    });
-
   return {
     page,
-    instantMoved,
     clear: () => {
       holdings = new Map();
     },

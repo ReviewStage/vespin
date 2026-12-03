@@ -24,6 +24,13 @@ export function pinnedPictureUrl(value: string | null | undefined): string | und
   return googleHosted || host === GITHUB_PICTURE_HOST ? url.toString() : undefined;
 }
 
+/** A picture the renderer may draw, under the key the wire carries it by; nothing for any other. */
+export function pictureOf(image: string | null): { readonly pictureUrl?: string } {
+  const pictureUrl = pinnedPictureUrl(image);
+
+  return pictureUrl === undefined ? {} : { pictureUrl };
+}
+
 export function githubAvatarUrl(value: string | null | undefined): string | undefined {
   const url = httpsUrl(value);
 

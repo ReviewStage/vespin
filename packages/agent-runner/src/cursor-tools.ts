@@ -18,6 +18,7 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { MCP_STARTUP, type McpServer } from "./mcp-servers.js";
+import { mcpToolName } from "./protocol.js";
 
 const PROTOCOL_VERSION = "2025-06-18";
 
@@ -77,10 +78,6 @@ const CallAnswerSchema = Schema.Struct({
 const decodeInitialize = Schema.decodeUnknownOption(InitializeAnswerSchema);
 const decodeTools = Schema.decodeUnknownOption(ToolsAnswerSchema);
 const decodeCall = Schema.decodeUnknownOption(CallAnswerSchema);
-
-function cursorToolName(server: string, tool: string): string {
-  return `mcp__${server}__${tool}`;
-}
 
 const post = Effect.fn("agent-runner/cursor/mcpPost")(function* (
   server: McpServer,
@@ -240,7 +237,7 @@ export const openCursorTools = Effect.fn("agent-runner/cursor/openCursorTools")(
       Effect.tap(({ tools, instructions }) =>
         Effect.sync(() => {
           for (const tool of tools) {
-            listed[cursorToolName(server.name, tool.name)] = toolOf(server, instructions, tool);
+            listed[mcpToolName(server.name, tool.name)] = toolOf(server, instructions, tool);
           }
         }),
       ),

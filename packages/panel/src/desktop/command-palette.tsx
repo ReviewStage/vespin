@@ -51,12 +51,7 @@ import type {
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  HOST_CAPABILITY,
-  type HostCapability,
-} from "@repo/settings";
+import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -1756,7 +1751,6 @@ export function CommandPalette({
   const [open, setOpen] = useState(false);
   const phone = usePhoneRoom();
   const experiments = useExperimentsIn(tasks.workspace?.id);
-  const instant = experiments[EXPERIMENT.INSTANT_SURFACES] === true;
   const billing = useBillingShown(tasks.workspace);
   const inboxWaiting = useInboxWaitingTasks();
   const directory = useWorkspaceDirectory(tasks.workspace);
@@ -2314,14 +2308,12 @@ export function CommandPalette({
               const rows = rowsFor(kind);
               const notice = noticeFor(kind);
 
-              // Note that with Instant surfaces on, a read still out is said only where nothing is drawn yet, so a section of kept rows never grows a line beside them.
+              // Note that a read still out is said only where nothing is drawn yet, so a section of kept rows never grows a line beside them.
               return {
                 kind,
                 rows,
                 notice:
-                  instant && rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING
-                    ? undefined
-                    : notice,
+                  rows.length > 0 && notice?.kind === PALETTE_NOTICE.READING ? undefined : notice,
               };
             })
             .filter((section) => section.rows.length > 0 || section.notice !== undefined)

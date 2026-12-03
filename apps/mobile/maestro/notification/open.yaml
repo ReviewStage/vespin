@@ -1,13 +1,3 @@
-# open.yaml -- the second half of the notification flow: the pushed decide tapped in Notification Center, which brings the app forward on its thread.
-#
-# Run by `scripts/simulator-screenshots.sh` after `background.yaml` and the
-# push. Notification Center is pulled down from the top of the screen, since
-# the banner may have gone by the time Maestro's driver answers. Note that
-# Notification Center opens a notification as the Lock Screen does, on a
-# swipe to the right: a tap there only hints at the swipe, and leaves the
-# app closed. Where the swipe stops short of opening it, its Open stands.
-# Note too that the notification's words are waited for before the swipe,
-# so a pull that opened something else fails there, by name.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -20,10 +10,6 @@ env:
     visible: ".*Who can withdraw an invite.*"
     timeout: 15000
 - takeScreenshot: notification-center
-# On an iPad, which `FLOATING_TABS` names, the notification stands at the
-# window's foot, where a swipe to the right turns Notification Center's
-# page to the widgets rather than opening it, and a drag up does not raise
-# it, so it is tapped there instead; an iPhone swipes it, as above.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

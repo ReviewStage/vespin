@@ -23,31 +23,15 @@ import {
   type RunnerMessage,
   type RunnerPictureAnswer,
 } from "./protocol.js";
+import { HTTP_OK, SERVICE_BACKOFF, transientStatus } from "./service-retry.js";
 
 const BATCH_MAX = 256;
-
-const POST_RETRY = {
-  FIRST: Duration.millis(250),
-  LONGEST: Duration.seconds(30),
-} as const;
-
-const POST_BACKOFF = Schedule.exponential(POST_RETRY.FIRST).pipe(
-  Schedule.jittered,
-  Schedule.modifyDelay(({ duration }) =>
-    Effect.succeed(Duration.min(duration, POST_RETRY.LONGEST)),
-  ),
-);
 
 const POST_TIMEOUT = Duration.millis(RUNNER_HEARTBEAT.TIMEOUT_MS);
 
 const STOP_DRAIN = POST_TIMEOUT;
 
-const TRANSIENT_STATUS = new Set([408, 429]);
-const SERVER_ERROR = 500;
-
 const BATCH_REFUSED_STATUS = new Set([400, 413]);
-
-const HTTP_OK = 200;
 
 export class EventsUndelivered extends Data.TaggedError("EventsUndelivered")<{
   readonly transient: boolean;
@@ -325,7 +309,7 @@ function postOnce(
     ),
     Effect.flatMap((response) => {
       if (response.status >= 200 && response.status < 300) return Effect.void;
-      const transient = response.status >= SERVER_ERROR || TRANSIENT_STATUS.has(response.status);
+      const transient = transientStatus(response.status);
 
       return Effect.fail(
         new EventsUndelivered({
@@ -345,7 +329,7 @@ const postBatch = Effect.fn("agent-runner/postBatch")(function* (
 ) {
   return yield* postOnce(client, options, body).pipe(
     Effect.retry({
-      schedule: POST_BACKOFF,
+      schedule: SERVICE_BACKOFF,
       while: (error) => error.transient,
     }),
   );

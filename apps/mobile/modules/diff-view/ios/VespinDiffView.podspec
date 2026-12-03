@@ -1,13 +1,3 @@
-# VespinDiffView.podspec -- the app's view of a changed file's diff (`DiffViewModule.swift`), a collection view of one row per line colored by tree-sitter (`DiffHighlight/`), which Expo's autolinking finds under `modules/` and builds into the app.
-#
-# The highlighter's sources are a plain Swift package of their own
-# (`DiffHighlight/Package.swift`), so `swift test` checks them on a Mac
-# without the app; the pod compiles the same sources into the view's module,
-# carries their highlight queries as a resource bundle, and depends on the
-# same grammars through Swift Package Manager (React Native's `spm_dependency`),
-# each pinned exactly as the package pins it. Keep the two lists alike.
-
-# The grammars and the binding, as `DiffHighlight/Package.swift` pins them: each repository, its pin, and its product.
 DIFF_HIGHLIGHT_PACKAGES = [
   ['https://github.com/tree-sitter/swift-tree-sitter', { kind: 'exactVersion', version: '0.10.0' }, 'SwiftTreeSitter'],
   ['https://github.com/tree-sitter/tree-sitter-bash', { kind: 'exactVersion', version: '0.25.1' }, 'TreeSitterBash'],

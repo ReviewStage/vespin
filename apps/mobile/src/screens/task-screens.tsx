@@ -1,4 +1,4 @@
-import { offersStop } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -58,7 +58,6 @@ import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
-  agentStillWriting,
   agentTree,
   type StartedAgentsStanding,
   TASK_AGENTS_STATUS,
@@ -265,7 +264,7 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import {
   SPLIT_TAB,
   useHandToSplit,
@@ -1888,7 +1887,7 @@ function useNewSubTask(): (task: TaskSummary) => void {
 }
 
 function agentState(status: AgentStatus): AgentRowState {
-  if (agentStillWriting(status)) return AGENT_ROW_STATE.WORKING;
+  if (agentAtWork(status)) return AGENT_ROW_STATE.WORKING;
 
   return status === AGENT_STATUS.FAILED ? AGENT_ROW_STATE.FAILED : AGENT_ROW_STATE.REST;
 }
@@ -2251,7 +2250,7 @@ function agentSwipes(
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
   // Note that a working agent is never swiped to Archive, so one that may not be stopped yet offers nothing.
-  if (agentStillWriting(agent.status)) {
+  if (agentAtWork(agent.status)) {
     if (!offersStop(agent)) return [];
 
     return [
@@ -3143,7 +3142,7 @@ const REOPEN = "Reopen";
 function repliesWords(count: number): string | undefined {
   if (count === 0) return undefined;
 
-  return count === 1 ? "1 reply" : `${count} replies`;
+  return countWords(count, TERM.REPLY);
 }
 
 export function CommentRow({
@@ -3826,6 +3825,8 @@ function TasksSharedRoot() {
   const shared = useContext(SharedTasksContext);
   const sizeClass = useWindowSizeClass();
   const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS);
+
+  useListOverEmptyPage(selected === undefined);
 
   if (shared === undefined) throw new Error("An iPad's Tasks stands under SidebarTasksProvider.");
 

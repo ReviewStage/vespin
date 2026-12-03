@@ -6,6 +6,7 @@ import {
   type ApprovalStatus,
 } from "./agent-approval-wire.js";
 import { AGENT_CALL_FAILURE } from "./agent-view.js";
+import { countWords } from "./words.js";
 
 export const HELD_WORDS = {
   WAITING: "Waiting for approval",
@@ -153,5 +154,5 @@ export function heldAbout(approval: AgentPendingApproval): string | undefined {
 }
 
 export function waitingOnYouWords(waiting: number): string {
-  return `Waiting on you · ${waiting} ${waiting === 1 ? "approval" : "approvals"}`;
+  return `Waiting on you · ${countWords(waiting, { one: "approval", many: "approvals" })}`;
 }

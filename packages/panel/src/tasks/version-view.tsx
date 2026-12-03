@@ -7,7 +7,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
-import { readFailedWords } from "@repo/features/words";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import type { PortActKind } from "@repo/host/contract";
 import {
   BUTTON_VARIANT,
@@ -42,61 +42,20 @@ import { TextTitle } from "./task-title.js";
 import type { DescriptionHistoryControl, ViewedVersion } from "./use-description-history.js";
 import { useOpenLink } from "./use-open-link.js";
 
-/**
- * version-view.tsx -- one version of a description, drawn read-only with what it changed marked, under a bar with its restore.
- *
- * The page beside a description's version history (`desktop-version-history.tsx`),
- * the way Google Docs shows a version in the page rather than in its narrow
- * list. Its bar names when the version was saved and offers Restore this
- * version, which the newest version, the description as it stands, holds unavailable
- * with a hint saying why: unavailable but still focusable, since a
- * disabled button takes no pointer and no focus, so its hint could never
- * show. The version is drawn whole against the version before it, which
- * shows what that revision changed: words written in wear the accent and
- * words struck out are struck, so neither reads by its color alone
- * (`@repo/features/description-version-diff`). A Mermaid fence draws as its diagram, and one
- * whose code the revision changed as its code with the changes marked,
- * since two diagrams side by side would hide what changed (`../description-diagram.tsx`).
- * A version is drawn under the plan's name, as
- * the description's own tab draws it. The first version has nothing before it, so
- * it is drawn with nothing marked. A section opened from its revision's
- * list is drawn alone, without the task's name over it, marked as the whole
- * version marks it, and a version still being read stands as
- * quiet blocks in the page's shape (`skeleton.tsx`). Restoring asks nothing:
- * a restore is itself a version the history keeps, so it happens at once
- * and its toast's Undo restores the one before it. Everything drawn is the description's words, which the
- * screen recording masks. Standing alone on a phone, the page is headed as
- * a phone heads every page (`../desktop/phone-head.tsx`): the way back to the
- * versions, when the version was saved, and a ⋯ holding its restore.
- */
-
-/** A line over a version: what it is compared with, or why it is not drawn, in the body's muted type a group's gap over the version. */
 const VERSION_NOTE = "version-note mt-0 mb-section-gap text-body text-muted-foreground";
 
-/**
- * The placeholder page's shape while a version is read: a section's heading
- * over its lines, twice, each as wide as its share of the column.
- */
 const PAGE_SKELETON = [
   { heading: "42%", lines: ["100%", "96%", "88%", "54%"] },
   { heading: "30%", lines: ["100%", "91%", "72%"] },
 ] as const;
 
-/** The level a description's section heading stands at (`##`), which a placeholder section's heading is drawn in. */
 const SECTION_LEVEL = "2";
 
-/** How wide the placeholder bar's moment and its restore stand: a day and a time in the title's type, and Restore this version. */
 const BAR_SKELETON = {
   MOMENT: "160px",
   RESTORE: "148px",
 } as const;
 
-/**
- * A version's restore, in the undo stack's terms but never on it: its
- * toast's words, what its Undo's refusal says, and what a refusal of it or
- * its Undo is reported as. Note that its Undo stays on its toast alone and
- * never reaches ⌘Z, because a restore rewrites the whole description.
- */
 const VERSION_RESTORE = {
   words: VERSION_HISTORY_WORDS.RESTORED,
   refused: (undone) => (undone.kept ? undefined : VERSION_HISTORY_WORDS.UNDO_REFUSED),
@@ -106,13 +65,10 @@ const VERSION_RESTORE = {
   "words" | "refused" | "surface"
 >;
 
-/** What a phone's ⋯ over a version is called: "Version actions". */
 const VERSION_THING = "Version";
 
-/** What Restore this version says while its restore is under way. */
 const RESTORING = "Restoring";
 
-/** The class a unit wears by how it stands. */
 const CHANGE_CLASS = {
   [VERSION_CHANGE.SAME]: "",
   [VERSION_CHANGE.ADDED]: " version-added",
@@ -120,12 +76,10 @@ const CHANGE_CLASS = {
   [VERSION_CHANGE.CHANGED]: " version-changed",
 } as const;
 
-/** A version's text, as the description's own tab sets it: its units a section apart, in the body's type. */
 function VersionText({ children }: { children: React.ReactNode }): React.JSX.Element {
   return <div className="description-body">{children}</div>;
 }
 
-/** A unit of the description in a note's own type, as `MarkdownMessage` sets one: its heading at a section's level over what follows it. */
 function NoteUnit({
   heading,
   children,
@@ -143,7 +97,6 @@ function NoteUnit({
   );
 }
 
-/** The version's text under the task's name, each unit drawn as it stands against what it is compared with. */
 function VersionBody({
   diff,
   title,
@@ -165,7 +118,6 @@ function VersionBody({
       {title === undefined || section !== undefined ? null : <TextTitle name={title} />}
       {units.map((unit, at) => (
         <MarkdownMessage
-          // A unit's heading may stand twice, struck and written again, so its place keys it.
           key={at}
           words={unit.words}
           className={`description-unit${CHANGE_CLASS[unit.change]}`}
@@ -180,12 +132,6 @@ function VersionBody({
   );
 }
 
-/**
- * The version's page as quiet blocks while it is read, in the text's own
- * frame: the task's name over it where the whole version will stand, then
- * sections in a note's own type, each heading at a section's level over its
- * lines, a section apart.
- */
 function VersionSkeleton({
   title,
   section,
@@ -194,7 +140,7 @@ function VersionSkeleton({
   section: number | undefined;
 }): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the version…">
+    <SkeletonRegion label={readingWords("the version")}>
       <VersionText>
         {title === undefined || section !== undefined ? null : <TextTitle name={title} />}
         {PAGE_SKELETON.map((unit) => (
@@ -211,13 +157,6 @@ function VersionSkeleton({
 
 const DIFFS = new WeakMap<object, { previous: object | null; diff: VersionDiff }>();
 
-/**
- * A version's changes against the one before it, compared once per pair:
- * the page and the history's section list both draw it on every render,
- * and the comparison parses both bodies. Note that the read's descriptions
- * are the query's own objects, so they hold their identity between renders
- * and a new read, which is a new pair, misses.
- */
 export function versionDiffOf(read: {
   previous: Description | null;
   description: Description;
@@ -232,10 +171,8 @@ export function versionDiffOf(read: {
   return diff;
 }
 
-/** What the page says where the version's read did not answer. */
 const VERSION_FAILED = readFailedWords("the version");
 
-/** The version's content against the one before it, or the state standing in its place. */
 function VersionContent({
   viewing,
   title,
@@ -268,7 +205,6 @@ function VersionContent({
   }
 
   const diff = versionDiffOf(read);
-  // Note that the first version is compared with nothing, so it is never said to have changed nothing.
   const unchanged = read.previous !== null && !diff.changed;
 
   return (
@@ -277,7 +213,6 @@ function VersionContent({
       {task === undefined ? (
         <VersionBody diff={diff} title={title} section={section} task={task} />
       ) : (
-        // A version struck a picture as well as wrote one in, so both texts name the pictures it draws.
         <DescriptionPictures
           taskId={task.taskId}
           text={`${read.description.body}\n${read.previous?.body ?? ""}`}
@@ -289,22 +224,11 @@ function VersionContent({
   );
 }
 
-/** A version's restore as its controls press it: whether one is under way, and the press that restores the version `seq`, or the one chosen. */
 export interface VersionRestore {
   readonly busy: boolean;
   readonly onRestore: (seq?: number) => void;
 }
 
-/**
- * The restore of a version, which asks nothing and happens on the press:
- * held by the history around the page rather than the page itself, so a
- * version row's menu restores its own version in one press. `onRestored` is
- * what follows a restore that landed, whose toast offers Undo
- * (`sayRestored`); one refused says why in a toast. A press while one is
- * under way does nothing. Note that the press reads a ref rather than
- * `busy`, because a second press can land before the render that would
- * disable the button.
- */
 export function useVersionRestore(
   history: Pick<DescriptionHistoryControl, "onRestore">,
   onRestored: () => void,
@@ -336,11 +260,6 @@ export function useVersionRestore(
   return { busy, onRestore };
 }
 
-/**
- * Says in the window's toast that a restore landed, with its Undo where the
- * history names the version that stood before it: a restore of that
- * version, itself a restore, which says so where it is refused.
- */
 export function sayRestored(
   toast: (notice: ToastNotice) => void,
   undo: (() => Promise<Kept>) | undefined,
@@ -374,13 +293,6 @@ export function sayRestored(
   });
 }
 
-/**
- * The page a version stands on: its bar, led by `lead`, naming the version in
- * `title` with `actions` at its end, over the version's document. A phone's
- * header ends in a ⋯ holding `phoneGroups` where they are given, since its
- * Restore and ⌘F's Find are two and a corner holds one; in the same
- * `actions` where they are not, as while the version is read.
- */
 function VersionPageFrame({
   lead,
   title,
@@ -394,8 +306,6 @@ function VersionPageFrame({
   phoneGroups?: (() => readonly (readonly MenuEntry[])[]) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  // Note that only a phone leads the bar with a way back, the version standing there alone.
-  // The version's moment is the bar's title, so it takes a bar title's type, as every other bar's name does.
   const titled = (
     <Text
       as={TEXT_ELEMENT.H1}
@@ -432,10 +342,6 @@ function VersionPageFrame({
   );
 }
 
-/**
- * The version chosen in the version history, the page beside its list: the
- * bar with when it was saved and its restore, over the version itself.
- */
 export function VersionView({
   viewing,
   restore,
@@ -446,17 +352,11 @@ export function VersionView({
   onRetry,
 }: {
   viewing: ViewedVersion;
-  /** The restore, held by the history around the page (`useVersionRestore`). */
   restore: VersionRestore;
-  /** The task's name, which every version is drawn under. */
   title?: string | undefined;
-  /** The one unit of the version to draw, alone and without the task's title, as a section opened from its revision's list; the whole version without one. */
   section?: number | undefined;
-  /** The task the versions are of, which their mentions are read against; none while it is read. */
   task?: MentionedTask | undefined;
-  /** What leads the bar, as the way back to the list where the version stands alone. */
   lead?: React.ReactNode;
-  /** Reads the version again, from the Retry its failed read offers. */
   onRetry: () => void;
 }): React.JSX.Element {
   const { line } = viewing;
@@ -509,11 +409,6 @@ export function VersionView({
   );
 }
 
-/**
- * The page while the version it opens on is still found: its bar with
- * blocks where the moment and its restore will stand, over the version as
- * quiet blocks, so the page lands where they stood.
- */
 export function VersionPageSkeleton({
   lead,
   title,

@@ -13,22 +13,6 @@ import { TERMINAL_KIND, type TerminalKind } from "./terminal-session.js";
 import { type ShellTab, TerminalsContext } from "./use-terminal-session.js";
 import { useWindowAccount } from "./window-account.js";
 
-/**
- * run-action-shells.tsx -- a run action's shell as the panel reads it: whether its process runs, read off the agent's shells, and the icon its tab wears.
- *
- * Each run action runs as its own process in a read-only tab: a cloud
- * agent's in a Terminal tab of its sandbox (`@repo/service`'s `tmux.ts`),
- * whose list of the agent's shells says of each run action's whether its
- * process runs, and a local agent's in a Local tab on this Mac, which the
- * host holds and lists the same way (`@repo/host`'s
- * `mac-shell-procedures.ts`).
- * The Run button reads that list to offer Run or Stop
- * (`run-actions-button.tsx`), and each run action's tab reads the same list
- * to wear the action's icon, with a spinner at its end while it runs, and to
- * offer Run or Stop in its header.
- */
-
-/** An agent's shells and where its sandbox stands, read again every few seconds while shown. */
 export function shellsQuery(agentId: string, shown: boolean, enabled: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_SHELLS, agentId],
@@ -39,7 +23,6 @@ export function shellsQuery(agentId: string, shown: boolean, enabled: boolean) {
   });
 }
 
-/** A local agent's run actions on this Mac and whether each runs, read again every few seconds while shown. */
 export function localRunsQuery(agentId: string, shown: boolean, enabled: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId],
@@ -50,42 +33,31 @@ export function localRunsQuery(agentId: string, shown: boolean, enabled: boolean
   });
 }
 
-/** A run action's glyph: its own icon, or the play triangle where it wears none. */
 export function runActionGlyph(icon: LooseTaskSectionIcon | undefined): React.JSX.Element {
   return (
     (icon === undefined ? undefined : sectionGlyph(knownTaskSectionIcon(icon))) ?? <PlayIcon />
   );
 }
 
-/** What a run action's tab says to a reader while its process runs, its ring saying it on screen. */
 const RUNNING_WORDS = "Running";
 
-/**
- * The mark at the end of a run action's tab, in its ×'s place: the ring a
- * wait is drawn with while its process runs, as a pull request's chapters
- * generating wear it, nothing otherwise. Note that it stands at once, since
- * a process running is no read that may land in a moment.
- */
 export function runEndMark(run: RunTabLook | undefined): React.JSX.Element | undefined {
   if (run?.running !== true) return undefined;
 
   return <Spinner label={RUNNING_WORDS} size={SPINNER_SIZE.SMALL} delay={false} />;
 }
 
-/** How a run action's Terminal tab looks: the action it runs, and whether its process runs once its shell is read. */
 export interface RunTabLook {
   readonly action: HeldAction;
   readonly running: boolean | undefined;
 }
 
-/** A terminal tab's kind and agent. */
 function placeOf(tab: ShellTab): { readonly kind: TerminalKind; readonly agentId: string } {
   return tab.kind === STRIP_TAB_KIND.TERMINAL
     ? { kind: TERMINAL_KIND.CLOUD, agentId: tab.terminal }
     : { kind: TERMINAL_KIND.LOCAL, agentId: tab.local };
 }
 
-/** The agents of a kind whose tabs among those given show a run action, each once. */
 function runAgentsOf(
   tabs: readonly ShellTab[],
   kind: TerminalKind,
@@ -102,12 +74,6 @@ function runAgentsOf(
   ];
 }
 
-/**
- * How each open run action's tab looks, by its tab: its action's icon, and
- * where it stands, read off its agent's shells, a cloud agent's from the
- * service and a local agent's from this Mac, every few seconds while the
- * panel shows them; none for a tab of a developer's own shell.
- */
 export function useRunTabLooks(
   tabs: readonly ShellTab[],
   shown: boolean,

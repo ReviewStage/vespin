@@ -1,46 +1,3 @@
-/**
- * voice-call.tsx -- a voice call into an agent, carried in this window: the microphone out and the voice back over WebRTC, held at the window's root.
- *
- * The call is the window's, not a screen's: the provider sits at the panel's
- * root, so it outlives switching tabs and tasks, and holds one call at a
- * time, a second start ending the first. A start opens the microphone
- * (`tasks/use-open-microphone.ts`), makes the peer's SDP offer with an audio
- * track and the `oai-events` data channel, and has the service open the
- * GPT-Live session on the account's own OpenAI key (`voice.open`), in the
- * voice the account chose (Settings › Agents) or the default; the answer's
- * SDP connects the peer, and the voice plays through an audio element of the
- * window's own. The service holds the rest of the call over its own
- * connection to the session: the panel carries audio and nothing of the
- * call's logic, and the data channel takes only mute, unmute, and
- * `session.close`.
- *
- * Where the call stands, its mutes, and what its channel takes and tells
- * are the shared call session's (`@repo/features/voice-call-session`), the
- * iPhone's call running the same machine: live once the session says it
- * started, a mute pressed while it connects told the moment it does, End
- * closing the session before the peer goes, and an End pressed before the
- * channel opened closing whatever session the service still answers with.
- * This file is the panel's half of it, the `VoiceCallPeer`: the microphone
- * opened, the peer over it, the voice played through an audio element of the
- * window's own, and the speaker's mute silencing that element on this device
- * alone. Whatever fails says why in a toast and lets the microphone go. A
- * call runs on the account's own OpenAI key, so with none saved a start
- * opens Settings › Agents instead.
- *
- * Talk in a box that starts a new agent calls an agent that does not stand
- * yet: its press makes the call's audio context, as any Talk's does, and
- * opens the microphone and makes the peer's offer while the box's blank
- * agent starts, so the call stands and its session opens the moment the
- * agent lands (`startWhenStarted`), and nothing opens where it was refused.
- *
- * The call's levels, how loud the caller and the voice each are, which the
- * mutes ring with (`CallMute`), are measured here: an analyzer on the
- * microphone and one on the voice, in an audio context of the call's own,
- * made in the press that starts it. One loop reads both each frame while a
- * mute draws them and none while no mute does. No audio or level leaves the
- * window, and none is stored or counted.
- */
-
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -80,25 +37,18 @@ import {
 import { showToast } from "./toast.js";
 import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
 
-/** The window's call and what a surface may do with it. */
 export interface VoiceCall {
-  /** The call standing; nothing when none does. */
   readonly call: VoiceCallState | undefined;
-  /** Calls the agent, ending a call already standing first. */
   readonly start: (into: VoiceCallInto) => void;
-  /** Takes the press now for a call into an agent still starting, answering what calls it once it lands, or lets the press go where none did. */
   readonly startWhenStarted: () => CallWhenStarted;
   readonly end: () => void;
   readonly setMicrophoneMuted: (muted: boolean) => void;
   readonly setSpeakerMuted: (muted: boolean) => void;
-  /** How loud the caller and the voice are, frame by frame, while a call stands; nothing but silence otherwise. */
   readonly levels: CallLevels;
 }
 
-/** Calls the agent a press of Talk started, once it lands; nothing where it was refused. */
 export type CallWhenStarted = (into: VoiceCallInto | undefined) => void;
 
-/** Why a call stopped short, in the words its toast says. */
 const VOICE_CALL_NOTE: Record<VoiceCallFailure, string> = {
   [VOICE_CALL_FAILURE.MICROPHONE_DENIED]:
     "The microphone is not allowed. Allow it in System Settings › Privacy & Security › Microphone.",
@@ -108,15 +58,12 @@ const VOICE_CALL_NOTE: Record<VoiceCallFailure, string> = {
   [VOICE_CALL_FAILURE.DROPPED]: "The call dropped.",
 };
 
-/** The analyzers' window: enough samples for a steady level at a frame's rate, as dictation's meter reads. */
 const ANALYZER_FFT_SIZE = 1_024;
 
-/** How much of a level a frame keeps from the last: a meter's quick rise and slower fall, so a ring eases off between words. */
 const LEVEL_FALL = 0.86;
 
 const SILENCE: CallLevel = { you: 0, voice: 0 };
 
-/** The call's two meters, in the audio context of its own its press made: the microphone's, and the voice's once its track arrives. */
 interface Meters {
   readonly context: AudioContext;
   readonly you: AnalyserNode;
@@ -135,7 +82,6 @@ const NO_CALL: VoiceCall = {
 
 const VoiceCallContext = createContext<VoiceCall>(NO_CALL);
 
-/** Says why a call stopped short, as a failure the toast reports. */
 function toastCallFailure(words: string, cause: unknown): void {
   showToast({
     words,
@@ -145,11 +91,6 @@ function toastCallFailure(words: string, cause: unknown): void {
   });
 }
 
-/**
- * The meters' context, made and resumed in the press that starts the call,
- * because Safari runs a context only from a gesture, as dictation's does;
- * nothing where the page can make none, which leaves the rings still.
- */
 function pressedContext(): AudioContext | undefined {
   try {
     const context = new AudioContext();
@@ -161,7 +102,6 @@ function pressedContext(): AudioContext | undefined {
   }
 }
 
-/** An analyzer hearing `stream` in `context`, connected to nothing else, so it measures and never plays. */
 function analyzerOf(context: AudioContext, stream: MediaStream): AnalyserNode {
   const analyzer = context.createAnalyser();
   analyzer.fftSize = ANALYZER_FFT_SIZE;
@@ -170,14 +110,6 @@ function analyzerOf(context: AudioContext, stream: MediaStream): AnalyserNode {
   return analyzer;
 }
 
-/**
- * The window's peer over the microphone `open` opens, heard by `events`: its
- * track out, the voice into an audio element of its own and the voice's
- * meter, and the events channel. The meters are made in `context`, which the
- * press made, and `onMeters` is handed them while the peer stands and none
- * once it is let go. Note that the context is closed where the microphone is
- * refused, because the press made it before the microphone was asked for.
- */
 async function connectWindow(
   open: () => Promise<OpenedMicrophone>,
   context: AudioContext | undefined,
@@ -207,7 +139,6 @@ async function connectWindow(
       ? undefined
       : { context, you: analyzerOf(context, microphone), voice: undefined };
 
-  // Note that the voice is measured from its stream while the speaker plays it, so muting the speaker leaves its ring moving.
   peer.ontrack = (event) => {
     const voice = event.streams[0] ?? new MediaStream([event.track]);
     speaker.srcObject = voice;
@@ -256,7 +187,6 @@ async function connectWindow(
   };
 }
 
-/** How loud an analyzer hears its stream this frame, in the unit interval; silence where there is none yet. */
 function heard(analyzer: AnalyserNode | undefined, samples: Uint8Array<ArrayBuffer>): number {
   if (analyzer === undefined) return 0;
   analyzer.getByteTimeDomainData(samples);
@@ -264,11 +194,6 @@ function heard(analyzer: AnalyserNode | undefined, samples: Uint8Array<ArrayBuff
   return frameLevel(samples);
 }
 
-/**
- * The call's levels for every mute that draws them: one loop on the
- * window's frames, run while any mute listens and stopped once none does,
- * reading the standing call's meters each frame, silence while none stands.
- */
 function levelsOf(standing: { readonly current: Meters | undefined }): CallLevels {
   const draws = new Set<(level: CallLevel) => void>();
   const samples = new Uint8Array(ANALYZER_FFT_SIZE);
@@ -301,11 +226,6 @@ function levelsOf(standing: { readonly current: Meters | undefined }): CallLevel
   };
 }
 
-/**
- * The window's call, held for every surface beneath it. Note that the
- * session is made once and reads what changes through refs, because the
- * peer's handlers outlive the render that made them.
- */
 export function VoiceCallProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient();
   const keyMissing = useOpenAiKeyMissing();
@@ -314,7 +234,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   const [call, setCall] = useState<VoiceCallState | undefined>(undefined);
   const meters = useRef<Meters | undefined>(undefined);
   const [levels] = useState(() => levelsOf(meters));
-  // Note that the microphone's opener and the press's audio context are refs, because the session reads them when a start connects, outside any render.
   const opener = useRef(openMicrophone);
   const pressed = useRef<AudioContext | undefined>(undefined);
 
@@ -332,7 +251,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
           opener.current,
           context,
           (made) => {
-            // Note that a peer let go clears the meters only where they are still its own, since a second call's may stand by then.
             if (made !== undefined || meters.current?.context === context) meters.current = made;
           },
           events,
@@ -364,12 +282,10 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
 
   const start = (into: VoiceCallInto) => {
     if (keyMissing) return openApiKeys();
-    // Note that the meters' context is made here, in the press, since Safari runs one only from a gesture; the session's connect takes it at once.
     pressed.current = pressedContext();
     session.start(into);
   };
 
-  // Note that the microphone and the peer's offer are readied in the press, while the agent starts, so the call opens the moment it lands; a press made since asks for the newer call, and the session lets this one go.
   const startWhenStarted = (): CallWhenStarted => {
     pressed.current = pressedContext();
     let land: CallWhenStarted = () => undefined;
@@ -382,7 +298,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
     return land;
   };
 
-  // The window going away, or the provider with it, closes the session and drops the call.
   useEffect(() => {
     const hangUp = () => session.hangUp();
     window.addEventListener("pagehide", hangUp);
@@ -393,8 +308,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
     };
   }, [session]);
 
-  // Note that the call is handed on as one value while it stands as it is, its presses steady, so the window drawn again
-  // for anything else draws nothing beneath that reads it.
   const steadyStart = useSteadyDoor(start);
   const steadyStartWhenStarted = useSteadyDoor(startWhenStarted);
 
@@ -414,7 +327,6 @@ export function VoiceCallProvider({ children }: { children: ReactNode }): React.
   return <VoiceCallContext value={value}>{children}</VoiceCallContext>;
 }
 
-/** The window's voice call, and what a surface may do with it. */
 export function useVoiceCall(): VoiceCall {
   return useContext(VoiceCallContext);
 }

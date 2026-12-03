@@ -26,6 +26,7 @@ import {
   EXCESS_KEYS,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
+  sha256Hex,
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
@@ -33,68 +34,25 @@ import { Effect, Option, Result, Schema } from "effect";
 import { type GitHubBearer, githubRead, readOptional } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { sha256Hex } from "../../storage/attachment-keeps.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
 
-/**
- * pull-request-evidence.ts -- the coding agent's `post_pull_request_evidence` tool: a short "How I checked this" section written into its pull request's description, with the pictures and recordings it already showed.
- *
- * The agent names the pull request, a few lines of what ran and what it
- * clicked or reproduced, and the pictures by the ids `show_media` answered
- * in its own transcript. Nothing else beside a transcript may go out: a
- * browser's screenshot, a window of a member's Mac, a file a line handed the
- * agent, or another conversation's picture reads as none
- * (`readShownConversationPicture`), so nothing reaches GitHub that the
- * transcript did not show its members first. A sound clip goes nowhere,
- * since a pull request plays none.
- *
- * Its pictures go to the repository's `pr-assets` branch under
- * `pr-<number>/`, in one commit through GitHub's Git Data API on the token
- * the agent pushes with, and only where that branch already stands: a
- * repository without one has its section in words alone, and the agent is
- * told, since a branch made unasked could start the repository's own
- * builds. A file there is read by whoever reads the repository, publicly on
- * a public one, and stays in its history. A still is drawn in the section;
- * a recording is linked, its MP4 copy where one is kept, since GitHub plays
- * no video a repository holds.
- *
- * The pull request is the agent's own, opened from the branch it works on
- * in that repository or one it opened before and is still linked to; a
- * teammate's is refused, though the token reaches it.
- * Each file's name carries its bytes' hash, so a picture never changes
- * under an address a description already draws. The section stands
- * between two hidden marks, each on a line of its own, so a later call
- * replaces it whole, a mark quoted in the words is never taken for one, and
- * the rest of the description stands as it was written, read again just
- * before the write so an edit saved while the pictures went up is kept. A copy
- * that fails still writes the words, and says the pictures did not go up; a
- * pull request that cannot be read or edited writes nothing.
- */
-
-/** What the section holds, and GitHub's bound on a description. */
 const EVIDENCE_BOUNDS = {
   MAX_LINES: 6,
   MAX_LINE_CHARS: 300,
   MAX_MEDIA: 6,
   MAX_BODY_CHARS: 65_536,
-  /** How much of a file's hash its name carries. */
   NAME_HASH_CHARS: 12,
-  /** The most of a caption a file's name carries. */
   MAX_SLUG_CHARS: 40,
-  /** How many times a commit is made again where another push moved the branch first. */
   COMMIT_ATTEMPTS: 3,
-  /** The width each still is drawn at, so a set stands side by side. */
   STILL_WIDTH: 400,
 } as const;
 
-/** The branch a pull request's pictures stand on (`AGENTS.md`). */
 const ASSETS_BRANCH = "pr-assets";
 
 const MARK = PRODUCT_NAME.toLowerCase();
 
-/** The hidden marks the section stands between. */
 const SECTION_MARK = {
   OPEN: `<!-- ${MARK}:checked -->`,
   CLOSE: `<!-- /${MARK}:checked -->`,
@@ -102,7 +60,6 @@ const SECTION_MARK = {
 
 const SECTION_HEADING = "### How I checked this";
 
-/** An id as the service mints one: a UUID in lower case. */
 const PICTURE_ID = Schema.String.check(Schema.isPattern(LOWERCASE_UUID_PATTERN));
 
 const evidenceInputSchema = Schema.Struct({
@@ -135,7 +92,6 @@ const evidenceInputSchema = Schema.Struct({
 
 type EvidenceInput = typeof evidenceInputSchema.Type;
 
-/** The tool as a coding agent is offered it: its name, its words, and its input. */
 export const PULL_REQUEST_EVIDENCE_TOOL = {
   name: AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE,
   description:
@@ -149,7 +105,6 @@ export const PULL_REQUEST_EVIDENCE_TOOL = {
   inputSchema: evidenceInputSchema,
 } as const;
 
-/** Why a call wrote nothing, or what of it did not go up, in the words the model reads. */
 export const EVIDENCE_WORDS = {
   UNREADABLE:
     `Not written: the call needs repository, number, and lines, 1 to ${EVIDENCE_BOUNDS.MAX_LINES} lines of at most ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} characters, ` +
@@ -165,12 +120,10 @@ export const EVIDENCE_WORDS = {
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
 } as const;
 
-/** What a call answers. */
 export type EvidenceToolResult =
   | {
       readonly status: typeof ACTION_RESULT_STATUS.ACCEPTED;
       readonly url: string;
-      /** How many pictures and recordings the section draws. */
       readonly posted: number;
       readonly note?: string;
     }
@@ -182,12 +135,10 @@ export function evidenceRejected(reason: string): EvidenceToolResult {
 
 const readInput = readEither(evidenceInputSchema, { excess: EXCESS_KEYS.DROP });
 
-/** How a posted file is drawn in the section. */
 const DRAWN = { STILL: "still", RECORDING: "recording" } as const;
 
 type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
 
-/** One file to post: its bytes, its name on the branch, how it is drawn, and its caption. */
 interface PostedFile {
   readonly bytes: Uint8Array;
   readonly name: string;
@@ -195,7 +146,6 @@ interface PostedFile {
   readonly caption: string;
 }
 
-/** A pull request as the call reads it: its address and its description. */
 const PullRequestSchema = Schema.Struct({
   html_url: Schema.String,
   body: Schema.NullOr(Schema.String),
@@ -211,10 +161,8 @@ const ShaSchema = Schema.Struct({ sha: Schema.String });
 const RefSchema = Schema.Struct({ object: ShaSchema });
 const CommitSchema = Schema.Struct({ tree: ShaSchema });
 
-/** GitHub's word for a ref update that is no fast-forward, or a request it refused. */
 const UNPROCESSABLE = 422;
 
-/** The caption as a file name's words: lower case, letters and digits, joined by hyphens. */
 function slugOf(caption: string): string {
   const slug = caption
     .toLowerCase()
@@ -225,7 +173,6 @@ function slugOf(caption: string): string {
   return slug === "" ? "picture" : slug;
 }
 
-/** Text as an HTML attribute's value carries it. */
 function attributeText(text: string): string {
   return text
     .replaceAll("&", "&amp;")
@@ -234,7 +181,6 @@ function attributeText(text: string): string {
     .replaceAll(">", "&gt;");
 }
 
-/** The text on one line and without the section's marks, stripped until none stands, so words the agent wrote never end the section early on a later call. */
 function unmarked(text: string): string {
   let rest = text.replace(/\s*\n\s*/gu, " ");
 
@@ -246,24 +192,20 @@ function unmarked(text: string): string {
   }
 }
 
-/** Text as a Markdown link's words carry it. */
 function linkText(text: string): string {
   return unmarked(text).replace(/[[\]\\]/gu, (each) => `\\${each}`);
 }
 
-/** Where a file posted on the branch is read: GitHub's own address, which a private repository answers whoever may read it. */
 function fileAddress(fullName: string, number: number, name: string): string {
   return `https://github.com/${fullName}/blob/${ASSETS_BRANCH}/pr-${number}/${name}?raw=true`;
 }
 
-/** A line as a list item: one line, without a list mark of its own. */
 function itemOf(line: string): string {
   return `- ${unmarked(line)
     .trim()
     .replace(/^[-*]\s+/u, "")}`;
 }
 
-/** The section, its marks around it: the lines as a list, the stills side by side, then each recording as a link. */
 function evidenceSection(
   lines: readonly string[],
   files: readonly PostedFile[],
@@ -293,18 +235,15 @@ function evidenceSection(
   return [SECTION_MARK.OPEN, ...blocks, SECTION_MARK.CLOSE].join("\n\n");
 }
 
-/** The section a description holds: its opening mark and its closing one each standing on a line of its own, so a mark quoted in the words, such as in code, is never taken for one. */
 const STANDING_SECTION = new RegExp(
   `(?<=^|\\n)${escapedPattern(SECTION_MARK.OPEN)}\\n[\\s\\S]*?\\n${escapedPattern(SECTION_MARK.CLOSE)}(?=\\n|$)`,
   "u",
 );
 
-/** The text as a regular expression matches it, every character taken as it is. */
 function escapedPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
-/** The description with the section in place of the one it holds, or after it where it holds none. */
 function withEvidence(body: string, section: string): string {
   if (STANDING_SECTION.test(body)) return body.replace(STANDING_SECTION, () => section);
   const kept = body.trimEnd();
@@ -312,12 +251,6 @@ function withEvidence(body: string, section: string): string {
   return kept === "" ? section : `${kept}\n\n${section}`;
 }
 
-/**
- * Each named file as it goes up, read from what the transcript showed: a
- * still as it is, a recording as its MP4 copy where one is kept; or the
- * sentence refusing the call, before anything is written, where an id
- * names nothing the transcript showed or names a sound clip.
- */
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
   target: ConversationTarget,
   input: EvidenceInput,
@@ -336,7 +269,6 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
     const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
 
-    // Note that a sound clip never goes up; every other type is a still or a recording.
     if (isAudioType(type)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.id}`);
     const bytes = yield* attachmentBytes(recording ? phone : body);
 
@@ -345,7 +277,6 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
     files.push({
       bytes: bytes.value,
-      // Note that the name carries the bytes' hash, because a file at an address a description already draws must never change under it.
       name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
       drawn:
         type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM
@@ -358,7 +289,6 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
   return Result.succeed(files);
 });
 
-/** The commit `pr-assets` stands at, or none where the repository has no such branch. */
 function assetsHead(bearer: GitHubBearer, fullName: string) {
   return readOptional(
     githubRead(
@@ -371,18 +301,11 @@ function assetsHead(bearer: GitHubBearer, fullName: string) {
   ).pipe(Effect.map(Option.map((ref) => ref.object.sha)));
 }
 
-/** One file of the commit: its path on the branch and the blob GitHub holds its bytes in. */
 interface CommittedFile {
   readonly path: string;
   readonly sha: string;
 }
 
-/**
- * The commit holding the files, made on the commit `pr-assets` stands at and
- * moved onto the branch as a fast-forward, made again on the branch's new
- * head where another push moved it first; false where the repository has no
- * such branch.
- */
 const commitOnHead = /* @__PURE__ */ Effect.fn("web/evidenceCommit")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -434,7 +357,6 @@ const commitOnHead = /* @__PURE__ */ Effect.fn("web/evidenceCommit")(function* (
     force: false,
   });
 
-  // Note that GitHub refuses a move that is no fast-forward with a 422, because another push moved the branch first.
   return yield* moved.pipe(
     Effect.as(true),
     Effect.catchTag("GitHubRejected", (rejected) =>
@@ -445,12 +367,6 @@ const commitOnHead = /* @__PURE__ */ Effect.fn("web/evidenceCommit")(function* (
   );
 });
 
-/**
- * Every file put on `pr-assets` under `pr-<number>/` in one commit: the
- * branch looked for first, so a repository without one is sent no bytes,
- * then each file's blob made once, however many times the commit is made
- * again; false where the repository has no such branch.
- */
 const commitFiles = /* @__PURE__ */ Effect.fn("web/evidenceCommitFiles")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -475,11 +391,6 @@ const commitFiles = /* @__PURE__ */ Effect.fn("web/evidenceCommitFiles")(functio
   return yield* commitOnHead(bearer, fullName, number, committed);
 });
 
-/**
- * The files put on `pr-assets`, answered as the note the agent is told where
- * none went up: the branch missing, or GitHub failing the copy, which is
- * logged by its kind and leaves the section in words alone.
- */
 function copiedNote(
   bearer: GitHubBearer,
   fullName: string,
@@ -501,7 +412,6 @@ function copiedNote(
   );
 }
 
-/** The pull request's address and description, or none where GitHub has no such pull request. */
 function readPullRequest(bearer: GitHubBearer, fullName: string, number: number) {
   return readOptional(
     githubRead(
@@ -514,12 +424,6 @@ function readPullRequest(bearer: GitHubBearer, fullName: string, number: number)
   );
 }
 
-/**
- * Whether the pull request is the agent's own: opened, in that repository
- * and not from a fork, from the branch it works on, or one it opened before
- * from another branch and is still linked to (`readAgentPullRequests`); not
- * a teammate's.
- */
 function isOwnPullRequest(
   pullRequest: PullRequestRead,
   asked: { readonly fullName: string; readonly number: number },
@@ -542,11 +446,6 @@ function isOwnPullRequest(
   );
 }
 
-/**
- * The description written with the section in place, read again just
- * before, so an edit its author saved while the pictures went up stands;
- * the address answered, or why nothing was written.
- */
 const writeDescription = /* @__PURE__ */ Effect.fn("web/evidenceDescription")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -582,12 +481,6 @@ const writeDescription = /* @__PURE__ */ Effect.fn("web/evidenceDescription")(fu
   return Result.succeed(pullRequest.html_url);
 });
 
-/**
- * The section written on the pull request the input names, the agent's own
- * in a repository it works in, on the token it pushes with: its files read
- * first, then held to the description's bound, then put on the branch, then
- * the description written with the section in place.
- */
 const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   target: ConversationTarget,
   agent: WithRepository<Agent>,
@@ -632,7 +525,6 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   const sectionWith = (posted: readonly PostedFile[]) =>
     evidenceSection(input.lines, posted, (name) => fileAddress(fullName, input.number, name));
 
-  // Note that the description is held to its bound with every picture drawn before any goes up, because a refusal after the copy would leave files on the branch.
   if (
     withEvidence(read.success.value.body ?? "", sectionWith(named.success)).length >
     EVIDENCE_BOUNDS.MAX_BODY_CHARS
@@ -654,11 +546,6 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   };
 });
 
-/**
- * Runs one call: the input read, the repository it names settled among those
- * the agent works in (`readAgentRepositories`), and the section written
- * there.
- */
 export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRequestEvidence")(
   function* (
     target: ConversationTarget,

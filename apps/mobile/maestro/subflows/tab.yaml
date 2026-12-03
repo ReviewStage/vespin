@@ -1,22 +1,3 @@
-# tab.yaml -- opens the place `TAB` names (Inbox, Home, DMs, Automations, or Search): by its tab's id, which the iPhone's tab bar carries, or on an iPad by its row in the sidebar, as a reader picks it, the sidebar shown first where it is hidden; on an iPhone, which stands no Automations tab, Automations by Home's first row, which pushes its list on Home's stack.
-#
-# Note that a tab is never tapped by its name alone where an id stands,
-# because a list's title and a back button share the name and come first in
-# the tree: a tap meant for the Home tab lands on the Home list's title.
-# Note too that the way is chosen by the device, `FLOATING_TABS` that
-# `scripts/simulator-screenshots.sh` sets for an iPad, which stands no tabs
-# but the places of its sidebar, the first column of its split view, rather than by
-# whether the id stands on screen, because the tab bar draws seconds after a
-# cold launch and is out of the tree while a sheet goes, so a check of the
-# screen found neither way and tapped nothing. Each way waits for its tab
-# up to half a minute, as long as a loaded runner's cold launch has taken.
-# On an iPhone, a page scrolled down collapses the tab bar to its current
-# tab alone, heard as "Collapsed" and with no id, and a page pushed over a
-# tab's list hides the bar, so until the tab's id stands a collapsed bar is
-# pressed to stand its tabs again and a pushed page is gone back from, as a
-# person would. Note that the bar is never waited for by its own name, "Tab
-# Bar", because a wide window, the iPhone Duo's, draws the tabs as a rail
-# that carries their ids but no such name.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -52,16 +33,6 @@ env:
           timeout: 30000
       - tapOn:
           id: "${TAB == 'Automations' ? 'home' : TAB.toLowerCase()}-tab"
-# Note that an iPad names Home's place Tasks, as the desktop's sidebar does
-# (Dean, Dec 1, 2026), so `TAB: Home` picks the Tasks row there.
-# Note that on an iPad the place already standing is left as it stands,
-# known by its list's title, because a pick of the place already picked is
-# no change of the sidebar's selection, which SwiftUI reports nothing of, so
-# an upright window's sidebar, shown to pick it, stood over the list after it
-# (vjipadmain's failure-notice lane). The title is found by its bar's
-# identifier, which iOS sets to the title, never by the words alone, because
-# a list's search field heads with a magnifying glass heard as "Search",
-# which stood for the Search place on the Tasks list (managers.yaml, jp10991).
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -70,6 +41,19 @@ env:
           visible: "(Show|Hide) Sidebar"
           timeout: 30000
       - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible:
+        id: "${TAB}"
+      visible: "Show Sidebar"
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Hide Sidebar"
+          commands:
+            - tapOn: "Show Sidebar"
+            - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -86,12 +70,6 @@ env:
       - tapOn:
           id: "place-row"
           text: "${TAB == 'Home' ? 'Tasks' : TAB}"
-# A window wide enough stands its sidebar beside the list, the place's row
-# among the names on screen, so there the row is picked as it stands. Note
-# that it too is left alone once the place stands, by its bar's identifier,
-# because after the pick above an upright sidebar stood a moment more in the
-# tree, so its row was pressed again as the sidebar went (vj11224's managers
-# lane).
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -105,15 +83,6 @@ env:
           id: "place-row"
           text: "${TAB == 'Home' ? 'Tasks' : TAB}"
 - waitForAnimationToEnd
-# On an iPhone, which stands no Automations tab, Automations is opened by
-# Home's first row once the steps above stood Home, the row scrolled to from
-# Home's top, where it stands over Unread, and its list known by its
-# Automations and Runs control. Note that Home's tab is tapped by the steps
-# above rather than by this subflow run again for it, since Maestro reads a
-# subflow's own subflows as it parses, so one naming itself never parses; and
-# that it waits for Home's tab, which the steps above tapped, before it
-# touches anything, since a launch is waited out on every path
-# (`scripts/maestro-launch-waits.mjs`), which reads no condition.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && TAB == 'Automations'}
@@ -122,9 +91,6 @@ env:
           visible:
             id: "home-tab"
           timeout: 30000
-      # Note that a page Home's stack kept, as a task left open on it, is gone
-      # back from first, since the tab shows it as it was left rather than
-      # Home's list, where the row stands.
       - repeat:
           times: 5
           while:

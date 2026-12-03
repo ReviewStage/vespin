@@ -41,21 +41,12 @@ import { showToast } from "../toast.js";
 import { GitHubTokenDialog, TokenFacts, useGitHubTokenDisconnect } from "./github-dialog.js";
 import { MenuRow } from "./menu-row.js";
 
-/** The row's name. */
 const TOKEN_LABEL = "GitHub personal access token";
 
-/** What the row says where the token could not be read, so what stands is unknown. */
 const TOKEN_READ_FAILED = "The token could not be read.";
 
-/** What the toast says where signing out was refused, so the account is still signed in. */
 const SIGN_OUT_FAILED = "The account could not be signed out. Try again.";
 
-/**
- * Signs the account out and answers once that has settled, never by
- * rejecting: a refusal, such as a browser's whose service could not end the
- * session, is said in a toast, since the account is still signed in and the
- * press that asked is gone. Both of the app's Sign outs press through it.
- */
 export async function signOutSayingFailure(onSignOut: () => Promise<void>): Promise<void> {
   try {
     await onSignOut();
@@ -69,23 +60,12 @@ export async function signOutSayingFailure(onSignOut: () => Promise<void>): Prom
   }
 }
 
-/**
- * The member's own GitHub personal access token: whose it is, its end, and
- * its expiry once one is saved, with Disconnect in the row's ⋯, and Add,
- * which opens the paste's dialog (`github-dialog.tsx`), where none is. The
- * token is the one the host holds for the account the row is drawn for
- * (`LIVE_READ.GITHUB_TOKEN`), where a save's and a removal's own answer
- * lands too; a read that fails says so under the row in an `ErrorState`
- * whose Retry asks again, and draws neither Add nor ⋯, since what stands is
- * unknown.
- */
 function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React.JSX.Element {
   const read = useQuery(githubTokenQuery(accountId));
   const retry = useMutation(githubTokenRetryMutation());
   const token = read.data?.token;
   const [adding, setAdding] = useState(false);
   const disconnect = useGitHubTokenDisconnect();
-  // Note that the dialog closes once the token it saved reaches the row, so a later Disconnect does not find it open again.
   const kept = Boolean(token);
   useEffect(() => {
     if (kept) setAdding(false);
@@ -97,7 +77,6 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
         thing={TOKEN_LABEL}
         actions={token ? [disconnect.act] : []}
         row={{
-          // Note that the row stands under the account's own, whose face is wider than a mark, so its words start where the account's do.
           lead: SETTINGS_ROW_LEAD.FACE,
           leading: (
             <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} size={PROVIDER_MARK_SIZE.ROW} />
@@ -110,7 +89,6 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
                 Add
               </Button>
             ) : undefined,
-          // Note that a row with nothing below draws no `below` at all, since its box keeps a margin.
           below: read.isError ? (
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.ACCOUNT_TOKEN_READ)}
@@ -133,11 +111,6 @@ function GitHubTokenRow({ accountId }: { accountId: string | undefined }): React
   );
 }
 
-/**
- * The account's delete, as the question asking it holds its own mutation
- * over it. Note that the delete happens at the service before anything
- * local moves, so a failure answers why and the account still stands.
- */
 const ACCOUNT_DELETE_MUTATION = mutationOptions({
   mutationKey: [ACT_KIND.ACCOUNT_DELETE],
   mutationFn: (): Promise<ActionResult> =>
@@ -150,17 +123,6 @@ const ACCOUNT_DELETE_MUTATION = mutationOptions({
     ),
 });
 
-/**
- * Who is signed in, the member's own GitHub personal access token, and the
- * two ways out of being signed in, the Account page Settings opens on, and
- * the one place either way out is offered: the account's rows at its head,
- * its other groups (`children`) under them, and Delete account last, where
- * Linear, Notion, and Slack keep it. Sign out acts on
- * the press, since nothing is lost: the host asks first where a call or
- * unsaved words would go. Deleting asks first in the confirm dialog, since it
- * erases the account at the service for good, naming the workspaces that go
- * with it, and a refusal to delete is said in it.
- */
 export function AccountSection({
   account,
   workspaces,
@@ -170,21 +132,15 @@ export function AccountSection({
   children,
 }: {
   account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;
-  /** The account's workspaces as the Workspace page lists them. */
   workspaces?: readonly Workspace[] | undefined;
-  /** Whether the workspaces have been read. */
   workspacesRead?: boolean;
-  /** Whether the read the workspaces arrive with failed, so the list may not be whole. */
   listFailed?: boolean;
   onSignOut: () => Promise<void>;
-  /** The page's groups between the account's rows and Delete account. */
   children?: React.ReactNode;
 }): React.JSX.Element {
   const listKnown = workspacesRead && !listFailed;
   const goneWith = accountDeleteWorkspacesWords(workspaces, listKnown);
   const signOut = useAsyncAction(rejectionWords);
-  // Note that the section is only drawn while its page is, so the page
-  // leaving takes the question with it.
   const deleting = useMutation(ACCOUNT_DELETE_MUTATION);
 
   const deletionAct = useConfirmAct(deleting, {
@@ -198,19 +154,12 @@ export function AccountSection({
     confirmFailure(FAILURE_SURFACE.ACCOUNT_DELETE),
   );
 
-  // Note that each row stands in a wrapper wearing its search anchor, because
-  // a pressed result lands on and rings the whole row, and the shared row
-  // takes no attribute of a caller's. The
-  // section is untitled, as the Workspace page's first is, because the page
-  // over it is already headed Account, and so is the last, which holds
-  // Delete account alone.
   return (
     <>
       <SettingsSection>
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.SIGN_OUT)}>
           <SettingsRow
             lead={SETTINGS_ROW_LEAD.FACE}
-            // The account's face as the sidebar's foot and every list draw it: its picture, else its letter on its hue.
             leading={
               <ReplayMask>
                 <ActorMark actor={accountActor(account)} size={ACTOR_SIZE.CARD} />
@@ -273,7 +222,6 @@ export function AccountSection({
             loss: CONFIRM_LOSS.IRREVERSIBLE,
             replayUnmasked: true,
             titleReplayMasked: true,
-            // Note that the workspaces' names are a person's words, so the body is masked once it names any.
             bodyReplayMasked: listKnown && goneWith !== undefined,
           }}
         />

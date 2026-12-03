@@ -1,0 +1,22 @@
+{
+  "name": "@repo/manager-switch-check",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "Drives a Preview's hosted API as a client does: a throwaway Manager switched Claude, GPT, Gemini, and back, each switch timed and answered in its chat, and a message sent while a switch is under way",
+  "scripts": {
+    "check": "tsx src/check.ts",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@repo/credentials": "workspace:*",
+    "@repo/features": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

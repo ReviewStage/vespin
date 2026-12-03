@@ -1,24 +1,3 @@
-/**
- * repository-archive.ts -- one commit of a repository read whole from the one archive GitHub serves of it, within a bound.
- *
- * GitHub serves any commit as a gzipped tar
- * (https://docs.github.com/en/rest/repos/contents#download-a-repository-archive-tar):
- * a public repository's straight from `codeload.github.com`, which asks no
- * token and is no request of the REST API, so it spends none of GitHub's
- * rate limit and goes around `@repo/github`; a private one's through
- * `GET /repos/{owner}/{repo}/tarball/{ref}` on the bearer's client, which
- * GitHub answers with a redirect to the same archive. `git archive` names
- * the commit in the archive's pax global header (`comment`), so one
- * download both pins the ref and reads every file at it.
- *
- * Every entry sits under one top folder, which is left off. A link, a
- * folder, or anything else but a regular file is left out, as the contents
- * API answers none of them as a file. An archive is refused as not found
- * where GitHub serves none, as too large past `ARCHIVE_BOUNDS`, and as
- * unanswered where GitHub answers otherwise or serves one that does not
- * name its commit.
- */
-
 import { gunzipSync } from "node:zlib";
 import { repositoryParts } from "@repo/wire";
 import { Data, Effect, Option, Predicate, Stream } from "effect";
@@ -26,12 +5,6 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type GitHubBearer, readStream } from "./github-app.js";
 
-/**
- * How much of an archive is read: what crosses the wire, and what it
- * unpacks to. Note that the archive is unpacked in one synchronous step,
- * which the bound keeps to well under a second, because a skill source is
- * a few megabytes where a monorepo is hundreds.
- */
 const ARCHIVE_BOUNDS = {
   MAX_ARCHIVE_BYTES: 16 * 1024 * 1024,
   MAX_UNPACKED_BYTES: 64 * 1024 * 1024,
@@ -39,10 +12,8 @@ const ARCHIVE_BOUNDS = {
 
 const CODELOAD = "https://codeload.github.com";
 
-/** The tar format's block, which every header and every entry's padding is a whole number of. */
 const TAR_BLOCK = 512;
 
-/** The entry types read here (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html#tag_20_94_13_01): a regular file, either spelling, and pax's two headers. */
 const TAR_TYPE = {
   FILE: "0",
   FILE_OLD: "\0",
@@ -50,38 +21,29 @@ const TAR_TYPE = {
   PAX_GLOBAL: "g",
 } as const;
 
-/** The pax record `git archive` names the commit in. */
 const PAX_COMMIT = "comment";
 
-/** The pax record that carries a path past ustar's fields. */
 const PAX_PATH = "path";
 
 const COMMIT_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 
-/** Why an archive was not read. */
 export const ARCHIVE_UNREAD = {
-  /** GitHub serves none: no such repository or ref, or none the reader reaches. */
   NOT_FOUND: "not-found",
-  /** It is past `ARCHIVE_BOUNDS`. */
   TOO_LARGE: "too-large",
-  /** GitHub did not answer, answered otherwise, or served one naming no commit. */
   UNANSWERED: "unanswered",
 } as const;
 
 type ArchiveUnreadReason = (typeof ARCHIVE_UNREAD)[keyof typeof ARCHIVE_UNREAD];
 
-/** An archive not read, and why. */
 export class ArchiveUnread extends Data.TaggedError("ArchiveUnread")<{
   readonly reason: ArchiveUnreadReason;
 }> {}
 
-/** A commit read whole: its sha, and every regular file by its path from the repository's root. */
 export interface RepositoryArchive {
   readonly sha: string;
   readonly files: ReadonlyMap<string, Uint8Array>;
 }
 
-/** A NUL-ended field of a header, as text. */
 function field(header: Uint8Array, offset: number, length: number): string {
   const bytes = header.subarray(offset, offset + length);
   const end = bytes.indexOf(0);
@@ -89,7 +51,6 @@ function field(header: Uint8Array, offset: number, length: number): string {
   return new TextDecoder().decode(end === -1 ? bytes : bytes.subarray(0, end));
 }
 
-/** pax's records (`<length> <key>=<value>\n`, the length counting the record's every byte), by key. */
 function paxRecords(body: Uint8Array): ReadonlyMap<string, string> {
   const records = new Map<string, string>();
   const decoder = new TextDecoder();
@@ -110,7 +71,6 @@ function paxRecords(body: Uint8Array): ReadonlyMap<string, string> {
   return records;
 }
 
-/** The archive's commit and regular files, read from the unpacked tar; none where a header's size is no number or the archive names no commit. */
 function readTar(tar: Uint8Array): Option.Option<RepositoryArchive> {
   const files = new Map<string, Uint8Array>();
   let sha: string | undefined;
@@ -149,7 +109,6 @@ function readTar(tar: Uint8Array): Option.Option<RepositoryArchive> {
   return sha !== undefined && COMMIT_SHA.test(sha) ? Option.some({ sha, files }) : Option.none();
 }
 
-/** The body off the wire up to the bound and one byte past it, so an archive past the bound is told apart from one at it. */
 function boundedBody<E>(body: Stream.Stream<Uint8Array, E>) {
   return body.pipe(
     Stream.mapAccum(
@@ -177,12 +136,10 @@ function boundedBody<E>(body: Stream.Stream<Uint8Array, E>) {
   );
 }
 
-/** A ref as a path's segments, each escaped, since a branch's name may hold a slash. */
 function refPath(ref: string): string {
   return ref.split("/").map(encodeURIComponent).join("/");
 }
 
-/** The archive's body as codeload serves a public repository's, with no token; refused as not found where it serves none. */
 function publicArchive(fullName: string, ref: string) {
   return Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
@@ -207,7 +164,6 @@ function publicArchive(fullName: string, ref: string) {
   });
 }
 
-/** The archive's body as GitHub's API serves a private repository's on the bearer's client; refused as not found where it serves none. */
 function privateArchive(bearer: GitHubBearer, fullName: string, ref: string) {
   return bearer.client
     .request("GET /repos/{owner}/{repo}/tarball/{ref}", {
@@ -229,12 +185,6 @@ function privateArchive(bearer: GitHubBearer, fullName: string, ref: string) {
     );
 }
 
-/**
- * The repository's commit at the ref, read whole from its archive: a
- * public repository's from codeload with no token, a private one's through
- * the API on the bearer given; refused for why it was not, an answer
- * GitHub gave otherwise logged by its status or its kind alone.
- */
 export function readRepositoryArchive(
   repository: { readonly fullName: string; readonly public: boolean },
   bearer: GitHubBearer | null,
@@ -242,7 +192,6 @@ export function readRepositoryArchive(
 ): Effect.Effect<RepositoryArchive, ArchiveUnread, HttpClient.HttpClient> {
   const unread = (reason: ArchiveUnreadReason) => new ArchiveUnread({ reason });
 
-  // Note that only a public repository is read without a bearer, from codeload.
   const body =
     repository.public || bearer === null
       ? publicArchive(repository.fullName, ref)
@@ -256,7 +205,6 @@ export function readRepositoryArchive(
         return yield* unread(ARCHIVE_UNREAD.TOO_LARGE);
       }
 
-      // Note that GitHub serves a well-formed gzip, so an unpack fails on the bound alone.
       const tar = yield* Effect.try({
         try: () => gunzipSync(gzipped, { maxOutputLength: ARCHIVE_BOUNDS.MAX_UNPACKED_BYTES }),
         catch: () => unread(ARCHIVE_UNREAD.TOO_LARGE),

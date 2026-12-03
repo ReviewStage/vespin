@@ -49,8 +49,10 @@ import {
   harnessNameOf,
   runtimeChoiceRefusalWords,
   runtimeModels,
+  usageLimitAgentOf,
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_ARCHIVER,
@@ -98,11 +100,17 @@ import {
   taskPrioritySchema,
   taskStatusSchema,
 } from "@repo/features/task-wire";
+import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
+import {
+  USAGE_LIMIT_PART,
+  type UsageLimitNotice,
+  UsageLimitNoticeSchema,
+} from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -126,6 +134,7 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
+  providerModelOf,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -142,7 +151,7 @@ import {
 } from "./agent-change.js";
 import { agentStarterName, controlsAgent, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
-import { queueOnPage } from "./coder-host/agent-queue.js";
+import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,
@@ -1290,8 +1299,28 @@ const ENTRY_WORDS = {
   SAID: "Said",
 } as const;
 
+const decodeUsageLimit = Schema.decodeUnknownOption(UsageLimitNoticeSchema);
+
 function cut(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
+}
+
+function usageLimitWords(notice: UsageLimitNotice): string {
+  const next =
+    notice.moved !== undefined
+      ? `continuing on ${notice.moved.to}`
+      : notice.resetsAt === null
+        ? "send a message to continue"
+        : `resumes at ${new Date(notice.resetsAt).toISOString()}`;
+
+  return `${usageLimitTitle(notice)}; ${next}`;
+}
+
+function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
+  if (turn?.waitsUntil == null) return undefined;
+  const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
+
+  return usageLimitWords({ agent: limited, resetsAt: turn.waitsUntil.getTime() });
 }
 
 interface EntryWords {
@@ -1306,6 +1335,13 @@ function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
     }
 
     if (isStoredToolPart(part)) return [{ text: callEntry(part), callId: part.toolCallId }];
+
+    if (part.type === USAGE_LIMIT_PART) {
+      return Option.match(decodeUsageLimit(part.data), {
+        onNone: () => [],
+        onSome: (notice) => [{ text: usageLimitWords(notice) }],
+      });
+    }
 
     return [];
   });
@@ -1337,6 +1373,7 @@ interface AgentReading {
   readonly effort: string;
   readonly status: AgentStatus;
   readonly failureReason?: AgentFailure;
+  readonly waiting?: string;
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
@@ -1359,6 +1396,7 @@ const standingsOf = (agents: readonly Agent[]) =>
       return {
         status,
         failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
+        waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
       };
     };
   });
@@ -1377,6 +1415,7 @@ const readAgentReading = (
   standing: {
     readonly status: AgentStatus;
     readonly failureReason: AgentFailure | undefined;
+    readonly waiting: string | undefined;
   },
   newest: StoredMessageRecord | undefined,
   offered: readonly OfferedModel[],
@@ -1400,6 +1439,7 @@ const readAgentReading = (
     ...(standing.failureReason === undefined
       ? undefined
       : { failureReason: standing.failureReason }),
+    ...(standing.waiting === undefined ? undefined : { waiting: standing.waiting }),
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,
@@ -2073,7 +2113,7 @@ const sourceLanding = (
 
     const { status } = (yield* standingsOf([source]))(source);
 
-    if (status === AGENT_STATUS.STARTING || status === AGENT_STATUS.RUNNING) {
+    if (agentAtWork(status)) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_RUNNING);
     }
 
@@ -2591,7 +2631,6 @@ function switchRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** A choice `agentChoiceWritten` did not write, answered to the model in its words; a store failure fails, for the call's own refusal. */
 function choiceWriteRejected(
   failure: StoreFailure | ChoiceOffHarness | ChoiceRefused | HostedRefusal,
 ): Effect.Effect<WireRecord, StoreFailure> {
@@ -3086,7 +3125,6 @@ export function runUpdateAgent(
           ? undefined
           : { model, effort, ...(contextWindow === undefined ? undefined : { contextWindow }) };
 
-      // Note that the way the choice reaches the agent is read before the catalog's check, so a model no harness of its runs is refused in the harness's words.
       const routeRead =
         asked === undefined
           ? undefined

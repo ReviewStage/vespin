@@ -112,10 +112,17 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
 
 class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
+  readonly landed: number;
 }> {
   override get message(): string {
     return "a workspace's drive fill ran past its deadline";
   }
+}
+
+export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
+  const failure = Cause.squash(cause);
+
+  return failure instanceof WorkspaceDriveDeadline && failure.landed > 0;
 }
 
 const isSandboxFailure = (failure: unknown): failure is SandboxError =>
@@ -123,11 +130,6 @@ const isSandboxFailure = (failure: unknown): failure is SandboxError =>
   Predicate.isString(failure._tag) &&
   isSandboxError({ _tag: failure._tag });
 
-/**
- * Why a fill failed, as a log line may say it: a sandbox failure's own
- * message, which names the call and what Vercel answered with its secrets
- * redacted, and any other failure's kind alone.
- */
 export function brokenDetail(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
 
@@ -232,6 +234,7 @@ const heldBatch = (
   sandbox: RepositorySandbox,
   workspaceId: string,
   held: readonly HeldRepository[],
+  landed: string[],
 ) =>
   Effect.gen(function* () {
     const app = yield* GitHubApp;
@@ -263,18 +266,17 @@ const heldBatch = (
           ],
     );
 
-    if (batch.length === 0) return [];
-    const failed = yield* syncedWorkspaceRepositories(sandbox, batch);
+    if (batch.length === 0) return;
+
+    const failed = yield* syncedWorkspaceRepositories(sandbox, batch, (folder) =>
+      Effect.sync(() => void landed.push(folder)),
+    );
 
     yield* Effect.forEach(
       failed,
       () => reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, "the sync failed"),
       { discard: true },
     );
-
-    const missed = new Set(failed);
-
-    return batch.flatMap((each) => (missed.has(each.folder) ? [] : [each.folder]));
   });
 
 const lockedFill = <E, R, E2, R2>(
@@ -339,7 +341,9 @@ const lockedFill = <E, R, E2, R2>(
     if (!filled) return false;
     yield* whole;
 
-    if (cutOff) return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId });
+    if (cutOff) {
+      return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId, landed: 0 });
+    }
 
     return true;
   });
@@ -363,11 +367,17 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       Effect.gen(function* () {
         for (let at = 0; at < adding.length; at += WORKSPACE_DRIVE.BATCH) {
           const batch = adding.slice(at, at + WORKSPACE_DRIVE.BATCH);
-          landed.push(...(yield* heldBatch(sandbox, workspace.workspaceId, batch)));
+          yield* heldBatch(sandbox, workspace.workspaceId, batch, landed);
         }
       }),
     Effect.flatMap(DateTime.nowAsDate, (now) =>
       recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
+    ),
+  ).pipe(
+    Effect.mapError((failure) =>
+      failure instanceof WorkspaceDriveDeadline
+        ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })
+        : failure,
     ),
   );
 

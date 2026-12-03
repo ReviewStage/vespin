@@ -8,10 +8,9 @@ import {
   type PublishedAgentLine,
 } from "@repo/database/models/agent-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
-  AGENT_STATUS,
   type AgentFailure,
-  type AgentStatus,
   PULL_REQUEST_STATE,
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
@@ -31,11 +30,6 @@ import {
   agentRunStartedAt,
   statusOfStanding,
 } from "./coder-host/status.js";
-
-const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
 
 interface ReadAgent {
   readonly id: string;
@@ -59,9 +53,7 @@ function agentLine(
   const starter = names.get(agent.userId);
   const status = statusOfStanding(agent, standing, now);
 
-  const at = WORKING_STATUSES.has(status)
-    ? agentRunStartedAt(turn, agent)
-    : turn?.settledAt?.getTime();
+  const at = agentAtWork(status) ? agentRunStartedAt(turn, agent) : turn?.settledAt?.getTime();
 
   return {
     id: agent.id,
@@ -95,8 +87,8 @@ const PULL_REQUEST_RANK = {
 function summaryOf(read: readonly ReadAgent[]): NonNullable<HeldTaskSummary["agents"]> {
   const agents = read.filter((agent) => !agent.archived);
   const newest = agents.toSorted(newestStarted);
-  const working = newest.filter((agent) => WORKING_STATUSES.has(agent.line.status));
-  const resting = newest.filter((agent) => !WORKING_STATUSES.has(agent.line.status));
+  const working = newest.filter((agent) => agentAtWork(agent.line.status));
+  const resting = newest.filter((agent) => !agentAtWork(agent.line.status));
   const pullRequests = new Map<string, TaskPullRequestLine>();
 
   for (const { pullRequests: opened, line } of newest) {

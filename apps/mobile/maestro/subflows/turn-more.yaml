@@ -1,0 +1,22 @@
+appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          below: "${FOOTER}"
+          rightOf: "Share…"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          below: "${FOOTER}"
+          rightOf: "Share…"
+          leftOf:
+            id: "BackButton"

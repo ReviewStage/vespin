@@ -1,5 +1,3 @@
-// DiffHighlighterTests.swift -- a diff's rows colored by their grammar: every language's query compiles against its grammar, a row takes the colors of the side it stands on, and a file whose language is unknown stays plain.
-
 import XCTest
 
 @testable import DiffHighlight
@@ -7,7 +5,6 @@ import XCTest
 final class DiffHighlighterTests: XCTestCase {
   private let highlighter = DiffHighlighter.packaged()
 
-  /// The words a row's runs of `style` cover.
   private func words(_ runs: [ColorRun], of style: SyntaxStyle, in text: String) -> [String] {
     let units = Array(text.utf16)
 
@@ -16,7 +13,6 @@ final class DiffHighlighterTests: XCTestCase {
     }
   }
 
-  // Note that the regression this catches is a grammar bumped past its vendored query, whose node names then fail to compile, leaving that language plain.
   func testEveryLanguageQueryCompilesAndColorsSomething() {
     let samples: [DiffLanguage: String] = [
       .bash: "if true; then echo \"hi\"; fi",
@@ -45,7 +41,6 @@ final class DiffHighlighterTests: XCTestCase {
     }
   }
 
-  // Note that the regression this catches is a removed row colored from the new side, where it does not stand, or a context row colored twice.
   func testARowTakesTheColorsOfTheSideItStandsOn() {
     let lines = [
       DiffLine(text: "def greet():", side: .both),
@@ -78,9 +73,7 @@ final class DiffHighlighterTests: XCTestCase {
     XCTAssertNil(DiffLanguage(path: "src/main.kt"))
   }
 
-  // Note that this prints how long a 5,000-row diff takes to color, which the Mac job reports beside the view's first frame; it asserts nothing about time.
   func testColorsALongDiffAndSaysHowLong() {
-    // The rows of the Inbox fixture's generated table, as the app's timing flow opens it.
     let lines =
       [DiffLine(text: "export const INVITE_MESSAGES = {", side: .new)]
       + (0..<4_998).map { DiffLine(text: "  invite\($0): \"Invitation \($0) is waiting for you\",", side: .new) }
@@ -92,7 +85,6 @@ final class DiffHighlighterTests: XCTestCase {
     XCTAssertEqual(runs.count, 5_000)
   }
 
-  // Note that the regression this catches is a string's color leaking over the code inside it, since an uncolored capture such as an interpolation's must still clear the string painted under it.
   func testCodeInsideAStringStaysOutOfTheStringsColor() {
     let text = "const s = `hello ${user}`;"
     let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .javascript)
@@ -101,7 +93,6 @@ final class DiffHighlighterTests: XCTestCase {
     XCTAssertTrue(words(runs[0], of: .string, in: text).joined().contains("hello"))
   }
 
-  // Note that the regression this catches is an uncolored capture on the same words as a colored one clearing its color, as Go's query names a function's name both a function and a variable.
   func testAnUncoloredCaptureOnTheSameWordsKeepsTheirColor() {
     let text = "func greet() { greet() }"
     let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .go)
@@ -109,7 +100,6 @@ final class DiffHighlighterTests: XCTestCase {
     XCTAssertEqual(words(runs[0], of: .function, in: text), ["greet", "greet"])
   }
 
-  // Note that the regression this catches is a command's color leaking over a substitution in it, since Bash's query names the substitution embedded code over the same words as the command it is.
   func testEmbeddedCodeClearsAColorOnItsOwnWords() {
     let text = "$(cat command.txt) hello"
     let runs = highlighter.runs(for: [DiffLine(text: text, side: .new)], in: .bash)

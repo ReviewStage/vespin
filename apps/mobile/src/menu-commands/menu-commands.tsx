@@ -1,5 +1,3 @@
-// menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
-
 import { offersStop } from "@repo/features/agent-status";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
@@ -27,7 +25,7 @@ import {
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { READ_MARK } from "@repo/features/read-mark";
-import { agentStillWriting } from "@repo/features/task-agents-model";
+import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
@@ -42,6 +40,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
+import { WINDOW_READ } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -65,27 +64,25 @@ import { SEARCH_FOCUS_PARAM } from "../search-field.js";
 import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
-import { useAgentRow, useAgentWindow, useTaskRow } from "../tasks/task-windows.js";
+import { showPlaceList } from "../split-columns.js";
+import { useAgentRow, useAgentWindowRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { menuCommandsModule } from "./menu-commands-module.js";
 import { type NavigatorState, tabStackBacks, tabsInFront } from "./window-back.js";
 
-/** What Sign Out asks first, since it leaves the phone with no account until the next sign-in. */
 const SIGN_OUT_ASK = {
   TITLE: `Sign out of ${PRODUCT_NAME}?`,
   ACT: VERB.SIGN_OUT,
 } as const;
 
-/** The sheets a command opens, by their routes. */
 const SHEET_ROUTE = {
   SETTINGS: "/settings",
   NEW_TASK: "/start-task",
   NEW_AGENT: "/start-agent",
 } as const;
 
-/** The commands that act on no one thing, enabled whenever an account is signed in, but Inbox while the member turned it off, since no Inbox stands to go to. */
 const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
   MENU_COMMAND.SETTINGS,
   MENU_COMMAND.SIGN_OUT,
@@ -95,17 +92,14 @@ const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
   MENU_COMMAND.SEARCH,
 ];
 
-/** The commands that need no account at all. */
 const ALWAYS: readonly MenuCommand[] = [MENU_COMMAND.HELP, MENU_COMMAND.FEEDBACK];
 
-/** The commands that set Remind Me's presets, in REMIND_TIMES' order. */
 const REMIND_COMMANDS = [
   MENU_COMMAND.REMIND_HOUR,
   MENU_COMMAND.REMIND_TOMORROW,
   MENU_COMMAND.REMIND_NEXT_WEEK,
 ] as const;
 
-/** Each preset Remind Me offers, by the command that sets it. */
 const REMIND_PRESETS: ReadonlyMap<MenuCommand, (typeof REMIND_TIMES)[number]> = new Map(
   REMIND_TIMES.flatMap((time, at) => {
     const command = REMIND_COMMANDS[at];
@@ -114,30 +108,19 @@ const REMIND_PRESETS: ReadonlyMap<MenuCommand, (typeof REMIND_TIMES)[number]> = 
   }),
 );
 
-/** What the menu stands in front of, once read: the task or the agent with the task it works on, or the thread with its task. */
 interface Subject {
   readonly focus: MenuFocus;
   readonly task: TaskSummary | undefined;
-  /** The page's address on vespin.dev, which Open in Browser opens. */
   readonly address: string | undefined;
   readonly enabled: readonly MenuCommand[];
   readonly toggled: readonly MenuCommand[];
-  /** The thread in front, by its id, which Mark as Read and Remind Me act on. */
   readonly threadId: string | undefined;
-  /** The thread in front, which Resolve settles against the revision it drew. */
   readonly thread: InboxItem | undefined;
-  /** The agent in front, which Stop stops and Pin pins. */
   readonly agentId: string | undefined;
-  /** Whether the agent in front is pinned, which Pin then unpins. */
   readonly agentPinned: boolean;
   readonly threadUnread: boolean;
 }
 
-/**
- * The address a pushed pull request or page opens in the browser: the pull
- * request on GitHub, or the page on vespin.dev in its task's workspace,
- * which a task's page names itself and an agent's page takes from its task.
- */
 function ownPageAddress(
   page: MenuOwnPage,
   task: TaskSummary | undefined,
@@ -173,7 +156,6 @@ function ownPageAddress(
   }
 }
 
-/** Reads what the route stands in front into what each command may do to it. */
 function useSubject(signedIn: boolean): Subject {
   const pathname = usePathname();
   const params = useGlobalSearchParams<MenuRouteParams>();
@@ -186,7 +168,6 @@ function useSubject(signedIn: boolean): Subject {
 
   const agentPinned = useAgentPinned(agent?.id ?? "");
 
-  // Note that the task in front is read by its key alone, so the menu bar is drawn again only as that task moves, never as any other of the account's tasks does.
   const taskNamed = useHeldTasksNamed(focus.kind === MENU_SUBJECT.TASK ? focus.id : undefined)[0];
 
   const task = useTaskRow(taskNamed?.id ?? agent?.taskId ?? undefined);
@@ -235,7 +216,6 @@ function useSubject(signedIn: boolean): Subject {
 
     if (offersStop(agent)) enabled.push(MENU_COMMAND.STOP_AGENT);
 
-    // Note that Pin acts on the agent in front, not its task, as the agent page's bar pins it.
     enabled.push(MENU_COMMAND.PIN);
 
     if (agentPinned) toggled.push(MENU_COMMAND.PIN);
@@ -250,7 +230,6 @@ function useSubject(signedIn: boolean): Subject {
     if (task.pinnedAt !== undefined) toggled.push(MENU_COMMAND.PIN);
   }
 
-  // Note that a pushed pull request or page opens itself in the browser, not the agent or task it stands over.
   if (ownPage !== undefined)
     address = ownPageAddress(ownPage, task, agent?.taskId ?? undefined, (id) =>
       linkWorkspaceStep(id, workspaces),
@@ -272,41 +251,27 @@ function useSubject(signedIn: boolean): Subject {
   };
 }
 
-/** How many agents of the task are starting or running, followed while Mark Done's question stands, so its words count them as they stop. */
-function useWorkingAgents(taskId: string | undefined): number {
-  // Note that the query's identity is the values it captures, as TanStack DB 1.0 derives it, so it is made again only for another task.
-  const onTask = useAgentWindow(
-    taskId === undefined
+function useWorkingAgents(task: TaskSummary | undefined): number {
+  const onTask = useAgentWindowRead(
+    task === undefined
       ? undefined
-      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [taskId], archived: false },
+      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [task.id], archived: false },
   );
 
-  // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.
-  return onTask.filter((agent) => agent.taskId === taskId && agentStillWriting(agent.status))
-    .length;
+  const listed = onTask.status === WINDOW_READ.ROWS && onTask.settled ? onTask.rows : undefined;
+
+  return task === undefined ? 0 : taskAgentsWorking(listed, task);
 }
 
-/** The question a command asks before it acts. */
 const ASK = {
   NONE: "none",
   SIGN_OUT: "signOut",
   MARK_DONE: "markDone",
-  /** Mark Done over the task list the phone kept, before the service answered it this session (`keptStatusWords`). */
   MARK_DONE_KEPT: "markDoneKept",
 } as const;
 
 type Ask = (typeof ASK)[keyof typeof ASK];
 
-/**
- * The menu bar's commands, mounted once at the root over every screen: what
- * stands in front is told to the native menu as it changes, each press is
- * acted on as the screen's own control would act, the panel's acts sent on
- * the host's port, and Sign Out and Mark Done on a task whose agents work ask
- * first, as their screens' controls do. Every command here is also reachable
- * without the menu bar: from a tab, a row's or a page's menu, or Settings.
- * Draws only those questions; on an iPhone, where no menu bar stands, the
- * module draws nothing and no press ever comes.
- */
 export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -322,20 +287,16 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const workspaceNames = workspaces.map(({ name }) => name);
   const chosenWorkspace = workspaces.findIndex(({ id }) => id === switcher?.chosen.id);
   const sidebar = useSidebarShown();
-  // Note that Show or Hide Sidebar acts in any regular window, on the list beside its detail, as a two-column split view's own button does, but an iPad's, whose sidebar is the system's split view's own column, shown and hidden by its own button, swipe and command.
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const sidebarStands = signedIn && regular && !APP_SIDEBAR;
 
-  // Note that Back pops a page the tab pushed over the window, as a stack's own Back does; never a sheet, which closes with its own Done or Cancel.
   const root: NavigatorState = useRootNavigationState();
   const navigation = useNavigationContainerRef();
   const tabs = tabsInFront(root);
 
-  // Note that an iPad's regular window stands the detail beside the list, whose Search result Back never pops to the empty detail under it (`tabStackFloor`).
   const detailBeside = APP_SIDEBAR && regular;
   const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
 
-  // Note that K and J step from the thread in front through what its screen draws, which stands its own steps (`useStandFrontSteps`), so the menu keeps no list or scope of its own.
   const steps = useFrontSteps();
 
   const enabled = [
@@ -353,17 +314,15 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   ];
 
   const [asking, setAsking] = useState<Ask>(ASK.NONE);
-  // Note that Mark Done's question holds the task it was asked over, so its answer settles that task even where the subject moved while it stood, as a refresh bringing a task of the same number does.
-  const [askedTaskId, setAskedTaskId] = useState<string>();
+  const [askedTask, setAskedTask] = useState<TaskSummary>();
+  const askedTaskId = askedTask?.id;
 
-  // Note that Mark Done asks first while the task list is the one the phone kept, as every status set does (`useStatusAsk`), since the task may have moved since.
   const { data: kept = false } = useQuery({
     ...appStateQuery,
     select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
   });
 
-  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTaskId : undefined);
-  // Note that the menu is told only as what it shows changes, since each telling rebuilds it.
+  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTask : subject.task);
   const told = useRef<string>(undefined);
   useEffect(() => {
     const now = JSON.stringify([
@@ -385,7 +344,6 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     );
   });
 
-  // Note that a refused sign-out says why in the failure notice, with Try again, since the phone is still signed in and nothing here needs deciding.
   const signOutNow = () => {
     void signOut();
   };
@@ -404,7 +362,6 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     );
   };
 
-  // Note that a sheet already standing is not opened again, so a key pressed twice never stacks two of it.
   const standing = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
 
   const act = (command: MenuCommand, index: number | undefined) => {
@@ -447,12 +404,12 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       case MENU_COMMAND.TASKS:
         return router.navigate("/tasks");
       case MENU_COMMAND.SEARCH:
-        // Note that Search is opened asking for its field's focus, since the system activates it only as its tab is tapped.
+        showPlaceList();
+
         return router.navigate({ pathname: "/search", params: { [SEARCH_FOCUS_PARAM]: "1" } });
       case MENU_COMMAND.SIDEBAR:
         return sidebar.toggle();
       case MENU_COMMAND.BACK: {
-        // Note that the tab's stack is read again at the press, because a held ⌘[ repeats before this render's enablement catches up, and a Back at the tab's root would go to the first tab.
         const liveRoot: NavigatorState | undefined = navigation.getRootState();
         const live = tabsInFront(liveRoot);
 
@@ -470,12 +427,11 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.MARK_DONE:
-        // Note that the task's own row counts its agents at work as the list holds them, so the press reads no agent.
-        if (task !== undefined && (task.agents?.working ?? 0) > 0) {
-          setAskedTaskId(task.id);
+        if (task !== undefined && working > 0) {
+          setAskedTask(task);
           setAsking(ASK.MARK_DONE);
         } else if (task !== undefined && kept) {
-          setAskedTaskId(task.id);
+          setAskedTask(task);
           setAsking(ASK.MARK_DONE_KEPT);
         } else markDone(task?.id);
 
@@ -531,7 +487,6 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         return;
       case MENU_COMMAND.HELP:
         return openInSafari(LINK_PAGE.DOCS);
-      // Note that the form needs an account, so a signed-out app, or one the service refuses as too old, writes the contact mail as it always did.
       case MENU_COMMAND.FEEDBACK:
         if (!signedIn) {
           openURL(CONTACT_MAILTO).catch((cause: unknown) =>
@@ -544,20 +499,17 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         if (!standing(SETTINGS_ROUTE.FEEDBACK)) openSettings(SETTINGS_ROUTE.FEEDBACK);
 
         return;
-      // Note that Remind Me's presets were set above, by the time each sets.
       case MENU_COMMAND.REMIND_HOUR:
       case MENU_COMMAND.REMIND_TOMORROW:
       case MENU_COMMAND.REMIND_NEXT_WEEK:
         return;
       default: {
-        // Note that a command with no case fails to compile, and one the native side sends that this build does not know is said rather than thrown, since a throw in a native event's listener ends a Release build.
         const unhandled: never = command;
         console.error(`The menu command ${String(unhandled)} has no handler.`);
       }
     }
   };
 
-  // Note that the listener reads the newest committed `act` through a ref, so it is added once rather than at every render.
   const latest = useRef(act);
   useEffect(() => {
     latest.current = act;

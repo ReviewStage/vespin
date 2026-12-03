@@ -13,7 +13,7 @@ import {
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
-import { offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
+import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -38,7 +38,7 @@ import {
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { agentStillWriting, controlsQueue } from "@repo/features/task-agents-model";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -254,7 +254,7 @@ export function useAgentComposer(
   );
 
   const [stopping, setStopping] = useState(false);
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
   const steers = standing !== undefined && turnUnderWay(standing);
 
@@ -698,7 +698,7 @@ export function useAgentComposer(
     write(
       () =>
         acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
-          if (!("failure" in answer) && agentStillWriting(answer.agent.status)) {
+          if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
             setStopping(false);
             setNote(STOP_NOTHING_YET);
           }

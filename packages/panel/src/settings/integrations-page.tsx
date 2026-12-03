@@ -47,74 +47,13 @@ import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/**
- * integrations-page.tsx -- Settings › Integrations: the services the account connects so our agents can use them.
- *
- * One row per provider, under Connected or Not connected as the MCP popover
- * sections its servers (`@repo/features/agent-servers-model`'s
- * `providerGroups`), each section in the order of the providers' names. A
- * provider the account holds an account at is one row that opens its page
- * (`IntegrationLinkRow`, `integration-provider-page.tsx`), however many
- * accounts it holds: its mark, its name, beside it the accounts' names
- * where they carry any ("Personal and Work"), and under it what it gives
- * agents, or where an account needs the developer, that account's problem
- * in the attention tint, with the one control that mends it before the ›:
- * Reconnect for a sign-in expired or a connection a sign-in mends, Reopen
- * and Cancel while its sign-in is waited on, Retry where its tools could
- * not be read. Its page holds what each account's ⋯ once did, Rename,
- * Reconnect, Add account, and Disconnect. A provider it holds nothing at is
- * the row every surface connects it from (`IntegrationRow`): what it gives
- * agents, and Connect; a sign-in begun waits on the browser with Reopen and
- * Cancel, and one that failed or never finished says so with Try again
- * (`integration-sign-in.ts`). A row that connects or disconnects moves
- * from one section into the other at once. A connection is said to work only once its server
- * answered with its tools; one whose server answered why it would not says
- * why instead (`integration-health.ts`). GitHub is granted by the
- * account's own GitHub (`integration-grant.ts`), which lets agents use
- * GitHub's tools as the developer and is linked nowhere else: its Connect
- * links that GitHub in the browser, and its Disconnect unlinks it under the
- * Mac's session, a refusal saying why in a toast. A workspace's
- * repositories are not this; they come from the GitHub connected in
- * Settings › Workspace. The window never sees a sign-in address; the host
- * opens it. Where every connection stands is read once for the page
- * (`integration-statuses.ts`), when it is drawn and whenever the window is
- * focused, which is how the developer comes back from the browser. A
- * provider this deployment does not offer the account has no row, as its
- * agents are never handed it. Every line is fixed by the build, but for
- * the one-line reason a provider's server gave, which the service passes
- * on only where it carries no credential. Agents are handed a connected
- * integration's every tool, so the page lists none: it says only whether
- * the connection works.
- *
- * The page has a search of its own above its rows, for the integrations,
- * apart from Settings' search in the sidebar, which finds pages and rows: it
- * finds what the MCP popover's search finds, by the same words
- * (`@repo/features/agent-servers-model`'s `searchServers`). Command-F lands in it
- * while the page shows, and Escape clears it, then lets go of the caret.
- * While a query stands, the page keeps only the providers it found, an
- * account's name finding its provider, in their sections, the words
- * marked; a query that finds nothing says so. Settings'
- * own search hands its query down when one of its results opens a row here
- * (`../desktop/desktop-settings.tsx`).
- *
- * The search is `@repo/ui`'s `SearchField`, each section its
- * `SettingsSection`, a provider held its `SettingsLinkRow` and one not
- * `MenuRow`'s `SettingsRow`, each led by the provider's mark, its line the
- * row's description. A row's Connect,
- * Reconnect, Try again, and Cancel are the outline `Button`, and Reopen the
- * quiet one beside Cancel.
- */
-
-/** The page's search: the query standing in its field, held by Settings so its own search can hand one down. */
 export interface IntegrationsFilter {
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
 }
 
-/** How the page's search field is found by the seek that lands Command-F's caret in it. */
 const FILTER_INPUT_ID = "integrations-filter-input";
 
-/** What the page's search field asks for. */
 const FILTER_PLACEHOLDER = INTEGRATIONS_PAGE_WORDS.SEARCH;
 
 const PAGE_LINE = {
@@ -123,16 +62,8 @@ const PAGE_LINE = {
   NONE_OFFERED: INTEGRATIONS_PAGE_WORDS.NONE_OFFERED,
 } as const;
 
-/** How many of the offered providers' rows stand as connected while the statuses are read; the rest stand as not. */
 const CONNECTED_SKELETON_ROWS = 2;
 
-/**
- * The sections that stand while the statuses are read, a row to each offered
- * provider: a few connected, each ending in the › that opens its page, and the
- * rest not, each in its Connect under the line saying what it gives agents,
- * every one led by its mark, so the rows land in the height they
- * stood in.
- */
 const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
@@ -153,15 +84,8 @@ const INTEGRATIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   },
 ];
 
-/** The provider a server name that parses as none would be drawn as; never reached, since every row's name is minted from a provider. */
 const GITHUB = INTEGRATION_PROVIDER.GITHUB;
 
-/**
- * The page's search field: a magnifier, the field, and a clear button while
- * a query stands, else Command-F's chord, which lands the caret here while
- * the page shows. Escape clears a query, then lets go of the caret, kept in
- * the field either way so it never leaves Settings behind it.
- */
 function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Element {
   const field = useRef<HTMLInputElement | null>(null);
   const { query, onQueryChange } = filter;
@@ -188,12 +112,10 @@ function FilterField({ filter }: { filter: IntegrationsFilter }): React.JSX.Elem
   );
 }
 
-/** What stands where the search finds nothing, said politely as it lands and as the query changes. */
 function NoMatchNote({ query }: { query: string }): React.JSX.Element {
   const words = INTEGRATIONS_PAGE_WORDS.NO_MATCH(query);
   useAnnounceShown(ANNOUNCE.POLITE, words);
 
-  // Note that the note quotes the query, so it stays masked in a screen recording.
   return (
     <ReplayMask>
       <PageNote>{words}</PageNote>
@@ -201,13 +123,6 @@ function NoMatchNote({ query }: { query: string }): React.JSX.Element {
   );
 }
 
-/**
- * Every offered provider's row, once where they stand has been read, so each
- * row is drawn whole at once, under the page's search; a read that failed
- * draws them all, offering nothing, and says so above them, with the way to
- * read again. A provider read as unavailable is not offered to the account
- * and has no row.
- */
 function IntegrationRows({
   filter,
   onOpen,
@@ -241,10 +156,6 @@ function IntegrationRows({
   const healthOf = (server: string) =>
     connectionHealth(integrationConnectionOf(server)?.provider ?? GITHUB, reads[server]);
 
-  // Note that the providers stand in the order of their names within each
-  // section, so no provider is pinned above the rest by the order its value
-  // set happens to list it in, and a provider's accounts keep their own order,
-  // which its page lists them in.
   const rows = serverRows({
     statusOf: statuses.statusOf,
     healthOf,
@@ -257,7 +168,6 @@ function IntegrationRows({
   );
 
   const tokens = searchTokens(query);
-  // Note that a query finding one of a provider's accounts finds the provider, whose one row names them all.
   const foundProviders = new Set(searchServers(rows, query).map((row) => row.provider));
   const found = providerGroups(rows.filter((row) => foundProviders.has(row.provider)));
 
@@ -297,11 +207,6 @@ function IntegrationRows({
   );
 }
 
-/**
- * One provider on the list: where the account holds an account there, the
- * one row that opens its page; else its row to connect it, a sign-in under
- * way or one that did not finish on it, as every surface draws it.
- */
 function ProviderRows({
   rows,
   statuses,
@@ -330,7 +235,6 @@ function ProviderRows({
 
   if (held) {
     return (
-      // Note that a provider is followed by its own name, which the row it is drawn as before it connects carries too, so it glides from one section to the other.
       <Stack gap={GAP.NONE}>
         <IntegrationLinkRow
           provider={provider}
@@ -362,7 +266,6 @@ function ProviderRows({
   );
 }
 
-/** A line the page says in its sections' place, in a description's muted words. */
 function PageNote({ children }: { children: string }): React.JSX.Element {
   return (
     <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -371,7 +274,6 @@ function PageNote({ children }: { children: string }): React.JSX.Element {
   );
 }
 
-/** The page's rows under its own search, the query held here where Settings does not hand the page one. */
 function SearchedRows({
   filter,
   onOpen,
@@ -390,7 +292,6 @@ function SearchedRows({
   );
 }
 
-/** Opens nothing, where the page is drawn with no Settings around it to open a provider's page in. */
 const OPENS_NOTHING = () => undefined;
 
 export function IntegrationsSection({
@@ -400,11 +301,8 @@ export function IntegrationsSection({
   onSubChange = OPENS_NOTHING,
 }: {
   signedIn: boolean;
-  /** The page's search, where Settings holds its query. */
   filter?: IntegrationsFilter | undefined;
-  /** The provider whose page stands in the list's place, where one does. */
   sub?: SettingsSubPage | undefined;
-  /** Opens a provider's page. */
   onSubChange?: ((sub: SettingsSubPage | undefined) => void) | undefined;
 }): React.JSX.Element {
   if (!signedIn) return <PageNote>{PAGE_LINE.SIGNED_OUT}</PageNote>;

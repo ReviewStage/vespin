@@ -1,18 +1,3 @@
-/**
- * workspace-environment-store.ts -- a workspace's shared environment variables: list them, set several at once, remove one, and open them all for an agent's launch.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * workspace, so no workspace reads, replaces, or removes another's
- * variables; who may call each is the caller's to check, but for
- * `openWorkspaceConfigsFor`, which holds its reader's membership in its own
- * statement. A value goes in sealed (`provider-key-seal.ts`'s
- * `sealWorkspaceVariable`) and comes out opened only through
- * `openWorkspaceEnvironment`, which opens every value with the ring it is
- * handed, and `openWorkspaceConfigsFor`, a member's configs alone; the list hands a config's sealed value back
- * for its caller to open, and never a secret's. Setting a name that stands
- * replaces its value, and a set never turns a secret into a config.
- */
-
 import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Redacted, Result, Schema } from "effect";
@@ -51,31 +36,21 @@ const ListedRowSchema = Schema.Struct({
   ...SealedFieldsSchema.fields,
 });
 
-/** A member a variable names, by their account's id and the name it holds now. */
 export interface WorkspaceVariableMember {
   readonly userId: string;
   readonly name: string;
 }
 
-/**
- * One variable as the list answers it: its name, whether it is a secret,
- * when and by whom it was added and last changed, and a config's sealed
- * value, for its caller to open; never a secret's.
- */
 export interface ListedWorkspaceVariable {
   readonly name: string;
   readonly secret: boolean;
   readonly createdAt: Date;
   readonly updatedAt: Date;
-  /** Who added it; none where their account is gone or it was added before this was kept. */
   readonly createdBy: WorkspaceVariableMember | undefined;
-  /** Who last changed it; none until its first change, and where their account is gone. */
   readonly updatedBy: WorkspaceVariableMember | undefined;
-  /** A config's value, sealed; none for a secret. */
   readonly config: SealedWorkspaceVariable | undefined;
 }
 
-/** One variable a set names: its name and its value sealed under it. */
 export interface SetWorkspaceVariable {
   readonly name: string;
   readonly sealed: SealedWorkspaceVariable;
@@ -176,7 +151,6 @@ const upsertRow = SqlSchema.void({
             sealedValue: row.sealedValue,
             updatedBy: by,
             updatedAt: now,
-            // Note that a secret stays one whatever a set says, so a value once hidden is never shown; Drizzle leaves a column it is handed undefined as it stands.
             secret: secret === undefined ? undefined : sql`${variable.secret} or ${secret}`,
           },
         }),
@@ -199,7 +173,6 @@ function memberOf(userId: string | null, name: string | null): WorkspaceVariable
   return userId === null || name === null ? undefined : { userId, name };
 }
 
-/** The workspace's variables in name order, each with who added and last changed it, and a config's sealed value. */
 export function listWorkspaceVariables(
   organizationId: string,
 ): EnvironmentEffect<readonly ListedWorkspaceVariable[]> {
@@ -222,12 +195,6 @@ export function listWorkspaceVariables(
   );
 }
 
-/**
- * The variables set to their sealed values by one member, all or none,
- * each replacing the value of one of its name. A new variable is a secret
- * unless `secret` says otherwise; one that stands keeps what it is unless
- * `secret` turns it into a secret, never the other way.
- */
 export function setWorkspaceVariables(
   organizationId: string,
   variables: readonly SetWorkspaceVariable[],
@@ -246,7 +213,6 @@ export function setWorkspaceVariables(
   );
 }
 
-/** The workspace's variable of that name removed, answering whether one stood. */
 export function removeWorkspaceVariable(
   organizationId: string,
   name: string,
@@ -254,14 +220,6 @@ export function removeWorkspaceVariable(
   return Effect.map(deleteRow({ organizationId, name }), (rows) => rows.length > 0);
 }
 
-/**
- * Each config of the workspace opened with the ring, by name in name order, for a reader
- * who is a member of it as the values are read: none for one who is not,
- * since the membership stands in the very statement that reads them, and
- * never a secret's. A value the ring cannot open is left out and logged by
- * its name alone.
- */
-/** A config's name and its value opened. */
 export interface OpenedConfig {
   readonly name: string;
   readonly value: string;
@@ -289,11 +247,6 @@ export const openWorkspaceConfigsFor = /* @__PURE__ */ Effect.fnUntraced(functio
   return configs;
 });
 
-/**
- * Every variable of the workspace opened with the ring, by name, for an
- * agent's environment. A value the ring cannot open is left out and logged
- * by its name alone.
- */
 export const openWorkspaceEnvironment = /* @__PURE__ */ Effect.fnUntraced(function* (
   ring: KeyRing,
   organizationId: string,

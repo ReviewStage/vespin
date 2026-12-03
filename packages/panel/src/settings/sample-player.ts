@@ -1,17 +1,6 @@
-/**
- * sample-player.ts -- plays one voice clip at a time, for a choice whose values are heard before they are chosen.
- *
- * A row offers one clip at a time, so a new one stops the one before it
- * rather than talking over it, and a row that goes away stops its clip with
- * it. A clip that ends, fails to load, or is refused by the window (a page
- * that has not been pressed yet may play nothing) leaves the row as though it
- * had never played.
- */
-
 import { useEffect, useRef, useState } from "react";
 import { assetUrl } from "../app-platform.js";
 
-/** What a row reads and presses: whether a clip is playing, and the two presses. */
 interface SamplePlayer {
   playing: boolean;
   play: (path: string) => void;
@@ -22,7 +11,6 @@ export function useSamplePlayer(): SamplePlayer {
   const clip = useRef<HTMLAudioElement | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
 
-  // Note that a row unmounted mid-clip silences it, because nothing could stop it after.
   useEffect(() => () => clip.current?.pause(), []);
 
   const stop = () => {
@@ -36,7 +24,6 @@ export function useSamplePlayer(): SamplePlayer {
     const audio = new Audio(assetUrl(path));
     clip.current = audio;
 
-    // Only the clip still current may say it is over, so a stopped one ending late changes nothing.
     const over = () => {
       if (clip.current !== audio) return;
       clip.current = undefined;

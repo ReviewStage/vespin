@@ -37,8 +37,6 @@ import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
 
-// Note that this is the platform's limit, not 4.5 MiB, because the platform refuses a larger body with its own 413 before this check could answer.
-// The runner keeps each append well under it (`cursor-store.ts`'s `APPEND_BYTES`, 3 MiB).
 const MAX_BODY_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 const decodeCall = Schema.decodeUnknownOption(RunnerTranscriptCallSchema);

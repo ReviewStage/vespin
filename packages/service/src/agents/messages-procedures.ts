@@ -53,7 +53,7 @@ import {
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { admitsPlanWriter, controlsAgent } from "./agent-reach.js";
-import { queueOnPage } from "./coder-host/agent-queue.js";
+import { queueOnPage } from "./coder-host/agent-queue-page.js";
 import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";

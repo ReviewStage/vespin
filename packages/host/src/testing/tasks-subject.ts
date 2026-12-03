@@ -863,6 +863,7 @@ export function fakeService(tasks: Task[]): FakeService {
         ),
       billingBreakdown: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingTokens: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingActivity: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.
@@ -1665,7 +1666,6 @@ export function subject(
     pool?: EntityPool;
     modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
-    instant?: () => boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1730,7 +1730,6 @@ export function subject(
       pool,
       offlineRefused: { clear: () => undefined },
       held: options.held,
-      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({
@@ -1747,7 +1746,6 @@ export function subject(
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
       held: options.held,
-      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });

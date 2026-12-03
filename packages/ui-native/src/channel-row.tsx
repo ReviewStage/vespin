@@ -1,7 +1,3 @@
-// channel-row.tsx -- what a Manager's chat stands around its messages (`MessageRow`), as the panel's channel draws it: a thread's replies summed under the message they answer, the rule over a thread's replies, and the rule over what is new.
-//
-// Note that it is drawn of React Native views, the faces alone SwiftUI's in a host of their own, because the transcript it stands in is React Native's own list (`AgentTranscript`) and no system piece draws a chat's row.
-
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
@@ -14,11 +10,9 @@ import { GLYPH_GAP, MARK_SIZE, MESSAGE_FOOT, PRESS_SIZE, SPACE } from "./tokens/
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
-/** How many of a thread's repliers' faces its summary shows, the rest counted in its words alone, as the panel's shows three. */
 const REPLIER_FACES = 3;
 
 const styles = StyleSheet.create({
-  // Note that the bar is at least the system's least target tall, so it takes a finger's press without reaching past its own outline.
   summary: {
     flexDirection: "row",
     alignItems: "center",
@@ -33,19 +27,6 @@ const styles = StyleSheet.create({
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
 });
 
-/**
- * A thread's summary under the message it hangs on, as round 4's Manager
- * chat stands it under the reactions (the developer, Nov 27, 2026): a quiet
- * row across the column, no outline, that opens the thread wherever it is
- * pressed (`onOpen`), holding up to three of its repliers' faces, how many
- * replies it holds in bold in the ink, never copper, which is kept for what
- * needs the reader, why it needs the reader or where its asks stand
- * (`MetaReason`), both in the subheadline style; Reply in thread in the
- * count's place where no one answered yet, and none where no one answered
- * and it says nothing. Note that a touch screen has no hover to show the
- * panel's last reply on, so the last reply's time is heard by VoiceOver
- * alone (Dean, Nov 30, 2026).
- */
 export function ThreadReplies({
   thread,
   faces,
@@ -83,7 +64,6 @@ export function ThreadReplies({
           ))}
         </View>
       )}
-      {/* Note that the count and the reason are one text that shrinks beside the faces, so it wraps inside the row at the largest sizes rather than running off its edge. */}
       <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
         <Text style={[styles.summaryCount, { color: colors.TEXT }]}>{thread.words}</Text>
         {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
@@ -92,7 +72,6 @@ export function ThreadReplies({
   );
 }
 
-/** The rule over the first message after the reader's mark of the chat, in copper, saying New at its end, as the panel's chat draws it. */
 export function NewRule({ words }: { readonly words: string }) {
   const colors = useColors();
 
@@ -106,7 +85,6 @@ export function NewRule({ words }: { readonly words: string }) {
   );
 }
 
-/** The rule under a thread's message on its own page, counting the replies after it, then why the thread needs the reader or where its asks stand (`reason`), as the panel's thread tab draws it. */
 export function ThreadRule({
   words,
   reason,

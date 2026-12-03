@@ -1,7 +1,6 @@
 import { shortCommit } from "@repo/features/code-ref-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -50,7 +49,6 @@ import {
   repositoryReadPlace,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
 import { useFileMenu } from "./file-menu.js";
@@ -544,7 +542,6 @@ const HEAD_READ = "head";
 
 export function FileView({
   place,
-  workspaceId: taskWorkspaceId,
   repository,
   file,
   openGitHub,
@@ -555,8 +552,6 @@ export function FileView({
   history,
 }: {
   place: FileReadPlace;
-  /** The workspace of the task the tab stands in, whose Instant surfaces keeps a task's folders; a workspace's place names its own. */
-  workspaceId: string | undefined;
   repository: string | null;
   file: OpenFile;
   openGitHub: (url: string) => void;
@@ -580,11 +575,6 @@ export function FileView({
       );
     },
     [queryClient],
-  );
-
-  const instant = useWorkspaceExperiment(
-    "taskId" in place ? taskWorkspaceId : place.workspaceId,
-    EXPERIMENT.INSTANT_SURFACES,
   );
 
   const follow: FollowFolders = useCallback(
@@ -721,7 +711,7 @@ export function FileView({
           <FileTreePane
             file={file.path}
             listFolder={readFolderListing}
-            followFolders={instant ? follow : undefined}
+            followFolders={follow}
             readWhole={listWhole}
             onOpen={browse}
             over={tree.docked ? undefined : tree.over}

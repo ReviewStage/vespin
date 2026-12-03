@@ -1,9 +1,7 @@
-// diff-view-model.ts -- a changed file's patch as the app's native diff view takes it: one row per line of the diff, a hunk's header included, and a row for each review thread under the line it is on, handed as columns rather than an object per row, so a diff of thousands of lines crosses to the view as a handful of values.
-
 import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agent-wire";
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
+import { countWords, TERM } from "@repo/features/words";
 
-/** What a row of the drawn diff is, one letter each, as the view reads them: a hunk's header, a line of context, one added, one removed, or git's note on the line above it. */
 const DRAWN_ROW = {
   HUNK: "h",
   CONTEXT: "c",
@@ -15,7 +13,6 @@ const DRAWN_ROW = {
 
 type DrawnRow = (typeof DRAWN_ROW)[keyof typeof DRAWN_ROW];
 
-/** The letter each kind of a hunk's row is drawn as. */
 const ROW_LETTER = {
   [DIFF_ROW.CONTEXT]: DRAWN_ROW.CONTEXT,
   [DIFF_ROW.ADDED]: DRAWN_ROW.ADDED,
@@ -23,32 +20,16 @@ const ROW_LETTER = {
   [DIFF_ROW.NOTE]: DRAWN_ROW.NOTE,
 } as const satisfies Record<DiffRowKind, DrawnRow>;
 
-/** The line number a row stands with where it stands on no side of it, which the view draws as an empty gutter. */
 const NO_LINE = 0;
 
-/** What stands between a thread row's title and its detail in its words, which the view draws as two lines. */
 const THREAD_PARTS = "\u001f";
 
-/** What a thread row says where it stands on no line the diff shows, before its detail. */
 const UNPLACED_WORDS = "On a line this diff doesn't show";
 
-/**
- * A line's words without the carriage return a CRLF file ends it with. Note
- * that we drop it here, because Swift reads "\r\n" as one character, so the
- * view's split on "\n" would never part two rows a "\r" ends.
- */
 function withoutReturn(line: string): string {
   return line.endsWith("\r") ? line.slice(0, -1) : line;
 }
 
-/**
- * A patch's rows as the view takes them, each column one value: the rows'
- * kinds, a letter each (`DRAWN_ROW`); their line numbers on the old side
- * and the new, `NO_LINE` where a row stands on no side of it; and their
- * words, a row to a line, as the patch wrote them, tabs and all, so a
- * line copied from the view is the file's own; the view draws a tab as
- * spaces for its width.
- */
 export interface DiffColumns {
   readonly kinds: string;
   readonly oldLines: readonly number[];
@@ -56,23 +37,20 @@ export interface DiffColumns {
   readonly text: string;
 }
 
-/** The diff's columns, and each thread row's thread, by its row; never handed to the view, which tells a press on a thread by its row. */
 export interface DrawnDiff {
   readonly columns: DiffColumns;
   readonly threads: ReadonlyMap<number, ReviewThread>;
 }
 
-/** What a thread's row says: who started it and the first line of their words, then how many replies follow it, and whether it is resolved or outdated. */
 function threadWords(thread: ReviewThread, placed: boolean): string {
   const first = thread.comments[0];
-  // Note that a comment GitHub rendered keeps its words in `markdown`, its `body` left empty, as the thread's own screen reads it.
   const words = first?.markdown ?? first?.body ?? "";
   const opening = words.split("\n").find((line) => line.trim() !== "") ?? "";
   const replies = thread.comments.length - 1 + thread.more;
 
   const marks = [
     placed ? undefined : UNPLACED_WORDS,
-    replies === 0 ? undefined : `${replies} ${replies === 1 ? "reply" : "replies"}`,
+    replies === 0 ? undefined : countWords(replies, TERM.REPLY),
     thread.resolved ? "Resolved" : undefined,
     thread.outdated ? "Outdated" : undefined,
   ].filter((mark) => mark !== undefined);
@@ -80,16 +58,6 @@ function threadWords(thread: ReviewThread, placed: boolean): string {
   return `${first?.by.login ?? ""} · ${opening}${THREAD_PARTS}${marks.join(" · ")}`;
 }
 
-/**
- * A patch as the view's columns: each hunk's header as a row, then its
- * rows, as GitHub draws a file's diff, and a row for each of the file's review
- * threads under the row of the line it stands on, on the side it counts on,
- * as GitHub stands a thread under its line; a thread on no line the diff
- * shows, outdated or past its hunks, stands above the first hunk, saying so.
- * None where the patch does not read as a unified diff, which the screen
- * says rather than drawing nothing. Note that only the threads on `path`
- * are drawn.
- */
 export function drawnDiff(
   patch: string,
   threads: readonly ReviewThread[],
@@ -106,7 +74,6 @@ export function drawnDiff(
   const placedThreads = new Map<number, ReviewThread>();
   const own = threads.filter((thread) => thread.path === path && thread.comments.length > 0);
 
-  // The threads by the line they stand on, on each side, where they stand on one.
   const onOld = new Map<number, ReviewThread[]>();
   const onNew = new Map<number, ReviewThread[]>();
   const shown = new Set<ReviewThread>();
@@ -150,7 +117,6 @@ export function drawnDiff(
       newLines.push(row.newLine ?? NO_LINE);
       lines.push(withoutReturn(row.text));
 
-      // A removed row stands the old side's threads under it, an added row the new side's, and a row of context both.
       const under = [
         ...(row.kind === DIFF_ROW.ADDED || row.oldLine === undefined
           ? []
@@ -170,7 +136,6 @@ export function drawnDiff(
   };
 }
 
-/** The words of one line of a patch, on the side it counts on, as a comment on it quotes them; none where the patch shows no such line. */
 export function diffLineText(patch: string, line: number, side: DiffSide): string | undefined {
   for (const hunk of patchHunks(patch) ?? []) {
     for (const row of hunk.rows) {

@@ -4,11 +4,9 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
-  INBOX_OLDER_ASK,
   INBOX_STATUS,
   type InboxMessage,
   type InboxReadAsk,
-  inboxOlderAskHeldOff,
   inboxStartTitle,
   inboxThreadLetGo,
   inboxThreadOlderDrawn,
@@ -189,25 +187,4 @@ test("a reply landing while a thread's first earlier page is read slides beneath
   );
 
   assert.deepEqual(slide, { from: said(51).id, top: said(52).id, messages: [said(51)] });
-});
-
-test("a page that landed holds off no ask of the same cursor, so pages that stopped joining the thread are read again", () => {
-  const ask = { itemId: "item", before: "start" };
-
-  assert.equal(
-    inboxOlderAskHeldOff({ ...ask, standing: INBOX_OLDER_ASK.LANDED }, "item", "start", false),
-    false,
-  );
-  assert.equal(
-    inboxOlderAskHeldOff({ ...ask, standing: INBOX_OLDER_ASK.READING }, "item", "start", false),
-    true,
-  );
-  assert.equal(
-    inboxOlderAskHeldOff({ ...ask, standing: INBOX_OLDER_ASK.FAILED }, "item", "start", false),
-    true,
-  );
-  assert.equal(
-    inboxOlderAskHeldOff({ ...ask, standing: INBOX_OLDER_ASK.FAILED }, "item", "start", true),
-    false,
-  );
 });

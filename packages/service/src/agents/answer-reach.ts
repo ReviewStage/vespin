@@ -2,7 +2,15 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readTaskHeaders } from "@repo/database/models/task-store";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
+import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
+
+export const REACHED_ROW = {
+  AGENT: "agent",
+  TASK: "task",
+} as const;
+
+type ReachedRow = (typeof REACHED_ROW)[keyof typeof REACHED_ROW];
 
 interface TokenScope {
   readonly ownerId: string;
@@ -16,13 +24,22 @@ export interface AnswerReach {
 }
 
 export interface GitHubReached {
+  readonly kind: ReachedRow;
   readonly id: string;
   readonly githubAccess: GitHubAccess;
   readonly ownerId: string | null;
   readonly repository: string | null;
 }
 
-function tokenScopeOf(row: Omit<GitHubReached, "id">): TokenScope | undefined {
+export interface GitHubReachedColumns {
+  readonly kind: ReachedRow;
+  readonly id: SQLWrapper;
+  readonly githubAccess: SQLWrapper;
+  readonly ownerId: SQLWrapper;
+  readonly repository: SQLWrapper;
+}
+
+function tokenScopeOf(row: Omit<GitHubReached, "kind" | "id">): TokenScope | undefined {
   const { githubAccess, ownerId, repository } = row;
 
   if (githubAccess !== GITHUB_ACCESS.TOKEN || ownerId === null || repository === null) {
@@ -32,8 +49,13 @@ function tokenScopeOf(row: Omit<GitHubReached, "id">): TokenScope | undefined {
   return { ownerId, repository: repository.toLowerCase() };
 }
 
+function ownIdOf(reach: AnswerReach, kind: ReachedRow): string | null {
+  return kind === REACHED_ROW.AGENT ? reach.ownAgentId : reach.ownTaskId;
+}
+
 function agentReached(agent: Agent): GitHubReached {
   return {
+    kind: REACHED_ROW.AGENT,
     id: agent.id,
     githubAccess: agent.githubAccess,
     ownerId: agent.userId,
@@ -56,7 +78,7 @@ export function answerReachOf(agent: Agent | undefined): AnswerReach | undefined
 export function answers(reach: AnswerReach | undefined, row: GitHubReached): boolean {
   if (reach === undefined || row.githubAccess === GITHUB_ACCESS.APP) return true;
 
-  if (row.id === reach.ownAgentId || row.id === reach.ownTaskId) return true;
+  if (row.id === ownIdOf(reach, row.kind)) return true;
   const scope = tokenScopeOf(row);
 
   return (
@@ -65,6 +87,19 @@ export function answers(reach: AnswerReach | undefined, row: GitHubReached): boo
     scope.ownerId === reach.scope.ownerId &&
     scope.repository === reach.scope.repository
   );
+}
+
+export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL {
+  const { scope } = reach;
+  const ownId = ownIdOf(reach, row.kind);
+  const own = ownId === null ? sql`false` : eq(row.id, ownId);
+
+  const sameScope =
+    scope === undefined
+      ? sql`false`
+      : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, scope.ownerId)} and ${eq(sql`lower(${row.repository})`, scope.repository)})`;
+
+  return sql`(${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${own} or ${sameScope})`;
 }
 
 export const answerableTaskIds = (
@@ -78,7 +113,9 @@ export const answerableTaskIds = (
     readTaskHeaders(userId, [...new Set(taskIds)]),
     (headers) =>
       new Set(
-        [...headers].flatMap(([id, header]) => (answers(reach, { id, ...header }) ? [id] : [])),
+        [...headers].flatMap(([id, header]) =>
+          answers(reach, { kind: REACHED_ROW.TASK, id, ...header }) ? [id] : [],
+        ),
       ),
   );
 };

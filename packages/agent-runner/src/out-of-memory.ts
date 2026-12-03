@@ -6,7 +6,12 @@ import type {
   SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { Predicate } from "effect";
-import { type CodexNotification, RUNNER_EVENT, type RunnerOutOfMemory } from "./protocol.js";
+import {
+  CLAUDE_CODE_TOOL,
+  type CodexNotification,
+  RUNNER_EVENT,
+  type RunnerOutOfMemory,
+} from "./protocol.js";
 
 const SIGKILL_EXIT = 137;
 
@@ -19,8 +24,6 @@ const GIB = 1024 ** 3;
 const KIB = 1024;
 
 const CLAUDE_CODE_EXIT = /^Exit code (\d+)/;
-
-const CLAUDE_CODE_BASH = "Bash";
 
 const HOOK_EVENT = {
   PRE_TOOL_USE: "PreToolUse",
@@ -210,7 +213,7 @@ export function claudeCodeMemoryWatch(
   };
 
   const matching = (hook: HookCallback): HookCallbackMatcher[] => [
-    { matcher: CLAUDE_CODE_BASH, hooks: [hook] },
+    { matcher: CLAUDE_CODE_TOOL.BASH, hooks: [hook] },
   ];
 
   return {
