@@ -775,6 +775,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    // Note that the keyboard is watched from the first field on, so the list's room under a field near the window's top is known by the first `@`.
+    _ = KeyboardWatch.shared
     textView.field = self
     textView.delegate = self
     textView.backgroundColor = .clear

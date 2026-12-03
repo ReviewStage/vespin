@@ -333,19 +333,40 @@ private let offerLeast: CGFloat = 100
 /// What the room over the field holds besides the list: the screen's bar and a gap.
 private let offerClear: CGFloat = 64
 
+/// What the room under the field holds besides the list, where it stands there: a gap over the keyboard.
+private let offerUnderClear: CGFloat = 12
+
 /// The widest the list stands, in points: a reading width, so an iPad's wide field stands no line too long to scan.
 private let offerWidest: CGFloat = 420
 
 /// What the list leaves of the window on each side, in points, as the system's own popovers do.
 private let offerMargin: CGFloat = 16
 
-/// The list in UIKit's own popover over the field, its arrow down at it, built once the field first takes the keyboard and kept for the field's life, so an `@` only presents it. The page behind stays pressable, and the field keeps the keyboard and the words typed.
+/// Where the keyboard stands, kept from the app's first field on, since the list's controller is built once the keyboard already stands and would never hear it rise.
+final class KeyboardWatch {
+  static let shared = KeyboardWatch()
+
+  /// Where the keyboard last stood, in the screen's space; none before it first moved.
+  private(set) var frame: CGRect?
+
+  private init() {
+    NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      self?.frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+    }
+  }
+}
+
+/// The list in UIKit's own popover over the field, its arrow down at it, or under it, its arrow up, where a field near the window's top, as New task's, leaves no room over it, built once the field first takes the keyboard and kept for the field's life, so an `@` only presents it. The page behind stays pressable, and the field keeps the keyboard and the words typed.
 final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   let model = OfferModel()
   /// Told as the system lets the popover go of its own, as VoiceOver's escape does.
   var onLetGo: (() -> Void)?
   private weak var anchor: UIView?
   private var heightKept: AnyCancellable?
+  /// Whether the list stands under the field, its arrow up, rather than over it.
+  private var under = false
 
   private lazy var host: UIHostingController<OfferListView> = {
     let host = UIHostingController(rootView: OfferListView(model: model))
@@ -398,7 +419,8 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     }
     popover.sourceView = field
     popover.sourceRect = field.bounds
-    popover.permittedArrowDirections = [.down]
+    under = standsUnder(field)
+    popover.permittedArrowDirections = under ? [.up] : [.down]
     popover.delegate = self
     popover.passthroughViews = [presenter.view]
     fit()
@@ -423,12 +445,31 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   private func fit() {
     guard let anchor, let window = anchor.window else { return }
     let wide = min(offerWidest, window.bounds.width - 2 * offerMargin)
-    let top = anchor.convert(anchor.bounds, to: window).minY
-    let room = min(offerMost, max(offerLeast, top - window.safeAreaInsets.top - offerClear))
+    let room = min(offerMost, max(offerLeast, under ? roomUnder(anchor, in: window) : roomOver(anchor, in: window)))
     let rows = CGFloat(model.tree?.rowCount ?? 0)
     let guessed = rows * 52 + CGFloat(model.tree?.groups.count ?? 0) * 34
     let tall = model.contentHeight > 0 ? model.contentHeight : guessed
     host.preferredContentSize = CGSize(width: wide, height: min(room, max(tall, 44)))
+  }
+
+  /// The room over `field` in `window`, under the screen's bar.
+  private func roomOver(_ field: UIView, in window: UIWindow) -> CGFloat {
+    field.convert(field.bounds, to: window).minY - window.safeAreaInsets.top - offerClear
+  }
+
+  /// The room under `field` in `window`, over the keyboard where one stands, else over the window's foot.
+  private func roomUnder(_ field: UIView, in window: UIWindow) -> CGFloat {
+    let floor = KeyboardWatch.shared.frame.map { window.convert($0, from: window.screen.coordinateSpace).minY }
+      ?? window.bounds.height - window.safeAreaInsets.bottom
+    return min(floor, window.bounds.height) - field.convert(field.bounds, to: window).maxY - offerUnderClear
+  }
+
+  /// Whether the list stands under `field`: only where the room over it holds less than the list's most, and the room under it more.
+  /// Note that the list stands over the field wherever the room there holds it at its most, as over a composer at the window's foot, so it stands under only a field near the window's top, as New task's words.
+  private func standsUnder(_ field: UIView) -> Bool {
+    guard let window = field.window else { return false }
+    let over = roomOver(field, in: window)
+    return over < offerMost && roomUnder(field, in: window) > over
   }
 
   /// The view controller a view stands in.
