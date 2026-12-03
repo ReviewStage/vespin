@@ -11,6 +11,7 @@ import {
 import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+import type { FreshFileWrite } from "./effect/seams.js";
 import { agentOnBox } from "./local-agent-box.js";
 
 /**
@@ -36,8 +37,8 @@ import { agentOnBox } from "./local-agent-box.js";
  * (`writtenAgentFile`), walked down from the host's own roots rather than
  * resolved: each folder on its way, the agent's place first, must be a
  * real folder and never a link, and is made one at a time where missing;
- * the bytes go to a fresh file made only for them, renamed over the
- * target, so no link or second name the agent planted is written through.
+ * the bytes go to a fresh file made only for them and given its mode on
+ * the open file, renamed over the target, so no link or second name the agent planted is written through.
  * What it leaves open is a folder already walked being moved by the agent
  * between the walk and the write: the agent runs as the box user, so it
  * could write those paths itself, and no check short of an OS boundary
@@ -107,7 +108,7 @@ const sharedFilesHeld = (
 export const sharedFilesOwned = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, false);
 
 /** Whether the shared files are private: the agent owner's own real folders, closed to every other account. */
-export const sharedFilesPrivate = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, true);
+const sharedFilesPrivate = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, true);
 
 /** The folder `path` stands in, as `/` joins it. */
 function parentOf(path: string): string {
@@ -206,16 +207,15 @@ const folderMade = (folder: string): Effect.Effect<void, string, FileSystem.File
  * included, or the target itself is a link. The host's root above the
  * place is made and resolved first; below it each folder is checked and
  * made one at a time (`folderMade`). The bytes are written to a fresh file
- * beside the target, made only for them (`wx`) with the mode asked, the
- * process's umask narrowing it as for any file, and renamed over the
- * target, so a hard link the agent made to a file outside is replaced,
- * never written through, and no mode is set by name after the write.
- * `fresh` names that file, unique to the write.
+ * beside the target (`fresh.name`, unique to the write), made only for
+ * them and given the mode asked on the open file (`fresh.write`), then
+ * renamed over the target, so a hard link the agent made to a file outside
+ * is replaced, never written through, and no mode is set by name.
  */
 export const writtenAgentFile = (
   layout: DeviceAgentLayout,
   file: { readonly path: string; readonly mode: number; readonly contents: Uint8Array },
-  fresh: string,
+  fresh: { readonly name: string; readonly write: FreshFileWrite },
 ): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -243,8 +243,8 @@ export const writtenAgentFile = (
     const written = `${folder}/${name}`;
 
     if (name === undefined || (yield* isLink(written))) return false;
-    const staged = `${folder}/.${fresh}.vespin-write`;
-    yield* fileSystem.writeFile(staged, file.contents, { flag: "wx", mode: file.mode });
+    const staged = `${folder}/.${fresh.name}.vespin-write`;
+    yield* fresh.write(staged, file.contents, file.mode);
     yield* fileSystem
       .rename(staged, written)
       .pipe(Effect.tapError(() => Effect.ignore(fileSystem.remove(staged))));

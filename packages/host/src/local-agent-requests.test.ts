@@ -12,6 +12,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Layer } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { answeredLocalAgentRequest, writtenAgentFile } from "./local-agent-requests.js";
+import { freshFileWritten } from "./node/fresh-file.js";
 
 const AGENT = "6f1c2b9e-1d3a-4c55-9a0e-2f6b8c1d0e11";
 
@@ -72,13 +73,13 @@ const read = (layout: DeviceAgentLayout, path: string) =>
 const write = (layout: DeviceAgentLayout, path: string, fresh: string) =>
   writtenAgentFile(
     layout,
-    { path, mode: 0o640, contents: new TextEncoder().encode("from the service") },
-    fresh,
+    { path, mode: 0o666, contents: new TextEncoder().encode("from the service") },
+    { name: fresh, write: freshFileWritten },
   );
 
 describe("writtenAgentFile", () => {
   it.effect(
-    "writes a file into a place that has no folder yet, with the mode asked, and leaves nothing beside it",
+    "writes a file into a place that has no folder yet, with exactly the mode asked whatever the umask, and leaves nothing beside it",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -88,7 +89,7 @@ describe("writtenAgentFile", () => {
 
         assert.isTrue(yield* write(layout, target, "fresh-1"));
         assert.strictEqual(yield* fileSystem.readFileString(target), "from the service");
-        assert.strictEqual((yield* fileSystem.stat(target)).mode & 0o777, 0o640);
+        assert.strictEqual((yield* fileSystem.stat(target)).mode & 0o777, 0o666);
         assert.deepStrictEqual(
           yield* fileSystem.readDirectory(`${layout.attachments}/description`),
           ["spec.pdf"],

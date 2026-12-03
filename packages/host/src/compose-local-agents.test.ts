@@ -303,6 +303,7 @@ const followingDevice = (
         worktreeScript: () => "exit 0",
         snapshotScript: () => "exit 0",
         repositoryReachedScript: () => REACH_CHECK,
+        freshFile: () => Effect.void,
       }),
     );
 

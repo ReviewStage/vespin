@@ -798,7 +798,9 @@ export function composeLocalAgents(
             let wroteAll = true;
 
             for (const file of files.value.files) {
-              if (!(yield* writtenAgentFile(layout, file, kernel.createId()))) wroteAll = false;
+              const fresh = { name: kernel.createId(), write: platform.freshFile };
+
+              if (!(yield* writtenAgentFile(layout, file, fresh))) wroteAll = false;
             }
 
             return wroteAll;

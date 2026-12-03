@@ -96,6 +96,7 @@ const directMac = (tempFolder: string) => ({
   worktreeScript: () => WORKTREE_SCRIPT,
   snapshotScript: () => "exit 0",
   repositoryReachedScript: () => "exit 0",
+  freshFile: () => Effect.void,
 });
 
 const LAUNCH: DeviceAgentLine = {
