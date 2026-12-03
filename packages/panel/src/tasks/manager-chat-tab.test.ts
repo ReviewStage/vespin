@@ -2,7 +2,6 @@
 
 import assert from "node:assert/strict";
 import { BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
-import { bootFailedWords } from "@repo/features/agent-boot-words";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -82,6 +81,6 @@ test("a Manager whose first launch failed says it by its boot alone, never as an
   await settle();
 
   const text = container.textContent ?? "";
-  assert.ok(text.includes(bootFailedWords(BOOT_FAILURE.NO_RESPONSE)), text);
+  assert.ok(text.includes("Couldn't start the machine: it stopped answering."), text);
   assert.ok(!text.includes("never started"), text);
 });
