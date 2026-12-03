@@ -43,8 +43,9 @@ import type {
   GitHubUnreadable,
   GraphqlVariable,
 } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Data, Effect, Match, Schema } from "effect";
-import { type GitHubBearer, repositoryParts } from "./github-app.js";
+import type { GitHubBearer } from "./github-app.js";
 import { TASK_TICK, tickTaskItem } from "./task-items.js";
 
 /** GitHub would not take the member's token: expired, revoked, or never one of the App's. */
