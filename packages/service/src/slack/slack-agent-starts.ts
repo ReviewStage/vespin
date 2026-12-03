@@ -924,10 +924,9 @@ export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) 
     work:
       fired === undefined
         ? acted
-        : Effect.flatMap(Effect.exit(acted), (exit) =>
-            Effect.andThen(
-              fired,
-              Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.void,
+        : Effect.flatMap(Effect.exit(acted), (actedExit) =>
+            Effect.flatMap(Effect.exit(fired), (firedExit) =>
+              Exit.isFailure(actedExit) ? Effect.failCause(actedExit.cause) : firedExit,
             ),
           ),
   };
