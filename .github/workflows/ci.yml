@@ -44,10 +44,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - slice: service 1/2
-            task: test:vitest --filter=@repo/service -- --shard=1/2
-          - slice: service 2/2
-            task: test:vitest --filter=@repo/service -- --shard=2/2
+          - slice: service 1/4
+            task: test:vitest --filter=@repo/service -- --shard=1/4
+          - slice: service 2/4
+            task: test:vitest --filter=@repo/service -- --shard=2/4
+          - slice: service 3/4
+            task: test:vitest --filter=@repo/service -- --shard=3/4
+          - slice: service 4/4
+            task: test:vitest --filter=@repo/service -- --shard=4/4
           - slice: panel, web and database
             task: test:vitest --filter=@repo/panel --filter=@repo/web --filter=@repo/database
           - slice: the rest
