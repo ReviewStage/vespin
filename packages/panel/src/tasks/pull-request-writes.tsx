@@ -44,9 +44,7 @@ import {
   EditableHeading,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   headingCaretAtEnd,
-  IconButton,
   STATUS_TONE,
   StaticChip,
   TEXT_ELEMENT,
@@ -60,7 +58,6 @@ import {
   GitPullRequestClosedIcon,
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
-  GLYPH,
 } from "@repo/ui/icons";
 import type { ReportedFailure } from "@repo/ui/reported-failure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -160,7 +157,6 @@ const ACTION_WORDS = {
 const WRITE_WORDS = {
   SIGN_IN: PULL_REQUEST_WRITE_WORDS.SIGN_IN,
   SIGN_IN_PRESS: "Sign in with GitHub",
-  DISMISS: "Dismiss",
   REFUSED: PULL_REQUEST_WRITE_WORDS.REFUSED,
   SOURCE: PULL_REQUEST_WRITE_WORDS.SOURCE,
   /** A repository out of the workspace's reach, and where it is given back: the workspace's GitHub in Settings, whose Manage on GitHub chooses the App's repositories. */
@@ -676,12 +672,9 @@ export function PullRequestWriteNote({
           {note.words}
         </ErrorState>
       ) : (
-        <FailureNote
-          failure={failure}
-          also={<IconButton icon={<GLYPH.CLOSE />} label={WRITE_WORDS.DISMISS} onClick={dismiss} />}
-        >
+        <ErrorState onDismiss={dismiss} failure={failure}>
           {noteWords(note)}
-        </FailureNote>
+        </ErrorState>
       )}
     </div>
   );

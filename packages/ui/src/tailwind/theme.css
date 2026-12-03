@@ -1070,7 +1070,7 @@
 
   /* The page patterns (`components/layout/`, `settings-*`,
      `collection-page`, `detail-page`, `public-page`, `auth-page`,
-     `empty-state`, `error-state`, `failure-note`, `group-header`): the
+     `empty-state`, `error-state`, `group-header`): the
      roles a Stack's and an Inline's gaps and insets read, and each
      pattern's own lengths, which name the scale's steps, as above. */
   --spacing-field-gap: var(--ui-field-gap);
@@ -1166,15 +1166,13 @@
   --color-auth-badge-danger: var(--ui-color-danger-fill);
   --color-auth-badge-on-danger: var(--ui-color-on-danger);
 
-  /* States (`group-header`, `empty-state`, `error-state`, `failure-note`). */
+  /* States (`group-header`, `empty-state`, `error-state`). */
   /* off-scale: the measure an empty place's glyph, words, and way on wrap
      at, never wider than the room. */
   --container-empty-state: min(280px, 100%);
   /* A caption's line centered in a control-tall row, as the glyph and Retry
-     beside it are: an error state's words, a failure note's beside Retry. */
+     beside it are: an error state's words. */
   --spacing-state-row-inset: calc((var(--ui-control-height) - var(--ui-type-caption-leading)) / 2);
-  /* A failure note's first row with no press in it: one caption's line. */
-  --spacing-failure-note-row: var(--ui-type-caption-leading);
   /* A group head's mark, a small note a step under its glyph. */
   --spacing-group-header-mark: var(--ui-icon-12);
 

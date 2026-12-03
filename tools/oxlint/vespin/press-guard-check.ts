@@ -218,7 +218,7 @@ const GUARDS = [
     sources: JSX_SOURCE,
     watches: (absolute: string) => isOutsideUi(absolute),
     remedy:
-      "Say it with `announce` from @repo/ui, or draw the words in FailureNote, ErrorState, EmptyState or NoteLine, instead",
+      "Say it with `announce` from @repo/ui, or draw the words in ErrorState, EmptyState or NoteLine, instead",
   },
   {
     rule: ARROW_KEY_GUARD_RULE,
