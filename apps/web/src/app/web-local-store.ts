@@ -89,7 +89,7 @@ const STORE = {
 /** The held reads' database's one store. */
 const HELD_READ_STORE = "heldRead";
 
-/** The held reads' database's store of the keys let go for good, which no tab keeps an answer under again. */
+/** The held reads' database's store of the keys let go for good, and by which tab, under which no tab keeps an answer it held from before. */
 const HELD_GONE_STORE = "heldGone";
 
 /** How many keys let go for good are remembered, the oldest forgotten first past it. */
@@ -479,6 +479,11 @@ function indexKeys(
 /** An age index key, `[at, size]`, as `upgraded` made the index; none where a key is not one. */
 const decodeAge = Schema.decodeUnknownOption(Schema.Tuple([Schema.Number, Schema.Number]));
 
+/** What a write reads of a `heldGone` record: when and by which tab its key was let go. */
+const decodeGone = Schema.decodeUnknownOption(
+  Schema.Struct({ at: Schema.Number, tab: Schema.String }),
+);
+
 /** What a load reads of a `heldRead` record; one kept in another shape is none. */
 const decodeLoaded = Schema.decodeUnknownOption(
   Schema.Struct({ version: Schema.Number, json: Schema.String }),
@@ -489,8 +494,10 @@ const decodeLoaded = Schema.decodeUnknownOption(
  * of that read's answers past the newest `entries`, and of every read's
  * oldest past `HELD_KEPT_CHARACTERS`; one past `characters` lets go of its
  * key's instead, which would otherwise be drawn as though it were the
- * latest. A key let go for good keeps nothing, so a tab that held an
- * answer from before another tab's delete never lays it back. Note that it
+ * latest. A key let go for good keeps nothing unless `answeredSince` says
+ * the answer came after it was let go, so a tab that held an answer from
+ * before another tab's delete never lays it back, while one read again
+ * once access comes back is kept, and the key is no longer gone. Note that it
  * is kept a millisecond past the newest kept where the clock reads no later,
  * so one kept in the same millisecond as another is still the newer and
  * never goes first.
@@ -500,16 +507,17 @@ function heldReadWritten(
   keyRange: typeof IDBKeyRange,
   record: HeldReadRecord,
   bound: { readonly entries: number; readonly characters: number },
+  answeredSince: (gone: { readonly at: number; readonly tab: string }) => boolean,
 ): Promise<void> {
   return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
     const store = transaction.objectStore(HELD_READ_STORE);
     const age = store.index(HELD_READ_INDEX.AGE);
+    const goneStore = transaction.objectStore(HELD_GONE_STORE);
+    const gone = decodeGone(await requested(goneStore.get([record.read, record.key])));
 
-    const gone = await requested(
-      transaction.objectStore(HELD_GONE_STORE).count([record.read, record.key]),
-    );
+    if (Option.isSome(gone) && !answeredSince(gone.value)) return;
 
-    if (gone > 0) return;
+    if (Option.isSome(gone)) goneStore.delete([record.read, record.key]);
 
     if (record.size > bound.characters) {
       store.delete([record.read, record.key]);
@@ -561,21 +569,21 @@ function heldReadLoaded(
   });
 }
 
-/** Deletes `read`'s answer kept under `key` and remembers the key as let go at `at`, past the newest `HELD_GONE_KEPT`, in one transaction. */
+/** Deletes `read`'s answer kept under `key` and remembers the key as let go by `tab` at `at`, past the newest `HELD_GONE_KEPT`, in one transaction. */
 function heldReadDeleted(
   database: IDBDatabase,
   { read, key }: { readonly read: string; readonly key: string },
-  at: number,
+  gone: { readonly at: number; readonly tab: string },
 ): Promise<void> {
   return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
     transaction.objectStore(HELD_READ_STORE).delete([read, key]);
-    const gone = transaction.objectStore(HELD_GONE_STORE);
-    gone.put({ read, key, at });
+    const goneStore = transaction.objectStore(HELD_GONE_STORE);
+    goneStore.put({ read, key, ...gone });
 
-    const aged = await requested(gone.index(HELD_GONE_AGE).getAllKeys());
+    const aged = await requested(goneStore.index(HELD_GONE_AGE).getAllKeys());
 
     for (const primaryKey of aged.slice(0, Math.max(0, aged.length - HELD_GONE_KEPT))) {
-      gone.delete(primaryKey);
+      goneStore.delete(primaryKey);
     }
   });
 }
@@ -599,16 +607,28 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
  * since each answer stands alone and the one before it still reads whole.
  * Note that any tab lets an answer go, because a thing deleted in a tab
  * that does not write must not be drawn from the store again, and a delete
- * lays no answer over another's as two writers would; and the key it let go
- * keeps nothing more, so the writer never lays back what it held before.
+ * lays no answer over another's as two writers would. The key it let go
+ * keeps nothing more from a tab whose answer may be from before it: one
+ * kept by the tab that let it go, whose read was refused and answered again,
+ * or by a tab that loaded the key after it went, whose answer came after
+ * the load, is kept, and anything else is not.
  */
-function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStore {
+function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange, tab: string): HeldKeptStore {
   const writes = () => standing.writes && standing.open;
+  /** When this tab last loaded each read's key, so an answer it keeps later is known to come after. */
+  const loads = new Map<string, Map<string, number>>();
+
+  const loadedAt = (read: string, key: string, at: number) => {
+    const keys = loads.get(read) ?? new Map<string, number>();
+    keys.set(key, at);
+    loads.set(read, keys);
+  };
 
   return {
     loaded: (name) =>
-      Effect.suspend(() => {
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
         if (!standing.open) return Effect.undefined;
+        loadedAt(name.read, name.key, at);
 
         return heldTried(() => heldReadLoaded(standing.database, name), undefined);
       }),
@@ -616,9 +636,13 @@ function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStor
       Effect.flatMap(Clock.currentTimeMillis, (at) => {
         if (!writes()) return Effect.void;
         const record: HeldReadRecord = { ...name, at, size: json.length, json };
+        const since = loads.get(name.read)?.get(name.key);
+
+        const answeredSince = (gone: { readonly at: number; readonly tab: string }) =>
+          gone.tab === tab || (since !== undefined && since > gone.at);
 
         return heldTried(
-          () => heldReadWritten(standing.database, keyRange, record, bound),
+          () => heldReadWritten(standing.database, keyRange, record, bound, answeredSince),
           undefined,
         );
       }),
@@ -626,7 +650,7 @@ function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStor
       Effect.flatMap(Clock.currentTimeMillis, (at) => {
         if (!standing.open) return Effect.void;
 
-        return heldTried(() => heldReadDeleted(standing.database, name, at), undefined);
+        return heldTried(() => heldReadDeleted(standing.database, name, { at, tab }), undefined);
       }),
   };
 }
@@ -806,7 +830,7 @@ export function webLocalStore({
           heldUpgraded,
         ).pipe(
           Effect.flatMap((opened) => standingOver(opened, lock.granted)),
-          Effect.map((heldStanding) => tabHeld(heldStanding, keyRange)),
+          Effect.map((heldStanding) => tabHeld(heldStanding, keyRange, crypto.randomUUID())),
           Effect.catch((failure) =>
             Effect.as(
               Effect.logWarning(`the held reads' store did not open: ${failure._tag}`),

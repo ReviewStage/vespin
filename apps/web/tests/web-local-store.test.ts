@@ -192,7 +192,7 @@ it.effect(
 );
 
 it.effect(
-  "lets go for good of a held read's answer a tab that does not write forgets, as a thing deleted there asks",
+  "keeps nothing a tab held from before another tab let its key go, and keeps again once the tab that let it go reads it again",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -209,5 +209,10 @@ it.effect(
       // The writer lets go of the answer it held from before the delete, which keeps it no more.
       yield* writer.held.kept(chat, '{"messages":[]}', bound);
       assert.equal(yield* writer.held.loaded(chat), undefined);
+
+      // The writer's own read is refused for good, then answers again once access comes back, which is kept.
+      yield* writer.held.forgotten(chat);
+      yield* writer.held.kept(chat, '{"messages":["again"]}', bound);
+      assert.equal(yield* writer.held.loaded(chat), '{"messages":["again"]}');
     }),
 );
