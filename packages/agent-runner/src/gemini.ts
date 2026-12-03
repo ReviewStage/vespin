@@ -139,9 +139,15 @@ const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
 const COMPACT_COMMAND = "/compact";
 
-const AGY_ARGS = ["acp", "--disable-telemetry"] as const;
+// Note that the log stays on disk and is never surfaced in a trace or a failure
+// detail, because agy's log may carry a key or token and nothing here can prove it does not.
+const AGY_LOG_FILE = `${AGY_FOLDER.IN_HOME}/vespin-acp.log`;
 
-const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "1" } as const;
+function agyArgs(home: string): readonly string[] {
+  return ["acp", "--disable-telemetry", "--log-file", join(home, AGY_LOG_FILE)];
+}
+
+const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
 
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
@@ -1289,7 +1295,12 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       );
 
       const agent = yield* spawnAcpAgent(
-        { executable, args: AGY_ARGS, cwd: config.cwd, env: agyEnvironment(env, login, bashEnv) },
+        {
+          executable,
+          args: agyArgs(home),
+          cwd: config.cwd,
+          env: agyEnvironment(env, login, bashEnv),
+        },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
           onRequest: (request) =>
