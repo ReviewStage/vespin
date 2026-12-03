@@ -46,6 +46,12 @@ export const INVITATION_ROLE_DETAIL = {
   [INVITATION_ROLE.ADMIN]: "Also invites people and manages members and integrations.",
 } as const satisfies Record<(typeof INVITATION_ROLES)[number], string>;
 
+/** The role an invitation offers, as its email and its page say it after "invited you": nothing for a member. */
+export const INVITED_ROLE_WORDS = {
+  [INVITATION_ROLE.MEMBER]: "",
+  [INVITATION_ROLE.ADMIN]: " as an admin",
+} as const satisfies Record<(typeof INVITATION_ROLES)[number], string>;
+
 /** Why Admin is stepped back for a reader who is not the owner. */
 export const INVITE_ADMIN_OWNER_ONLY = "Only the owner can invite an admin.";
 

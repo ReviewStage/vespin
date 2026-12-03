@@ -71,7 +71,7 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     id: "tasks",
     icon: <KanbanIcon />,
     title: "Task management",
-    words: "Tasks with plans, sub-tasks, and statuses your agents keep current.",
+    words: "Tasks with descriptions, sub-tasks, and statuses your agents keep current.",
   },
   {
     id: "slack",
@@ -148,7 +148,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Check in from anywhere."
-        lead="Use the Mac app at your desk, or the web app on your phone."
+        lead="Use the Mac app at your desk, or the iPhone app on the go."
         more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
         scene={LANDING_SCENE.DEVICES}
       />

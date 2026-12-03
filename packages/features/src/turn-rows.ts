@@ -202,7 +202,7 @@ export const CALL_WORDS = {
   [CALL_KIND.EDIT_DESCRIPTION]: { verb: "Updated the description:", code: false },
   [CALL_KIND.TODOS]: { verb: "Updated the to-dos:", code: false },
   [CALL_KIND.INBOX_POST]: { verb: "Posted a thread:", code: false },
-  [CALL_KIND.INBOX_CLOSE]: { verb: "Closed a thread:", code: false },
+  [CALL_KIND.INBOX_CLOSE]: { verb: "Resolved a thread:", code: false },
   [CALL_KIND.INBOX_READ]: { verb: "Read threads", code: false },
   [CALL_KIND.INBOX_THREAD_READ]: { verb: "Read a thread:", code: false },
   [CALL_KIND.INBOX_REPLY]: { verb: "Replied in a thread:", code: false },

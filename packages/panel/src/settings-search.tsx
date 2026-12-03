@@ -209,9 +209,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
       : undefined,
     {
       id: SETTINGS_SEARCH_ROW.CHANGELOG,
-      label: "Changelog",
+      label: "What's new",
       page: SETTINGS_VIEW.ABOUT,
-      haystack: ["Changelog", "release notes version history what's new what changed"],
+      haystack: ["What's new", "changelog release notes version history what changed"],
     },
     input.accountDrawn
       ? {
