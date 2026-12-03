@@ -56,14 +56,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import {
-  createContext,
-  type ReactElement,
-  type ReactNode,
-  useContext,
-  useLayoutEffect,
-  useState,
-} from "react";
+import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
@@ -78,6 +71,7 @@ import {
   rowHeard,
   rowMenu,
   rowSwipes,
+  rowTime,
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
@@ -96,7 +90,7 @@ import {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
-import { useMinute } from "./minute.js";
+import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
 import {
@@ -363,10 +357,8 @@ type ListRowProps = RowActs & {
   readonly done?: boolean | undefined;
   /** The teammate a thread of someone else's waits on, whose face stands before the time. */
   readonly face?: Face | undefined;
-  /** When it last changed, in epoch milliseconds, said as the panel's rows say it: "now", "5m", "3h". */
+  /** When it last changed, in epoch milliseconds, said as the panel's rows say it: "now", "5m", "3h", moved on natively as the minute turns (`RowTime`). */
   readonly at?: number | undefined;
-  /** What `at` counts from; the minute, moved on as it turns (`useMinute`), where none is given. */
-  readonly now?: number | undefined;
   /** When a reminder the reader set on the thread comes back, in epoch milliseconds, said in the time's place as the panel's row says it: "3:04 PM", "Mon 9:00 AM". */
   readonly due?: number | undefined;
 };
@@ -499,8 +491,15 @@ export function choiceContent(
   };
 }
 
-/** A row's time, in the time's style, in the muted ink and tabular figures, as the panel's rows end. Note that it keeps its whole width, so a long title is what cuts short, as Mail's date stands whole beside a sender. */
-export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
+/**
+ * A row's time, in the time's style, in the muted ink and tabular figures, as
+ * the panel's rows end. Note that it keeps its whole width, so a long title is
+ * what cuts short, as Mail's date stands whole beside a sender. Note that its
+ * words are said and moved on natively from `at` (`rowTime`), so the minute's
+ * turn draws no row again in JavaScript; the words given here stand only in a
+ * build without the native module.
+ */
+export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
   const system = useContext(RowSystemLookContext);
   const onSelection = useContext(RowOnSelectionContext);
@@ -509,6 +508,7 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
   return (
     <Text
       modifiers={[
+        rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         onSelection
@@ -517,7 +517,7 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
         fixedSize(),
       ]}
     >
-      {sinceText(at, now ?? Date.now())}
+      {sinceText(at, Date.now())}
     </Text>
   );
 }
@@ -734,7 +734,6 @@ export function RowFrame({
   dot,
   column,
   rule,
-  now,
   testId,
 }: RowActs & {
   readonly id: string;
@@ -751,8 +750,6 @@ export function RowFrame({
   readonly column?: LeadColumn | undefined;
   /** Whether it draws its hairline (`rowPlacement`'s `rule`), as every row does where none is said; an Activity row draws none. */
   readonly rule?: boolean | undefined;
-  /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
-  readonly now?: number | undefined;
 }) {
   const colors = useColors();
   const inset = useRowInset();
@@ -761,8 +758,7 @@ export function RowFrame({
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
-  const disclosure = useContext(RowDisclosedContext);
-  const disclosed = disclosure !== undefined;
+  const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
   const pickedRows = useContext(RowPickedContext);
@@ -822,20 +818,10 @@ export function RowFrame({
                 scale,
                 dark,
                 pixelRatio: PixelRatio.get(),
-                now: now ?? Date.now(),
               }),
       });
 
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
-
-  // Note that a disclosure's label hands its menu to the disclosure rather than standing it itself, because the disclosure is the list's row and SwiftUI never opened a context menu on its label (`RowDisclosure`).
-  const previewed = preview !== undefined;
-  useLayoutEffect(() => {
-    disclosure?.hold(plain ? undefined : { menu: tree, previewed });
-  }, [disclosure, plain, tree, previewed]);
-  useLayoutEffect(() => {
-    if (disclosure !== undefined) disclosure.handed.press = pressMenu;
-  });
 
   const pickedHere = pickedRows?.has(id) === true;
   // Note that a row the system's sidebar list stands selected tells its words and marks so, so each takes the selection's one ink (`RowOnSelectionContext`), as the system turns the title itself.
@@ -892,7 +878,7 @@ export function RowFrame({
   }
 
   const menu = asking(
-    disclosed ? shown : <HStack modifiers={[rowMenu(tree, previewed, pressMenu)]}>{shown}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
     question,
   );
 
@@ -1312,20 +1298,18 @@ export function ListRow(props: ListRowProps) {
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const lines = useRowLines();
-  // Note that the row reads the minute itself, so its time and what VoiceOver hears of it move on with no draw of the list that holds it.
-  const minute = useMinute();
-  const now = props.now ?? minute;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns, and otherwise never draws again as the minute turns; a reminder's words, which turn with the day, read the minute instead.
+  const voiceOver = useVoiceOver();
+  const minute = useMinuteWhile(voiceOver && due !== undefined);
+  const aged = useAgeWhile(at, voiceOver && due === undefined);
+  const now = due === undefined ? aged : minute;
 
   const end = (
     <HStack spacing={GLYPH_GAP.COMPACT}>
       {face === undefined ? null : (
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
-      {due !== undefined ? (
-        <ReminderDue at={due} now={now} />
-      ) : at === undefined ? null : (
-        <RowTime at={at} now={now} />
-      )}
+      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
     </HStack>
   );
 
@@ -1382,7 +1366,6 @@ export function ListRow(props: ListRowProps) {
       row={row}
       heard={props.heard ?? threadHeard(props, now)}
       vertical={ROW_INSET.THREAD_VERTICAL}
-      now={now}
     />
   );
 }
@@ -1584,18 +1567,8 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
   }
 }
 
-/** A disclosure's label row's long press menu as the native module reads it (`rowMenu`). */
-type DisclosedMenu = { readonly menu: string; readonly previewed: boolean };
-
-/** What a disclosure's label row hands its disclosure: its menu, or none where it offers none, and its menu's press, which the disclosure's menu runs (`pressAt`). */
-type RowDisclosureHold = {
-  readonly hold: (menu: DisclosedMenu | undefined) => void;
-  readonly handed: { press: (path: readonly number[]) => void };
-  readonly pressAt: (path: readonly number[]) => void;
-};
-
-/** The disclosure a row stands as the label of, after which the system stands the disclosure's chevron; none for a row that stands as no label. */
-const RowDisclosedContext = createContext<RowDisclosureHold | undefined>(undefined);
+/** Whether a row stands as a disclosure's label, after which the system stands the disclosure's chevron. */
+const RowDisclosedContext = createContext(false);
 
 /** The room the system's disclosure chevron takes after its label, in points at the default text size, the gap before it included, measured on the iPad (j10090r2), which a selected label's fill reaches under. */
 const DISCLOSURE_CHEVRON_ROOM = 7;
@@ -1608,9 +1581,9 @@ const DISCLOSURE_CHEVRON_ROOM = 7;
  * expanded or collapsed. Its holder keeps whether it stands open, since a
  * recycled row holds no state (`RowForEach`). Note that the label is the
  * row's own press, which opens what the row is, so only the chevron folds.
- * Its long press menu is the label row's, which the row hands up, standing
- * on the disclosure, since SwiftUI never opened a context menu on a
- * disclosure's label in a list.
+ * Its long press menu is the label row's own, standing on the label as every
+ * row's stands on its words, never on the disclosure, whose modifiers fall
+ * on every row nested under it too.
  */
 export function RowDisclosure({
   open,
@@ -1625,13 +1598,6 @@ export function RowDisclosure({
 }) {
   const inset = useRowInset();
   const system = useContext(RowSystemLookContext);
-  const [menu, setMenu] = useState<DisclosedMenu | undefined>(undefined);
-
-  const [hold] = useState<RowDisclosureHold>(() => {
-    const handed: RowDisclosureHold["handed"] = { press: () => undefined };
-
-    return { hold: setMenu, handed, pressAt: (path) => handed.press(path) };
-  });
 
   // Note that the disclosure, not its label, is the list's row, so it takes the row's ground and its insets here: the label's own (`RowFrame`) stood ignored, setting the parent's ring in from every other row's and drawing the list's selection in the screen's ink behind it; its trailing inset keeps the chevron off the column's edge, and the system sets its rows in under the parent's name. A selected label's fill reaches on under the chevron (`RowDisclosedContext`), since a view modifier here would fall on every row nested under it too.
   return (
@@ -1648,12 +1614,10 @@ export function RowDisclosure({
             ]),
         // Note that the system heads a disclosure's label as a heading, which stood a parent task in VoiceOver's Headings rotor beside the list's sections; a parent is a row like any other, and the rows under it are no headings either, so the trait is taken off the whole disclosure.
         accessibilityRemoveTraits(["isHeader"]),
-        // Note that the label's menu stands here, on the list's row, because a long press on a disclosure's label opened no menu while the label stood it (#10090 to Nov 30); the rows nested under it, which a modifier here also falls on, stand their own menus nearer their words, which a long press on one opens instead, as `maestro/parent-row-menu.yaml` checks.
-        ...(menu === undefined ? [] : [rowMenu(menu.menu, menu.previewed, hold.pressAt)]),
       ]}
     >
       <DisclosureGroup.Label>
-        <RowDisclosedContext value={hold}>{label}</RowDisclosedContext>
+        <RowDisclosedContext value={true}>{label}</RowDisclosedContext>
       </DisclosureGroup.Label>
       {children}
     </DisclosureGroup>
@@ -1849,11 +1813,14 @@ export function TaskRow(props: TaskRowProps) {
 
   const colors = useColors();
   const inset = useRowInset();
-  const minute = useMinute();
+  // Note that the row reads its age only while VoiceOver hears it, as `ListRow` does, turning as its drawn time turns natively.
+  const minute = useAgeWhile(props.at, useVoiceOver());
   const look = ROW_HEAD_LOOK.HOME;
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
+  // Note that the fold leads a whole menu in a group of its own, right after Open, because a row handed its menu whole (`menu`, as every list of tasks hands it) leaves `menuActions` out, which dropped Show sub-tasks from a parent's long press from #10090 on.
+  const folds = foldActions(fold, SUB_TASK_FOLD);
 
   // Note that the hairline starts under the name, as Reminders' does under a subtask's, so it stands in by the row's depth, each a column of the lead's scaled width, and by how far its name stands from a list row's words (`inset.text`): its column's gutter and scaled width past a list row's.
   const indent =
@@ -1946,7 +1913,7 @@ export function TaskRow(props: TaskRowProps) {
               />
             )}
             {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-            {props.at === undefined ? null : <RowTime at={props.at} now={minute} />}
+            {props.at === undefined ? null : <RowTime at={props.at} />}
             {taskKey === undefined ? null : (
               <Text
                 modifiers={[
@@ -1975,9 +1942,9 @@ export function TaskRow(props: TaskRowProps) {
       indent={indent}
       dot={false}
       column={look.column}
-      menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
+      menuActions={[...folds, ...(props.menuActions ?? [])]}
+      menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
       heard={props.heard ?? taskHeard(props, minute)}
-      now={minute}
     />
   );
 }

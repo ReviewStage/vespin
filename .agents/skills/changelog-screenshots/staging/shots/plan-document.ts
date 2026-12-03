@@ -1,11 +1,3 @@
-/**
- * plan-document.ts -- the shots' plans: the "Teammate invitations" plan written through every heading of the default template, its siblings across three repositories, and builders for the planning view.
- *
- * Throwaway (`README.md`). Every name, repository, and line here is
- * invented; nothing is read from an account. Every timestamp is counted back
- * from launch (`clock.ts`), so nothing reads "Dec 31, 1969".
- */
-
 import {
   PLAN_ACTOR,
   type Plan,
@@ -16,7 +8,6 @@ import {
 import { TASKS_READ, type TasksView } from "@repo/features/planning-view";
 import { ago, daysAgo, hoursAgo } from "./clock";
 
-/** The ids the shots share, so a shot's plan, agent, and revisions agree with one another. */
 export const SHOT_ID = {
   TASK: "0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60",
   BILLING: "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71",
@@ -26,23 +17,17 @@ export const SHOT_ID = {
   DARK_MODE: "5ebf7b9d-3a6c-4d84-8fac-6b7c8d9eafb5",
   RATE_LIMITS: "6fc08cae-4b7d-4e95-9abd-7c8d9eafb0c6",
   ARCHIVED: "7ad19dbf-5c8e-4fa6-8bce-8d9eafb0c1d7",
-  /** The finished coding agent of the plan (`coding-agent.ts`). */
   AGENT: "8b2a0ec1-6d9f-4ab7-9cdf-9eafb0c1d2e8",
-  /** A second agent, still at work, which the hover card lists. */
   AGENT_2: "9c3b1fd2-7eaf-4bc8-8de0-afb0c1d2e3f9",
-  /** The plan's earlier call, as the transcript names it. */
   CALL: "3c5e7a9b-1d2f-4a6c-8e0b-2d4f6a8c0e1a",
 } as const;
 
-/** The plan everything is about. */
 export const TASK_NAME = "Teammate invitations";
 export const TASK_REPOSITORY = "acme/relay";
 
-/** The finished coding agent's title, as its tab, its bylines, and its revisions name it. */
 export const AGENT_TITLE = "Add teammate invitations";
 export const AGENT_2_TITLE = "Invite emails";
 
-/** The template's headings, in its order, as the shots' documents lay their sections out. */
 export const SHOT_HEADINGS = [
   "Context",
   "Goal",
@@ -59,10 +44,8 @@ export const SHOT_HEADINGS = [
 
 export type ShotHeading = (typeof SHOT_HEADINGS)[number];
 
-/** A document's sections by heading; a heading it does not hold is left out. */
 export type ShotSections = Partial<Record<ShotHeading, string>>;
 
-/** A document's text from its sections, in the template's order. */
 export function documentText(sections: ShotSections): string {
   return SHOT_HEADINGS.flatMap((heading) => {
     const text = sections[heading];
@@ -70,10 +53,6 @@ export function documentText(sections: ShotSections): string {
   }).join("\n\n");
 }
 
-/**
- * The plan written through every heading of the default template: what a
- * plan reads like once the call about it and its first agent are done.
- */
 export const SHOT_SECTIONS: Required<ShotSections> = {
   Context:
     "Only an admin can add someone to a workspace, by creating their account by hand. " +
@@ -125,10 +104,8 @@ export const SHOT_SECTIONS: Required<ShotSections> = {
     "- An invite expires after 7 days.",
 };
 
-/** The finished document's text. */
 export const SHOT_DOCUMENT_TEXT = documentText(SHOT_SECTIONS);
 
-/** One section's last save, by heading. */
 function sectionEdit(
   section: string,
   actor: (typeof PLAN_ACTOR)[keyof typeof PLAN_ACTOR],
@@ -144,7 +121,6 @@ function sectionEdit(
   };
 }
 
-/** Who last changed each section: Luke on the call, the coding agent, and the developer, minutes to hours ago. */
 export function shotSectionEdits(): PlanSectionEdit[] {
   return [
     sectionEdit("Context", PLAN_ACTOR.DEVELOPER, hoursAgo(1)),
@@ -161,7 +137,6 @@ export function shotSectionEdits(): PlanSectionEdit[] {
   ];
 }
 
-/** The open plan, written through, its bylines mixed. */
 export function shotTask(overrides: Partial<Plan> = {}): Plan {
   return {
     id: SHOT_ID.TASK,
@@ -177,7 +152,6 @@ export function shotTask(overrides: Partial<Plan> = {}): Plan {
   };
 }
 
-/** What the plan's two agents are doing, as its row and hover card name them. */
 export function shotTaskAgents(): TaskAgentsSummary {
   return {
     total: 2,
@@ -224,7 +198,6 @@ export function shotTaskAgents(): TaskAgentsSummary {
   };
 }
 
-/** The open plan as its list row. */
 export function shotTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSummary {
   const {
     document: _document,
@@ -236,7 +209,6 @@ export function shotTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
   return { ...row, agents: shotTaskAgents(), ...overrides };
 }
 
-/** The plan's siblings, across three repositories, updated minutes to days ago. */
 export function shotOtherTasks(): TaskSummary[] {
   return [
     {
@@ -284,7 +256,6 @@ export function shotOtherTasks(): TaskSummary[] {
   ];
 }
 
-/** A plan long done, under Archived. */
 export function shotArchivedTask(): TaskSummary {
   return {
     id: SHOT_ID.ARCHIVED,
@@ -296,11 +267,6 @@ export function shotArchivedTask(): TaskSummary {
   };
 }
 
-/**
- * The planning view with the plan open on its document, nothing on a call:
- * the list, the plan, and an empty transcript and work, so no tab waits on a
- * read that never comes.
- */
 export function shotTasksView(input: {
   readonly task?: Plan;
   readonly tasks?: readonly TaskSummary[];

@@ -1,0 +1,312 @@
+/**
+ * repository-file-reads.ts -- a repository's files, folders, and every path, read from GitHub through the service for the windows that hold them and laid on app state.
+ *
+ * A File tab, an Inbox item's code, and a diff's gap draw a file whole; a
+ * file tree lists a folder at a time; ⌘K's Files and a tree's search list
+ * every path in one read. Each is a held fetch (`held-fetch.ts`) keyed by
+ * where it is read (`repositoryPlaceIds`): asked as a window holds a key no
+ * window held, again as a window comes forward and on Try again, and kept
+ * among those let go lately, so a file opened again draws at once while it
+ * is asked again, and the answer replaces it in place. None is kept on disk.
+ *
+ * A file at the head of the default branch is read as two asks of the
+ * service, one line, which names the commit the head stands at, then the
+ * whole text at that commit, so the text drawn and the commit lines picked
+ * from it are pinned to are one. A file read at a commit never changes, so
+ * once read it is answered from the content kept under it
+ * (`kept-content.ts`). A refusal that may pass, GitHub not answering, is a
+ * failed ask: it keeps what a key holds rather than putting a refusal in the
+ * place of a file drawn, and fails a key that holds nothing, so its Try again
+ * reads it anew.
+ */
+
+import type { HostedTaskClient } from "@repo/features";
+import type { FailureFacts } from "@repo/features/failure-facts";
+import type { LIVE_READ } from "@repo/features/live-wire";
+import {
+  TASK_FILE_REFUSAL,
+  type TaskFileAnswer,
+  type TaskFileRequest,
+  type TaskTreeAnswer,
+  type TaskTreeRequest,
+} from "@repo/features/task-wire";
+import type {
+  RepositoryFileAnswer,
+  RepositoryFileFollow,
+  RepositoryFolderFollow,
+} from "@repo/features/tasks-view";
+import { Data, Effect, Option, type Scope } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import {
+  type AppState,
+  AT_HEAD,
+  NO_KEYS_HELD,
+  NO_REPOSITORY,
+  type RepositoryReadPlace,
+  repositoryPlaceIds,
+  repositoryPlaceIn,
+} from "./app-state.js";
+import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
+import { FileAtCommitKey, type KeptContent } from "./kept-content.js";
+import type { WindowFocus } from "./window-focus.js";
+
+/** Where a key's files are read: its place's two levels (`repositoryPlaceIds`), and whether the first is a task's, which is read through the task. */
+interface KeyPlace {
+  readonly task: boolean;
+  readonly owner: string;
+  readonly repository: string;
+}
+
+/** A repository's every path as the windows hold it, by its place. */
+export class RepositoryPathsKey extends Data.Class<KeyPlace> {}
+
+/** One folder of a repository as the windows hold it, by its place and its path from the root. */
+export class RepositoryFolderKey extends Data.Class<KeyPlace & { readonly path: string }> {}
+
+/** One file of a repository as the windows hold it, by its place, the commit it is read at (`AT_HEAD` for the head), and its path. */
+export class RepositoryFileKey extends Data.Class<
+  KeyPlace & { readonly ref: string; readonly path: string }
+> {}
+
+/** A follow's place as its key holds it. */
+function keyPlace(follow: RepositoryReadPlace): KeyPlace {
+  const [owner, repository] = repositoryPlaceIds(repositoryPlaceIn(follow));
+
+  return { task: "taskId" in follow, owner, repository };
+}
+
+/** The place a key's files are read through: the task, or the workspace and its repository. */
+function placeOf(key: KeyPlace): RepositoryReadPlace {
+  return key.task ? { taskId: key.owner } : { workspaceId: key.owner, repository: key.repository };
+}
+
+/** The key of every path of the repository `place` names. */
+export function repositoryPathsKey(place: RepositoryReadPlace): RepositoryPathsKey {
+  return new RepositoryPathsKey(keyPlace(place));
+}
+
+/** The key of the folder a follow names. */
+export function repositoryFolderKey(folder: RepositoryFolderFollow): RepositoryFolderKey {
+  return new RepositoryFolderKey({ ...keyPlace(folder), path: folder.path });
+}
+
+/** The key of the file a follow names, at its commit, or the head where it names none. */
+export function repositoryFileKey(file: RepositoryFileFollow): RepositoryFileKey {
+  return new RepositoryFileKey({ ...keyPlace(file), ref: file.ref ?? AT_HEAD, path: file.path });
+}
+
+/** The service's side of a repository's files, as these reads ask it. */
+type RepositoryFilesClient = Pick<
+  HostedTaskClient,
+  "readFile" | "readRepositoryFile" | "readTree" | "readRepositoryTree"
+>;
+
+export interface RepositoryFileReadsDependencies {
+  readonly client: RepositoryFilesClient;
+  /** One ask of the service, over the host's own HTTP client. */
+  readonly served: <Answer>(
+    call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
+  ) => Effect.Effect<Answer>;
+  /** Whether the account gate stands open, so a key may be asked. */
+  readonly gate: () => boolean;
+  readonly focus: WindowFocus;
+  /** The account signed in now, which a file kept at a commit is kept for. */
+  readonly accountId: () => string | undefined;
+  /** The content kept under keys it never changes under, a file read at a commit among it. */
+  readonly kept: KeptContent;
+  readonly tellFiles: (slice: AppState[typeof LIVE_READ.REPOSITORY_FILE]) => void;
+  readonly tellFolders: (slice: AppState[typeof LIVE_READ.REPOSITORY_FOLDER]) => void;
+  readonly tellPaths: (slice: AppState[typeof LIVE_READ.REPOSITORY_PATHS]) => void;
+}
+
+/** The three held reads of a repository's files. */
+export interface RepositoryFileReads {
+  readonly files: HeldFetch<RepositoryFileKey, RepositoryFileAnswer>;
+  readonly folders: HeldFetch<RepositoryFolderKey, TaskTreeAnswer>;
+  readonly paths: HeldFetch<RepositoryPathsKey, TaskTreeAnswer>;
+}
+
+/** Whether an answer is a refusal that may pass with time, GitHub not answering. */
+function passes(answer: RepositoryFileAnswer | TaskTreeAnswer): boolean {
+  return "refusal" in answer && answer.refusal === TASK_FILE_REFUSAL.UNAVAILABLE;
+}
+
+/** The repository an answer was read from, where it names one. */
+function repositoryOf(answer: RepositoryFileAnswer | TaskTreeAnswer): string | undefined {
+  if ("folder" in answer) return answer.folder.repository;
+
+  return "text" in answer ? answer.text.repository : undefined;
+}
+
+/**
+ * Whether an answer was read from another repository than the one its key
+ * names, as a task's read is that races the task's move to another: the
+ * service reads the repository the task names as it answers, which may
+ * still be the last one, so its files are never laid under the next one's
+ * key. Note that GitHub spells a repository's name in any case.
+ */
+function readElsewhere(
+  answer: RepositoryFileAnswer | TaskTreeAnswer,
+  key: Pick<KeyPlace, "repository">,
+): boolean {
+  if (key.repository === NO_REPOSITORY) return false;
+
+  if ("refusal" in answer) return answer.refusal === TASK_FILE_REFUSAL.NO_REPOSITORY;
+  const read = repositoryOf(answer);
+
+  return read !== undefined && read.toLowerCase() !== key.repository.toLowerCase();
+}
+
+/**
+ * One ask's answer as a held fetch lays it for `key`: none where the service
+ * did not answer, where it answered a refusal that may pass, or where it
+ * read another repository than the key's, each of which keeps what the key
+ * holds and fails one that holds nothing, so its Try again reads it anew
+ * rather than standing on it; the answer otherwise.
+ */
+function laid(key: Pick<KeyPlace, "repository">) {
+  return <Answer extends RepositoryFileAnswer | TaskTreeAnswer>(
+    answer: Answer | undefined,
+  ): Effect.Effect<Option.Option<Answer>, FailureFacts> => {
+    if (answer === undefined || passes(answer) || readElsewhere(answer, key)) {
+      return unfetched(undefined);
+    }
+
+    return Effect.succeed(Option.some(answer));
+  };
+}
+
+/** The held reads of the repositories' files, folders, and every path the windows hold. */
+export function repositoryFileReads(
+  dependencies: RepositoryFileReadsDependencies,
+): Effect.Effect<RepositoryFileReads, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const { client, served, gate, focus, kept, accountId } = dependencies;
+
+    /** One window of a file, read through the task or the workspace's repository. */
+    const readWindow = (place: RepositoryReadPlace, window: TaskFileRequest) =>
+      served(
+        "taskId" in place
+          ? client.readFile(place.taskId, window)
+          : client.readRepositoryFile(place, window),
+      );
+
+    /** One folder, or every path under it, listed through the task or the workspace's repository. */
+    const readFolder = (place: RepositoryReadPlace, folder: TaskTreeRequest) =>
+      served(
+        "taskId" in place
+          ? client.readTree(place.taskId, folder)
+          : client.readRepositoryTree(place, folder),
+      );
+
+    /** The commit the head of the default branch stands at, which its first line names, or why the file is not read; none where the service did not answer. */
+    const headOf = (place: RepositoryReadPlace, path: string) =>
+      Effect.map(
+        readWindow(place, { path, firstLine: 1, lastLine: 1 }),
+        (answer: TaskFileAnswer | undefined) => {
+          if (answer === undefined || "refusal" in answer) return answer;
+
+          return "file" in answer
+            ? { commit: answer.file.commit, repository: answer.file.repository }
+            : { commit: undefined, repository: undefined };
+        },
+      );
+
+    /** The file's whole text at `commit`, or at the head where GitHub named none; a commit's read answered from what is kept once read. */
+    const textAt = (
+      key: RepositoryFileKey,
+      commit: string | undefined,
+    ): Effect.Effect<RepositoryFileAnswer | undefined> => {
+      const place = placeOf(key);
+      const { path } = key;
+
+      const ask = Effect.map(
+        readWindow(place, {
+          path,
+          firstLine: 1,
+          lastLine: 1,
+          raw: true,
+          ...(commit === undefined ? undefined : { ref: commit }),
+        }),
+        (answer): RepositoryFileAnswer | undefined => {
+          if (answer === undefined || "refusal" in answer) return answer;
+
+          if (!("text" in answer)) return undefined;
+
+          return commit === undefined ? { text: answer.text } : { text: answer.text, commit };
+        },
+      );
+
+      if (commit === undefined) return ask;
+
+      // Note that the text is kept under the repository its key names, a task's too, and only where it was read from that one, so a fork at the same commit never answers another repository's text.
+      return kept.answer(
+        new FileAtCommitKey({
+          taskId: key.task ? key.owner : undefined,
+          workspaceId: key.task ? undefined : key.owner,
+          repository: key.repository === NO_REPOSITORY ? undefined : key.repository,
+          path,
+          ref: commit,
+        }),
+        accountId,
+        ask,
+        (answer) =>
+          answer !== undefined && "text" in answer && !readElsewhere(answer, key)
+            ? answer
+            : undefined,
+      );
+    };
+
+    /** The file a key names whole: at its commit, or at the commit the head stands at. */
+    const fileOf = (key: RepositoryFileKey) =>
+      Effect.gen(function* () {
+        const place = placeOf(key);
+
+        if (key.ref !== AT_HEAD) return yield* textAt(key, key.ref);
+        const head = yield* headOf(place, key.path);
+
+        if (head === undefined || "refusal" in head) return head;
+
+        // Note that a head another repository named is no commit of the key's, so the file is not read at it.
+        if (
+          key.repository !== NO_REPOSITORY &&
+          head.repository !== undefined &&
+          head.repository.toLowerCase() !== key.repository.toLowerCase()
+        ) {
+          return undefined;
+        }
+
+        return yield* textAt(key, head.commit);
+      });
+
+    const files = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
+      empty: NO_KEYS_HELD,
+      path: (key) => [key.owner, key.repository, key.ref, key.path],
+      gate,
+      focus,
+      fetch: (key) => Effect.flatMap(fileOf(key), laid(key)),
+      tell: dependencies.tellFiles,
+    });
+
+    const folders = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FOLDER, RepositoryFolderKey>({
+      empty: NO_KEYS_HELD,
+      path: (key) => [key.owner, key.repository, key.path],
+      gate,
+      focus,
+      fetch: (key) => Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)),
+      tell: dependencies.tellFolders,
+    });
+
+    const paths = yield* heldFetch<typeof LIVE_READ.REPOSITORY_PATHS, RepositoryPathsKey>({
+      empty: NO_KEYS_HELD,
+      path: (key) => [key.owner, key.repository],
+      gate,
+      focus,
+      fetch: (key) =>
+        Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)),
+      tell: dependencies.tellPaths,
+    });
+
+    return { files, folders, paths };
+  });
+}

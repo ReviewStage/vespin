@@ -34,18 +34,6 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { automationWebhookApp } from "./automation-webhook-app.js";
 import { automationsProcedures } from "./automations-procedures.js";
 
-/**
- * An automation's webhook address, answered by its group the way a function
- * answers it, over a real dialect: a call under the trigger's secret, as a
- * bearer and never in the address, queues one run with its body kept for
- * the agent; a retry under the same key queues none; a paused automation
- * takes the call and queues nothing, its body unread; a body past the
- * bound, not UTF-8, or holding a NUL is refused; and a wrong secret, an id
- * that names no webhook, a secret the caller replaced with its own, and a
- * departed owner's address are refused alike.
- * Synthetic accounts and words throughout.
- */
-
 const ORIGIN = "https://app.test";
 
 interface Answer {
@@ -53,7 +41,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** The webhook group and the automation procedures over the test's own database, a bearer naming its account directly. */
 const standing = Effect.gen(function* () {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -86,7 +73,6 @@ const standing = Effect.gen(function* () {
 
   yield* Effect.addFinalizer(() => Effect.promise(() => webhook.dispose()));
 
-  /** A request as the platform hands it on: the webhook's path's id moved into the `id` query by its rewrite, the automation routes' public path as it is. */
   const ask = (path: string, init: RequestInit & { readonly query?: string } = {}) =>
     Effect.gen(function* () {
       const [, id, tail] = /^\/api\/automations\/([^/]+)(?:\/(.+))?$/u.exec(path) ?? [];
@@ -108,7 +94,6 @@ const standing = Effect.gen(function* () {
   return { ask };
 });
 
-/** An owner with a webhook automation on a workspace, and its secret as the routes would have answered it. */
 const openWebhook = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   const task = yield* startTask(owner, { name: "Alerts", repository: null });
@@ -140,7 +125,6 @@ const call = (secret: string, init: { readonly key?: string; readonly body?: str
   body: init.body ?? ALERT,
 });
 
-/** The automation's runs as their delivery reads them, each firing beside the body it keeps. */
 const keptRuns = (automationId: string) =>
   Database.use((db) =>
     db
@@ -231,7 +215,6 @@ it.layer(getTestDB())("an automation's webhook", (it) => {
 
         yield* updateAutomation(owner, automation.id, { enabled: false });
 
-        // A paused automation acknowledges a call before its body is read, so even one it could not keep is not sent again.
         for (const body of [ALERT, "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1)]) {
           assert.deepEqual(yield* ask(path, call(fresh, { body })), {
             status: HOSTED_HTTP_STATUS.OK,

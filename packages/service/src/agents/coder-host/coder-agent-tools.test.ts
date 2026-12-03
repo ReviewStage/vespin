@@ -1549,7 +1549,7 @@ test("create_manager makes the Manager in its caller's workspace as the member w
     asker,
     await call(
       AGENT_TOOL.CREATE_MANAGER,
-      { name: "Billing", repositories: [RELAY_FULL_NAME], model: OPUS, effort: "low" },
+      { name: "Billing", model: OPUS, effort: "low" },
       "call-manager",
     ),
   );
@@ -5022,8 +5022,7 @@ test("update_agent renames a teammate's agent on the retired runtime, moves it t
 /**
  * The catalog the runtime tests read: a Claude model with its fast version
  * and two windows, another Claude model, and a GPT model with its fast
- * version, as the panel's
- * chip test reads the same (`packages/panel/src/tasks/agent-model-chip.test.ts`).
+ * version.
  */
 const SONNET = "anthropic/claude-sonnet-5.5";
 const SOL_FAST = "openai/gpt-6.1-sol-fast";

@@ -81,6 +81,9 @@ import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import {
   COMMENT_SUBJECT,
+  type RepositoryFileFollow,
+  type RepositoryFolderFollow,
+  repositoryPathsFollowSchema,
   type TasksCommentsFollow,
   type TasksLinkStandingParams,
   tasksCommentsFollowSchema,
@@ -90,12 +93,15 @@ import {
   type AppHostRead,
   type AppHostReads,
   type AppStateSnapshot,
+  AT_HEAD,
   EVERY_WORKSPACE,
   HOST_READ_SLICE,
   KEYS_ON,
   memoriesHolder,
   OWN_TRANSCRIPT,
   READ_KEY_DEPTH,
+  type RepositoryReadPlace,
+  repositoryPlaceIds,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
@@ -106,6 +112,7 @@ import {
   type QueryClient,
   type QueryKey,
   type QueryMeta,
+  QueryObserver,
   queryOptions,
   useQuery,
   useQueryClient,
@@ -201,6 +208,32 @@ export function repositoryScope(workspace: string): { readonly workspaceId?: str
   return workspace === EVERY_WORKSPACE ? {} : { workspaceId: workspace };
 }
 
+/** Where a read of a repository's files is read, as its query carries it on `meta`; its factory puts one there (`repositoryFileQuery`), so it always reads. */
+const readRepositoryPlace = Schema.decodeUnknownSync(repositoryPathsFollowSchema);
+
+/** The place a query of a repository's files carries on `meta`, which its key's first two levels stand for (`repositoryPlaceIds`). */
+function repositoryPlaceIn(meta: QueryMeta | undefined): RepositoryReadPlace {
+  return readRepositoryPlace(meta?.follow);
+}
+
+/** The file a key of a repository's file names, as its follow and its Try again take it: its place, its path, and its commit, none for the head (`AT_HEAD`). */
+function repositoryFileOf(
+  [, , ref = "", path = ""]: readonly LiveReadId[],
+  meta: QueryMeta | undefined,
+): RepositoryFileFollow {
+  const file = { ...repositoryPlaceIn(meta), path: String(path) };
+
+  return ref === AT_HEAD ? file : { ...file, ref: String(ref) };
+}
+
+/** The folder a key of a repository's folder names, as its follow and its Try again take it: its place and its path. */
+function repositoryFolderOf(
+  [, , path = ""]: readonly LiveReadId[],
+  meta: QueryMeta | undefined,
+): RepositoryFolderFollow {
+  return { ...repositoryPlaceIn(meta), path: String(path) };
+}
+
 /** The follow of one automations list or history, by what it holds and its id. */
 function automationsFollow(kind: AutomationFollow["kind"]): LiveFollow {
   return ([id = ""]) => askAct(ACT_KIND.AUTOMATIONS_FOLLOW, { kind, id: String(id) });
@@ -270,6 +303,9 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: repositoryPullRequestPartFollow(
     PULL_REQUEST_PART.VIEWED,
   ),
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: repositoryPullRequestPartFollow(
+    PULL_REQUEST_PART.CHANGES,
+  ),
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: repositoryPullRequestPartFollow(
     PULL_REQUEST_PART.REVIEW_OPTIONS,
   ),
@@ -293,6 +329,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_TOOLS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.SHOWN_AGENTS]: ([agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_SHOWN_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.MCP_CLIENTS]: () => askAct(ACT_KIND.MCP_CLIENTS_FOLLOW),
   [LIVE_READ.MEMORIES]: ([workspaceId = "", holder = WORKSPACE_OWN_MEMORIES]) =>
     askAct(ACT_KIND.MEMORIES_FOLLOW, {
@@ -301,6 +339,12 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.REPOSITORY_LISTS]: ([workspace = ""]) =>
     askAct(ACT_KIND.TASKS_REPOSITORIES_FOLLOW, repositoryScope(String(workspace))),
+  [LIVE_READ.REPOSITORY_FILE]: (ids, meta) =>
+    askAct(ACT_KIND.TASKS_FILE_FOLLOW, repositoryFileOf(ids, meta)),
+  [LIVE_READ.REPOSITORY_FOLDER]: (ids, meta) =>
+    askAct(ACT_KIND.TASKS_FOLDER_FOLLOW, repositoryFolderOf(ids, meta)),
+  [LIVE_READ.REPOSITORY_PATHS]: (_ids, meta) =>
+    askAct(ACT_KIND.TASKS_PATHS_FOLLOW, repositoryPlaceIn(meta)),
   [LIVE_READ.SLACK_CHANNELS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.TOKEN_REPOSITORIES]: ([workspaceId = ""]) =>
@@ -312,6 +356,25 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.AUTOMATIONS]: automationsFollow(AUTOMATION_FOLLOW.WORKSPACE),
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: automationsFollow(AUTOMATION_FOLLOW.WORKSPACE_RUNS),
   [LIVE_READ.AUTOMATION_RUNS]: automationsFollow(AUTOMATION_FOLLOW.RUNS),
+};
+
+/**
+ * The Try again of each live read a callback reads (`readHeld`), by the ids
+ * its key names and what its query carries on `meta`, as its follow takes
+ * them; a surface that draws a read asks its Try again through its mutation
+ * instead.
+ */
+const LIVE_RETRIES: Readonly<
+  Partial<
+    Record<LiveReadName, (ids: readonly LiveReadId[], meta: QueryMeta | undefined) => Promise<void>>
+  >
+> = {
+  [LIVE_READ.REPOSITORY_FILE]: (ids, meta) =>
+    askAct(ACT_KIND.TASKS_FILE_RETRY, repositoryFileOf(ids, meta)),
+  [LIVE_READ.REPOSITORY_FOLDER]: (ids, meta) =>
+    askAct(ACT_KIND.TASKS_FOLDER_RETRY, repositoryFolderOf(ids, meta)),
+  [LIVE_READ.REPOSITORY_PATHS]: (_ids, meta) =>
+    askAct(ACT_KIND.TASKS_PATHS_RETRY, repositoryPlaceIn(meta)),
 };
 
 /** A pull request's ids by its repository from its path: the workspace, the repository, then the number. */
@@ -336,6 +399,7 @@ const LIVE_KEY_IDS: Readonly<
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: repositoryPullRequestIds,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: repositoryPullRequestIds,
 };
@@ -378,6 +442,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
   LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
   LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+  LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
   LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
   LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS,
   LIVE_READ.TRANSCRIPT,
@@ -389,9 +454,13 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INTEGRATION_TOOLS,
   LIVE_READ.WORKSPACE_INTEGRATIONS,
   LIVE_READ.WORKSPACE_TOOLS,
+  LIVE_READ.SHOWN_AGENTS,
   LIVE_READ.MCP_CLIENTS,
   LIVE_READ.MEMORIES,
   LIVE_READ.REPOSITORY_LISTS,
+  LIVE_READ.REPOSITORY_FILE,
+  LIVE_READ.REPOSITORY_FOLDER,
+  LIVE_READ.REPOSITORY_PATHS,
   LIVE_READ.SLACK_CHANNELS,
   LIVE_READ.TOKEN_REPOSITORIES,
   LIVE_READ.WORKSPACE_MEMBERS,
@@ -570,7 +639,10 @@ type LiveReadQuery<Read extends LiveReadName> = ReturnType<typeof liveReadQuery<
  * go; and that the query itself draws the surface again for nothing
  * (`notifyOnChangeProps`), since the document says all it draws. A query
  * handed no ids, as a factory answers for a surface that names none, holds
- * nothing and stands never read.
+ * nothing and stands never read. A query its surface disables
+ * (`enabled: false`), as a tab kept behind another does, holds nothing and
+ * still draws what the document holds, as the header's read drawn without
+ * holding it does.
  */
 export function useHeld<Read extends LiveReadName>(
   query: LiveReadQuery<Read>,
@@ -581,7 +653,7 @@ export function useHeld<Read extends LiveReadName>(
 
   const select = useCallback(
     (document: AppStateSnapshot) => {
-      const live = query.enabled === false ? undefined : liveReadOf(query.queryKey);
+      const live = liveReadOf(query.queryKey);
 
       // SAFETY: a key this module's factory built for `Read` names that read.
       return live === undefined ? undefined : heldAt(document, live.read as Read, live.ids);
@@ -592,6 +664,44 @@ export function useHeld<Read extends LiveReadName>(
   const { data } = useQuery({ ...appStateQuery, select });
 
   return useMemo(() => heldRead(data), [data]);
+}
+
+/**
+ * What a callback reads of a live read, as a file tree lists a folder the
+ * moment it opens: the rows the document holds, at once where it holds
+ * them, else once the host answers. The read is held while it is read, by
+ * an observer of its query as `useHeld` holds one, so its follow opens, and
+ * let go once it answers, the host keeping it among those let go lately,
+ * so the next read of it answers at once while the host asks it again.
+ * Note that a read standing failed is asked again first, by its Try again
+ * (`LIVE_RETRIES`), since nothing reads a failed read again of its own
+ * (`retryOnMount`). Fails as the query does where the host cannot answer.
+ */
+export async function readHeld<Read extends LiveReadName>(
+  client: QueryClient,
+  query: LiveReadQuery<Read>,
+): Promise<AppHostReads[Read]> {
+  const observer = new QueryObserver(client, { ...query, notifyOnChangeProps: [] });
+  const release = observer.subscribe(() => undefined);
+
+  try {
+    const live = liveReadOf(query.queryKey);
+
+    const held =
+      live === undefined
+        ? undefined
+        : heldAt(client.getQueryData(appStateQuery.queryKey), live.read, live.ids);
+
+    const retry = live === undefined ? undefined : LIVE_RETRIES[live.read];
+
+    if (live !== undefined && held?.failed === true && held.rows === undefined) {
+      await retry?.(live.ids, query.meta);
+    }
+
+    return await client.fetchQuery(query);
+  } finally {
+    release();
+  }
 }
 
 /** The ids of a read keyed by the account signed in: the account, or none while nobody is. */
@@ -749,6 +859,10 @@ export const repositoryPullRequestPublishedQuery = (key: RepositoryPullRequestPa
 export const repositoryPullRequestViewedQuery = (key: RepositoryPullRequestParams | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, repositoryPullRequestKeyIds(key));
 
+/** The changed files of a pull request named by its repository and number, as Files changed reads them under Instant surfaces. */
+export const repositoryPullRequestChangesQuery = (key: RepositoryPullRequestParams | undefined) =>
+  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES, repositoryPullRequestKeyIds(key));
+
 /** What the reviewer and label pickers offer of a pull request named by its repository and number. */
 export const repositoryReviewOptionsQuery = (key: RepositoryPullRequestParams | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_REVIEW_OPTIONS, repositoryPullRequestKeyIds(key));
@@ -800,6 +914,51 @@ export const memoriesQuery = (workspaceId: string | undefined, managerId: string
 /** The repositories the account reaches, by the workspace or every one (`EVERY_WORKSPACE`). */
 export const repositoryListsQuery = (workspace: string | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_LISTS, oneId(workspace));
+
+/**
+ * Where a repository's files are read, as its reads name it: the task and
+ * the repository it names now, so a task moved to another repository reads
+ * that one's files; or the workspace and the repository where no task names
+ * it.
+ */
+export function repositoryReadPlace(
+  place:
+    | { readonly taskId: string }
+    | { readonly workspaceId: string; readonly repository: string },
+  repository: string | null,
+): RepositoryReadPlace {
+  if (!("taskId" in place)) return { workspaceId: place.workspaceId, repository: place.repository };
+
+  return repository === null ? { taskId: place.taskId } : { taskId: place.taskId, repository };
+}
+
+/** One file of a repository whole, by where it is read, then the commit, or the head of the default branch where none is named, then its path; the place rides on `meta`, which its follow decodes. */
+export const repositoryFileQuery = (
+  place: RepositoryReadPlace | undefined,
+  path: string,
+  ref: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.REPOSITORY_FILE,
+    place === undefined ? undefined : [...repositoryPlaceIds(place), ref ?? AT_HEAD, path],
+    { follow: place },
+  );
+
+/** One folder of a repository listed, by where it is read and then its path from the root, the root's empty; the place rides on `meta`. */
+export const repositoryFolderQuery = (place: RepositoryReadPlace | undefined, path: string) =>
+  liveReadQuery(
+    LIVE_READ.REPOSITORY_FOLDER,
+    place === undefined ? undefined : [...repositoryPlaceIds(place), path],
+    { follow: place },
+  );
+
+/** Every path of a repository listed in one read, by where it is read; the place rides on `meta`. */
+export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
+  liveReadQuery(
+    LIVE_READ.REPOSITORY_PATHS,
+    place === undefined ? undefined : repositoryPlaceIds(place),
+    { follow: place },
+  );
 
 /** The channels of a workspace's Slack team, by the workspace. */
 export const slackChannelsQuery = (workspaceId: string | undefined) =>
@@ -915,6 +1074,12 @@ export const workspaceMembersRetryMutation = () => actMutation(ACT_KIND.WORKSPAC
 /** Try again on a workspace's invitations. */
 export const workspaceInvitationsRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_INVITATIONS_RETRY);
+
+/** Try again on one held file of a repository, by its place, its path, and its commit. */
+export const repositoryFileRetryMutation = () => actMutation(ACT_KIND.TASKS_FILE_RETRY);
+
+/** Try again on a repository's held paths, by its place. */
+export const repositoryPathsRetryMutation = () => actMutation(ACT_KIND.TASKS_PATHS_RETRY);
 
 /** Try again on one automations list or history, by what it holds and its id (`AutomationFollow`). */
 export const automationsRetryMutation = () => actMutation(ACT_KIND.AUTOMATIONS_RETRY);

@@ -1,14 +1,3 @@
-/**
- * page-html.ts -- shot H's pages: the plan's two page lines and the "Invite flow" mockup's HTML at each version, read by the renderer's staging and by main's `app-page:` hook alike.
- *
- * Throwaway (`README.md`). Imports nothing, so `main` can import it without
- * pulling a renderer module in: in a fixture run under `--profile shot-pages`,
- * `main/services/window-service.ts` answers the page frame from here
- * (`shotPageRead`). Each version is one self-contained document, inline CSS
- * and JS, the system font, no network, as the page policy demands.
- */
-
-/** The ids the shot's pages go by, so the planning view and main's answer agree. */
 export const SHOT_PAGE_ID = {
   INVITE_FLOW: "f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b7c",
   EXPIRY: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
@@ -19,7 +8,6 @@ export const SHOT_PAGE_TITLE = {
   EXPIRY: "Expiry options",
 } as const;
 
-/** The profile main serves these pages under; `RUN_PROFILE.SHOT_PAGES`, spelled here so main imports nothing of the renderer's. */
 export const SHOT_PAGES_PROFILE = "shot-pages";
 
 const STYLE = `
@@ -162,7 +150,6 @@ const ACCEPT_PAGE = `
   <div class="who">Signed in as sam@acme.dev · <a>Not you?</a></div>
 </div>`;
 
-/** The page's newest version: the dialog beside the accept page, a view toggle, and a role picker the accept page follows. */
 const INVITE_FLOW_V2 = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Invite flow</title><style>${STYLE}</style></head>
 <body>
@@ -193,7 +180,6 @@ const INVITE_FLOW_V2 = `<!doctype html>
 <script>${SCRIPT}</script>
 </body></html>`;
 
-/** The first version: the dialog alone, before the role picker and the accept page. */
 const INVITE_FLOW_V1 = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Invite flow</title><style>${STYLE}</style></head>
 <body>
@@ -206,7 +192,6 @@ const INVITE_FLOW_V1 = `<!doctype html>
 </div></div></section></div>
 </body></html>`;
 
-/** The expiry page's one version: two options compared. */
 const EXPIRY_V1 = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Expiry options</title><style>${STYLE}</style></head>
 <body>
@@ -217,7 +202,6 @@ const EXPIRY_V1 = `<!doctype html>
 </div>
 </body></html>`;
 
-/** Each page's HTML by version, from one. */
 const HTML: ReadonlyMap<string, readonly string[]> = new Map([
   [SHOT_PAGE_ID.INVITE_FLOW, [INVITE_FLOW_V1, INVITE_FLOW_V2]],
   [SHOT_PAGE_ID.EXPIRY, [EXPIRY_V1]],
@@ -228,21 +212,15 @@ const TITLE: ReadonlyMap<string, string> = new Map([
   [SHOT_PAGE_ID.EXPIRY, SHOT_PAGE_TITLE.EXPIRY],
 ]);
 
-/** The newest version each page has, as the planning view lists it. */
 export const SHOT_PAGE_VERSIONS = {
   INVITE_FLOW: 2,
   EXPIRY: 1,
 } as const;
 
-/** The HTML of one version of one of the shot's pages; none for any other. */
 export function shotPageHtml(pageId: string, version: number): string | undefined {
   return HTML.get(pageId)?.[version - 1];
 }
 
-/**
- * Main's answer to a page frame's read in the shot: the version with its
- * HTML, or unanswered for a page or version the shot has not got.
- */
 export function shotPageRead(params: {
   readonly pageId: string;
   readonly version: number;

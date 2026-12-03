@@ -5,7 +5,9 @@
  * no task, theirs alone, made under their own account, which it serves
  * (`MANAGER_ROLE`, `agent_chief_of_staff`). It is made blank, as New
  * Manager makes one, so making it opens no session and costs nothing until
- * its member writes to it. Making one is idempotent: where the member
+ * its member writes to it, its instructions the starter ones
+ * (`chiefOfStaffStarterInstructions`), its member's name written into them,
+ * which its member may change. Making one is idempotent: where the member
  * already has one, archived or not, nothing is made, and of two makes at
  * once the one index lets a single row stand, the other answered as made
  * by its twin. A member's membership is read in the make's own transaction
@@ -15,17 +17,32 @@
 import { randomUUID } from "node:crypto";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
+import { member, user } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
 
 /** The name every Chief of Staff goes by, which no one may change. */
-export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+/** Who a Chief of Staff's starter instructions name where its member's name is blank. */
+const UNNAMED_MEMBER = "this member";
+
+/**
+ * The instructions a Chief of Staff is made with, its member's name written
+ * in, as the backfill wrote them for those made before
+ * (`20261202184548_manager_instructions`).
+ */
+function chiefOfStaffStarterInstructions(memberName: string): string {
+  const name = memberName.trim() === "" ? UNNAMED_MEMBER : memberName.trim();
+
+  return `You're ${name}'s point person. You set up the team's Managers, hand work to them, and check in on how things are going.`;
+}
 
 /** What a Chief of Staff is made on: the model and effort it runs on, the runtime that model's conversation is answered by, and how its tool calls are answered. */
 export interface ChiefOfStaffChoice {
@@ -70,20 +87,90 @@ const findChiefOfStaffId = SqlSchema.findOneOption({
     ),
 });
 
+/** Any Chief of Staff serving the member, in whichever workspace. */
+const findAnyChiefOfStaffId = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.servesUserId, userId), CHIEF_OF_STAFF_ROW))
+        .limit(1),
+    ),
+});
+
+/** The workspaces the member is in where no Chief of Staff serves them yet. */
+const findWorkspacesWithoutChiefOfStaff = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ organizationId: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ organizationId: member.organizationId })
+        .from(member)
+        .where(
+          and(
+            eq(member.userId, userId),
+            notExists(
+              db
+                .select({ id: agentTable.id })
+                .from(agentTable)
+                .where(
+                  and(
+                    eq(agentTable.organizationId, member.organizationId),
+                    eq(agentTable.servesUserId, userId),
+                    CHIEF_OF_STAFF_ROW,
+                  ),
+                ),
+            ),
+          ),
+        ),
+    ),
+});
+
+/** The ids of the workspaces the member is in where they have no Chief of Staff yet, in no order. */
+export function workspacesWithoutChiefOfStaff(
+  userId: string,
+): Effect.Effect<readonly string[], StoreFailure, DatabaseServices> {
+  return Effect.map(findWorkspacesWithoutChiefOfStaff(userId), (rows) =>
+    rows.map((row) => row.organizationId),
+  );
+}
+
+/** Whether a Chief of Staff serves the member in any workspace. */
+export function hasChiefOfStaff(
+  userId: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findAnyChiefOfStaffId(userId), Option.isSome);
+}
+
+/** The member's name, as their starter instructions name them; none for an account that is gone. */
+const findMemberName = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
+    ),
+});
+
 /**
  * The member's Chief of Staff in the workspace, made blank on the choice
- * given where they have none yet: whether this call made it. Nothing is
+ * given where they have none yet: its id where this call made it. Nothing is
  * made for an account that is not a member, nor where they already have
  * one; a make that lost a race to its twin answers that it made none.
  */
 export function ensureChiefOfStaff(
   membership: WorkspaceMembership,
   choice: ChiefOfStaffChoice,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const { userId, workspaceId } = membership;
 
-    if (Option.isSome(yield* findChiefOfStaffId(membership))) return false;
+    if (Option.isSome(yield* findChiefOfStaffId(membership))) return Option.none();
+    const member = yield* findMemberName(userId);
 
     const made = yield* createAgent(userId, {
       taskId: null,
@@ -92,6 +179,12 @@ export function ensureChiefOfStaff(
       title: CHIEF_OF_STAFF_NAME,
       kind: AGENT_KIND.MANAGER,
       managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+      instructions: chiefOfStaffStarterInstructions(
+        Option.match(member, {
+          onNone: () => "",
+          onSome: ({ name }) => name,
+        }),
+      ),
       model: choice.model,
       effort: choice.effort,
       runtime: choice.runtime,
@@ -109,6 +202,8 @@ export function ensureChiefOfStaff(
       ),
     );
 
-    return Option.isSome(made) && made.value.created;
+    return Option.isSome(made) && made.value.created
+      ? Option.some(made.value.agent.id)
+      : Option.none();
   });
 }

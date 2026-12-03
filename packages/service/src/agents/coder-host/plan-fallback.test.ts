@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
+  type Agent,
   createAgent,
   latestTurnsOfReached,
   readAgentRouting,
@@ -35,6 +36,7 @@ import {
   DEVICE_AGENT_LINE_KIND,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -47,11 +49,12 @@ import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
+import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -77,6 +80,12 @@ import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
+import {
+  AgentCredentialMissing,
+  agentRuntimeChoice,
+  nextTurnPayerOf,
+  unconnectedProviders,
+} from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
@@ -304,14 +313,28 @@ const HARNESS = {
       { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
     ],
   },
-  // Note that Gemini has no plan yet, so only its keys' fallback is a case of it.
   [CONVERSATION_RUNTIME.GEMINI]: {
     model: "google/gemini-4-neon",
-    planPayer: AGENT_PAYER.API_KEY,
-    savePlan: (_userId: string, _add: boolean) => Effect.die("Gemini has no plan"),
+    planPayer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+    /** A Google AI plan's sign-in, sealed as its login saves it; an account holds one, so `add` adds none. */
+    savePlan: (userId: string, _add: boolean) =>
+      saveProviderKey(
+        userId,
+        PROVIDER_KEY_PROVIDER.GOOGLE,
+        PROVIDER_KEY_KIND.GEMINI_PLAN,
+        sealGeminiPlan(
+          rigKeyRing(),
+          userId,
+          { token: `{"refresh_token":"fixture-${randomUUID()}"}`, authState: undefined },
+          "1.5.21",
+        ),
+        "Google AI",
+        null,
+        new Date(0),
+      ),
     keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
     limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
-    /** Google's 429 on the key, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
+    /** Google's 429, on the plan or the key alike, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
     outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
     finished: (lineId: string): readonly unknown[] => [
       { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
@@ -554,21 +577,27 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
-/** Gemini, paid by its keys alone and in the cloud alone, past the first of two keys out of quota, with a ChatGPT plan saved between them. */
-const GEMINI_CASE: FallbackCase = {
-  name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${FALLBACK.NEXT_KEY}`,
-  harness: CONVERSATION_RUNTIME.GEMINI,
-  onMac: false,
-  fallback: FALLBACK.NEXT_KEY,
-  payer: AGENT_PAYER.API_KEY,
-};
+/**
+ * Gemini, in the cloud alone: past its Google AI plan's limit onto its key,
+ * and past the first of two keys out of quota, with a ChatGPT plan saved
+ * between them, which never pays for it.
+ */
+const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_KEY].map(
+  (fallback) => ({
+    name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
+    harness: CONVERSATION_RUNTIME.GEMINI,
+    onMac: false,
+    fallback,
+    payer: AGENT_PAYER.API_KEY,
+  }),
+);
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each([...CASES, GEMINI_CASE])(
+  it.effect.each([...CASES, ...GEMINI_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {
@@ -634,6 +663,65 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         );
 
         assert.deepEqual([turn?.status, agentFailureOf(turn)], [TURN_STATUS.SETTLED, undefined]);
+      }),
+  );
+
+  it.effect(
+    "a Google AI plan's limit Google named no reset for is passed over for an hour, and a teammate's line its starter's plan no longer admits is not handed on",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
+
+        // The turn the plan's 429 cuts short, and whether its line went on to a second launch.
+        const limitedTurn = (sentBy: (agent: Agent) => ReturnType<typeof writtenLine>) =>
+          Effect.gen(function* () {
+            const run = yield* accountWith(CONVERSATION_RUNTIME.GEMINI, false, FALLBACK.API_KEY);
+            const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+            const sent = yield* sentBy(run.agent);
+            const opened = yield* run.sessions.open(sent);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+            const [first] = yield* run.launches;
+            assert.ok(first !== undefined);
+            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, 0));
+            run.sequence.next = first.firstSequence + limited.length;
+            assert.equal(yield* post(first, limited), 200);
+
+            return { ...run, relaunched: (yield* run.launches).length === 2 };
+          });
+
+        const own = yield* limitedTurn((agent) => writtenLine(agent, "Fix the invitations."));
+        assert.equal(own.relaunched, true);
+
+        // The payer a launch would choose, read under the deployment's ring, which a plan's sign-in opens under.
+        const next = nextTurnPayerOf(own.userId, MODEL_PROVIDER.GOOGLE).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+        );
+
+        const onKey = yield* next;
+        yield* TestClock.adjust(Duration.hours(1));
+        const onPlan = yield* next;
+
+        assert.deepEqual(
+          [onKey.payer, onPlan.payer],
+          [AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
+        );
+
+        const teammates = yield* limitedTurn((agent) =>
+          Effect.gen(function* () {
+            const teammate = `user-${randomUUID()}`;
+            yield* Effect.flatMap(Database, (db) =>
+              db
+                .insert(user)
+                .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` }),
+            );
+
+            return yield* writtenLine(agent, "Fix the invitations.", teammate);
+          }),
+        );
+
+        assert.equal(teammates.relaunched, false);
       }),
   );
 
@@ -934,5 +1022,36 @@ it.layer(SUITE)("a queued turn whose launch its plan's limit refuses", (it) => {
       const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
       assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
     }),
+  );
+});
+
+it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
+  it.effect(
+    "is refused a Cursor agent by name and has Cursor's models marked unconnected, since only a Cursor key pays for Cursor, while its GPT agents run on the plan",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
+
+        // Read under the deployment's ring, which the plan's sign-in opens under.
+        const onRing = Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT);
+
+        const cursor = yield* onRing(Effect.result(agentRuntimeChoice(userId, "cursor/auto")));
+        const gpt = yield* onRing(agentRuntimeChoice(userId, "openai/gpt-6.1-sol"));
+        const unconnected = yield* onRing(unconnectedProviders(userId));
+
+        assert.deepEqual(
+          cursor,
+          Result.fail(new AgentCredentialMissing({ provider: MODEL_PROVIDER.CURSOR })),
+        );
+        assert.equal(gpt.payer, AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+        assert.deepEqual(
+          [unconnected.has(MODEL_PROVIDER.CURSOR), unconnected.has(MODEL_PROVIDER.OPENAI)],
+          [true, false],
+        );
+      }),
   );
 });

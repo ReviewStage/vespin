@@ -99,7 +99,7 @@ export function soundClipOfDataUrl(text: string): SoundClip | undefined {
 }
 
 /** A clip to keep, as the `data:` URL it is sent as: one `soundClipOfDataUrl` reads, within `SOUND_CLIP_BOUNDS.MAX_BYTES`. */
-export const soundClipDataUrlSchema = EffectSchema.String.check(
+const soundClipDataUrlSchema = EffectSchema.String.check(
   EffectSchema.makeFilter((text: string) => {
     const clip = soundClipOfDataUrl(text);
 

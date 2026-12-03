@@ -32,24 +32,36 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/maestro/agent.yaml",
+          "apps/mobile/maestro/agent-ports.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
+          "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/answer.yaml",
+          "apps/mobile/maestro/description-comment.yaml",
+          "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/markdown.yaml",
           "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
+          "apps/mobile/maestro/task-agent-row.yaml",
           "apps/mobile/maestro/tasks.yaml",
+          "apps/mobile/maestro/tasks-headers.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/stack-bar-menu.tsx",
           "apps/mobile/src/tasks/use-inline-description.ts",
+          "packages/ui-native/src/ask-acts-fit-model.ts",
+          "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/transcript.tsx",
+          "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
         ]
@@ -58,9 +70,13 @@
         "name": "iPad Pro 11-inch (M5)@27.2",
         "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
+          "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/description-blank.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/parent-row-menu.yaml",
+          "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
@@ -85,6 +101,8 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/ui-native/src/ask-acts-fit-model.ts",
+          "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
@@ -99,6 +117,10 @@
     ]
   },
   "areas": [
+    {
+      "paths": ["apps/mobile/modules/keyboard-dock/"],
+      "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
+    },
     {
       "paths": [
         "*.md",
@@ -116,8 +138,20 @@
       "flows": []
     },
     {
-      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
       "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+    },
+    {
+      "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sidebar",
+        "setup",
+        "share-page",
+        "sign-in"
+      ]
     },
     {
       "paths": [
@@ -219,6 +253,21 @@
     },
 
     {
+      "paths": ["apps/mobile/src/stack-bar-menu.tsx", "packages/ui-native/src/use-side-rail.ts"],
+      "flows": [
+        "inbox",
+        "agent",
+        "managers",
+        "tasks",
+        "task-relations",
+        "automations",
+        "page-comment",
+        "pull-request",
+        "tasks-view",
+        "inbox-feed"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/inbox/",
         "apps/mobile/src/app/(app)/(tabs)/(inbox)/",
@@ -271,11 +320,11 @@
         "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
       ],
-      "flows": ["tasks", "tasks-headers"]
+      "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search"]
+      "flows": ["tasks", "tasks-headers", "search", "task-agent-row"]
     },
     {
       "paths": [
@@ -394,7 +443,11 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape"]
+      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape", "suggestion"]
+    },
+    {
+      "paths": ["apps/mobile/src/agents/use-suggestions.ts", "packages/ui-native/src/suggestion"],
+      "flows": ["suggestion"]
     },
     {
       "paths": [
@@ -543,6 +596,10 @@
       "flows": ["setup"]
     },
     {
+      "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
+      "flows": ["link-same-route", "inbox-off", "navigation"]
+    },
+    {
       "paths": [
         "apps/mobile/src/host/auth-session.ts",
         "apps/mobile/src/host/stub-auth-server.ts",
@@ -581,7 +638,19 @@
         "packages/ui-native/src/selection-ink.ts",
         "packages/ui-native/src/workspace-switcher.tsx"
       ],
-      "flows": ["sidebar", "skeleton", "navigation", "transcript-open", "share-page"]
+      "flows": [
+        "sidebar",
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "share-page",
+        "parent-row-menu",
+        "description-blank"
+      ]
+    },
+    {
+      "paths": ["packages/ui-native/src/new-above.tsx"],
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus"]
     },
     {
       "paths": ["patches/@expo__ui@"],

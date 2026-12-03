@@ -12,39 +12,20 @@ import { appStateQuery, selectInbox } from "../use-app-state.js";
 import { InboxItemCard } from "./inbox-item-parts.js";
 import { useMentionedPlace } from "./mentioned-place.js";
 
-/**
- * inbox-item-chip.tsx -- a chip of an Inbox item: its Inbox row's own card, whatever the item's standing.
- *
- * A link to an item names the task that holds it and the item, or, as an
- * older link does, the agent that posted it, or the item alone. Main's
- * document holds only what waits, in brief, so the item is drawn from the
- * account's feed of every item (`live-reads.ts`), which the host holds for
- * the session, as the Inbox draws it: the card its row hangs
- * (`InboxItemCard`), waiting or answered. Its glyph is the Inbox's own,
- * whatever it asks (`entity-mark.tsx`). Until the feed is read, where it
- * holds nothing of the item, as of one settled past its bound, or where the
- * window does not hold its task, the chip draws the card main's brief makes
- * of an item still waiting, else its own card.
- */
-
-/** Where a link to an item says it stands: under a task, under the agent that posted it, or nowhere, by its id alone. */
 type InboxItemPlace =
   | { readonly taskId: string; readonly itemId: string }
   | { readonly agentId: string; readonly itemId: string }
   | { readonly itemId: string };
 
-/** The task main's brief says holds an item still waiting, by the item's id; none for one settled or unknown. */
 function waitingTaskOf(inbox: AppInboxSlice | undefined, itemId: string): string | undefined {
   return inbox?.waiting.find((task) => task.items.some((each) => each.id === itemId))?.taskId;
 }
 
-/** An item the feed holds, and the plan it holds it under. */
 interface FedItem {
   readonly item: InboxFields;
   readonly taskId: string;
 }
 
-/** The item a link names as the feed holds it, and the plan the feed holds it under; none where the feed holds no such item. Note that a link under its agent, or by the item alone, leaves the plan to be found among every plan's. */
 function fedItemOf(fed: AppInboxItems | undefined, place: InboxItemPlace): FedItem | undefined {
   if (fed === undefined) return undefined;
   const plans = fed[INBOX_SCOPE_KIND.TASK];
@@ -67,13 +48,6 @@ function fedItemOf(fed: AppInboxItems | undefined, place: InboxItemPlace): FedIt
   return undefined;
 }
 
-/**
- * The item a link names as the Inbox lists it, its task named as its
- * group's header is; none until the feed is read, where it holds no such
- * item, or where the window does not hold its task. Note that a link under
- * its agent, or by the item's id alone, leaves its task to be found: by the
- * plan the feed holds the item under, else by main's brief while it waits.
- */
 function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
   const namedTask = "taskId" in place ? place.taskId : undefined;
   const namedAgent = "agentId" in place ? place.agentId : undefined;
@@ -98,14 +72,12 @@ function useLinkedItem(place: InboxItemPlace): InboxListed | undefined {
   }, [item, task]);
 }
 
-/** The brief main holds of an item that waits on the reader, by its id; none for one settled or unknown. */
 function useWaitingBrief(itemId: string): AppInboxWaitingItem | undefined {
   const inbox = useQuery({ ...appStateQuery, select: selectInbox }).data;
 
   return (inbox?.waiting ?? []).flatMap((task) => task.items).find((each) => each.id === itemId);
 }
 
-/** An item's card from main's brief alone. It says the item needs the reader, since main's brief lists only what waits on them. */
 function WaitingItemCard({
   item,
   now,
@@ -124,7 +96,6 @@ function WaitingItemCard({
   );
 }
 
-/** An item's title as its Inbox row names it, waiting or settled; main's brief's while its inbox is read; none where neither holds the item. */
 export function useInboxItemTitle(place: InboxItemPlace): string | undefined {
   const listed = useLinkedItem(place);
   const waiting = useWaitingBrief(place.itemId);
@@ -132,7 +103,6 @@ export function useInboxItemTitle(place: InboxItemPlace): string | undefined {
   return listed?.item.title ?? waiting?.title;
 }
 
-/** An item's card on its chip: the card its Inbox row hangs, whether it waits or not; while its inbox is read, or where that failed, the brief card of an item still waiting; else `fallback`. */
 export function InboxItemChipCard({
   place,
   fallback,

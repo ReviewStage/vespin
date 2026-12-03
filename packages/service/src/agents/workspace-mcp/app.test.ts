@@ -128,35 +128,17 @@ import { admitRunnerBearer, runnerTokenDigest } from "./bearer.js";
 import { NATIVE_CALL_KEY_WINDOW_MS } from "./call-key.js";
 import { workspaceMcpDoorSeams } from "./door-seams.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, blobs.layer);
 
-/**
- * Our MCP server, answered by its group the way a function answers it,
- * over a real dialect, and driven by the MCP SDK's own client, the one a
- * harness speaks: a runner's bearer admits its agent's conversation, the
- * server lists `inbox_list_threads` and runs it through the coder host's inbox door
- * as the agent's starter, the door the tool catalog names for it, and a wrong bearer, a missing one, and a retired
- * one are each refused before anything is read. Synthetic accounts and
- * words throughout.
- *
- * The SDK is pinned at the version the pinned Agent SDK resolves its MCP
- * peer to (`@anthropic-ai/claude-agent-sdk@0.3.304`'s `^1.29.0`), so a
- * client upgrade that stops speaking to this server fails here.
- */
-
 const ORIGIN = "https://app.test";
 
-/** A picture's bytes: a PNG's signature and a few more, which is all the store reads of them. */
 const PICTURE: Picture = {
   contentType: PICTURE_TYPE.PNG,
   bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]),
 };
 
-/** A deployment that names nothing of its environment: nothing to reach, no keys. */
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -170,16 +152,13 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The integrations this deployment set up: none, so a turn is handed GitHub alone, as the App offers it. */
 const NO_INTEGRATIONS = integrationConnectOf(() => ({
   ...CONNECTOR_ASKED_NOTHING,
   configured: false,
 }));
 
-/** A deployment with no page sandbox, as a Preview is, whose shared port's link is its sandbox's own route. */
 const NO_PAGE_SANDBOX = Layer.succeed(PageLinks, { sandbox: undefined });
 
-/** A deployment with the page sandbox, whose shared port's link is the agent's members-only preview host. */
 const PAGE_SANDBOX = Layer.succeed(PageLinks, {
   sandbox: {
     origin: PAGE_SANDBOX_ORIGIN,
@@ -188,7 +167,6 @@ const PAGE_SANDBOX = Layer.succeed(PageLinks, {
   },
 });
 
-/** The services the doors run against, over the test's database: GitHub, the catalog, and Linear none of them reach. */
 const doorServices = Effect.gen(function* () {
   return Layer.mergeAll(
     memorySandbox().layer,
@@ -206,7 +184,6 @@ const doorServices = Effect.gen(function* () {
   );
 });
 
-/** A sandbox holding the files given by absolute path, each read as one stream; the paths asked for are kept. */
 function sandboxWith(files: Readonly<Record<string, string>>) {
   const asked: string[] = [];
 
@@ -233,13 +210,10 @@ function sandboxWith(files: Readonly<Record<string, string>>) {
   return { door, asked };
 }
 
-/** A sandbox no call opens: a tool that reads no file never asks for it. */
 const NO_SANDBOX: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
-/** An agent's sandbox whose every ask dies: a tool that touches no port never asks it. */
 const NO_AGENT_SANDBOX: WorkspaceMcpAgentSandbox = Layer.mock(AgentSandbox)({});
 
-/** An agent's sandbox that shares one port at a time by a link named for its session, the port shared kept by session; its every other ask dies. */
 function sharingSandbox() {
   const shared = new Map<string, number>();
 
@@ -256,7 +230,6 @@ function sharingSandbox() {
   return { layer, shared };
 }
 
-/** The server's group over the test's database, the sandbox door, the browser, the agent's sandbox, and the page links given, and any services that stand in for the ones given, as a fetch a client is handed. */
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
   instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient>,
@@ -283,7 +256,6 @@ const standingOver = (
 
 const standing = standingOver();
 
-/** A Claude Code agent started on a task, with a runner's bearer recorded for its conversation. */
 const agentWithBearer = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -316,7 +288,6 @@ const agentWithBearer = Effect.gen(function* () {
   };
 });
 
-/** A member of the agent's workspace its task is assigned to, by their id. */
 function assignedTo(agent: { readonly organizationId: string; readonly taskId: string }) {
   return Effect.gen(function* () {
     const db = yield* Database;
@@ -335,8 +306,6 @@ function assignedTo(agent: { readonly organizationId: string; readonly taskId: s
   });
 }
 
-/** A Codex agent on a task in no repository, with a runner's bearer recorded for its conversation. */
-/** An agent with a bearer, started by another agent of its starter's of the kind given. */
 const agentStartedBy = (kind: AgentKind) =>
   Effect.gen(function* () {
     const agent = yield* agentWithBearer;
@@ -393,7 +362,6 @@ const agentInNoRepositoryWithBearer = Effect.gen(function* () {
   return { userId, agentId: agent.id, bearer };
 });
 
-/** What a fake Chromium's page answers beside its targets, as Chrome does for a screenshot of it. */
 const PAGE_ANSWERS: ReadonlyMap<string, { readonly result: unknown }> = new Map([
   ["Target.attachToTarget", { result: { sessionId: "session-tab-1" } }],
   ["Target.detachFromTarget", { result: {} }],
@@ -411,10 +379,8 @@ const PAGE_ANSWERS: ReadonlyMap<string, { readonly result: unknown }> = new Map(
   ["Page.captureScreenshot", { result: { data: "/9j/AAAA" } }],
 ]);
 
-/** The session a native agent's sandbox is tagged with, as its conversation records it. */
 const SESSION = "runner_session_fixture";
 
-/** An agent with a bearer whose conversation records its runner's session, as one whose runner started does; its conversation's id beside. */
 const agentInSandbox = Effect.gen(function* () {
   const agent = yield* agentWithBearer;
   const admitted = Option.getOrThrow(yield* admitRunnerBearer(agent.bearer));
@@ -429,7 +395,6 @@ const agentInSandbox = Effect.gen(function* () {
   return { ...agent, conversationId };
 });
 
-/** An SDK client connected under the bearer to the server at the path given, our own unless another is named. */
 function connected(
   fetch: typeof globalThis.fetch,
   bearer: string,
@@ -450,7 +415,6 @@ function connected(
   });
 }
 
-/** One raw JSON-RPC POST, as a client that is no SDK's sends it. */
 function post(
   fetch: typeof globalThis.fetch,
   bearer: string | undefined,
@@ -476,7 +440,6 @@ function post(
   });
 }
 
-/** Connects the Slack bot to the agent's workspace, its token sealed with a fresh ring, whose agents are offered the Slack tools only then. */
 const slackBotConnected = (agent: { readonly userId: string; readonly organizationId: string }) =>
   Effect.gen(function* () {
     const ring = Result.getOrThrow(
@@ -498,7 +461,6 @@ const slackBotConnected = (agent: { readonly userId: string; readonly organizati
     });
   });
 
-/** The Slack tools, offered only where the agent's workspace connected the Slack bot. */
 const SLACK_TOOLS = [
   "list_slack_channels",
   "send_slack_message",
@@ -506,7 +468,6 @@ const SLACK_TOOLS = [
   "react_slack",
 ] as const;
 
-/** The agent tools about the workspace's agents, tasks, automations, and memory, each of whose catalog entries names its own run (`tool-catalog/catalog.ts`'s `agentTool`). */
 const AGENT_TOOLS = [
   "read_page",
   "start_agent",
@@ -541,7 +502,6 @@ const AGENT_TOOLS = [
   "schedule_wakeup",
 ] as const;
 
-/** The tools a native agent is served: every tool of our catalog that its harness has no equal of. */
 const SERVED_TOOLS = [
   "inbox_post",
   "inbox_list_threads",
@@ -569,7 +529,6 @@ const SERVED_TOOLS = [
 
 type ServedTool = (typeof SERVED_TOOLS)[number];
 
-/** A call of a door made directly, as the catalog makes one for the server's tool. */
 type DirectCall = (
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
@@ -581,13 +540,6 @@ const commentTool =
   (admitted, input) =>
     runAgentComment(admitted, name, input);
 
-/**
- * Each tool's own door, called directly as the catalog calls it: the server's answer to
- * a tool is to be this one's, so a tool routed to any other door, or to
- * none, answers otherwise. The agent tools and the ports' are left out, since each one's
- * catalog entry names its run itself, and no door of theirs stands apart
- * from the catalog to call.
- */
 const DOOR_OF: Readonly<
   Record<
     Exclude<
@@ -623,7 +575,6 @@ const DOOR_OF: Readonly<
   computer: (admitted, input) => runComputerTool(admitted.target, input),
 };
 
-/** The tools a harness has its own of, as the retired runtime named them, which the server never serves. */
 const HARNESS_TOOLS = [
   "bash",
   "read_file",
@@ -641,19 +592,16 @@ const HARNESS_TOOLS = [
   "read_web_page",
 ] as const;
 
-/** A repository's setup script as the cloud setup tools answer it. */
 interface Setup {
   readonly repository: string;
   readonly script: string;
 }
 
-/** A repository's run actions as the cloud setup tools answer them. */
 interface RunActions {
   readonly repository: string;
   readonly actions: readonly { readonly command: string }[];
 }
 
-/** A tool's result as the server answers it, its first block's JSON. */
 function firstJson<Called extends object>(called: Called) {
   // SAFETY: every result but a picture's is one text block (`app.ts`'s `toolResult`).
   const [content] = (called as { content: readonly { type: string; text: string }[] }).content;
@@ -1126,7 +1074,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         });
 
         const asking = yield* listedTools;
-        // Note that a session begun before chat_send took an ask still calls inbox_post, which its harness passes on only while it is listed.
         const posting = asking.find((tool) => tool.name === "inbox_post")?.description ?? "";
         assert.ok(posting.includes("use it instead"), posting);
         const sending = asking.find((tool) => tool.name === "chat_send")?.description ?? "";
@@ -1134,7 +1081,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         yield* writeAccountPreferences(agent.userId, { inbox: false });
         const unasked = (yield* listedTools).find((tool) => tool.name === "chat_send");
-        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread; "ask" as a word, since a task's picture is told of too.
         const words = unasked?.description ?? "";
         assert.ok(words.length > 0 && !/\bask/u.test(words) && !words.includes("Inbox"), words);
       }),
@@ -1153,7 +1099,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .where(eq(agentTable.id, agent.agentId)),
         );
 
-        // A thread the Manager posted before it asked in its chat, under a key of its own.
         yield* postToInbox(
           { ...agent, taskId: null },
           {
@@ -1229,7 +1174,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             { key: "hang-watch", title: "Watching the text-measure hang" },
           ],
         );
-        // Note that the clock stands still, so both messages share a time and are compared as a set.
         assert.deepEqual(
           followed.thread?.thread?.map((line: { text: string }) => line.text).sort(),
           ["It came back: two events today.", "No new events since Friday."],
@@ -1264,7 +1208,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         const turnId = turn?.id ?? null;
 
-        /** A message of the chat; a person's stands on a line of the conversation, given to the turn where `taken`. */
         const said = (
           id: string,
           text: string,
@@ -1301,14 +1244,12 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
               attachments: [],
               inReplyTo: rest.inReplyTo,
               broadcast: false,
-              // Note that a person's message names the turn its line awaited when sent, taken or not.
               turnId: rest.person ? turnId : null,
               lineId: line?.id ?? null,
               now: new Date(),
             });
           });
 
-        // Two of the Manager's updates; a reply in the first's thread the running turn took, and one in the second's still waiting.
         yield* said("aaaa0001", "The invite page is up for review.", {
           inReplyTo: null,
           person: false,
@@ -1445,7 +1386,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
     "a device agent's browser is refused at the catalog in its sandbox gate's words, and its door never runs, while its run_on_mac passes the catalog to its own door",
     () =>
       Effect.gen(function* () {
-        // A browser that would answer and keep its tab, were the door run.
         const peer = yield* fakeCdpPeer({
           pages: [{ targetId: "tab-1", url: "https://shop.test/", title: "Shop" }],
           answer: (command) => PAGE_ANSWERS.get(command.method),
@@ -1480,7 +1420,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         yield* Effect.promise(() => client.close());
 
         const refused = { status: "not-run", reason: GATES[TOOL_GATE.SANDBOX].refusal };
-        // Note that no machine of the agent's listens, so the door refuses run_on_mac in its own words.
         assert.equal(firstJson(mac).status, "not-run");
         assert.notDeepEqual(firstJson(mac), refused);
         assert.deepEqual([browser.isError, firstJson(browser)], [true, refused]);
@@ -1494,7 +1433,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        // Every gate stands open, so each call reaches its door.
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
@@ -1525,7 +1463,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const agent = yield* agentWithBearer;
         const client = yield* connected(fetch, agent.bearer);
 
-        // Note that a task's row is keyed on the call as a start and a message are (`AgentCall`'s `clientKey`), and needs no harness to be made; on no repository, since no GitHub stands here to reach one.
         const create = (input: Readonly<Record<string, string | null>>) =>
           Effect.promise(() => client.callTool({ name: "create_task", arguments: input }));
 
@@ -1807,7 +1744,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           mimeType?: string;
         }[];
 
-        // One JSON block, which the native transcript reads whole, then the picture.
         assert.deepEqual(
           content.map((block) => block.type),
           ["text", "image"],
@@ -1889,7 +1825,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         yield* Effect.promise(() => client.close());
 
-        // The agent's preview host is its workspace's slug, its task's number, and its id's head, under the page sandbox's domain.
         const [workspace] = yield* (yield* Database)
           .select({ slug: organization.slug })
           .from(organization)

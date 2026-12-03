@@ -34,18 +34,6 @@ import {
 import { BROWSER_LIVE_BOUNDS } from "./bounds.js";
 import { type BrowserLiveDependencies, type BrowserLiveViewer, relayBrowserTab } from "./relay.js";
 
-/**
- * One live view of one tab, over a fake Chromium behind the real browser
- * service and a store the scenario keeps, on the test clock: the tab's
- * frames reach the panel and are acknowledged no faster than the cap, its
- * page state follows, input is refused until the member takes the tab
- * over and reaches the page mapped onto it after, any socket of the member
- * whose takeover stands drives it, a member who does not control the agent
- * cannot take it, and a close hands the tab back. A tab the browser no longer holds, or
- * the store no longer lists, closes as gone; an agent with no sandbox yet
- * as not opened; and a panel that sends nothing as idle.
- */
-
 const SESSION = "wrun_live_fixture";
 const TARGET = "page-live";
 const TARGET_SESSION = "target-session-1";
@@ -61,7 +49,6 @@ const ASK = {
 const CONVERSATION = "conversation-agent";
 const FRAME_DATA = "ZmFrZS1mcmFtZQ==";
 
-/** The tab as the store reads it, a coding agent's on the deployment's GitHub App unless another agent is named. */
 function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrowserTab {
   return {
     tab: {
@@ -91,7 +78,6 @@ function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrows
   };
 }
 
-/** The panel's socket as a test drives it: messages pushed in, and what the relay sent and how it closed, kept. */
 const scriptedViewer = Effect.gen(function* () {
   const inbound = yield* Queue.make<RelayFrame, Cause.Done>();
   const sent: RelayFrame[] = [];
@@ -121,13 +107,10 @@ const scriptedViewer = Effect.gen(function* () {
   };
 });
 
-/** A Chromium holding the tab, answering the live view's own commands, and every command it was sent, kept. */
 function liveBrowser(
   options: {
     readonly pages?: readonly { targetId: string; url: string; title: string }[];
-    /** Whether the browser never answers a mouse event, as one stuck behind a slow page. */
     readonly mouseHangs?: boolean;
-    /** What the page answers a pick's reads with, by method. */
     readonly page?: ReadonlyMap<string, FakeCdpAnswer>;
   } = {},
 ) {
@@ -169,7 +152,6 @@ function liveBrowser(
   });
 }
 
-/** The store as the scenario has it: one tab, and its takeover kept on the store's own terms. */
 function world(
   browser: BrowserLiveDependencies["browser"],
   options: { readonly reached?: ReachedBrowserTab; readonly session?: Option.Option<string> } = {},
@@ -236,14 +218,12 @@ function world(
       row = undefined;
     },
     driveAs: (userId: string, heldUntil: Date) => setDriver(userId, heldUntil),
-    /** Moves the tab onto the target given, as a browser that started afresh reopens it. */
     reopenAs: (targetId: string) => {
       if (row !== undefined) row = { ...row, tab: { ...row.tab, targetId } };
     },
   };
 }
 
-/** Lets every fiber the last step woke, the fake PTY's readers among them, run until the condition holds. */
 function until(condition: () => boolean) {
   return Effect.gen(function* () {
     for (let step = 0; step < 500 && !condition(); step += 1) yield* Effect.yieldNow;
@@ -263,7 +243,6 @@ const frameEvent = (frameId: number) => ({
   sessionId: TARGET_SESSION,
 });
 
-/** A page holding one button, answering a pick of it from its own main frame. */
 const PICKED_PAGE = new Map<string, FakeCdpAnswer>([
   ["DOM.getNodeForLocation", { result: { backendNodeId: 42, frameId: TARGET } }],
   ["DOM.getBoxModel", { result: { model: { border: [100, 50, 200, 50, 200, 80, 100, 80] } } }],
@@ -318,8 +297,6 @@ const acks = (commands: readonly FakeCdpCommand[]) =>
 const inputs = (commands: readonly FakeCdpCommand[]) =>
   commands.filter((command) => command.method.startsWith("Input."));
 
-/** The relay running for one panel over the browser and store given, once its screencast has started. */
-/** Sync whose watches wake only on a write the test names, on one of the watch's topics: never on the clock. */
 function heardSync() {
   const watches: { readonly topics: readonly SyncTopic[]; readonly woken: Queue.Queue<void> }[] =
     [];
@@ -479,7 +456,6 @@ it.effect("the tab's address, title, and loading state reach the panel as they c
   }),
 );
 
-/** The tab's page moved to the address and title given, as Chromium tells it. */
 const pageMoved = (targetId: string, url: string, title: string) => ({
   method: "Target.targetInfoChanged",
   params: { targetInfo: { targetId, url, title, type: "page" } },
@@ -591,7 +567,6 @@ it.effect(
     }),
 );
 
-/** The commands that move the tab's page, as a step from its bar sends them. */
 const steering = (commands: readonly FakeCdpCommand[]) =>
   commands.filter((command) =>
     ["Page.navigate", "Page.reload", "Page.navigateToHistoryEntry"].includes(command.method),
@@ -726,7 +701,6 @@ it.effect(
         Effect.scoped(relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps)),
       );
 
-      // The page is 1280×800 and the panel draws it at 640×400, half its size.
       yield* peer.emit(frameEvent(1));
       yield* panel.push(VIEWPORT);
       yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.FRAME).length === 1);
@@ -768,7 +742,6 @@ it.effect(
         "the element is read apart from the page's scripts",
       );
 
-      // The element with a 24px margin, held to the visible page, scrolled 400px down.
       const capture = commands.find((command) => command.method === "Page.captureScreenshot");
       assert.deepEqual(capture?.params.clip, { x: 76, y: 426, width: 148, height: 78, scale: 1 });
       assert.equal(panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.driver ?? null, null);
@@ -845,7 +818,6 @@ it.effect(
       store.driveAs("member-2", new Date(0));
       yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
       yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours === true);
-      // Another window's member takes the tab once this one's takeover lapsed with no input.
       yield* TestClock.adjust(Duration.minutes(2));
       store.driveAs("member-2", new Date(Date.UTC(1970, 0, 1, 1)));
       yield* panel.push(VIEWPORT);
@@ -923,7 +895,6 @@ it.effect(
       const panel = yield* scriptedViewer;
       const store = world(browser);
 
-      // The connection reopens the kept tab on a new target, as `connectRestoring` does after a resume.
       const deps: BrowserLiveDependencies = {
         ...store.deps,
         browser: {
@@ -1033,8 +1004,6 @@ it.effect("a tab its agent closed, or its browser destroyed, closes the socket a
     );
 
     store.close();
-    // The close is heard on the tab's task, but the read it wakes finds the store down, so it is
-    // read again on the clock, with no second write to wake it.
     storeDown = true;
     yield* sync.write([TOPIC.TASK, TASK]);
     yield* until(() => failedReads > 0);
@@ -1114,7 +1083,6 @@ it.effect(
       yield* resentPanel.push(VIEWPORT);
       yield* settle;
 
-      // An older panel's keep-alive: the size it already sent, once a minute, past the idle bound.
       for (let minute = 0; minute < 6; minute += 1) {
         yield* TestClock.adjust(Duration.minutes(1));
         yield* resentPanel.push(VIEWPORT);
@@ -1379,7 +1347,6 @@ const KEY_A = {
   modifiers: 0,
 } as const;
 
-/** The tab as the store reads it while the member given holds a takeover until the instant given. */
 function drivenTab(userId: string, heldUntil: Date, agent?: ReachedBrowserTab["agent"]) {
   const reached = reachedTab(agent);
 
@@ -1468,7 +1435,6 @@ it.effect(
 
       yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).length > 0);
 
-      // The takeover lapses before the tab is read again.
       yield* TestClock.adjust(Duration.seconds(4));
       yield* panel.push(KEY_A);
       yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.REFUSED).length === 1);

@@ -1,7 +1,3 @@
-/**
- * workspace-drive-cleanup.test.ts -- a workspace's drive cleanup as the queue's consumer runs it, over the test's own database and `Sandbox` kept in memory: a repository no agent of the workspace started in lately loses its folder and its row, and one an agent started in is kept. Synthetic accounts throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -24,7 +20,6 @@ import { consumeWorkspaceDriveCleanup } from "./workspace-drive-builds.js";
 
 const { VARIABLE } = REPOSITORY_SANDBOX_CONTRACT;
 
-/** The prune's commands run straight on the test's own runtime. */
 const run: SandboxRunner = (effect) => Effect.runPromise(effect);
 
 const openAccount = Effect.gen(function* () {
@@ -43,7 +38,6 @@ it.layer(getTestDB())("a workspace's drive cleanup", (it) => {
         const owner = yield* openAccount;
         const workspaceId = yield* openWorkspace(owner);
 
-        // The agent starts in acme/api, as the shared builder writes it; no agent starts in acme/site.
         yield* openAgentOnOwnTask(owner, workspaceId);
         yield* recordWorkspaceDriveRepositories(
           workspaceId,

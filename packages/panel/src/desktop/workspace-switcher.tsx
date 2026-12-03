@@ -12,7 +12,6 @@ import { useOpenSettings } from "../open-settings.js";
 import { useInviteDialog } from "../settings/invite-dialog.js";
 import { appStateQuery, selectAdminAccess } from "../use-app-state.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
-import { NewTaskButton } from "./new-task-button.js";
 import { useOpenNewWorkspace } from "./new-workspace.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import { useWorkspaceChords } from "./workspace-keys.js";
@@ -20,7 +19,7 @@ import { WorkspaceCard, WorkspaceHeadName, WorkspaceHeadNameSkeleton } from "./w
 import { WorkspaceTile } from "./workspace-tile.js";
 
 /**
- * workspace-switcher.tsx -- the sidebar's head: the listed workspace's name and the menu of what can be done in it, and New task at the row's end; and a phone's menu of every workspace.
+ * workspace-switcher.tsx -- the sidebar's head: the listed workspace's name and the menu of what can be done in it; and a phone's menu of every workspace.
  *
  * A workspace is a team's shared tasks, the first one made for the account
  * among them, and the sidebar lists one at a time. On a wide window the
@@ -40,13 +39,10 @@ import { WorkspaceTile } from "./workspace-tile.js";
  * Members' Invite opens (`invite-dialog.tsx`); Workspace settings; and for
  * an admin of the app alone, Admin, which opens the window's Admin place
  * (`desktop-admin.tsx`) in the task's place, its chunk read as the pointer
- * comes onto it. Nothing else stands in the menu. New task's glyph closes
- * the row, the head keeping the rest of it, so its fill stops short of the
- * glyph and a long name fades out before it (`new-task-button.tsx`). The
- * head stands whenever an account is signed in and its workspaces are read.
+ * comes onto it. Nothing else stands in the menu. The head stands whenever an account is signed in and its workspaces are read.
  * While a signed-in account's workspaces are still out, or their read did
- * not land, the head stands as its own skeleton, a bone for the name with
- * New task beside it, rather than naming the app as though it were the
+ * not land, the head stands as its own skeleton, a bone for the name,
+ * rather than naming the app as though it were the
  * workspace; the failure itself is said once, under My tasks, whose one
  * refresh reads both again. Signed out, the sidebar's head is the app's.
  *
@@ -202,30 +198,21 @@ function workspaceHeadGroups(
   ];
 }
 
-/** What New task's glyph at the row's end is drawn with and opens. */
-export interface WorkspaceRowNewTask {
-  /** Whether Home's composer is in sight, New task's words standing there. */
-  readonly home: boolean;
-  readonly onOpen: () => void;
-}
-
-/** The sidebar head's row: the switcher, then New task at its end. */
+/** The sidebar head's row: the switcher. */
 function HeadRow({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="sidebar-workspace flex flex-none items-center">{children}</div>;
 }
 
-/** The head's row for the listed workspace: its name opening its menu, the Invite card that menu opens, and New task. */
+/** The head's row for the listed workspace: its name opening its menu, and the Invite card that menu opens. */
 function WorkspaceHead({
   tasks,
   listed,
   inSight,
-  newTask,
   admin,
 }: {
   tasks: SidebarTasksControl;
   listed: Workspace;
   inSight: boolean;
-  newTask: WorkspaceRowNewTask;
   admin: AdminMenuDoor;
 }): React.JSX.Element {
   const menu = useMenu(tasks.shown && inSight);
@@ -253,7 +240,6 @@ function WorkspaceHead({
       >
         <WorkspaceHeadName workspace={listed} />
       </NavItem>
-      <NewTaskButton tasks={tasks} home={newTask.home} onNewTask={newTask.onOpen} />
       {menu.drawn === undefined ? null : (
         <ActionMenu
           label={WORKSPACE_SWITCHER_WORDS.HEAD_MENU}
@@ -277,13 +263,11 @@ function WorkspaceHead({
 export function WorkspaceSwitcher({
   tasks,
   inSight,
-  newTask,
   admin,
 }: {
   tasks: SidebarTasksControl;
   /** Whether the sidebar is in sight, so the menu closes with it folding away. */
   inSight: boolean;
-  newTask: WorkspaceRowNewTask;
   admin: AdminMenuDoor;
 }): React.JSX.Element | null {
   const listed = tasks.workspace;
@@ -297,7 +281,6 @@ export function WorkspaceSwitcher({
       tasks={tasks}
       listed={listed}
       inSight={inSight}
-      newTask={newTask}
       admin={admin}
     />
   );
@@ -306,21 +289,14 @@ export function WorkspaceSwitcher({
 /**
  * The sidebar's head while a signed-in account's workspaces are not read,
  * still out or failed: the head's row with its name as a bone, pressing
- * nothing, and New task at its end as the loaded head has it.
+ * nothing.
  */
-export function WorkspaceSwitcherSkeleton({
-  tasks,
-  newTask,
-}: {
-  tasks: SidebarTasksControl;
-  newTask: WorkspaceRowNewTask;
-}): React.JSX.Element {
+export function WorkspaceSwitcherSkeleton(): React.JSX.Element {
   return (
     <HeadRow>
       <NavItem disabled aria-label={WORKSPACE_SWITCHER_WORDS.UNREAD}>
         <WorkspaceHeadNameSkeleton />
       </NavItem>
-      <NewTaskButton tasks={tasks} home={newTask.home} onNewTask={newTask.onOpen} />
     </HeadRow>
   );
 }

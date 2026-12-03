@@ -1,16 +1,11 @@
-import { configDefaults, defineConfig } from "vitest/config";
-
-// A `*.postgres.test.ts` shows what only a real Postgres can, two connections
-// contending for one lock, which PGlite's one connection cannot hold apart;
-// it runs where `APP_STORE_TEST_DATABASE_URL` names one, CI's Postgres job.
-const POSTGRES_ONLY = process.env.APP_STORE_TEST_DATABASE_URL ? [] : ["src/**/*.postgres.test.ts"];
+import { defineConfig } from "vitest/config";
+import { DurationSharding } from "../../scripts/lib/test-shards.mjs";
 
 export default defineConfig({
   test: {
     name: "database",
     include: ["src/**/*.test.ts"],
     setupFiles: ["../wire/src/testing/file-time-cap.ts"],
-    exclude: [...configDefaults.exclude, ...POSTGRES_ONLY],
     // One migrated PGlite per run, which every file's opening loads.
     globalSetup: ["src/testing/migrated-pglite-setup.ts"],
     // A store test's `it.layer(getTestDB())` hook opens the file's one PGlite
@@ -24,5 +19,7 @@ export default defineConfig({
     // release run saw one take 5.4 s against vitest's 5 s default under the
     // same contention, so a test is held to the hook's bar too.
     testTimeout: 30_000,
+    // CI's shards split the files by their recorded time (`scripts/lib/test-shards.mjs`).
+    sequence: { sequencer: DurationSharding },
   },
 });

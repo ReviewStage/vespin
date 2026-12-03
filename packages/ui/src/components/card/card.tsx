@@ -2,57 +2,16 @@ import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { Card as ShadcnCard } from "../../shadcn/card.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 
-/**
- * card.tsx -- a surface that frames one group of content on a page: its edge, its corner, its ground, and the room inside it.
- *
- * The card owns the frame and nothing it holds: the words, the plot, or the
- * table inside are the caller's, arranged with a Stack or an Inline. The room
- * inside is a finite choice, from flush, where a table or a group of cells
- * fills the card to its edge and the card clips them at its corner, to the
- * regular inset a chart stands in. A card is the containing block of what is
- * hung on it, so a chart's own tooltip is placed against the card rather than
- * against the page. Its ground is a finite choice too (`CARD_LOOK`), as is its
- * corner (`CARD_CORNER`): a page's card, or a control's tighter one, as a card
- * set among a thread's lines or a transcript's is. It may stand over the page
- * on a shadow (`CARD_SHADOW`). A card a whole-card press covers (`CardPress`)
- * answers the pointer resting on it (`CARD_HOVER`), with a wash or by lifting
- * off its ground, and holds that look while what it opened stands (`lit`); the
- * press's own reach draws the pressed fill over it. A card a dragged row is
- * carried over wears `CARD_DROP_TARGET` while it is, and is ringed and washed.
- * It is the element its place reads it as (`CARD_ELEMENT`), and keeps its
- * owner's class only to be named and placed by it, never to be drawn.
- *
- * It is drawn by shadcn/ui's card (`../../shadcn/card.tsx`) in Tailwind
- * utilities over the theme, each choice's ground, edge, corner, and inset
- * picked here, so where two choices touch one property (a raised card's
- * corner and a menu's, a raised card's room past its edge and a flush
- * card's clip) the one that wins is said once, in `frameClass`.
- */
-
-/** The room between a card's edge and what it holds, by what it holds. */
 export const CARD_PADDING = {
-  /** Nothing: a table or a group of cells fills the card, clipped at its corner. */
   FLUSH: "flush",
-  /** Nothing, and nothing clipped: what it holds lays out its own room, as a card set among lines does, whose field opens its menus past the card's edge. */
   NONE: "none",
-  /** A one-line band, a notice with its action: a short block inset. */
   SNUG: "snug",
-  /** A figure under its label: a step less block inset than a regular card. */
   COMPACT: "compact",
-  /** A chart, a preview, or an empty line: the card's whole inset. */
   REGULAR: "regular",
 } as const;
 
 export type CardPadding = (typeof CARD_PADDING)[keyof typeof CARD_PADDING];
 
-/**
- * How a card stands on its page: on the page's surface; raised on an opaque
- * ground in a smaller corner, as a card set inside a
- * thread's words is; tinted with the hover's wash, as what a transcript
- * folds open is; on the code's own ground, as a file's lines are; its edge
- * alone, on whatever ground it stands on; or sunk in the page's well with no
- * edge to see, as a board's column holds its cards.
- */
 export const CARD_LOOK = {
   SURFACE: "surface",
   RAISED: "raised",
@@ -64,18 +23,15 @@ export const CARD_LOOK = {
 
 export type CardLook = (typeof CARD_LOOK)[keyof typeof CARD_LOOK];
 
-/** A card's corner: a page's card's; a control's, for a card set among lines rather than on a page; a menu's, for a card that stands over the page as a menu does; or a dialog's, for a card standing over the whole window. Note that a raised card wears the control's unless it wears the menu's or the dialog's. */
 export const CARD_CORNER = {
   CARD: "card",
   CONTROL: "control",
   MENU: "menu",
-  /** A dialog's, which a raised card standing over the whole window wears whatever its look. */
   DIALOG: "dialog",
 } as const;
 
 export type CardCorner = (typeof CARD_CORNER)[keyof typeof CARD_CORNER];
 
-/** The elements a card may be, by what its place reads it as; a span stands in running words, as a picture's frame stands in a paragraph. */
 export const CARD_ELEMENT = {
   DIV: "div",
   ARTICLE: "article",
@@ -83,33 +39,22 @@ export const CARD_ELEMENT = {
   LI: "li",
   SECTION: "section",
   SPAN: "span",
-  /** A card its foot's submit sends, as a message box is: a form the browser never checks, so no browser bubble is drawn over it and its owner says what is wrong. */
   FORM: "form",
 } as const;
 
 export type CardElement = (typeof CARD_ELEMENT)[keyof typeof CARD_ELEMENT];
 
-/** The shadow a card stands on: none; a hairline's lift off the well it stands in, as a board's card; Geist's card shadow, which every card stands on unless it asks for another or sits in the page's well; a menu's, standing over the page, as an open comment thread or a summary drawn over its rail; a dialog's; or a toast's. */
 export const CARD_SHADOW = {
   NONE: "none",
   SOFT: "soft",
-  /** Geist's card shadow (`--ui-shadow-card`), standing a card off the page: every card's unless it asks for another. */
   CARD: "card",
   MENU: "menu",
-  /** A dialog's, standing over the dimmed window. */
   DIALOG: "dialog",
-  /** A toast's, standing over the window's corner. */
   TOAST: "toast",
 } as const;
 
 export type CardShadow = (typeof CARD_SHADOW)[keyof typeof CARD_SHADOW];
 
-/**
- * How a card a whole-card press covers answers the pointer resting on it:
- * not at all; with the hover's wash laid over its ground, as a comment
- * thread at rest; or lifting, its shadow deepened, as a board's card rises
- * off its column.
- */
 export const CARD_HOVER = {
   NONE: "none",
   WASH: "wash",
@@ -118,14 +63,8 @@ export const CARD_HOVER = {
 
 export type CardHover = (typeof CARD_HOVER)[keyof typeof CARD_HOVER];
 
-/** What a card a dragged row is carried over wears while it is, set by the drag on the element itself. */
 export const CARD_DROP_TARGET = "data-drop-target";
 
-/**
- * Each padding's room inside the edge. Note that none sets no class at all,
- * because a utility outranks the owner's own room in `@layer components`
- * (the auth page's card), and the frame sets no padding to undo.
- */
 const PADDING_CLASS: Record<CardPadding, string> = {
   [CARD_PADDING.FLUSH]: "p-0",
   [CARD_PADDING.NONE]: "",
@@ -134,7 +73,6 @@ const PADDING_CLASS: Record<CardPadding, string> = {
   [CARD_PADDING.REGULAR]: "p-card",
 };
 
-/** Each look's ground. Its edge is not a look's: every card wears the one edge (`edgeClass`). */
 const LOOK_CLASS: Record<CardLook, string> = {
   [CARD_LOOK.SURFACE]: "bg-card-surface",
   [CARD_LOOK.RAISED]: "bg-background",
@@ -144,18 +82,10 @@ const LOOK_CLASS: Record<CardLook, string> = {
   [CARD_LOOK.WELL]: "bg-well",
 };
 
-/**
- * The one edge every card wears, defined here once so no card draws its own:
- * the card's edge (`--ui-color-card-edge`), which the frames that cannot
- * draw this component read too, but for a well's, which is there but unseen, so
- * ringed as a drop target the card keeps its size, the ring fading in as a
- * hover does, unless the card lifts, whose own transition says it.
- */
 function edgeClass(look: CardLook): string {
   return look === CARD_LOOK.WELL ? "border-transparent" : "border-card-edge";
 }
 
-/** The shadow a card stands on, by `CARD_SHADOW`. */
 const SHADOW_CLASS: Record<CardShadow, string> = {
   [CARD_SHADOW.NONE]: "",
   [CARD_SHADOW.SOFT]: "shadow-card-soft",
@@ -165,13 +95,6 @@ const SHADOW_CLASS: Record<CardShadow, string> = {
   [CARD_SHADOW.TOAST]: "shadow-toast",
 };
 
-/**
- * How a card answers the pointer resting on it, or holds that look while
- * `lit`. Note that the wash is laid over the card's own ground as an image,
- * so a card on an opaque ground stays opaque under it and one with none
- * takes the wash alone; a card that lifts deepens its shadow, keeping the
- * one edge every card wears.
- */
 const HOVER_CLASS: Record<CardHover, string> = {
   [CARD_HOVER.NONE]: "",
   [CARD_HOVER.WASH]:
@@ -179,15 +102,12 @@ const HOVER_CLASS: Record<CardHover, string> = {
   [CARD_HOVER.LIFT]: "hover:shadow-card-lift data-[lit=true]:shadow-card-lift",
 };
 
-/** The edge while what it holds stops its form, shaken and in the danger ink, as a text field's is. */
 const INVALID_CLASS =
   "data-[invalid=true]:animate-field-shake data-[invalid=true]:border-destructive";
 
-/** The card a dragged row is carried over, ringed and washed, so it reads as the one the row will land in. */
 const DROP_TARGET_CLASS =
   "data-[drop-target=true]:border-card-drop data-[drop-target=true]:bg-[linear-gradient(var(--color-muted),var(--color-muted))]";
 
-/** A card's corner: a menu's or a dialog's where asked, else a raised card's smaller one, else the corner asked for. */
 function cornerClass(look: CardLook, corner: CardCorner): string {
   if (corner === CARD_CORNER.MENU) return "rounded-menu";
 
@@ -198,15 +118,6 @@ function cornerClass(look: CardLook, corner: CardCorner): string {
   return corner === CARD_CORNER.CONTROL ? "rounded-control" : "rounded-card";
 }
 
-/**
- * What a card does with what stands past its edge. Note that a raised card
- * lets it stand there, because its fields open their suggestion menus over
- * its top and a clip would hide their rows; a flush card clips what it
- * holds, because content drawn to its edge would otherwise paint square
- * corners over the card's round ones, without becoming a scroller, so a
- * focus inside never scrolls it, and draws a ring inside a card that clips
- * inside its control, where the clip cannot cut it.
- */
 function overflowClass(look: CardLook, padding: CardPadding): string {
   if (look === CARD_LOOK.RAISED) return "overflow-visible";
 
@@ -215,19 +126,16 @@ function overflowClass(look: CardLook, padding: CardPadding): string {
   return "overflow-clip [--ui-focus-ring-offset:var(--ui-focus-ring-inset)]";
 }
 
-/** The edge's fade, a well's alone, since a card that lifts rides its own (`card.css`). */
 function transitionClass(look: CardLook, hover: CardHover): string {
   if (look !== CARD_LOOK.WELL || hover === CARD_HOVER.LIFT) return "";
 
   return "transition-[border-color] duration-(--ui-duration-hover) ease-plain";
 }
 
-/** The shadow a card stands on where it asks for none in particular: Geist's card shadow, but for a well, which has no edge to stand a shadow under. */
 function defaultShadow(look: CardLook): CardShadow {
   return look === CARD_LOOK.WELL ? CARD_SHADOW.NONE : CARD_SHADOW.CARD;
 }
 
-/** Every class a card's frame wears for the choices made, its owner's last. */
 function frameClass(
   look: CardLook,
   corner: CardCorner,
@@ -256,7 +164,6 @@ function frameClass(
     .join(" ");
 }
 
-/** `children` framed by a card, `padding` in from its edge. */
 export function Card({
   as: Element = CARD_ELEMENT.DIV,
   look = CARD_LOOK.SURFACE,
@@ -276,19 +183,12 @@ export function Card({
   look?: CardLook;
   corner?: CardCorner;
   padding?: CardPadding;
-  /** The shadow it stands on; Geist's card shadow where none is asked for, but in a well. */
   shadow?: CardShadow | undefined;
-  /** How it answers the pointer resting on it, where a press covers it. */
   hover?: CardHover;
-  /** Whether it holds its hover's look with no pointer on it, as while the menu it opened stands or its words are pointed at elsewhere. */
   lit?: boolean | undefined;
-  /** Whether its edge is dashed, as the frame of what is missing is. */
   dashed?: boolean | undefined;
-  /** Whether what it holds stops its form, which shakes it and edges it in the danger ink. */
   invalid?: boolean | undefined;
-  /** The owner's own class, which names and places it and sets nothing of its frame. */
   className?: string | undefined;
-  /** The card's element, for what measures against it. */
   ref?: Ref<HTMLElement> | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -315,12 +215,6 @@ export function Card({
   );
 }
 
-/**
- * A popup Base UI draws (a popover, a menu, a hover card) drawn as a card
- * floating over the page, as its `render`: raised, at a menu's corner, on a
- * menu's shadow, holding what Base UI hands it, so a floating surface wears
- * the one edge every card does.
- */
 export function MenuCardFrame({
   as,
   children,
@@ -344,7 +238,6 @@ export function MenuCardFrame({
   );
 }
 
-/** A card's head: a line in the group role, a kind and where it stands, wrapping where the room runs out. */
 export function CardHead({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Text

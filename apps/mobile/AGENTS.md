@@ -170,7 +170,11 @@ notifications), runs `maestro/notification/background.yaml`, pushes
 `ask.apns` with `xcrun simctl push`, and runs `open.yaml`; then does the
 same from a fresh install for `manager.apns`, a Manager's thread on no
 task, with `open-manager.yaml`, its output under
-`<light|dark>/notification/`.
+`<light|dark>/notification/`. Before the flows, as it readies each simulator, the script
+answers the system's "Open in “Vespin”?" once through
+`maestro/warm/link-consent.yaml`, since only a simulator's first link draws
+it, and the link it was asked for reached the app 22 seconds to over a
+minute after Open, while every later link lands in a second or two.
 
 ## The host
 
@@ -300,7 +304,10 @@ controller, so a tab root's large title collapses as the list scrolls and a
 search field standing in a page's bar stands over its scroll edge; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
-none of their views. A view handed a modifier the build does not register draws as it
+none of their views. A row's time ("5m") is said and moved on by
+SwiftUI's own minute timeline (`RowTime.swift`), in `@repo/features/time-format`'s
+words, as are the times in its preview, so no row draws again in JavaScript as
+the minute turns. A view handed a modifier the build does not register draws as it
 would without it. A pointer's hover is the system's own on each button, with
 none added, since an added highlight drew a second platter of glass over a
 button's own on iPadOS 26. No Maestro flow can drag or hover, so these are

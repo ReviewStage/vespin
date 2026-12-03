@@ -1,20 +1,3 @@
-// task-windows.ts -- the one way a screen reads the task list: a window of its tasks or of its agents (`@repo/host/task-list-windows`), a few of either by their keys, and the pull requests of the rows it holds, each a live query that reads no other row.
-
-/**
- * Each read stands on one of two sources, which the host picks for its
- * life (`TaskListRowsSource.stored`). Where the task list's plans and agents
- * are kept on disk, as a live run on the phone keeps them, a window is read
- * over the pool's kept kinds, the rows a member's writes draw over them, and
- * the tasks read outside the list, merged (`keptRowsMerged`), and drawn into
- * the list's own summaries at window size (`@repo/host/task-list-kept-rows`):
- * a plan with every agent on it, an agent with those started from it, at an
- * instant moved on as each starting grace among them ends. Elsewhere, as a
- * fixture run stages the list on the document, it is read over the client's
- * copy of the host's drawing (`task-list-following.ts`). Both are asked on
- * every render, the one the host does not stand on with no query, so a
- * screen's hooks stand in one order.
- */
-
 import type { AgentPullRequest, AgentStatus, ListedAgent } from "@repo/features/agent-wire";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -62,38 +45,30 @@ import {
 } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
 
-/** No id named, the same array every render, which reads nothing. */
 const NO_IDS: readonly string[] = [];
 
-/** No row read, the same array every render. */
 const NO_ROWS: readonly never[] = [];
 
-/** No write standing over any row. */
 const NONE_PENDING: ReadonlyMap<string, never> = new Map<string, never>();
 
-/** Still reading, with nothing read yet. */
 const READING = { status: WINDOW_READ.READING } as const;
 
-/** The ids of `rows`, the same array while they name the same rows in the same order, so a window over them is not read again. */
 function useIdsOf(rows: readonly { readonly id: string }[]): readonly string[] {
   const [held, hold] = useState<readonly string[]>(NO_IDS);
   const ids = rows.map(({ id }) => id);
   const same = ids.length === held.length && ids.every((id, at) => id === held[at]);
 
-  // Note that the ids are held in state set while rendering, React's own way of keeping a value from an earlier render, so a window over them is asked again only where they moved.
   if (!same) hold(ids);
 
   return same ? held : ids;
 }
 
-/** A kept kind's rows as they stand, read again each time they move. */
 function useStanding<Row extends object>(
   source: TaskListRowsSource,
   read: () => StandingRows<Row> | undefined,
 ): StandingRows<Row> | undefined {
   const [moves, moved] = useReducer((count: number) => count + 1, 0);
 
-  // Note that the rows are read again once the watch stands, since a move between the render's read and the watch is told nobody.
   useEffect(() => {
     if (!source.stored) return undefined;
     const stop = source.watch(moved);
@@ -102,16 +77,9 @@ function useStanding<Row extends object>(
     return stop;
   }, [source]);
 
-  // Note that `moves` is read only to read the rows again each time they move.
   return useMemo(() => (moves >= 0 && source.stored ? read() : undefined), [source, read, moves]);
 }
 
-/**
- * The instant the summaries of a window are drawn at: the first render's,
- * moved on as each starting grace among `agents` ends (`graceEdge`), so an
- * agent's status that waits on its grace reads as it should with nothing
- * else moving, as the host's clock drew it.
- */
 function useGraceNow(agents: readonly AgentRow[]): number {
   const [now, setNow] = useState(() => Date.now());
   const edge = useMemo(() => graceEdge(agents, now), [agents, now]);
@@ -126,11 +94,6 @@ function useGraceNow(agents: readonly AgentRow[]): number {
   return now;
 }
 
-/**
- * The plans `where` finds, as the kept kinds hold them merged with the rows
- * the writes standing draw and the tasks read outside the list
- * (`keptRowsMerged`); reading while nothing is asked.
- */
 function useKeptPlans(
   where: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined,
 ): ReadWindow<PlanRow> {
@@ -168,7 +131,6 @@ function useKeptPlans(
   );
 }
 
-/** The agents `where` finds, as `useKeptPlans` finds plans. */
 function useKeptAgents(
   where: ((agent: Ref<AgentRow>) => IR.BasicExpression<boolean>) | undefined,
 ): ReadWindow<AgentRow> {
@@ -206,7 +168,6 @@ function useKeptAgents(
   );
 }
 
-/** The window `drawn` stands as, drawn from `reads`: reading until each first answered; settled once each is. */
 function windowOf<Value>(
   drawn: readonly Value[],
   reads: readonly ReadWindow<unknown>[],
@@ -224,11 +185,6 @@ function windowOf<Value>(
   };
 }
 
-/**
- * The tasks the kept kinds hold that `where` finds, each drawn with every
- * agent on it as the list draws it, newest started first; reading while
- * nothing is asked.
- */
 function useKeptTasks(
   where: ((plan: Ref<PlanRow>) => IR.BasicExpression<boolean>) | undefined,
 ): ReadWindow<TaskSummary> {
@@ -257,11 +213,6 @@ function useKeptTasks(
   );
 }
 
-/**
- * The agents the kept kinds hold that `where` finds, as the list draws them,
- * first started first, each with those started from it where `continued`;
- * reading while nothing is asked.
- */
 function useKeptListedAgents(
   where: ((agent: Ref<AgentRow>) => IR.BasicExpression<boolean>) | undefined,
   continued: boolean,
@@ -290,7 +241,6 @@ function useKeptListedAgents(
   );
 }
 
-/** The client copy's tasks `window` holds, newest started first; reading while none is asked. */
 function useCopiedTasks(window: TaskWindow | undefined): ReadWindow<TaskSummary> {
   const { tasks } = useTaskListCollections();
 
@@ -305,7 +255,6 @@ function useCopiedTasks(window: TaskWindow | undefined): ReadWindow<TaskSummary>
   );
 }
 
-/** The client copy's agents `window` holds, first started first; reading while none is asked. */
 function useCopiedAgents(window: AgentWindow | undefined): ReadWindow<ListedAgent> {
   const { agents } = useTaskListCollections();
 
@@ -320,11 +269,6 @@ function useCopiedAgents(window: AgentWindow | undefined): ReadWindow<ListedAgen
   );
 }
 
-/**
- * The tasks `window` holds, newest started first, as a read state, drawn
- * again only as one of them moves; reading while no window is named, which
- * reads nothing.
- */
 export function useTaskWindowRead(window: TaskWindow | undefined): ReadWindow<TaskSummary> {
   const { stored } = useTaskListRowsSource();
   const copied = useCopiedTasks(stored ? undefined : window);
@@ -336,15 +280,10 @@ export function useTaskWindowRead(window: TaskWindow | undefined): ReadWindow<Ta
   return stored ? kept : copied;
 }
 
-/** The tasks `window` holds, newest started first (`useTaskWindowRead`); none while it reads, or no window is named. */
 export function useTaskWindow(window: TaskWindow | undefined): readonly TaskSummary[] {
   return windowRows(useTaskWindowRead(window));
 }
 
-/**
- * The agents `window` holds, first started first, as a read state, drawn
- * again only as one of them moves; reading while no window is named.
- */
 export function useAgentWindowRead(window: AgentWindow | undefined): ReadWindow<ListedAgent> {
   const { stored } = useTaskListRowsSource();
   const copied = useCopiedAgents(stored ? undefined : window);
@@ -357,12 +296,10 @@ export function useAgentWindowRead(window: AgentWindow | undefined): ReadWindow<
   return stored ? kept : copied;
 }
 
-/** The agents `window` holds, first started first (`useAgentWindowRead`); none while it reads, or no window is named. */
 export function useAgentWindow(window: AgentWindow | undefined): readonly ListedAgent[] {
   return windowRows(useAgentWindowRead(window));
 }
 
-/** The task `taskId` names as the list draws it, drawn again only as it moves; none where the list holds no such task, or none is named. */
 export function useTaskRow(taskId: string | undefined): TaskSummary | undefined {
   const { stored } = useTaskListRowsSource();
   const { tasks } = useTaskListCollections();
@@ -377,11 +314,6 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   return stored ? windowRows(kept)[0] : copied;
 }
 
-/**
- * The agent `agentId` names as the list draws it, with the agents started
- * from it, drawn again only as it moves; none where the list holds no such
- * agent, or none is named.
- */
 export function useAgentRow(agentId: string | undefined): ListedAgent | undefined {
   const { stored } = useTaskListRowsSource();
   const { agents } = useTaskListCollections();
@@ -397,7 +329,6 @@ export function useAgentRow(agentId: string | undefined): ListedAgent | undefine
   return stored ? windowRows(kept)[0] : copied;
 }
 
-/** Each of `rows` that `keys` names, in the keys' order. */
 function inKeyOrder<Row extends { readonly id: string }>(
   rows: readonly Row[],
   keys: readonly string[],
@@ -411,12 +342,6 @@ function inKeyOrder<Row extends { readonly id: string }>(
   });
 }
 
-/**
- * The tasks `taskIds` names as the list draws them, in the ids' order, an id
- * it holds no task for left out, drawn again only as one of them moves; so a
- * list that needs a few of the account's tasks, as the Inbox's holders, reads
- * no other.
- */
 export function useTaskRowsOf(taskIds: readonly string[]): readonly TaskSummary[] {
   const { stored } = useTaskListRowsSource();
   const { tasks } = useTaskListCollections();
@@ -435,7 +360,6 @@ export function useTaskRowsOf(taskIds: readonly string[]): readonly TaskSummary[
   return stored ? ordered : copied;
 }
 
-/** The agents `agentIds` names as the list draws them, in the ids' order, as `useTaskRowsOf` reads tasks. */
 export function useAgentRowsOf(agentIds: readonly string[]): readonly ListedAgent[] {
   const { stored } = useTaskListRowsSource();
   const { agents } = useTaskListCollections();
@@ -455,32 +379,22 @@ export function useAgentRowsOf(agentIds: readonly string[]): readonly ListedAgen
   return stored ? ordered : copied;
 }
 
-/**
- * The tasks a list newest started first leads with, newest started first
- * (`TASK_WINDOW.RECENT`): those started within the live list's window
- * (`TASK_LIVE_WINDOW_MILLIS`) of the instant the reader first drew, and
- * every one still open, as a chip that starts on the newest task's
- * repository reads them; none while `reading` is false.
- */
 export function useRecentTasksRead(reading = true): ReadWindow<TaskSummary> {
   const [since] = useState(() => Date.now() - TASK_LIVE_WINDOW_MILLIS);
 
   return useTaskWindowRead(reading ? { kind: TASK_WINDOW.RECENT, since } : undefined);
 }
 
-/** The tasks a list newest started first leads with (`useRecentTasksRead`); none while it reads, or `reading` is false. */
 export function useRecentTasks(reading = true): readonly TaskSummary[] {
   return windowRows(useRecentTasksRead(reading));
 }
 
-/** The kept agents `window` holds, as their rows, for a window's pull requests to be drawn from; none while none is asked. */
 function useKeptAgentRows(window: AgentWindow | undefined): readonly AgentRow[] {
   return windowRows(
     useKeptAgents(window === undefined ? undefined : (agent) => agentRowWindowWhere(agent, window)),
   );
 }
 
-/** The pull requests of the tasks `taskIds` names, in no order; none while none is named. */
 export function useTaskPullRequestsOf(taskIds: readonly string[]): readonly TaskPullRequests[] {
   const { stored } = useTaskListRowsSource();
   const { taskPullRequests } = useTaskListCollections();
@@ -510,7 +424,6 @@ export function useTaskPullRequestsOf(taskIds: readonly string[]): readonly Task
   return stored ? kept : copied;
 }
 
-/** The pull request of each agent `agentIds` names that opened one, in no order; none while none is named. */
 export function useAgentPullRequestsOf(agentIds: readonly string[]): readonly ListedPullRequest[] {
   const { stored } = useTaskListRowsSource();
   const { agentPullRequests } = useTaskListCollections();
@@ -538,7 +451,6 @@ export function useAgentPullRequestsOf(agentIds: readonly string[]): readonly Li
   return stored ? kept : copied;
 }
 
-/** The pull request of each agent on the tasks `taskIds` names that opened one, in no order; none while none is named. */
 export function useAgentPullRequestsOnTasks(
   taskIds: readonly string[],
 ): readonly ListedPullRequest[] {
@@ -570,28 +482,18 @@ export function useAgentPullRequestsOnTasks(
   return stored ? kept : copied;
 }
 
-/** The pull requests of the task `taskId` names, as the list draws them; none where it holds none, or none is named. */
 export function useTaskPullRequestsRow(taskId: string | undefined): TaskPullRequests | undefined {
   return useTaskPullRequestsOf(taskId === undefined ? NO_IDS : [taskId]).find(
     (listed) => listed.taskId === taskId,
   );
 }
 
-/** The pull request the agent `agentId` names opened, as the list draws it; none where it holds none, or none is named. */
 export function useAgentPullRequestRow(agentId: string | undefined): ListedPullRequest | undefined {
   return useAgentPullRequestsOf(agentId === undefined ? NO_IDS : [agentId]).find(
     (listed) => listed.agentId === agentId,
   );
 }
 
-/**
- * The task list's lines for every pull request the agent `agentId` names
- * opened, newest first, not only the one its row marks
- * (`useAgentPullRequestRow`), so a page opened from any of them finds its
- * line, by its address or its number, and draws its head from it at once;
- * none where it opened none, or none is named. Note that where the list is
- * not kept on disk, as a fixture run stages it, only the marked one is held.
- */
 export function useAgentPullRequestLines(agentId: string | undefined): readonly AgentPullRequest[] {
   const { stored } = useTaskListRowsSource();
   const named = agentId === undefined || agentId === "" ? undefined : agentId;
@@ -608,12 +510,6 @@ export function useAgentPullRequestLines(agentId: string | undefined): readonly 
   }, [stored, agents, marked]);
 }
 
-/**
- * Whether the list holds any task, as the setup gate asks it: where kept on
- * disk, whether any kept task is loaded, beside which the gate reads the
- * service's word on the workspaces holding any (`taskWorkspaces`), since no
- * kept task is read whole to count them.
- */
 export function useTaskListHoldsAnyTask(): boolean {
   const source = useTaskListRowsSource();
   const { tasks } = useTaskListCollections();
@@ -623,13 +519,11 @@ export function useTaskListHoldsAnyTask(): boolean {
   return source.stored ? (standing?.collection.size ?? 0) > 0 : copied;
 }
 
-/** What a line of words reads of the list by key as it draws its chips: a task's status, and an agent as the list draws it, of those the list holds in memory now. */
 export interface TaskListMarks {
   readonly taskStatus: (taskId: string) => TaskStatus | undefined;
   readonly agent: (agentId: string) => ListedAgent | undefined;
 }
 
-/** Whether a Manager's face is the same, character, color and emoji, whatever object carries it. */
 function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined): boolean {
   return (
     one?.character === other?.character &&
@@ -638,12 +532,10 @@ function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined):
   );
 }
 
-/** Whether an agent at `status` is at work, which a Manager's face wears. */
 function isWorking(status: AgentStatus): boolean {
   return agentGlyphState(status) === GLYPH_STATE.WORKING;
 }
 
-/** Whether two agents read alike in what a chip draws of them: their model, their face, and whether they work. */
 function sameAgentMark(one: ListedAgent, other: ListedAgent): boolean {
   return (
     one.model === other.model &&
@@ -652,14 +544,12 @@ function sameAgentMark(one: ListedAgent, other: ListedAgent): boolean {
   );
 }
 
-/** A change a collection hands its subscribers, as far as a mark reads it. */
 interface MarkChange<Row> {
   readonly type: string;
   readonly value: Row;
   readonly previousValue?: Row | undefined;
 }
 
-/** A count moved each time one of `collections` hands a change `moved` says a mark reads. */
 function useMarkMoves<Row extends object>(
   collections: readonly (
     | {
@@ -693,13 +583,11 @@ function useMarkMoves<Row extends object>(
     return () => {
       for (const subscription of subscriptions) subscription.unsubscribe();
     };
-    // Note that `moved` is a module function, the same for the reader's life.
   }, collections);
 
   return moves;
 }
 
-/** Whether a change moves a task's status, all a chip draws of a task. */
 function taskMarkMoved(change: MarkChange<{ readonly status?: TaskStatus | undefined }>): boolean {
   return (
     change.type !== "update" ||
@@ -708,7 +596,6 @@ function taskMarkMoved(change: MarkChange<{ readonly status?: TaskStatus | undef
   );
 }
 
-/** Whether a change moves what a chip draws of a listed agent. */
 function listedAgentMarkMoved(change: MarkChange<ListedAgent>): boolean {
   return (
     change.type !== "update" ||
@@ -717,7 +604,6 @@ function listedAgentMarkMoved(change: MarkChange<ListedAgent>): boolean {
   );
 }
 
-/** Whether a change moves what a chip draws of a kept agent, as the list draws it now. */
 function agentRowMarkMoved(change: MarkChange<AgentRow>): boolean {
   if (change.type !== "update" || change.previousValue === undefined) return true;
   const now = Date.now();
@@ -728,16 +614,6 @@ function agentRowMarkMoved(change: MarkChange<AgentRow>): boolean {
   );
 }
 
-/**
- * The list's tasks and agents as a line of words reads them by key as it
- * draws its chips, at the moment each is asked, among those the list holds
- * in memory now: the client's copy, or where the list is kept on disk, the
- * rows a write draws, the kept rows a window loaded, and the tasks read
- * outside the list. Made again only as a task's status, or an agent's model,
- * face, or whether it works moves, all a chip draws of each, so nothing is
- * read over the account's rows as a line draws, and a step of a working
- * agent's turn makes none again.
- */
 export function useTaskListMarks(): TaskListMarks {
   const source = useTaskListRowsSource();
   const { tasks, agents } = useTaskListCollections();
@@ -759,7 +635,6 @@ export function useTaskListMarks(): TaskListMarks {
   );
 
   return useMemo(() => {
-    // Note that the moves are read only to make the readers again each time a mark moves.
     if (taskMoves + copiedAgentMoves + keptAgentMoves < 0 || !source.stored) {
       return {
         taskStatus: (taskId) => tasks.get(taskId)?.status,
@@ -789,14 +664,6 @@ export function useTaskListMarks(): TaskListMarks {
   ]);
 }
 
-/**
- * The agent `agentId` names among those the list holds in memory, read at
- * the moment it is asked, with nothing heard: for a read taken as a screen
- * is declared, such as a pushed page's first bar (`agentRouteBar`), which
- * the stack asks for as it draws the push. Note that it subscribes to
- * nothing, because the stack it serves would otherwise draw every screen
- * it holds again each time an agent moved; the page refines what it read.
- */
 export function useHeldAgentOf(): (agentId: string) => ListedAgent | undefined {
   const source = useTaskListRowsSource();
   const { agents } = useTaskListCollections();

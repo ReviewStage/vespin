@@ -1,17 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-/**
- * landing-caret.tsx -- the caret a scene's story types behind: a field's words as typed so far, a caret standing after the last of them.
- *
- * A scene's composer is inert, so its field never takes the focus and the
- * browser draws no caret of its own. While a story types into it, a copy of
- * the field's words lies over the field in its own type and padding, the
- * words themselves clear and a caret after them, so the caret stands where
- * the next key would land, wrapping as the words wrap. A picture: no reader
- * is told of it.
- */
-
-/** The field's look the copy takes, so its words wrap where the field's do. */
 const MIRRORED = [
   "fontFamily",
   "fontSize",
@@ -26,7 +14,6 @@ const MIRRORED = [
   "width",
 ] as const;
 
-/** `children`, a composer's field, with a caret after `words` while `typing`. */
 export function TypingCaret({
   words,
   typing,
@@ -39,7 +26,6 @@ export function TypingCaret({
   const box = useRef<HTMLDivElement>(null);
   const copy = useRef<HTMLDivElement>(null);
 
-  // Note that the copy reads the field's look as it draws, because the field's padding and type come from its own sheet.
   useLayoutEffect(() => {
     const field = box.current?.querySelector("textarea");
     const mirror = copy.current;

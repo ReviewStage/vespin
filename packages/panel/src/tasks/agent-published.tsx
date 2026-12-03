@@ -37,61 +37,21 @@ import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useLinkStanding } from "./use-link-standing.js";
 
-/**
- * agent-published.tsx -- what an agent published, on its tab: the pull request's row pinned over the box.
- *
- * Once the agent has opened a pull request, its row stands over the box,
- * docked there the way the to-do list is (`agent-tab.tsx`), whether the
- * agent is still at work or has ended, and never in the transcript, so it
- * is always in reach and drawn once. The row wears the pull request's mark
- * (`pull-request-mark.tsx`) and says the number and title, that the checks
- * failed where they did, where the pull request stands only where that
- * changes what the developer would do, and the lines added and removed. A
- * press of it opens its Pull request tab in the side panel
- * (`agent-pull-request-tab.tsx`) where a panel takes it, and GitHub's page
- * otherwise, or where the account opens pull requests on GitHub
- * (`pull-request-opens.ts`); a right-click offers what a press does not:
- * copying its GitHub link, the branch's name, or the command that checks it
- * out, and the pull request wherever the press did not open it, on GitHub
- * or in its tab. The pointer resting on it hangs the
- * card the pull request's chip hangs (`mention-chip.tsx`): its key and
- * state, size, who opened it and when, branches, labels, and counts, as
- * the workspace's GitHub App answers them (`use-link-standing.ts`).
- *
- * A branch pushed with no pull request yet draws nothing here: the box's
- * foot is left to what the next message is sent with, and the branch's
- * name and checkout are the row's copies once its pull request opens.
- * Nothing here is drawn before the service has said what stands, so a tab
- * on an agent still reading the repository wears nothing yet.
- */
-
-/** The doors the row opens: a page of GitHub's in the browser, and the clipboard, its toast reading `label`. */
 export interface PublishedDoors {
   openGitHub: (url: string) => void;
   copy: (words: string, label: string) => void;
-  /** Opens a pull request the agent opened, by its repository and number, in its tab of the side panel's own; none where the view stands in no panel. */
   openPullRequest?: ((pullRequest: NumberedAddress) => void) | undefined;
 }
 
-/** What the segment of the agent's other pull requests names its menu. */
 const OTHERS_LABEL = "Other pull requests";
 
-/** The width, in the bar's type size, from which a segment has room for its line counts. */
 const SEGMENT_ROOMY_EM = 18;
 
-/** What the pull request's row is, which names its ⋯ and its menu. */
 const PUBLISHED_THING = "Pull request";
 const CHECKS_FAILING = "Checks failing";
 
-/** A pull request's state and lines, its mark first, a glyph's gap apart. */
 export const PUBLISHED_META_CLASS = "agent-published-meta inline-flex items-center gap-icon-gap";
 
-/**
- * What a pull request's ⋯ and right-click offer: its Copy GitHub link,
- * and the branch's name and the command that checks it out, each to the
- * clipboard, where a branch is named; then `opens`, the place a press does
- * not open it in.
- */
 function branchActions(
   branch: string | null,
   doors: PublishedDoors,
@@ -130,13 +90,6 @@ type PullRequestPlacesResult = {
   readonly other: MenuAction | undefined;
 };
 
-/**
- * A pull request's press and the menu's other place: where it opens in its
- * Pull request tab (`inApp`), a press opens the tab and the menu GitHub's
- * page, the other way round where the account opens pull requests on
- * GitHub; where the view stands in no panel, a press opens the page and the
- * menu nothing more.
- */
 function pullRequestPlaces(
   url: string,
   onGitHub: boolean,
@@ -165,7 +118,6 @@ function pullRequestPlaces(
       };
 }
 
-/** The card the pointer resting on a pull request's row or segment hangs: the one its chip hangs (`mention-chip.tsx`), which names it whole, the published title where GitHub answered nothing. */
 function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">): ReactNode {
   const mentionDoors = useMentionDoors();
 
@@ -191,7 +143,6 @@ function usePullRequestCard(pullRequest: Pick<AgentPullRequest, "url" | "title">
   );
 }
 
-/** The lines a change adds and removes, as GitHub counts them: green, then red. */
 export function LinesChanged({
   additions,
   deletions,
@@ -206,14 +157,12 @@ export function LinesChanged({
   );
 }
 
-/** The pull request's row pinned over the box, a card of one row: its number and title, that its checks failed where they did, where it stands if that matters, and the lines it adds and removes; a press opens its tab, or the page on GitHub, a right-click, a long press or the menu key offers the rest, a finger's row drawing no ⋯ so the title keeps its room, and the pointer resting on it hangs the pull request's chip's card, which names it whole. A phone's narrow row gives up its state's word, and any narrow row the checks', then the lines, before the number (tasks.css). */
-export function PublishedRow({
+function PublishedRow({
   pullRequest,
   branch,
   doors,
 }: {
   pullRequest: AgentPullRequest;
-  /** The branch the pull request is from, whose name and checkout its menu copies; none where it is not known. */
   branch: string | null;
   doors: PublishedDoors;
 }): ReactNode {
@@ -228,7 +177,6 @@ export function PublishedRow({
   return (
     <div className="agent-published">
       <List label="Pull request" variant={LIST_VARIANT.CARD} fingerTall>
-        {/* Note that the card stands in the pill's place whatever the title's width, since it names the title whole, the published one where GitHub answered nothing. */}
         <RowHintOptions card={card}>
           <ListRow
             leading={<PullRequestMark pullRequest={pullRequest} />}
@@ -255,12 +203,10 @@ export function PublishedRow({
   );
 }
 
-/** One of the agent's pull requests' press and the menu's other place (`pullRequestPlaces`). */
 function dockedPlaces(docked: DockedPullRequest, doors: PublishedDoors, onGitHub: boolean) {
   return pullRequestPlaces(docked.pullRequest.url, onGitHub, doors);
 }
 
-/** One pull request's segment of the split bar: its mark and number and title, its line counts where the segment has room, a press opening it, a right-click offering its page and its link, and the pointer resting on it hanging the pull request's chip's card, as the one row does. */
 function PublishedSegment({
   docked,
   roomy,
@@ -294,20 +240,11 @@ function PublishedSegment({
   );
 }
 
-/**
- * Every pull request the agent opened, pinned over the box: the one row of
- * the pull request from the branch it stands on where it opened one
- * (`PublishedRow`), and where it opened more, one
- * bar split into an equal segment for each (`SplitBar`), those that do not
- * fit its width folded into a last segment whose press lists them; nothing
- * before it opened one. Each segment hangs the card the one row hangs.
- */
 export function PublishedBar({
   published,
   docked,
   doors,
 }: {
-  /** What the agent's tab read of the branch it stands on, which the one row draws. */
   published: AgentPullRequestAnswer | undefined;
   docked: readonly DockedPullRequest[];
   doors: PublishedDoors;

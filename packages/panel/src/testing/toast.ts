@@ -7,7 +7,7 @@
  */
 
 /** A toast standing in sight: neither on its way out nor waiting aside for room. */
-export const STANDING_TOAST = ".ui-toast:not([data-ending-style]):not([data-limited])";
+const STANDING_TOAST = ".ui-toast:not([data-ending-style]):not([data-limited])";
 
 /** What each toast standing says, oldest first, as they read up the window's corner from the newest at its foot. */
 export function standingToastWords(): string[] {

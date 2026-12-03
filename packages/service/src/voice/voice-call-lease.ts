@@ -1,58 +1,3 @@
-/**
- * voice-call-lease.ts -- a voice call held from the service: one lease at a time attached to the call's GPT-Live session over its sideband, each handing the call to the next, until the session closes.
- *
- * A call's logic lives here, never in a client, which carries only audio.
- * The route opens the call at lease epoch 1 and publishes its first lease
- * (`voice-procedures.ts`); each lease is a message naming the call and the
- * epoch its holder must claim from. A delivery attaches to the session
- * first and only then claims the lease, a compare-and-set from that epoch to
- * the next (`@repo/database/models/voice-calls`), so of two claims on one
- * epoch exactly one holds, and the loser lets go having done nothing.
- *
- * The lease is held for as long as one function may run
- * (`voice-call-bounds.ts`). Before that runs out the holder publishes the
- * next lease, naming its own epoch, and holds on until its let-go, so the
- * next one attaches and claims while it still listens: the session replays
- * its last few seconds to a new connection, and the two overlap, so no event
- * is lost across the hand-over. Events are handed on at least once rather
- * than exactly once, since neither holder can know where the other stopped,
- * and nor can a lease redelivered after a crash: so everything a holder
- * writes is written under a key of the event's own, and everything it says
- * to the session is fenced by its epoch (`VoiceCallHolder.send`), read just
- * before it is sent. A holder whose fence fails has lost the call and lets
- * go at once.
- *
- * The call ends when the session says it closed: the caller's panel sends
- * `session.close`, the session ends on its own, or a lease that could not
- * publish its successor closes it, the one time the service says it, so no
- * call runs on with nothing holding it. Every holder that hears the close
- * deletes the call's row, and the one whose delete took it keeps the call's
- * seconds, as GPT-Live counted them, on the caller's day and counts the call
- * once, so they are kept exactly once.
- *
- * A holder that crashed is the queue's to recover, with no heartbeat and no
- * sweep: the queue renews a delivery's visibility while its handler runs, so
- * a lease delivered again is one whose earlier delivery died, and that dead
- * delivery may have claimed already, however many times it came before. So
- * a redelivery claims from the epoch the call stands at, whoever took it:
- * where that is a successor the dead holder published before it died, the
- * successor loses the call and lets go at its next fenced act, so one lease
- * still acts at a time. A sideband that drops with no close fails the
- * delivery the same way; one that will not attach for now fails it before
- * it claims anything. A session that closed while no lease listened may go
- * on refusing every attach as unavailable rather than not found, which
- * would bring its lease again for as long as the queue keeps it, its row
- * standing: so a lease refused as unavailable on a late enough delivery
- * reads the session as gone (`sessionGone`), counted by the queue's own
- * deliveries and no timer of its own.
- *
- * The driver (`holdVoiceCall`) names nothing of Functions: it takes a lease
- * and runs until it hands over or the call ends, so a longer-lived host can
- * run it. The queue is Vercel Queues on production and on a Preview;
- * anywhere else, as the local server, each lease is delivered in this
- * process on a fiber of its own, as the queue would deliver it.
- */
-
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAgentRouting, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
@@ -99,7 +44,6 @@ import type { VoiceCallHolder, VoiceCallObserver } from "./voice-call-holder.js"
 
 const MS_PER_SECOND = 1_000;
 
-/** What a lease's delivery runs against: the store, the deployment's environment the caller's key is opened under, and what sending a line to the agent reaches. */
 export type VoiceCallLeaseServices =
   | DatabaseServices
   | HostedEnvironment
@@ -107,23 +51,16 @@ export type VoiceCallLeaseServices =
   | GitHubApp
   | Sandbox;
 
-/** How a lease ended. */
 export const VOICE_CALL_HELD = {
-  /** It published the next lease and let go at its let-go. */
   HANDED_OVER: "handed-over",
-  /** The session said it closed while this lease held it. */
   ENDED: "ended",
-  /** It could not publish the next lease, and closed the session. */
   CLOSED: "closed",
-  /** Another lease held the call before this one could claim it, or took it since. */
   STALE: "stale",
-  /** The call was over before this lease came: its row gone, or its session no longer there. */
   GONE: "gone",
 } as const;
 
 export type VoiceCallHeld = (typeof VOICE_CALL_HELD)[keyof typeof VOICE_CALL_HELD];
 
-/** One lease as its message names it: the call, its caller, and the epoch to claim from. */
 const VoiceCallLeaseMessageSchema = Schema.Struct({
   callId: Schema.String,
   callerId: Schema.String,
@@ -132,40 +69,26 @@ const VoiceCallLeaseMessageSchema = Schema.Struct({
 
 export type VoiceCallLeaseMessage = typeof VoiceCallLeaseMessageSchema.Type;
 
-/** One delivery of a lease: its message, and which delivery of it this is, the first being 1. */
 export interface VoiceCallLease extends VoiceCallLeaseMessage {
   readonly delivery: number;
 }
 
-/** A lease's message the queue did not take. */
 export class VoiceCallLeaseNotPublished extends Data.TaggedError("VoiceCallLeaseNotPublished")<{
   readonly reason: string;
 }> {}
 
-/** The sideband closed with no word of the session's close, so the call is unheld until the lease comes again. */
 class SidebandDropped extends Data.TaggedError("SidebandDropped") {}
 
-/** The sideband would not attach for now, so the lease comes again. */
 class SidebandUnattached extends Data.TaggedError("SidebandUnattached")<{
   readonly status: number | undefined;
 }> {}
 
 interface VoiceCallLeasesService {
-  /** The lease's message published, or why the queue did not take it. */
   readonly publish: (
     lease: VoiceCallLeaseMessage,
   ) => Effect.Effect<void, VoiceCallLeaseNotPublished, VoiceCallLeaseServices>;
 }
 
-/**
- * The call's row deleted, and, where this delete is the one that took it,
- * its seconds kept on the caller's day and the call counted once, by its
- * length and the agent's harness, in the agent's workspace. A meter the
- * store refused is logged and the call still counted, as dictation's is.
- * The delete lets go of the caller's blank agent nobody spoke to, and of its
- * task where that holds nothing else (`endVoiceCall`), so the agent is read
- * for its harness and workspace before it.
- */
 const endCall = Effect.fnUntraced(function* (
   call: VoiceCallRow,
   seconds: Option.Option<number>,
@@ -189,7 +112,6 @@ const endCall = Effect.fnUntraced(function* (
 
   const harness = Option.flatMapNullishOr(routing, (agent) => harnessOf(agent.runtime));
 
-  // Note that a call whose agent is gone, or ended for good, is metered but not counted, since it has no harness to count it by.
   if (Option.isNone(harness)) return;
 
   yield* recordServerEventIn(SERVER_EVENT.VOICE_CALL, call.callerId, Effect.succeed(workspace), {
@@ -198,7 +120,6 @@ const endCall = Effect.fnUntraced(function* (
   });
 });
 
-/** The caller's own OpenAI key the session was opened on; none where they no longer have one this deployment can open. */
 const callerKey = Effect.fnUntraced(function* (callerId: string) {
   const environment = yield* HostedEnvironment;
   const key = yield* ownApiKeyOf(callerId, PROVIDER_KEY_PROVIDER.OPENAI, environment);
@@ -208,7 +129,6 @@ const callerKey = Effect.fnUntraced(function* (callerId: string) {
     : Option.some(key);
 });
 
-/** The lease claimed until the function's limit: from the epoch the message names, or, for a redelivery, from the one the call stands at. */
 const claimLease = Effect.fnUntraced(function* (
   lease: VoiceCallLease,
   standing: VoiceCallRow,
@@ -220,24 +140,16 @@ const claimLease = Effect.fnUntraced(function* (
   return yield* claimVoiceCallLease(lease.callId, epoch, until);
 });
 
-/** Sleeps until `at` on the clock, a lease's own deadline. */
 const sleepUntil = (at: number) =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
     Effect.sleep(Duration.millis(Math.max(0, at - now))),
   );
 
-/** The queue one runtime publishes leases to: this process's by default, as a test or a local run has it. */
 export const VoiceCallLeases = Context.Reference<VoiceCallLeasesService>(
   "@repo/service/VoiceCallLeases",
   { defaultValue: () => ({ publish: inProcessPublish }) },
 );
 
-/**
- * One lease held: attached, claimed, and then the session's events handed to
- * `observe` until the call ends, the lease hands over, or another lease
- * takes the call. A failure is the caller's, which leaves the lease to come
- * again.
- */
 export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   lease: VoiceCallLease,
   observe: VoiceCallObserver<R>,
@@ -252,7 +164,6 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   if (Option.isNone(standing)) return VOICE_CALL_HELD.GONE;
   const key = yield* callerKey(lease.callerId);
 
-  // Note that a session no key opens is one no lease can hold or close, so the call is over for the service.
   if (Option.isNone(key)) {
     yield* Effect.logWarning("a voice call's key can no longer be opened; the call is let go");
     yield* endCall(standing.value, Option.none());
@@ -264,12 +175,10 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
 
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      // Attached before claiming, so the lease this one takes over from still listens while it comes.
       const attached = yield* Effect.result(
         sidebands.attach(standing.value.liveSessionId, key.value),
       );
 
-      // Note that an attach that may pass later claims nothing, so the lease comes again at the epoch it names.
       if (Result.isFailure(attached) && !sessionGone(attached.failure, lease.delivery)) {
         return yield* new SidebandUnattached({ status: attached.failure.status });
       }
@@ -280,7 +189,6 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       const call = claimed.value;
 
       if (Result.isFailure(attached)) {
-        // The session closed while no lease listened, so its seconds were never heard.
         yield* endCall(call, Option.none());
 
         return VOICE_CALL_HELD.GONE;
@@ -289,7 +197,6 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
       const sideband = attached.success;
       let lost = false;
 
-      // Whether this lease still holds the call, read now; a lease told no has lost it.
       const stillHolds = Effect.gen(function* () {
         const now = yield* readVoiceCall(call.callerId, call.id);
         const holds = Option.exists(now, (row) => row.leaseEpoch === call.leaseEpoch);
@@ -353,7 +260,6 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
           return VOICE_CALL_HELD.HANDED_OVER;
         }
 
-        // Note that a call no lease will hold next is closed, so it never runs on the caller's key unheld.
         yield* Effect.logWarning(
           `a voice call's next lease was not published (${published.failure.reason}); the call is closed`,
         );
@@ -362,7 +268,6 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
           return VOICE_CALL_HELD.STALE;
         }
 
-        // The close the session confirms ends the call where it is heard; one it never confirms ends it here, with no seconds heard, unless a lease took the call meanwhile, which is then that lease's to end.
         yield* Effect.sleep(VOICE_CALL_LEASE.CLOSE_WAIT);
 
         if (!(yield* stillHolds)) return VOICE_CALL_HELD.STALE;
@@ -371,7 +276,6 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
         return VOICE_CALL_HELD.CLOSED;
       });
 
-      // What the observer follows of its own ends only where it found the lease lost.
       const beside = Effect.as(observing.beside, VOICE_CALL_HELD.STALE);
 
       return yield* Effect.raceFirst(Effect.raceFirst(listened, held), beside);
@@ -379,13 +283,11 @@ export const holdVoiceCall = Effect.fn("voice/holdVoiceCall")(function* <R>(
   );
 });
 
-/** One delivery of a lease, as the queue hands its message, held with the call's delegations run (`voice-call-delegations.ts`). */
 const consumeVoiceCallLease = (lease: VoiceCallLease) =>
   holdVoiceCall(lease, voiceCallDelegations).pipe(
     Effect.annotateLogs({ callId: lease.callId, epoch: lease.epoch }),
   );
 
-/** On Vercel: the message sent to the topic; a send that failed or stalled is not published. */
 const vercelPublish = (lease: VoiceCallLeaseMessage) =>
   Effect.tryPromise(() => send(VOICE_CALL_LEASE.TOPIC, lease)).pipe(
     Effect.timeoutOption(VOICE_CALL_LEASE.PUBLISH_WAIT),
@@ -399,11 +301,6 @@ const vercelPublish = (lease: VoiceCallLeaseMessage) =>
     ),
   );
 
-/**
- * A lease's deliveries in this process, as the queue would make them:
- * handed to the driver, and handed again after a failure, counted, until a
- * lease's let-go has passed since the first.
- */
 const deliveredInProcess = (message: VoiceCallLeaseMessage) =>
   Effect.gen(function* () {
     const until =
@@ -434,7 +331,6 @@ const deliveredInProcess = (message: VoiceCallLeaseMessage) =>
     }
   });
 
-/** Off Vercel: the lease delivered in this process, on a fiber of its own over the publisher's services. */
 function inProcessPublish(
   message: VoiceCallLeaseMessage,
 ): Effect.Effect<void, never, VoiceCallLeaseServices> {
@@ -444,7 +340,6 @@ function inProcessPublish(
   });
 }
 
-/** The queue as the deployment's environment names it: Vercel's on production and on a Preview, this process's anywhere else. */
 export const voiceCallLeasesFromEnvironment = Layer.effect(
   VoiceCallLeases,
   Effect.map(
@@ -466,12 +361,6 @@ export const voiceCallLeasesFromEnvironment = Layer.effect(
   ),
 );
 
-/**
- * The consumer's route handler over the services the function's runtime
- * handed it: each delivery held to its end and acknowledged, one that does
- * not decode dropped, and a failure left for the queue to deliver again
- * after `VOICE_CALL_LEASE.FAILED_AGAIN`.
- */
 export function voiceCallLeasesHandler(
   services: Context.Context<VoiceCallLeaseServices>,
 ): (request: Request) => Promise<Response> {

@@ -1,16 +1,3 @@
-/**
- * repo.ts -- `vespin repo list`, `add`, `remove`, `cat`, `ls`, `skills`, and `issue`: the GitHub repositories the workspace reaches, those added on a member's own token, and one of them read with no task naming it.
- *
- * Each acts in the workspace the command resolves (`../workspace.js`) and
- * calls one `github` procedure, which checks the member's standing and the
- * reach of the workspace's installation or the member's own token: `list`
- * reads `github.repositories` and `github.tokenRepositories`, `add` and
- * `remove` are `github.setTokenRepository`, and `cat`, `ls`, `skills`, and
- * `issue` read a repository by its full name (`owner/name`) as GitHub holds
- * it. The member's GitHub token is never printed. `pins`, `pin`, and `unpin`,
- * the member's own sidebar pins, live in `repo-pins.ts`.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { GITHUB_REPOSITORY_TREE_RECURSIVE, TASK_FILE_QUERY_FLAG } from "@repo/features/contract";
@@ -29,7 +16,6 @@ import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 import { repoPinCommand, repoPinsCommand, repoUnpinCommand } from "./repo-pins.js";
 
-/** Why the service read no file, listed no folder, or read no skills, as a person reads it of a repository named by its full name. */
 const REPOSITORY_REFUSAL_WORDS = {
   ...FILE_REFUSAL_WORDS,
   [TASK_FILE_REFUSAL.NO_REPOSITORY]: "No repository was named.",
@@ -37,7 +23,6 @@ const REPOSITORY_REFUSAL_WORDS = {
     "Neither the workspace's GitHub installation nor a repository added on your token reaches that repository; vespin repo list lists those that do.",
 } as const satisfies Record<TaskFileRefusal, string>;
 
-/** What an add or a removal is refused for, in words that say what to do. */
 const TOKEN_REPOSITORY_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the member who added the repository, or a workspace owner or admin, may remove it.",
@@ -97,7 +82,6 @@ const listCommand = Command.make("list", {}, () =>
   ]),
 );
 
-/** An add or a removal of a repository on the member's own token, answered with the token repositories as they then stand. */
 function setTokenRepository(repository: string, added: boolean) {
   return Effect.gen(function* () {
     const { workspace } = yield* resolveWorkspace;
@@ -161,7 +145,6 @@ const catCommand = Command.make(
       const { workspace } = yield* resolveWorkspace;
       const { hosted } = yield* session;
 
-      // Note that a raw read carries the whole text, so its window stands for nothing.
       const read = yield* askService(hosted.github.repositoryFile, {
         workspaceId: workspace.id,
         repository,
@@ -292,7 +275,6 @@ const issueCommand = Command.make(
       const { workspace } = yield* resolveWorkspace;
       const { hosted } = yield* session;
       const place = { workspaceId: workspace.id, repository, number: String(number) };
-      // Note that GitHub numbers issues and pull requests in one series, so the issue is asked only where no pull request answered.
       const { pullRequest } = yield* askService(hosted.github.repositoryPullRequest, place);
 
       const { issue } =
@@ -324,7 +306,6 @@ const issueCommand = Command.make(
   ]),
 );
 
-/** The repo group: list, add, remove, cat, ls, skills, and issue, and the member's sidebar pins (`repo-pins.ts`). */
 export const repoCommand = Command.make("repo").pipe(
   Command.withDescription("List the workspace's GitHub repositories and read their files"),
   Command.withSubcommands([

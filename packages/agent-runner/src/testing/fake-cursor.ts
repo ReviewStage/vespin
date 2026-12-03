@@ -1,16 +1,3 @@
-/**
- * fake-cursor.ts -- a scripted Cursor SDK for the runner's tests: each run plays the messages it is scripted with, and the fake keeps what the runner handed the SDK.
- *
- * It stands at the one door the runner reaches Cursor's SDK through
- * (`cursor-sdk.ts`'s `CursorSdk`), so a test sees what the SDK would: the
- * options each agent was made or resumed with, every message sent and
- * steered in order, and the environment the agent's shell would inherit.
- * As the SDK does, it keeps the agent in the store it was handed: a row as
- * the agent is made, and a checkpoint blob and the row naming it as each
- * run ends; it resumes only an agent whose row the store answers for the
- * checkout it was asked in, and refuses to summarize while a run goes.
- */
-
 import type {
   AgentOptions,
   InteractionUpdate,
@@ -25,47 +12,36 @@ import type {
 import { Effect, Layer } from "effect";
 import { type CursorAgentHandle, type CursorRun, CursorSdk } from "../cursor-sdk.js";
 
-/** An update the SDK hands the send's `onDelta` alone, as it does a model call's end, in its place among the run's messages. */
-export interface FakeDelta {
+interface FakeDelta {
   readonly delta: InteractionUpdate;
 }
 
-/** One run as the fake plays it: its messages, how it ends, and what it answers a steer. */
 export interface FakeRun {
   readonly messages: readonly (SDKMessage | FakeDelta)[];
   readonly status?: RunResultStatus;
   readonly error?: string;
-  /** Holds the run open past its messages until the test releases it or a cancel ends it. */
   readonly held?: boolean;
-  /** What a steer into the run is answered; delivered where unscripted. */
   readonly steered?: SteerAckOutcome;
-  /** How many bytes the checkpoint the run ends on holds; a few where unscripted. */
   readonly checkpointBytes?: number;
-  /** Why the SDK refuses to start the run, as it throws for a summary of an agent with no conversation yet. */
   readonly refused?: string;
-  /** Whether the SDK never answers the call that starts the run, as a summary Cursor never starts. */
   readonly stalled?: boolean;
 }
 
-/** What the fake SDK was handed, in the order it was handed it. */
 interface CursorRecord {
   readonly created: AgentOptions[];
   readonly resumed: {
     readonly agentId: string;
     readonly options: AgentOptions;
-    /** The checkpoint the agent's row names, as the store answered it. */
     readonly checkpoint: Uint8Array | null;
   }[];
   readonly sent: { readonly message: SDKUserMessage; readonly options: SendOptions }[];
   readonly steers: string[];
   readonly summaries: number[];
-  /** The process's environment as the runner left it, which the agent's shell inherits. */
   readonly environment: Record<string, string>;
   closed: boolean;
 }
 
-/** The blob a run's end checkpoints, named for the run, `bytes` long where given. */
-export function fakeBlobOf(run: number, bytes?: number) {
+function fakeBlobOf(run: number, bytes?: number) {
   const words = new TextEncoder().encode(`conversation through run ${run}`);
 
   return {
@@ -74,7 +50,6 @@ export function fakeBlobOf(run: number, bytes?: number) {
   };
 }
 
-/** A promise and the function that settles it. */
 function settler() {
   let settle = () => {};
 
@@ -85,12 +60,6 @@ function settler() {
   return { settled, settle };
 }
 
-/**
- * A fake SDK that plays `runs` in order, one for each message sent or
- * summary asked, in a process whose environment starts as `env`. `release`
- * lets the held run going end as scripted, and `until` waits for the record
- * to hold what a test looks for.
- */
 export function fakeCursor(
   runs: readonly FakeRun[],
   options: { readonly signedIn?: boolean; readonly env?: Readonly<Record<string, string>> } = {},
@@ -110,7 +79,6 @@ export function fakeCursor(
   let release = () => {};
   const waiters = new Set<{ readonly holds: () => boolean; readonly settle: () => void }>();
 
-  // Each change to the record settles the waits it now satisfies.
   const changed = () => {
     for (const waiter of waiters) {
       if (!waiter.holds()) continue;
@@ -142,7 +110,6 @@ export function fakeCursor(
 
     if (script.held !== true) held.settle();
 
-    // The run checkpoints the conversation as it ends, as the SDK does, and names the blob in the agent's row.
     const checkpoint = async () => {
       const row = await store?.agents.get({ agentId });
 
@@ -163,7 +130,6 @@ export function fakeCursor(
     })();
 
     return {
-      // Note that the SDK hands a delta to `onDelta`, awaited, before it streams the next message.
       stream: async function* () {
         for (const item of script.messages) {
           if ("delta" in item) await sendOptions?.onDelta?.({ update: item.delta });
@@ -251,7 +217,6 @@ export function fakeCursor(
 
       record.resumed.push({ agentId, options, checkpoint });
 
-      // The SDK reads only the rows naming the checkout it was asked in.
       if (row === null || row === undefined || row.cwd !== options.local?.cwd) {
         throw new Error(`Agent ${agentId} not found`);
       }

@@ -1,15 +1,7 @@
 import type { ESTree } from "@oxlint/plugins";
 
-/**
- * store-failure-guard.ts -- what the `store-failure-logged` rule reads: the
- * Effect recoveries that pass over a failure, the taps that write a store's
- * failure down, the combinators a read's failure passes through untouched,
- * and the modules whose functions are the store's reads. The rule started
- * clean, so it takes no baseline.
- */
 export const STORE_FAILURE_GUARD_RULE = "vespin/store-failure-logged";
 
-/** Each recovery that turns a failure into a value, by the number of arguments it takes data-first. */
 export const RECOVERIES: ReadonlyMap<string, number> = new Map([
   ["catch", 2],
   ["catchCause", 2],
@@ -21,16 +13,12 @@ export const RECOVERIES: ReadonlyMap<string, number> = new Map([
   ["result", 1],
 ]);
 
-/** The recoveries whose options can ask them to log what they pass over (`Effect.ignore({ log: true })`). */
 export const LOGGING_OPTION: ReadonlySet<string> = new Set(["ignore", "ignoreCause"]);
 
-/** The constructors a handler fails again with, which recovers nothing. */
 export const FAILING: ReadonlySet<string> = new Set(["die", "fail", "failCause", "failSync"]);
 
-/** The taps that, handed a store logger, write the failure down before it goes on: `tapError` alone, since `tapCause` hands its handler a `Cause`, which no store logger reads. */
 export const LOGGING_TAPS: ReadonlySet<string> = new Set(["tapError"]);
 
-/** The combinators that change the failure or answer it themselves, after which it is no store read's left to recover from. */
 export const SEALING: ReadonlySet<string> = new Set([
   "catchIf",
   "catchTag",
@@ -40,7 +28,6 @@ export const SEALING: ReadonlySet<string> = new Set([
   "orElseFail",
 ]);
 
-/** The combinators that carry an effect's failure through unchanged, taken data-first with the effect first. */
 export const PASSING_THROUGH: ReadonlySet<string> = new Set([
   "andThen",
   "as",
@@ -53,18 +40,14 @@ export const PASSING_THROUGH: ReadonlySet<string> = new Set([
   "withSpan",
 ]);
 
-/** The prefix of the service's store loggers: `logStoreFailure` and `logStoreFailureAmong`. */
 const STORE_LOGGER = /^logStoreFailure/u;
 
-/** The modules whose exports are the store's reads and writes, which fail with its `StoreFailure`. */
 const STORE_MODEL_MODULE = /^@repo\/database\/models\//u;
 
-/** Whether a module is one of the store's models. */
 export function isStoreModelModule(source: string): boolean {
   return STORE_MODEL_MODULE.test(source);
 }
 
-/** Whether a recovery's options ask it to log: an object whose `log` is spelled `true` or a severity, since Effect logs only where it is truthy and the syntax cannot vouch for any other value. */
 export function asksToLog(options: ESTree.Node): boolean {
   if (options.type !== "ObjectExpression") return false;
   return options.properties.some((property) => {
@@ -81,21 +64,12 @@ export function asksToLog(options: ESTree.Node): boolean {
   });
 }
 
-/** The recoveries whose handler is handed the failure, and so may write it down itself. */
 export const HANDED_THE_FAILURE: ReadonlySet<string> = new Set(["catch", "catchCause"]);
 
-/** The Effect loggers a handler may write the failure down with. */
 const EFFECT_LOGGER = /^log(?:Debug|Info|Warning|Error|Fatal)?$/u;
 
-/** The keys of a node that lead back up the tree, never into it. */
 const UPWARD = new Set(["parent"]);
 
-/**
- * Whether a node is a function the handler only defines, whose body need not
- * run: one bound to a name or returned rather than handed to a call, as
- * `Effect.suspend` and `Effect.andThen` run the callbacks they are handed, and
- * never a generator, which `Effect.gen` runs.
- */
 function isDeferredFunction(node: ESTree.Node): boolean {
   if (
     (node.type !== "ArrowFunctionExpression" &&
@@ -109,7 +83,6 @@ function isDeferredFunction(node: ESTree.Node): boolean {
   return !(parent?.type === "CallExpression" && parent.arguments.some((each) => each === node));
 }
 
-/** Whether a call writes something down: a store logger, or one of Effect's own. */
 function isLoggingCall(node: ESTree.Node, effects: ReadonlySet<string>): boolean {
   if (node.type !== "CallExpression") return false;
   const { callee } = node;
@@ -124,7 +97,6 @@ function isLoggingCall(node: ESTree.Node, effects: ReadonlySet<string>): boolean
   );
 }
 
-/** Whether a handler writes the failure down: it is a store logger, or a function whose body calls one, or calls `Effect.log…`. */
 export function handlerLogs(handler: ESTree.Node, effects: ReadonlySet<string>): boolean {
   if (logsStoreFailure(handler)) return true;
   if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") {
@@ -147,7 +119,6 @@ export function handlerLogs(handler: ESTree.Node, effects: ReadonlySet<string>):
   return false;
 }
 
-/** Whether a tap's handler is one of the service's store loggers, named or as a namespace's member. */
 export function logsStoreFailure(handler: ESTree.Node): boolean {
   if (handler.type === "Identifier") return STORE_LOGGER.test(handler.name);
   return (
@@ -158,7 +129,6 @@ export function logsStoreFailure(handler: ESTree.Node): boolean {
   );
 }
 
-/** Whether the rule reads a file: any source but a test, which sets up and checks what fails, and the guards' own fixtures. */
 export function isWatchedFile(file: string): boolean {
   return (
     !file.startsWith("tools/oxlint/") &&
@@ -167,7 +137,6 @@ export function isWatchedFile(file: string): boolean {
   );
 }
 
-/** Whether a file's text reaches a store model, as far as the text says: the only file that has anything to silence. */
 export function namesStoreModel(text: string): boolean {
   return text.includes("@repo/database/models/");
 }

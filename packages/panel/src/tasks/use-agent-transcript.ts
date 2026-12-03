@@ -23,12 +23,18 @@ import {
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { type AppTranscript, type AppTranscriptRead, OWN_TRANSCRIPT } from "@repo/host/app-state";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type AppTranscript,
+  type AppTranscriptGap,
+  type AppTranscriptRead,
+  OWN_TRANSCRIPT,
+} from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { askAct } from "../act.js";
-import { transcriptQuery, transcriptRetryMutation } from "../live-reads.js";
+import { transcriptQuery, transcriptRetryMutation, useHeld } from "../live-reads.js";
 import {
   jsonBytes,
   PANEL_SPAN,
@@ -46,7 +52,8 @@ import type { AgentRun } from "./agent-model.js";
  * (`LIVE_READ.TRANSCRIPT`), the messages that moved crossing alone, so
  * nothing here follows a cursor or keeps a loop. A transcript the host
  * still holds, as one a tab showed lately, draws in the tab's first frame,
- * before anything is read. Older pages are read one at a time as the reader
+ * before anything is read, and so does one the device kept from a launch
+ * before, until the service's newest page replaces it. Older pages are read one at a time as the reader
  * asks for them (`loadOlder`, `agents.transcriptOlder`), each laid before
  * the messages held by the host while they still begin where it was asked.
  * The host's word on the agent is the last page's: its status, with why
@@ -54,7 +61,8 @@ import type { AgentRun } from "./agent-model.js";
  * context holds, which the box's ring draws, and when its run and each
  * worker it waits on began, which the working line and a subagent's row
  * count from. A transcript that could not be read says so, with Try again,
- * which reads it anew; the messages held stand meanwhile. Each hold is
+ * which reads it anew; the messages held stand meanwhile, and one that never answered and holds nothing
+ * offers it in the log's place. Each hold is
  * timed to its first page drawn and to the page that caught it up
  * (`panel-spans.ts`), each told whether the transcript already stood as the
  * hold was taken, which draws with no round trip, and, where a page the host
@@ -118,6 +126,10 @@ export interface AgentTranscriptControl {
   olderFailed: boolean;
   /** Reads the page older than the oldest message held and has it laid before them; nothing while one is out or none stands. */
   loadOlder: () => void;
+  /** The runs of messages not read between those held, newest first, each laid where it stands as the reader reaches it (`readGap`). */
+  gaps: readonly AppTranscriptGap[];
+  /** Reads a gap's next page, below where it is read, and has it laid inside the gap. */
+  readGap: (gap: AppTranscriptGap) => Promise<AgentTranscriptOlderAnswer>;
   /** How many pages have been read, which an ask counts from to know a page landed after it. */
   pages: number;
   /** What the agent, or the worker, is titled as the last page said; nothing before one landed or a title did. */
@@ -151,6 +163,9 @@ export interface AgentTranscriptControl {
 
 /** No messages, for a transcript not read yet. */
 const NO_MESSAGES: readonly AgentTranscriptMessage[] = [];
+
+/** No gap, as a transcript held unbroken stands. */
+const NO_GAPS: readonly AppTranscriptGap[] = [];
 
 /** No message on its way, as a transcript stands before the member sends one. */
 const NO_SENDING: readonly SendingMessage[] = [];
@@ -258,6 +273,11 @@ function endHoldSpan(
   });
 }
 
+/** Whether `held` draws anything: a page read this session, or the messages kept from a launch before, which draw before any page is read. */
+function drawsSome(held: AppTranscript | undefined): held is AppTranscript {
+  return held !== undefined && (held.pages > 0 || held.messages.length > 0);
+}
+
 /** A list the last page said, by the field each entry is keyed by, the very map while the list is the one it was built from. */
 function useKeyed<Entry, Value>(
   list: readonly Entry[] | undefined,
@@ -282,7 +302,8 @@ export function useAgentTranscript(input: {
 }): AgentTranscriptControl {
   const { transcript, shown, onStatus } = input;
   // Note that what the host holds is drawn whether shown or not, and held only while shown, so a tab kept behind another stands as it was.
-  const held = useQuery({ ...transcriptQuery(transcript), enabled: shown }).data;
+  const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
+  const held = heldValue(read);
   const { mutate: retry } = useMutation(transcriptRetryMutation());
   const word = held?.word;
   const older = input.older ?? windowTranscriptOlder;
@@ -312,7 +333,7 @@ export function useAgentTranscript(input: {
       return {
         startedAt: Date.now(),
         // Note that a hold whose transcript already stands is timed as such, so a span with no round trip in it is told apart.
-        held: standing !== undefined && standing.pages > 0,
+        held: drawsSome(standing),
         painted: false,
         caughtUp: false,
         holders: 0,
@@ -330,7 +351,8 @@ export function useAgentTranscript(input: {
 
   // Note that a span ends once the transcript that ends it has been drawn,
   // since this runs after the commit that drew it, and never for a hold let
-  // go before its first page landed. The host says a transcript caught up
+  // go before anything was drawn; the first paint is the messages kept from
+  // a launch before, where the device kept them. The host says a transcript caught up
   // only while a follow stands on it and has read to its end, and lays one
   // let go as no longer caught up, so one held caught up as the hold is
   // taken, beside a follow another surface or window holds, is caught up at
@@ -338,7 +360,7 @@ export function useAgentTranscript(input: {
   useEffect(() => {
     const timed = timing.current;
 
-    if (timed === undefined || held === undefined || held.pages === 0) return;
+    if (timed === undefined || !drawsSome(held)) return;
 
     if (!timed.painted) {
       timed.painted = true;
@@ -391,6 +413,12 @@ export function useAgentTranscript(input: {
     if (out === 0) askOlder({ ...transcript, before });
   }, [askOlder, queryClient, transcript, before, loadingOlder]);
 
+  // Note that a gap is read through the same reader as an older page, which the host lays inside the gap it names (`withGapPage`).
+  const readGap = useCallback(
+    (gap: AppTranscriptGap) => latest.current.older({ ...transcript, before: gap.before }),
+    [transcript],
+  );
+
   const { agentId: retriedAgent, callId: retriedCall } = transcript;
 
   const onRetry = useCallback(() => {
@@ -414,7 +442,9 @@ export function useAgentTranscript(input: {
 
   const subagents = useKeyed(word?.subagents, (standing) => [standing.callId, standing] as const);
   const messages = held?.messages ?? NO_MESSAGES;
-  const failed = held?.failure !== undefined;
+  // Note that a read that never answered and failed has nothing to draw, so its Try again stands in the log's place; one that answered says its failure in its rows.
+  const neverRead = read.standing === HELD_STANDING.NEVER_FAILED;
+  const failed = held?.failure !== undefined || neverRead;
 
   // Note that an agent whose first launch still holds its first message has no line yet, so its page read empty is no read still out.
   const writing =
@@ -436,6 +466,8 @@ export function useAgentTranscript(input: {
     loadingOlder,
     olderFailed,
     loadOlder,
+    gaps: held?.gaps ?? NO_GAPS,
+    readGap,
     pages: held?.pages ?? 0,
     pageTitle: word?.title ?? undefined,
     subagentTitles,
@@ -453,7 +485,7 @@ export function useAgentTranscript(input: {
     launchUnstarted: word?.status === AGENT_STATUS.FAILED ? word.launchUnstarted : undefined,
     reading: shown && !failed && messages.length === 0 && writing,
     failed,
-    failedWith: held?.failure,
+    failedWith: held?.failure ?? (neverRead ? read.cause : undefined),
     onRetry,
   };
 }

@@ -1,19 +1,3 @@
-/**
- * agent-transcript-tool.ts -- `read_agent_transcript`: a page of the whole transcript of an agent of the caller's workspace or of one of its workers, or one call of it whole.
- *
- * The agent is found as `read_agent` finds it (`workspaceAgentOf`), on the
- * caller's member's standing now, so an agent of another workspace, even
- * one the member is also in, is none. A page is read as `read_agent` reads
- * one (`transcriptPage`), in the same places and bounds, with each call's
- * entry naming the call's id: a worker's call opens that worker's own
- * transcript, the conversation its call started
- * (`messages.agentWorker`), and any call is read whole by its id and the
- * message it stands in (`messages.agentPart`), its input and its output or
- * its error each cut on a line to a bound, since a page leaves a call's
- * output out. A worker is read only where its call recorded one, so a call
- * that started none is refused rather than read as an empty transcript.
- */
-
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readDelegation } from "@repo/database/models/agent-store";
 import { childConversationId } from "@repo/database/models/ids";
@@ -50,7 +34,6 @@ import {
 import { wordsOf } from "./coder-host/replay.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 
-/** Why a read answered nothing, in words the model can act on. */
 const READ_AGENT_TRANSCRIPT_REFUSAL = {
   NO_WORKER:
     "Not read: no call of that agent with that callId started a worker; a page's entries name " +
@@ -60,13 +43,11 @@ const READ_AGENT_TRANSCRIPT_REFUSAL = {
     "messageId; a page's entries name both.",
 } as const;
 
-/** A call of a transcript, by its own id and the id of the message it stands in, as a page's entry names both. */
 const CALL_NAMED = Schema.Struct({
   messageId: describeWire(wireUuidSchema, "The messageId of the entry that names the call."),
   callId: describeWire(agentCallIdSchema, "The callId of the entry that names the call."),
 });
 
-/** A read names the agent, at most one of its workers, and either the page of that transcript to read or one call to read whole. */
 export const READ_AGENT_TRANSCRIPT_INPUT = Schema.Struct({
   agentId: describeWire(
     wireUuidSchema,
@@ -95,7 +76,6 @@ export const READ_AGENT_TRANSCRIPT_INPUT = Schema.Struct({
 
 const readTranscriptAsked = Schema.decodeUnknownResult(READ_AGENT_TRANSCRIPT_INPUT);
 
-/** An entry as a page of this read says it: its words, the journal it stands in where it is the agent's own, the line it is where one was sent to the agent, and the call it says where it is one. */
 function transcriptEntry({ messageId, lineId, text, callId }: PageEntry): WireRecord {
   return {
     ...(messageId === undefined ? undefined : { messageId }),
@@ -105,14 +85,12 @@ function transcriptEntry({ messageId, lineId, text, callId }: PageEntry): WireRe
   };
 }
 
-/** Words cut on a line to the read's bound, and how many characters were left out. */
 function wordsCut(value: UnparsedWireValue): WireRecord {
   const cut = cutOnLine(wordsOf(value), READ_PAGE_CHARS);
 
   return { text: cut.text, leftOutChars: cut.leftOutChars };
 }
 
-/** One call of the transcript, whole: the tool, where it stands, its input, and its output or its error, each cut to the bound; none where the message holds no such call. */
 const wholeCallOf = (
   target: ConversationTarget,
   messageId: string,
@@ -140,7 +118,6 @@ const wholeCallOf = (
     },
   );
 
-/** One call of `read_agent_transcript`: a page of the agent's or its worker's transcript, its newest where none is named, or one call of it whole. */
 export function runReadAgentTranscript(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -161,7 +138,6 @@ export function runReadAgentTranscript(
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = found.value;
 
-      // Note that a worker's transcript is read under the member who started the agent, as the agent's own is.
       const own: ConversationTarget = {
         userId: agent.userId,
         conversationId: agent.conversationId,

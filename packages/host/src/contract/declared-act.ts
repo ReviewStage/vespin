@@ -4,31 +4,12 @@ import { Schema as EffectSchema, Option } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { type ActUse, PORT_ACT_KIND, PORT_ACT_USE } from "./kinds.js";
 
-/**
- * declared-act.ts -- a host act said once: what it takes and answers, its refusal, who may ask it, what it does, and what a failure is drawn as.
- *
- * A declaration is the one statement of a plain act. Its procedure in the
- * act port's contract is derived from it here, and the host answers it
- * directly from a composer's handler table (`host-acts.ts`), relayed by
- * `act-port/declared-acts.ts`, with no Gateway method between them. Its
- * kind and use are read from `kinds.ts` by the name a call site spells,
- * never restated, so `PORT_ACT_USE` stays the one place the lint rule
- * reads a kind's use from. An act that does work of its own at the window,
- * a follow's hold, a dialog, an address opened, keeps a procedure written
- * by hand, built on its declaration (`byHand`), which calls the composer's
- * handler itself and does its own work around it. A live read is not a plain act: its variant
- * (`live-follow.ts`) is declared beside this one, never by widening it.
- */
-
-/** Marks a procedure only a panel may ask, which the act port reads before anything else of the procedure runs. */
 const [panelOnlyMeta, panelOnlyOf] = defineMeta("panelOnly", (incoming: true) => incoming);
 
 export { panelOnlyMeta, panelOnlyOf };
 
-/** An act's name as a call site spells it, the key of its kind in `PORT_ACT_KIND`. */
 type PortActName = keyof typeof PORT_ACT_KIND;
 
-/** What a plain act is, said once, as `hostAct` is handed it. */
 export interface HostActSpec<
   Input,
   InputEncoded,
@@ -37,30 +18,16 @@ export interface HostActSpec<
   Door extends Act,
   ByHand extends boolean,
 > {
-  /** What a window sends, read whole: a key the schema does not name is refused. */
   readonly input: EffectSchema.Codec<Input, InputEncoded>;
-  /** What the host answers, encoded as it crosses the port. */
   readonly output: EffectSchema.Codec<Output, OutputEncoded>;
-  /** The sentence the window draws when the act is refused. */
   readonly refusal: string;
-  /** Whether only a panel may ask it, every other window refused in `refusal`. */
   readonly panelOnly: boolean;
-  /** What the act does (`@repo/sync`'s `ACT`); a row write is answered only from its write declaration. */
   readonly door: Door;
-  /** What a refusal or a defect of the host's is drawn as, where the window draws one; with none, the act is refused in `refusal`. */
   readonly unanswered?: NoInfer<Output>;
-  /** Whether its procedure is written by hand, calling the composer's handler and doing the window's own work around it; the relay builds none for it. */
   readonly byHand?: ByHand;
-  /** Only an act written by hand answers its port other than its handler does (`HandActSpec`). */
   readonly portOutput?: never;
 }
 
-/**
- * An act whose procedure is written by hand, as `hostAct` is handed it: its
- * port may answer `portOutput` where its handler answers `output`, as a
- * connect's handler answers the page its procedure opens and its port
- * answers nothing.
- */
 export interface HandActSpec<
   Input,
   InputEncoded,
@@ -74,11 +41,9 @@ export interface HandActSpec<
     "byHand" | "portOutput"
   > {
   readonly byHand: true;
-  /** What the port answers the window, encoded as it crosses; `output` where none is given. */
   readonly portOutput?: EffectSchema.Codec<PortOutput, PortOutputEncoded>;
 }
 
-/** The act port's contract procedure for an act: its refusal, its panel mark, its exact input, and what its port answers flipped so the answer is encoded as it crosses. */
 function procedureOf<Input, InputEncoded, PortOutput, PortOutputEncoded>(
   spec: {
     readonly input: EffectSchema.Codec<Input, InputEncoded>;
@@ -93,7 +58,6 @@ function procedureOf<Input, InputEncoded, PortOutput, PortOutputEncoded>(
   return marked.input(exactInput(spec.input)).output(EffectSchema.flip(portOutput));
 }
 
-/** A plain act as declared, before `declaredActs` names it. */
 export interface HostActDeclaration<
   Input,
   InputEncoded,
@@ -116,7 +80,6 @@ export interface HostActDeclaration<
   >;
 }
 
-/** Any plain act's declaration, whatever it takes and answers: the bound every table and relay is written over. */
 export interface AnyHostActDeclaration {
   readonly input: EffectSchema.Top;
   readonly output: EffectSchema.Top;
@@ -128,23 +91,18 @@ export interface AnyHostActDeclaration {
   readonly procedure: AnyContractProcedure;
 }
 
-/** A plain act as named by `declaredActs`: its declaration, its name, and the kind and use `kinds.ts` holds for that name. */
 type HostAct<Name extends PortActName, Declaration extends AnyHostActDeclaration> = Declaration & {
   readonly name: Name;
   readonly kind: (typeof PORT_ACT_KIND)[Name];
   readonly use: (typeof PORT_ACT_USE)[Name];
 };
 
-/** Any named plain act. */
 export type AnyHostAct = HostAct<PortActName, AnyHostActDeclaration>;
 
-/** What an act's handler is handed: its input, read. */
 export type ActInput<Declaration extends AnyHostActDeclaration> = Declaration["input"]["Type"];
 
-/** What an act's handler answers. */
 export type ActOutput<Declaration extends AnyHostActDeclaration> = Declaration["output"]["Type"];
 
-/** A domain's declarations, each named by its key. */
 type NamedActs<Declarations extends { readonly [Name in PortActName]?: AnyHostActDeclaration }> = {
   readonly [Name in keyof Declarations & PortActName]: HostAct<
     Name,
@@ -152,12 +110,10 @@ type NamedActs<Declarations extends { readonly [Name in PortActName]?: AnyHostAc
   >;
 };
 
-/** The contract procedures of `Acts`, keyed by each act's kind. */
 type ActsContract<Acts extends Readonly<Record<string, AnyHostAct>>> = {
   readonly [Name in keyof Acts as Acts[Name]["kind"]]: Acts[Name]["procedure"];
 };
 
-/** One plain act, declared: `spec`, with its procedure derived. Name it in a domain's `declaredActs`. */
 export function hostAct<
   Input,
   InputEncoded,
@@ -224,7 +180,6 @@ export function hostAct<
     refusal: spec.refusal,
     panelOnly: spec.panelOnly,
     door: spec.door,
-    // Note that presence is read rather than the value, because `undefined` is the fallback of an act that answers nothing.
     unanswered: "unanswered" in spec ? Option.some(spec.unanswered) : Option.none(),
     byHand: spec.byHand ?? false,
     procedure: procedureOf<
@@ -236,7 +191,6 @@ export function hostAct<
   };
 }
 
-/** A domain's plain acts, each named by the key it is declared under, its kind and use read from `kinds.ts`. */
 export function declaredActs<
   const Declarations extends { readonly [Name in PortActName]?: AnyHostActDeclaration },
 >(declarations: Declarations): NamedActs<Declarations> {
@@ -253,7 +207,6 @@ export function declaredActs<
   return named as NamedActs<Declarations>;
 }
 
-/** The act port's contract for `acts`: each act's derived procedure, keyed by its kind. */
 export function contractOf<const Acts extends Readonly<Record<string, AnyHostAct>>>(
   acts: Acts,
 ): ActsContract<Acts> {

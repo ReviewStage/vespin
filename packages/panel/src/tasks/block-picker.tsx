@@ -33,49 +33,22 @@ import {
   type SlashChoice,
 } from "../description-editor/contract.js";
 
-/**
- * block-picker.tsx -- a Markdown document's `/` menu: which blocks the words after the `/` match, the menu drawn under the `/`, and the keys it takes from the editor.
- *
- * The editor reports the `/` word the caret ends (`onTrigger`,
- * `../description-editor/description-slash.ts`), and hands the menu its keys first
- * (`onKey`), as it hands the `@` list its own. The menu offers the
- * vocabulary's blocks, its names and Markdown, and the menu's own inserts
- * beside them, a picture and a mention only where the text takes them,
- * and a document's own blocks under the group each names, less any block
- * the document drops; the words typed after the `/` narrow it to the blocks whose name, or an
- * alias the vocabulary does not hold (`/h2`, `/todo`, `/mermaid`), begins
- * with them, and a run that matches nothing closes it, as a space does.
- * ↑ and ↓ move its highlight, Enter or Tab chooses, the caret staying in
- * the editor, and Escape closes it for that `/` alone, until the caret
- * leaves the word. It stands aside while its owner holds it off, as the
- * `@` list's standing does. It is drawn under the `/` (`RectFloat`), inside
- * the box the editor stands in, and moves with the words as they scroll.
- */
-
-/** One block the menu offers: what choosing it lays in, its row, and the words it answers beside its name. */
 interface SlashEntry {
   readonly block: SlashChoice;
   readonly row: BlockMenuRow;
   readonly aliases: readonly string[];
 }
 
-/** A heading of the menu and the blocks under it. */
 interface SlashGroup {
   readonly label: BlockMenuGroupLabel;
   readonly entries: readonly SlashEntry[];
 }
 
-/** What the text takes beside its blocks, which the menu offers only where it does. */
 export interface BlockPickerOffers {
   readonly pictures: boolean;
   readonly mentions: boolean;
 }
 
-/**
- * A block of a document's own the menu offers beside its own, as a review
- * comment offers a suggestion: its row, the group it stands at the end of,
- * the words it answers beside its name, and the Markdown it lays in.
- */
 export interface OwnBlock {
   readonly group: BlockMenuGroupLabel;
   readonly row: BlockMenuRow;
@@ -83,16 +56,13 @@ export interface OwnBlock {
   readonly markdown: string;
 }
 
-/** The rows a document changes in its menu: its own blocks added, and the menu's blocks that do not apply to it dropped. */
 export interface BlockPickerRows {
   readonly added: readonly OwnBlock[];
   readonly dropped: ReadonlySet<SlashBlock>;
 }
 
-/** The menu's rows as a document that changes none of them offers them. */
 const SLASH_ROWS: BlockPickerRows = { added: [], dropped: new Set() };
 
-/** A writing block or the divider, as the vocabulary names it, answering the aliases given. */
 function vocabulary(block: WritingBlock | WritingInsert, aliases: readonly string[]): SlashEntry {
   return { block, row: writingRow(block), aliases };
 }
@@ -126,7 +96,6 @@ const MENTION: SlashEntry = {
   aliases: ["at", "person", "page"],
 };
 
-/** Every block the menu offers, in its groups. */
 const SLASH_GROUPS: readonly SlashGroup[] = [
   {
     label: BLOCK_MENU_GROUP.BASIC,
@@ -164,12 +133,10 @@ const SLASH_GROUPS: readonly SlashGroup[] = [
   },
 ];
 
-/** Words as they are matched: lower case, with nothing but letters and digits. */
 function folded(words: string): string {
   return words.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-/** Whether a block answers `query`: its name, one of its name's words, or an alias begins with it. */
 function answers(entry: SlashEntry, query: string): boolean {
   const asked = folded(query);
   const terms = [entry.row.label, ...entry.row.label.split(/\s+/u), ...entry.aliases].map(folded);
@@ -177,7 +144,6 @@ function answers(entry: SlashEntry, query: string): boolean {
   return terms.some((term) => term.startsWith(asked));
 }
 
-/** Whether the text takes what a block lays in, and the document keeps its row. */
 function offered(entry: SlashEntry, offers: BlockPickerOffers, rows: BlockPickerRows): boolean {
   if (!Predicate.isString(entry.block)) return true;
 
@@ -190,12 +156,10 @@ function offered(entry: SlashEntry, offers: BlockPickerOffers, rows: BlockPicker
   return true;
 }
 
-/** A document's own block as the menu offers it. */
 function documentEntry(block: OwnBlock): SlashEntry {
   return { block: { markdown: block.markdown }, row: block.row, aliases: block.aliases };
 }
 
-/** The groups that answer `query`, each with only its blocks that do, a document's own at the end of theirs, and none left empty. */
 function slashGroups(
   query: string,
   offers: BlockPickerOffers,
@@ -211,30 +175,25 @@ function slashGroups(
   });
 }
 
-/** The `/` word as reported, and where the box the editor stands in stood then, which the menu is carried with as it scrolls. */
 interface Said {
   readonly trigger: ComposerTrigger;
   readonly room: EditorBox | undefined;
 }
 
-/** The highlight, kept for the word and the words after it it was moved on. */
 interface Highlight {
   readonly start: number;
   readonly query: string;
   readonly at: number;
 }
 
-/** What an editor drawing a `/` menu wires: the menu while it stands, whether it stands, and the report and the keys the editor hands it. */
 export interface BlockPicker {
   readonly menu: ReactNode;
   readonly open: boolean;
-  /** What ties the editor to the menu (`listAria`), which names it a combobox while the menu stands. */
   readonly aria: EditorAria;
   readonly onTrigger: (trigger: ComposerTrigger | undefined) => void;
   readonly onKey: (event: KeyboardEvent) => boolean;
 }
 
-/** The `/` menu over the editor standing in `room`, offering what `offers` says the text takes, with the document's `rows` changed, held off while `held`; `onChoose` lays the block in. */
 export function useBlockPicker({
   room,
   offers,
@@ -251,7 +210,6 @@ export function useBlockPicker({
   const listId = useId();
   const [said, setSaid] = useState<Said | undefined>(undefined);
   const [highlight, setHighlight] = useState<Highlight | undefined>(undefined);
-  // The `/` closed with Escape, by where it stands, which stays closed only while the caret is in its word.
   const [closed, setClosed] = useState<number | undefined>(undefined);
   const trigger = said?.trigger;
   const inWord = trigger !== undefined;
@@ -282,7 +240,6 @@ export function useBlockPicker({
     if (entry !== undefined) onChoose(entry.block);
   };
 
-  // ↑, ↓, Home, End, Enter and Escape steer the menu as any combobox's do; ⌘Enter chooses as a bare Enter does.
   const field = useComboboxField({
     open,
     active: at,
@@ -297,7 +254,6 @@ export function useBlockPicker({
     },
   });
 
-  // The menu's own keys come first: Tab chooses, and a Shift+Enter is the editor's line break, as a modified Home or End is its own.
   const onKey = (event: KeyboardEvent): boolean => {
     if (!open) return false;
     const bare = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
@@ -315,7 +271,6 @@ export function useBlockPicker({
     return field.onKeyDown(event);
   };
 
-  // The `/` where it stands now: where it was reported, carried as far as the room has moved since.
   const slash = (): EditorBox | undefined => {
     const now = room.current?.getBoundingClientRect();
 
@@ -331,7 +286,6 @@ export function useBlockPicker({
     };
   };
 
-  // The menu fades as it closes, drawing the rows it last showed.
   const menu = (
     <RectFloat open={open} anchor={slash} side={POPOVER_SIDE.BELOW}>
       {!open ? null : (
@@ -353,7 +307,6 @@ export function useBlockPicker({
     menu,
     open,
     aria: listAria(field.field),
-    // Note that the room is measured as the word is reported, a callback's moment, never in a draw.
     onTrigger: (next) =>
       setSaid(
         next === undefined
