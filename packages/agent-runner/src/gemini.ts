@@ -68,7 +68,6 @@ import {
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
-  MCP_SERVER,
   PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,
