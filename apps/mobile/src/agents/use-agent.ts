@@ -869,7 +869,14 @@ export function useOlderChatPages(
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
 }
 
-function useOlderReads<Before extends string | number>(
+/**
+ * The older pages of what `agentId` names, read below `before` through
+ * `ask`: each asked once below the same place, unless it failed and Try
+ * again asks. Note that `agentId` tells apart only the reads of one surface,
+ * so a pull request's conversation names its repository there, since the
+ * entry it is read below is GitHub's node id, named once across them.
+ */
+export function useOlderReads<Before extends string | number>(
   agentId: string,
   before: Before | undefined,
   ask: (before: Before) => Promise<AgentTranscriptOlderAnswer>,

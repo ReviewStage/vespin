@@ -1151,6 +1151,90 @@ it.effect(
     }),
 );
 
+it.effect(
+  "under Instant surfaces an older page of a pull request's conversation is laid before the entries drawn without moving any, and one landing while a newer comment is asked for loses neither",
+  () =>
+    Effect.gen(function* () {
+      const newestOut = yield* Deferred.make<void>();
+      const ids = (rows: readonly ConversationEntry[] | undefined) => rows?.map((row) => row.id);
+
+      const overviewConversation = (
+        _key: RepositoryPullRequestParams,
+        paging?: ConversationPaging,
+      ) =>
+        Effect.gen(function* () {
+          if (paging?.page === CONVERSATION_PAGE.OLDER) {
+            return {
+              pullRequest: {
+                reviewers: [],
+                conversation: [conversationEntry("IC_1"), conversationEntry("IC_2")],
+                earlier: 0,
+              },
+            };
+          }
+
+          if (paging?.cursor === undefined) {
+            return {
+              pullRequest: {
+                reviewers: [],
+                conversation: [conversationEntry("IC_3"), conversationEntry("IC_4")],
+                earlier: 2,
+                cursor: "c-1",
+              },
+            };
+          }
+
+          // The newest page past the cursor stays out until the older page has landed, and counts the earlier entries from where its run began.
+          yield* Deferred.await(newestOut);
+
+          return {
+            pullRequest: {
+              reviewers: [],
+              conversation: [conversationEntry("IC_5")],
+              earlier: 2,
+              cursor: "c-2",
+              after: "IC_4",
+            },
+          };
+        });
+
+      const harness = yield* subject({
+        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+        pullRequests: { overviewConversation },
+      });
+
+      const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+
+      const heldNow = () => {
+        const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
+          "42"
+        ]?.rows;
+
+        return held === undefined || "failure" in held ? undefined : held.pullRequest;
+      };
+
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+      yield* settled;
+      const newest = yield* Effect.forkChild(harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part));
+      yield* settled;
+
+      const older = yield* harness.acts.PULL_REQUESTS_CONVERSATION_OLDER({
+        ...RELAY_PULL_REQUEST,
+        before: "IC_3",
+      });
+
+      assert.deepEqual(older, { landed: true });
+      assert.deepEqual(ids(heldNow()?.conversation), ["IC_1", "IC_2", "IC_3", "IC_4"]);
+      assert.equal(heldNow()?.earlier, 0);
+
+      yield* Deferred.succeed(newestOut, undefined);
+      yield* Fiber.join(newest);
+      yield* settled;
+      assert.deepEqual(ids(heldNow()?.conversation), ["IC_1", "IC_2", "IC_3", "IC_4", "IC_5"]);
+      assert.equal(heldNow()?.earlier, 0);
+    }),
+);
+
 /** A store that keeps each read's last answer in memory, as the device's would across a launch. */
 function memoryKept(): HeldKeptStore {
   /** Each read's kept answers, by the read, then its key. */

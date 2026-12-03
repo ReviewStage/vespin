@@ -20,9 +20,16 @@
  */
 
 import { PULL_REQUEST_PART, type PullRequestPart } from "@repo/features/agent-view";
-import type { AgentOverviewPullRequest } from "@repo/features/agent-wire";
+import type {
+  AgentOverviewConversation,
+  AgentOverviewPullRequest,
+} from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { PULL_REQUEST_WRITE_WORDS, pullRequestWriteWords } from "@repo/features/pull-request-model";
+import {
+  conversationOlderBefore,
+  PULL_REQUEST_WRITE_WORDS,
+  pullRequestWriteWords,
+} from "@repo/features/pull-request-model";
 import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
@@ -41,10 +48,11 @@ import type {
   AppStateSnapshot,
 } from "@repo/host/app-state";
 import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
-import { BUZZ } from "@repo/ui-native";
+import { BUZZ, type OlderPages } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useOlderReads } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
@@ -359,5 +367,33 @@ export function usePullRequestsRead(
       return rows === undefined || "failure" in rows ? undefined : (rows.pullRequest ?? undefined);
     },
     [slice],
+  );
+}
+
+/**
+ * The page of `key`'s conversation older than the entries held, read as the
+ * reader scrolls to its earlier entries' row and laid below them by the host
+ * (`PULL_REQUESTS_CONVERSATION_OLDER`), so no row drawn moves; none where
+ * the conversation offers none (`conversationOlderBefore`), as with Instant
+ * surfaces off, where the row links the earlier entries on GitHub.
+ */
+export function useConversationOlderPages(
+  key: PullRequestKey,
+  conversation: AgentOverviewConversation | undefined,
+): OlderPages | undefined {
+  const acts = useHostActs();
+  const { workspaceId, repository, number } = key;
+
+  const ask = useCallback(
+    (before: string) =>
+      acts[ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER]({ workspaceId, repository, number, before }),
+    [acts, workspaceId, repository, number],
+  );
+
+  return useOlderReads(
+    repository,
+    conversationOlderBefore(conversation),
+    ask,
+    "An older page of the pull request's conversation",
   );
 }

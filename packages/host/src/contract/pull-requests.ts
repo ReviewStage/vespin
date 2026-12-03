@@ -3,6 +3,8 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import {
   REPOSITORY_PULL_REQUEST_CALL_FAILURE,
   repositoryChangesAnswerViewSchema,
+  repositoryConversationOlderAnswerSchema,
+  repositoryConversationOlderParamsSchema,
   repositoryGitHubImageParamsSchema,
   repositoryPullRequestActionParamsSchema,
   repositoryPullRequestParamsSchema,
@@ -22,6 +24,14 @@ export const PULL_REQUEST_ACTS = declaredActs({
     input: repositoryPullRequestParamsSchema,
     output: repositoryChangesAnswerViewSchema,
     refusal: "Could not read the pull request's changes on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: PULL_REQUEST_UNANSWERED,
+  }),
+  PULL_REQUESTS_CONVERSATION_OLDER: hostAct({
+    input: repositoryConversationOlderParamsSchema,
+    output: repositoryConversationOlderAnswerSchema,
+    refusal: "Could not read the pull request's earlier conversation on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: PULL_REQUEST_UNANSWERED,

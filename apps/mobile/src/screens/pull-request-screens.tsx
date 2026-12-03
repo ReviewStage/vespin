@@ -153,6 +153,7 @@ import {
   type PullRequestKey,
   type PullRequestWrites,
   type ReviewOptions,
+  useConversationOlderPages,
   usePullRequestParts,
   usePullRequestRetry,
   usePullRequestWrites,
@@ -184,6 +185,9 @@ const MENU_WORDS = {
 } as const;
 
 const OPENS_ROW = { ON_GITHUB: "on-github" } as const;
+
+/** The row of a conversation's earlier entries, read as the reader scrolls to it, which takes no press. */
+const OLDER_ROW = "older-entries";
 
 const SENTENCE_PART = " · ";
 
@@ -858,6 +862,8 @@ function PullRequestPage({
   const held = usePullRequestChangesHeld(key, pullRequest?.merging?.headSha);
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
+  // Note that a read of the earlier entries that failed leaves their row linking them on GitHub, as before paging.
+  const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
 
@@ -1376,17 +1382,28 @@ function PullRequestPage({
           />
         ) : (
           <>
-            {conversation.earlier === 0 ? null : (
+            {conversation.earlier === 0 ? null : older === undefined || older.failed ? (
               <MarkRow
                 id={OPENS_ROW.ON_GITHUB}
                 mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
                 title={PULL_REQUEST_READ_WORDS.earlierCount(conversation.earlier)}
                 opens={url}
               />
+            ) : (
+              <MarkRow
+                id={OLDER_ROW}
+                mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
+                title={
+                  older.reading
+                    ? PULL_REQUEST_READ_WORDS.READING_EARLIER
+                    : PULL_REQUEST_READ_WORDS.earlierToRead(conversation.earlier)
+                }
+                onShown={older.onRead}
+              />
             )}
             {conversation.conversation.flatMap((entry) => [
               <ConversationEntryRow
-                key={entry.url}
+                key={entry.id ?? entry.url}
                 id={entry.url}
                 by={githubFace(entry.by)}
                 standing={

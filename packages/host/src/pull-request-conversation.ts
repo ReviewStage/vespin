@@ -12,6 +12,14 @@
  * again. Note that an answer read
  * in no pages, as one asked with the experiment off, carries no ids and
  * stands in place of what was held, as before.
+ *
+ * The pages older than those held are read as a reader scrolls to the
+ * conversation's top (`conversationOlderLaid`), each laid below the entries
+ * held (`withOlderPage`), so no drawn entry moves, and only while they still
+ * begin at the entry it was read below. Note that the service counts the
+ * entries earlier than a page read past a cursor from where that cursor's
+ * page began, so where older pages are held below it, those held there are
+ * taken off its count (`runFrom`).
  */
 
 import type { ConversationEntry } from "@repo/features/agent-wire";
@@ -21,6 +29,7 @@ import {
   type LogPage,
   type LogWindow,
   withNewestPage,
+  withOlderPage,
   withRowsPage,
 } from "./kept-log.js";
 
@@ -98,11 +107,14 @@ export function conversationJoins(
  * standing as it came. Note that an entry the page carries unchanged keeps
  * the identity held, so it is not drawn again. None where it was read past a
  * cursor that does not join what is held (`conversationJoins`), so nothing is
- * laid out of place.
+ * laid out of place. Note that where older pages are held below the entry
+ * the newest run began at (`runFrom`), the entries held below it are taken
+ * off the service's earlier count, which counts from there.
  */
 export function conversationJoined(
   answer: ConversationAnswer,
   held: RepositoryOverviewConversationAnswerView | undefined,
+  runFrom?: string,
 ): ConversationAnswer | undefined {
   const { pullRequest } = answer;
 
@@ -130,5 +142,47 @@ export function conversationJoined(
         )
       : withRowsPage(window, page.rows, entriesApplied);
 
-  return { ...answer, pullRequest: { ...read, conversation: rows } };
+  const below =
+    after === undefined || runFrom === undefined
+      ? -1
+      : was.rows.findIndex((row) => row.id === runFrom);
+
+  const earlier = below > 0 ? Math.max(0, read.earlier - below) : read.earlier;
+
+  return { ...answer, pullRequest: { ...read, conversation: rows, earlier } };
+}
+
+/**
+ * The conversation `held` with the page `older`, read below the entry
+ * `before`, laid before its entries (`withOlderPage`), those it holds
+ * already left out, and the count of the entries earlier still the page's;
+ * none where nothing is held in pages, or its entries no longer begin at
+ * `before`, as once a whole newest page took their place, so no gap is left.
+ */
+export function conversationOlderLaid(
+  held: RepositoryOverviewConversationAnswerView | undefined,
+  before: string,
+  older: ConversationAnswer,
+): RepositoryOverviewConversationAnswerView | undefined {
+  const stood = heldOf(held);
+  const was = stood === undefined ? undefined : pageOf(stood);
+  const read = older.pullRequest;
+  const rows = read === null ? undefined : rowsOf(read.conversation);
+
+  if (held === undefined || "failure" in held || stood === undefined || was === undefined) {
+    return undefined;
+  }
+
+  if (read === null || rows === undefined) return undefined;
+  const first = rows[0];
+
+  const laid = withOlderPage(
+    was,
+    before,
+    read.earlier > 0 && first !== undefined ? { rows, before: first.id } : { rows },
+  );
+
+  return laid === undefined
+    ? undefined
+    : { ...held, pullRequest: { ...stood, conversation: laid.rows, earlier: read.earlier } };
 }
