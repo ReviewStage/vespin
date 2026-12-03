@@ -26,21 +26,31 @@ export function SiteBarPages({ children }: { children: ReactNode }): React.JSX.E
   return <span className="ui-landing-bar-pages">{children}</span>;
 }
 
+/** How the frame is dressed: the site's own ground, or the landing's warm paper. */
+export const SITE_LOOK = {
+  PLAIN: "plain",
+  PAPER: "paper",
+} as const;
+
+export type SiteLook = (typeof SITE_LOOK)[keyof typeof SITE_LOOK];
+
 export function SiteFrame({
   bar,
   barCall,
   footer,
+  look = SITE_LOOK.PLAIN,
   children,
 }: {
   bar?: ReactNode;
   barCall?: ReactNode;
   footer?: ReactNode;
+  look?: SiteLook | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const floating = useFloating();
 
   return (
-    <div className="ui-landing-page">
+    <div className="ui-landing-page" data-look={look}>
       {bar === undefined || bar === null ? null : (
         <header className="ui-landing-bar" data-floating={floating}>
           <div className="ui-landing-bar-in">

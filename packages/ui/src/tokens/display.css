@@ -33,6 +33,25 @@
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
+  --ui-display-landing-paper: #f3efe6;
+  --ui-display-landing-paper-edge: #e2dccf;
+  --ui-display-landing-serif: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
+  --ui-display-landing-paper-hero-size: clamp(3.5rem, 8.6cqw, 8.5rem);
+  --ui-display-landing-paper-hero-size-narrow: 3.25rem;
+  --ui-display-landing-paper-title-size: clamp(2.75rem, 4.8cqw, 4.75rem);
+  --ui-display-landing-paper-title-size-narrow: 2.5rem;
+  --ui-display-landing-paper-close-size: clamp(4rem, 12cqw, 11.5rem);
+  --ui-display-landing-paper-item-size: 1.5rem;
+  --ui-display-landing-paper-lead-size: 1.25rem;
+  --ui-display-landing-paper-weight: 360;
+  --ui-display-landing-paper-italic-weight: 300;
+  --ui-display-landing-paper-leading: 0.96;
+  --ui-display-landing-paper-tracking: -0.038em;
+  --ui-display-landing-shot-lift:
+    0 1px 0 #ffffff59 inset, 0 2px 6px #2a1d0c14, 0 40px 80px -32px #2a1d0c66,
+    0 90px 160px -60px #2a1d0c4d;
+  --ui-display-landing-night-glow: 0 0 0 1px #ffffff12, 0 60px 180px -40px #ff99002e;
+
   --ui-display-window-radius: 0.875rem;
   --ui-display-bar-radius: 1.75rem;
   --ui-display-phone-radius: 19cqw;

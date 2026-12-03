@@ -6,11 +6,16 @@ import {
   ButtonLink,
   ComputerUseIcon,
   LANDING_SCENE,
+  LANDING_SECTION_GROUND,
+  LANDING_SECTION_LAYOUT,
+  LANDING_SHOT,
+  LANDING_SHOT_GROUND,
   LandingBackedBy,
   LandingMore,
   type LandingMoreItem,
   LandingPage,
   LandingSection,
+  type LandingShotSource,
   MARK_PROVIDER,
   ProviderMark,
   TerminalIcon,
@@ -33,6 +38,59 @@ const LANDING_CAST = {
   member: { name: "Charles Pan", picture: "/assets/charles-pan.jpeg" },
   teammate: { name: "Dean Stratakos", picture: "/assets/dean-stratakos.jpeg" },
 };
+
+/**
+ * The app's own screens and a clip of it in Slack, each shot from the web
+ * app's fixture data (an invented workspace), served from `public/landing/`.
+ */
+const SHOT = {
+  CHIEF_OF_STAFF: {
+    kind: LANDING_SHOT.PICTURE,
+    src: "/landing/chief-of-staff.webp",
+    width: 2880,
+    height: 1800,
+    label:
+      "The app open on the Chief of Staff, who hands an export bug and the SSO work to two Managers and says the fix's pull request is ready",
+  },
+  INBOX: {
+    kind: LANDING_SHOT.PICTURE,
+    src: "/landing/inbox.webp",
+    width: 2216,
+    height: 1426,
+    label: "The Inbox, open on an agent's question with three answers to pick from",
+  },
+  MANAGER: {
+    kind: LANDING_SHOT.PICTURE,
+    src: "/landing/manager.webp",
+    width: 2216,
+    height: 1426,
+    label:
+      "A Release manager's chat: its agent's pull request is open and passing, and it waits on a teammate's review",
+  },
+  PULL_REQUEST: {
+    kind: LANDING_SHOT.PICTURE,
+    src: "/landing/pull-request.webp",
+    width: 2200,
+    height: 1690,
+    label: "A task in the Mac app: its agent's conversation beside the pull request it opened",
+  },
+  PHONE_INBOX: {
+    kind: LANDING_SHOT.PICTURE,
+    src: "/landing/phone-inbox.webp",
+    width: 786,
+    height: 1610,
+    label: "The Inbox in the web app on a phone",
+  },
+  SLACK: {
+    kind: LANDING_SHOT.VIDEO,
+    src: "/landing/slack.mp4",
+    poster: "/landing/slack-poster.webp",
+    width: 1276,
+    height: 956,
+    ground: LANDING_SHOT_GROUND.LIGHT,
+    label: `A Slack thread where a teammate mentions @${PRODUCT_NAME}, which fixes the bug and posts the pull request`,
+  },
+} as const satisfies Record<string, LandingShotSource>;
 
 const MORE_FEATURES: readonly LandingMoreItem[] = [
   {
@@ -93,7 +151,11 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="The unified workspace for teams and agents."
+      title={
+        <>
+          The unified workspace for <em>teams and agents.</em>
+        </>
+      }
       lead="Designed to keep every task moving, day and night."
       actions={
         <>
@@ -120,34 +182,38 @@ export function App(): React.JSX.Element {
       }}
       footer={<SiteFooterLinks current={{ page: SITE_PAGE.HOME }} />}
       cast={LANDING_CAST}
+      heroShot={SHOT.CHIEF_OF_STAFF}
     >
       <LandingSection
         title="Monitor all your agents with one inbox."
         lead="Agents only post to your inbox when something needs your attention."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
-        scene={LANDING_SCENE.INBOX}
+        layout={LANDING_SECTION_LAYOUT.WIDE}
+        stage={{ shot: SHOT.INBOX }}
       />
       <LandingSection
         title="Your team and agents, in one place."
         lead="Agents hand off work and message each other, and anyone on your team can jump in with an @mention."
-        scene={LANDING_SCENE.AGENTS}
+        layout={LANDING_SECTION_LAYOUT.WIDE}
+        ground={LANDING_SECTION_GROUND.NIGHT}
+        stage={{ shot: SHOT.MANAGER }}
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
         lead="Run agents on your Codex or Claude plan, or bring your own API keys."
         more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
-        scene={LANDING_SCENE.KEYS}
+        stage={{ scene: LANDING_SCENE.KEYS }}
       />
       <LandingSection
         title="Check in from anywhere."
         lead="Use the Mac app at your desk, or the web app on your phone."
         more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
-        scene={LANDING_SCENE.DEVICES}
+        stage={{ shot: SHOT.PULL_REQUEST, phone: SHOT.PHONE_INBOX }}
       />
       <LandingSection
         title="Start agents from Slack or your terminal."
         lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
-        scene={LANDING_SCENE.STARTS}
+        stage={{ shot: SHOT.SLACK, terminal: true }}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
     </LandingPage>

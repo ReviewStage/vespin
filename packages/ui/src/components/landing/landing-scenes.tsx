@@ -1318,6 +1318,15 @@ function StartTerminal({ step }: { step: number }): React.JSX.Element {
   );
 }
 
+/** The terminal that starts an agent, its answer printed, on the desktop's dark surface: drawn beside a shot of Slack. */
+export function LandingTerminal(): React.JSX.Element {
+  return (
+    <div className="ui-landing-terminal" {...DESKTOP_SURFACE}>
+      <StartTerminal step={STARTS_STORY.LAST} />
+    </div>
+  );
+}
+
 function StartsCards({ step }: { step: number }): React.JSX.Element {
   return (
     <div className="ui-landing-starts-cards">
