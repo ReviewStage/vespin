@@ -96,7 +96,7 @@ const LANDED_ROWS_EVERY = "5 seconds";
 
 const LANDED_ROWS = 40;
 
-const HELD_TASKS_READ_LANDS_AFTER = "25 seconds";
+const HELD_TASKS_READ_LANDS_AFTER = "40 seconds";
 
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
