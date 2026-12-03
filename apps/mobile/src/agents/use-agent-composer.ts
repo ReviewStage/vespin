@@ -11,7 +11,7 @@ import {
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
-import { offersStop, turnUnderWay } from "@repo/features/agent-status";
+import { offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -257,6 +257,15 @@ export function useAgentComposer(
   const writing = status !== undefined && agentStillWriting(status);
   const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
   const steers = standing !== undefined && turnUnderWay(standing);
+
+  const queuedGoes =
+    status !== undefined &&
+    queuedMayGoNow({
+      status,
+      turnId: agent?.turnId ?? null,
+      boot: transcript?.word?.boot?.phase,
+      read: transcript?.word !== undefined || transcript?.failure !== undefined,
+    });
 
   const reachesQueue =
     agent?.runtime !== undefined &&
@@ -861,9 +870,10 @@ export function useAgentComposer(
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
-    steer: reachesQueue
-      ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
-      : undefined,
+    steer:
+      reachesQueue && queuedGoes
+        ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
+        : undefined,
     remove: reachesQueue ? setDeleting : undefined,
     removing: {
       title: QUEUE_DELETE_QUESTION.TITLE,
@@ -895,7 +905,7 @@ export function useAgentComposer(
         ? undefined
         : {
             onSave: (typed) => sendEdit(QUEUE_EDIT_SEND.SAVE, typed),
-            onSteer: writing ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
+            onSteer: queuedGoes ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
     skills,

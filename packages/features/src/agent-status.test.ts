@@ -1,6 +1,7 @@
-// agent-status.test.ts -- which agents offer Stop and steer a message into their turn.
+// agent-status.test.ts -- which agents offer Stop, steer a message into their turn, or send a queued one now.
 import { describe, expect, it } from "vitest";
-import { offersStop, turnUnderWay } from "./agent-status.js";
+import { BOOT_PHASE } from "./agent-boot.js";
+import { offersStop, queuedMayGoNow, turnUnderWay } from "./agent-status.js";
 import { AGENT_STATUS } from "./agent-wire.js";
 
 describe("offersStop and turnUnderWay", () => {
@@ -17,5 +18,25 @@ describe("offersStop and turnUnderWay", () => {
       stop: expected,
       steers: expected,
     });
+  });
+});
+
+describe("queuedMayGoNow", () => {
+  const idle = { status: AGENT_STATUS.COMPLETED, turnId: "turn", boot: null, read: true };
+
+  it.each([
+    { case: "an idle agent", agent: idle, expected: true },
+    {
+      case: "a booting agent",
+      agent: { ...idle, status: AGENT_STATUS.STARTING, boot: BOOT_PHASE.STARTING },
+      expected: false,
+    },
+    {
+      case: "a starting agent with no turn and no page read",
+      agent: { ...idle, status: AGENT_STATUS.STARTING, turnId: null, boot: undefined, read: false },
+      expected: false,
+    },
+  ])("$case: $expected", ({ agent, expected }) => {
+    expect(queuedMayGoNow(agent)).toBe(expected);
   });
 });

@@ -1,5 +1,4 @@
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
-import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
 import {
@@ -34,7 +33,12 @@ import {
 } from "@repo/features/agent-parts";
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
-import { turnUnderWay } from "@repo/features/agent-status";
+import {
+  agentBooting,
+  firstBootUnread,
+  queuedMayGoNow,
+  turnUnderWay,
+} from "@repo/features/agent-status";
 import { dockedTodos, newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos";
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
@@ -3007,8 +3011,9 @@ function AgentTabView({
   const standing = tabTurnOf(agent, composer);
 
   const unread = transcript.pageStatus === undefined && !transcript.failed;
-  const firstBoot = unread && agent.status === AGENT_STATUS.STARTING && agent.turnId === null;
-  const booting = firstBoot || bootHolds(transcript.boot?.phase);
+  const bootStanding = { ...agent, boot: transcript.boot?.phase, read: !unread };
+  const firstBoot = firstBootUnread(bootStanding);
+  const booting = agentBooting(bootStanding);
 
   const head = transcript.queue?.messages[0];
 
@@ -3296,9 +3301,9 @@ function AgentTabView({
             editing={queueEditing.editing}
             onMove={queue.move}
             onSteer={
-              booting
-                ? undefined
-                : (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+              queuedMayGoNow(bootStanding)
+                ? (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+                : undefined
             }
             onEdit={composer.suggestion === undefined ? queueEditing.edit : undefined}
             onCancelEdit={queueEditing.cancelRow}

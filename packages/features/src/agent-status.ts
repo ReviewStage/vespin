@@ -46,6 +46,32 @@ export function offersStop(agent: TurnStanding): boolean {
   return turnUnderWay(agent);
 }
 
+export interface BootStanding {
+  readonly status: AgentStatus;
+  readonly turnId: string | null;
+  /** The boot as the transcript's last page said it. */
+  readonly boot: BootPhase | null | undefined;
+  /** Whether a transcript page was read (or failed), so `boot` speaks. */
+  readonly read: boolean;
+}
+
+// Note that before a page is read, a starting agent with no turn yet is taken
+// as booting, since its page would say so.
+export function firstBootUnread(agent: BootStanding): boolean {
+  return !agent.read && agent.status === AGENT_STATUS.STARTING && agent.turnId === null;
+}
+
+export function agentBooting(agent: BootStanding): boolean {
+  return firstBootUnread(agent) || bootHolds(agent.boot);
+}
+
+// Note that a queued message steered goes into the turn under way or as the
+// next, so it may go whenever the agent is not booting, as the service refuses
+// it only while the boot holds (`queue-change.ts`).
+export function queuedMayGoNow(agent: BootStanding): boolean {
+  return !agentBooting(agent);
+}
+
 export function turnStoppable(turn: StatusTurn | undefined): boolean {
   return turn?.status === TURN_STATUS.RUNNING && !turn.cancelRequested;
 }
