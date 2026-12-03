@@ -3476,6 +3476,9 @@ export function runReadPage(
 
       if (Option.isNone(found)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const { taskId, page, newestVersion } = found.value;
+
+      // Note that a page whose task was deleted is left unread until the answer can name no task.
+      if (taskId === null) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const standing = yield* pageStandingOf(caller, taskId);
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);

@@ -1,8 +1,8 @@
 /**
- * pages.ts -- one task's pages, and one coding agent's own, which a released desktop still follows and which hold none now that every page stands on a task, bound: their one statement each, the tables they read, the topics that wake them, and who they admit.
+ * pages.ts -- one task's pages, and one coding agent's own, which a released desktop still follows and which hold none now that every page is shown on a task, bound: their one statement each, the tables they read, the topics that wake them, and who they admit.
  *
  * Each statement reads what `listPages` reads, under the same account and
- * rule of who may read it, the task's or the agent's, the instant in epoch
+ * page rule of who may read it (`pageReadableBy`), the instant in epoch
  * milliseconds, so a task or an agent the account does not reach is no
  * rows. It reads no clock, as a live read must (`live-statement.ts`).
  *
@@ -14,10 +14,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { agentVisibleTo, taskReachedByJoin } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
-import { member } from "@repo/database/schemas/auth";
-import { task } from "@repo/database/schemas/task";
+import { pageReadableBy } from "@repo/database/models/workspace-store";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -49,24 +46,21 @@ function taskPagesNewest(userId: string, taskId: string) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-    .innerJoin(member, taskReachedByJoin(userId))
-    .where(eq(taskPageVersion.taskId, taskId))
+    .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId)))
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
     .as("newest");
 }
 
-/** Each page the coding agent showed on no task by its newest version, under the agent's rule of who may read it: none, since every page stands on a task, kept for a released desktop that asks. */
+/** Each page the coding agent showed on no task by its newest version, under the page rule: none, since every page is shown on a task and its agent goes with it, kept for a released desktop that asks. */
 function agentPagesNewest(userId: string, agentId: string) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .innerJoin(agentTable, eq(agentTable.id, taskPageVersion.agentId))
     .where(
       and(
         isNull(taskPageVersion.taskId),
         eq(taskPageVersion.agentId, agentId),
-        agentVisibleTo(userId),
+        pageReadableBy(userId),
       ),
     )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))

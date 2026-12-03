@@ -845,7 +845,7 @@ function keptOptionPage(
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
       const { taskId, page } = found.value;
 
-      if (taskId !== agent.taskId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      if (taskId === null || taskId !== agent.taskId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
 
       return Result.succeed({
         media: {

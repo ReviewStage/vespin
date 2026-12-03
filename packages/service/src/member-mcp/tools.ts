@@ -618,12 +618,11 @@ const readAsMember = <R, RRead>(
     return yield* read(memberCaller(member, workspace.value));
   });
 
-/** The workspace of the task a page stands on, as the member reaches it. */
+/** The workspace a page stands in, as the member reaches it. */
 const pageWorkspace = (userId: string, pageId: string) =>
-  Effect.flatMap(readPageById(userId, pageId, undefined), (found) =>
-    Option.isNone(found)
-      ? Effect.succeed(Option.none<string>())
-      : readTaskWorkspace(userId, found.value.taskId),
+  Effect.map(
+    readPageById(userId, pageId, undefined),
+    Option.map((found) => found.workspaceId),
   );
 
 /** Why a member's call naming a task by its key ran nowhere, in the call's own opening. */

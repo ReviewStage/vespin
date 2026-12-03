@@ -51,12 +51,13 @@ import {
   setFollowerMachines,
 } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { readPageById, writePage } from "../task-pages.js";
+import { listPages, readPageById, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
   createTask,
   createTaskCommittedOnce,
+  deleteTask,
   listTasks,
   nameUntitledTask,
   readTask,
@@ -677,13 +678,14 @@ it.layer(getTestDB())(
 
             assert.deepEqual(
               [
+                newest.workspaceId,
                 newest.taskId,
                 newest.page.version,
                 newest.page.title,
                 newest.page.html,
                 newest.newestVersion,
               ],
-              [task.id, 2, "Invites by week", "<h1>Two</h1>", 2],
+              [workspace, task.id, 2, "Invites by week", "<h1>Two</h1>", 2],
             );
             assert.deepEqual(
               [earlier.page.version, earlier.page.html, earlier.newestVersion],
@@ -692,6 +694,49 @@ it.layer(getTestDB())(
             assert.ok(Option.isNone(yield* readPageById(outsider, first.id, undefined)));
             assert.ok(Option.isNone(yield* readPageById(teammate, first.id, 3)));
             assert.ok(Option.isNone(yield* readPageById(teammate, randomUUID(), undefined)));
+          }),
+      );
+
+      it.effect(
+        "a page on a task a member does not see through GitHub is none of theirs, and a deleted task's page stays readable by id",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const outsider = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            yield* openWorkspace(outsider);
+
+            // The owner's own token reached this repository, which the teammate's never read.
+            const hidden = yield* createTask(owner, {
+              organizationId: workspace,
+              name: "Hidden",
+              repository: "dean/side",
+              githubAccess: GITHUB_ACCESS.TOKEN,
+            });
+
+            const page = Option.getOrThrow(
+              yield* writePage(
+                owner,
+                onTask(hidden.id),
+                { title: "Side", html: "<h1>One</h1>" },
+                shownByAgent(yield* openAgent(owner, workspace, hidden.id)),
+              ),
+            );
+
+            assert.ok(Option.isSome(yield* readPageById(owner, page.id, undefined)));
+            assert.ok(Option.isNone(yield* readPageById(teammate, page.id, undefined)));
+            assert.deepEqual(yield* listPages(teammate, onTask(hidden.id)), []);
+
+            assert.ok(yield* deleteTask(owner, hidden.id));
+            const kept = Option.getOrThrow(yield* readPageById(owner, page.id, undefined));
+
+            assert.deepEqual(
+              [kept.workspaceId, kept.taskId, kept.page.html, kept.newestVersion],
+              [workspace, null, "<h1>One</h1>", 1],
+            );
+            assert.ok(Option.isNone(yield* readPageById(outsider, page.id, undefined)));
           }),
       );
     });

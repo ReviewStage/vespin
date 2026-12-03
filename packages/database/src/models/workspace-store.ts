@@ -48,6 +48,7 @@ import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -963,6 +964,45 @@ export function taskReachedByJoin(userId: string): SQL {
   const membership = sql`(${eq(member.organizationId, task.organizationId)} and ${eq(member.userId, userId)})`;
 
   return taskReachedThrough(userId, membership);
+}
+
+/**
+ * The page version's workspace: its own, or, for a row an older service
+ * wrote before the column, its task's. Note that the fallback goes once
+ * `workspace_id` is NOT NULL.
+ */
+function pageWorkspaceOf(): SQL {
+  const taskWorkspace = queryBuilder
+    .select({ organizationId: task.organizationId })
+    .from(task)
+    .where(eq(task.id, taskPageVersion.taskId));
+
+  return sql`coalesce(${taskPageVersion.workspaceId}, (${taskWorkspace}))`;
+}
+
+/**
+ * The page's origin clause: where it was shown on a task that still stands,
+ * the task's own rule (`taskReachableBy`); otherwise nothing more. Note that
+ * reading pages by workspace membership alone is this clause dropped.
+ */
+function pageOriginReachedBy(userId: string): SQL {
+  const taskReached = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, taskPageVersion.taskId), taskReachableBy(userId))),
+  );
+
+  return sql`(${isNull(taskPageVersion.taskId)} or ${taskReached})`;
+}
+
+/**
+ * The condition that the account may read and write the page version row a
+ * statement reads, the one rule every page read and write keeps: it is a
+ * member of the page's workspace, and reaches its origin.
+ */
+export function pageReadableBy(userId: string): SQL {
+  return sql`(${memberOfWorkspace(userId, pageWorkspaceOf())} and ${pageOriginReachedBy(userId)})`;
 }
 
 /** The task under this id, where the account is a member of its workspace; any other id reads as no task. */
