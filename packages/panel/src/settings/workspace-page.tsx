@@ -1,7 +1,7 @@
 import { LINK_HOME } from "@repo/features/link-home";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { dayText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { IRREVERSIBLE_WORDS, readingWords } from "@repo/features/words";
 import {
   INVITATION_ROLE,
   type WorkspaceInvitation,
@@ -136,7 +136,7 @@ export const DELETE_WORDS = {
   RUNNING: "Deleting",
   /** The toast once the delete has landed, the workspace's name in it, so it stays masked in a recording. */
   DELETED: (name: string) => `${name} was deleted`,
-  LINE: "Deletes it and everything in it for every member. This can't be undone.",
+  LINE: `Deletes it and everything in it for every member. ${IRREVERSIBLE_WORDS}`,
   GONE: "Its tasks, agents and their transcripts, automations, memory, and invitations are deleted for everyone.",
   AGENTS: "Agents still working in it stop.",
   INSTALLED:

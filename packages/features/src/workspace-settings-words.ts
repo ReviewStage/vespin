@@ -5,6 +5,17 @@
 import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
+/**
+ * What making a workspace says wherever it is made or offered, setup's team
+ * step, New workspace, and the switcher's menu alike: its title, its name's
+ * field, and the invite of others into it.
+ */
+export const NEW_WORKSPACE_WORDS = {
+  TITLE: "New workspace",
+  NAME: "Workspace name",
+  INVITE: "Invite people",
+} as const;
+
 /** What a member's ⋯ offers and what its removal asks, the role changes the owner's alone. */
 export const MEMBER_WORDS = {
   MAKE_ADMIN: "Make admin",
@@ -22,7 +33,7 @@ export const MEMBER_WORDS = {
 
 /** What a pending invitation's row, its cancel, and its card say. */
 export const INVITATION_WORDS = {
-  INVITE: "Invite",
+  INVITE: NEW_WORKSPACE_WORDS.INVITE,
   /** An invite's act where the reader may choose its role, the role named. */
   INVITE_AS: (role: string) => `Invite as ${role.toLowerCase()}`,
   INVITING: "Inviting",
