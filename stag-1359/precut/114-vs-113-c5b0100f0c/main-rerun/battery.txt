@@ -1,0 +1,12 @@
+17:47:00 88%; charging
+17:48:01 88%; charging
+17:49:01 88%; charging
+17:50:02 88%; charging
+17:51:02 88%; charging
+17:52:02 88%; charging
+17:53:02 88%; charging
+17:54:02 89%; charging
+17:55:02 89%; charging
+17:56:02 89%; charging
+17:57:02 89%; charging
+17:58:02 90%; charging

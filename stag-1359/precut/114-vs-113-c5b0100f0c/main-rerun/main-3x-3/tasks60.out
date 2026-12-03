@@ -1,0 +1,19 @@
+1796320529600 WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @184cf7cf (file:/opt/homebrew/Cellar/maestro/2.12.1/libexec/lib/picocli-4.6.3.jar)
+1796320529624 WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+1796320529647 WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+1796320543403 Running on iPhone 18 Pro - iOS 27.2 - CE9E34B9-693F-475C-8AC7-308952029222
+1796320543442  > Flow ftasks60
+1796320561241 Tap on id: tasks-tab... FAILED
+1796320562970 
+1796320562994 Element not found: Id matching regex: tasks-tab
+1796320563025 
+1796320563050 Element with Id matching regex: tasks-tab not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+1796320563073 
+1796320563095 Possible causes:
+1796320563115 - Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+1796320563136 - Element may be temporarily unavailable due to loading state.
+1796320563158 - This could be a real regression that needs to be addressed.
+1796320563182 
+1796320563205 ==== Debug output (logs & screenshots) ====
+1796320563227 
+1796320563251 /Users/deanstratakos/vespin-ipad-agent/out/sjprecut114m/main-3x-3/flow/2026-12-03_125529
