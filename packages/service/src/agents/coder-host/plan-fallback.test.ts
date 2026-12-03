@@ -49,7 +49,7 @@ import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
@@ -80,7 +80,12 @@ import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
-import { nextTurnPayerOf } from "./agent-runtime-choice.js";
+import {
+  AgentCredentialMissing,
+  agentRuntimeChoice,
+  nextTurnPayerOf,
+  unconnectedProviders,
+} from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import { geminiSessions } from "./gemini-sessions.js";
@@ -1017,5 +1022,36 @@ it.layer(SUITE)("a queued turn whose launch its plan's limit refuses", (it) => {
       const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
       assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
     }),
+  );
+});
+
+it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
+  it.effect(
+    "is refused a Cursor agent by name and has Cursor's models marked unconnected, since only a Cursor key pays for Cursor, while its GPT agents run on the plan",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
+
+        // Read under the deployment's ring, which the plan's sign-in opens under.
+        const onRing = Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT);
+
+        const cursor = yield* onRing(Effect.result(agentRuntimeChoice(userId, "cursor/auto")));
+        const gpt = yield* onRing(agentRuntimeChoice(userId, "openai/gpt-6.1-sol"));
+        const unconnected = yield* onRing(unconnectedProviders(userId));
+
+        assert.deepEqual(
+          cursor,
+          Result.fail(new AgentCredentialMissing({ provider: MODEL_PROVIDER.CURSOR })),
+        );
+        assert.equal(gpt.payer, AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+        assert.deepEqual(
+          [unconnected.has(MODEL_PROVIDER.CURSOR), unconnected.has(MODEL_PROVIDER.OPENAI)],
+          [true, false],
+        );
+      }),
   );
 });

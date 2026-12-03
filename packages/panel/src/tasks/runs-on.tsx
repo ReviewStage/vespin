@@ -79,7 +79,7 @@ import { MODELS_READ, type ModelsRead } from "./use-agents.js";
  * still getting ready or not set up, stays picked and says so, so its start
  * is refused by name rather than sent quietly to the cloud. It stands on
  * every New task but an automation's or a child's, and lists Cloud alone
- * where the member has no device (`new-task-composer.tsx`). On
+ * where the member has no device. On
  * the task, each agent's row in its plan's head says Cloud, or the device
  * that agent runs on, named the same way, or that the device was removed
  * (`overview-agents.tsx`).

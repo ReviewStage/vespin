@@ -15,7 +15,6 @@ import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import type { AppHostRead, AppTranscript, AppTranscriptRead } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
-import { createElement, type ReactElement } from "react";
 import type { PlaceLeave } from "../places/place-leave.js";
 import type { RepositoryChooser } from "../tasks/repository-chip.js";
 import { MAIN_TAB, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
@@ -29,12 +28,7 @@ import {
   type TaskAgentsControl,
 } from "../tasks/use-agents.js";
 import { HISTORY_READ } from "../tasks/use-description-history.js";
-import {
-  NEW_TASK_UNSHOWN,
-  type NewTask,
-  type NewTaskShown,
-  NewTaskShownContext,
-} from "../tasks/use-new-task.js";
+import type { NewTask } from "../tasks/use-new-task.js";
 import { DRAWN_KINDS } from "../tasks/use-side-panel.js";
 import {
   type TasksControl,
@@ -266,7 +260,7 @@ function versionHistoryControl(
 }
 
 /** A repository chip's chooser for no workspace in particular, whose list the host holds (`LIVE_READ.REPOSITORY_LISTS`). */
-export const NO_REPOSITORIES = {
+const NO_REPOSITORIES = {
   recent: [],
   openGitHub: ignore,
   pictures: true,
@@ -411,35 +405,18 @@ const NO_LEAVE_ASK: PlaceLeave = {
   along: ignore,
 };
 
-/** New task as the Tasks tab hands it, its dialog put away and every press ignored, but where `overrides` say otherwise. */
+/** New task's reads as the Tasks tab hands them, listing nothing, but where `overrides` say otherwise. */
 function newTaskControl(overrides: Partial<NewTask> = {}): NewTask {
   return {
-    onOpen: ignore,
-    onOpenIn: ignore,
-    onOpenInSection: ignore,
-    onOpenRelated: ignore,
-    onOpenForAutomation: ignore,
     workspaces: [],
     workspaceId: undefined,
     repositoriesIn: () => NO_REPOSITORIES,
-    start: () => Promise.resolve(undefined),
     models: undefined,
     devices: undefined,
     modelsFailed: false,
     readModels: ignore,
-    onClose: ignore,
-    typedNames: new Map(),
-    onShowMention: ignore,
     ...overrides,
   };
-}
-
-/** `element` under New task's moving state as the window provides it (`NewTaskShownContext`): shown nowhere, but where `shown` says otherwise. */
-export function withNewTaskShown(
-  shown: Partial<NewTaskShown>,
-  element: ReactElement,
-): ReactElement {
-  return createElement(NewTaskShownContext, { value: { ...NEW_TASK_UNSHOWN, ...shown } }, element);
 }
 
 /** What a test sets of a Tasks tab, and the tasks and agents its window's task list holds (`tasks`, `listedAgents`), which the tab itself never carries. */

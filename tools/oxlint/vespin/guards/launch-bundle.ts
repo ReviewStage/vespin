@@ -8,7 +8,7 @@ const ENTRY = "app.tsx";
 
 const KEPT_OUT = ["settings/settings-panel.tsx", "tasks/tasks-fixture.ts"] as const;
 
-export function reachedFrom(
+function reachedFrom(
   entry: string,
   read: (file: string) => ModuleRecord,
   resolve: (from: string, specifier: string) => string | undefined,

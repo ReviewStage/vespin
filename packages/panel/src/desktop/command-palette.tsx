@@ -10,13 +10,7 @@ import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SEARCH_FOUND_KIND, SHOW_ALL } from "@repo/features/search-found-model";
-import {
-  GO_TO,
-  GO_TO_TITLE,
-  GO_TO_WORDS,
-  type GoTo,
-  startTaskLabel,
-} from "@repo/features/search-go-to-model";
+import { GO_TO, GO_TO_TITLE, GO_TO_WORDS, type GoTo } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS, recentRows } from "@repo/features/search-recent-model";
 import {
   hitRangesIn,
@@ -35,12 +29,12 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { orderTasks, repositoryLabel } from "@repo/features/task-list-model";
 import {
-  TASK_CREATE_RELATION_KIND,
   TASK_RELATION_KIND,
   TASK_TREE_BOUNDS,
   TASK_TREE_ENTRY,
   type TaskPullRequestLine,
   type TaskSummary,
+  type TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import {
   SETTLED_STATUS,
@@ -48,7 +42,6 @@ import {
   sidebarTasks,
   TASK_REGION,
 } from "@repo/features/tasks-model";
-import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import { noMatchWords, readFailedWords, readingWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type {
@@ -57,6 +50,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
+import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
@@ -105,10 +99,10 @@ import {
   type CommandGroup,
   type CommandItem,
 } from "@repo/ui/command";
-import { GLYPH, PlusIcon } from "@repo/ui/icons";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
-import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
   Fragment,
@@ -144,13 +138,18 @@ import {
   type PanelCommand,
   panelCommandOf,
 } from "../command-items.js";
-import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel, type LinkAtHand } from "../links-at-hand.js";
-import { workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
+import {
+  repositoryPathsQuery,
+  repositoryPathsRetryMutation,
+  useHeld,
+  workspaceMembersQuery,
+  workspaceMembersRetryMutation,
+} from "../live-reads.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
@@ -184,7 +183,6 @@ import { fileLook } from "../tasks/file-look.js";
 import { FileCard } from "../tasks/file-ref.js";
 import { refusalLine } from "../tasks/file-tab-model.js";
 import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item-parts.js";
-import { refusedAnswer, taskTreeQueryOptions } from "../tasks/repository-reads.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
@@ -303,7 +301,6 @@ const PAGE_GROUP = {
   RECENT: "recent",
   MANAGERS: "managers",
   GO_TO: "go-to",
-  START: "start",
 } as const;
 
 const MANAGER_WORD = "Manager";
@@ -556,7 +553,7 @@ function leadingPaths(
   return [...lead, ...rest];
 }
 
-function filesOf(answer: TasksTreeAnswer): FilesRead {
+function filesOf(answer: TaskTreeAnswer): FilesRead {
   if ("folder" in answer) {
     return {
       read: FILES_READ.LISTED,
@@ -567,21 +564,15 @@ function filesOf(answer: TasksTreeAnswer): FilesRead {
     };
   }
 
-  if ("failure" in answer) return { read: FILES_READ.FAILED };
-
   return { read: FILES_READ.MISSED, notice: refusalLine(answer.refusal, answer.branch) };
 }
 
-function paletteFilesQueryOptions(taskId: string | undefined) {
-  return taskTreeQueryOptions(taskId === undefined ? undefined : { taskId }, "", true);
-}
+function filesHeld(files: HeldRead<TaskTreeAnswer>): FilesRead {
+  if (files.standing === HELD_STANDING.NEVER) return { read: FILES_READ.READING };
 
-function filesHeld(files: UseQueryResult<TasksTreeAnswer>): FilesRead | undefined {
-  if (files.isFetching) return { read: FILES_READ.READING };
+  if (files.standing === HELD_STANDING.NEVER_FAILED) return { read: FILES_READ.FAILED };
 
-  if (files.isError) return filesOf(refusedAnswer(files.error));
-
-  return files.data === undefined ? undefined : filesOf(files.data);
+  return filesOf(files.value);
 }
 
 function filesNotice(
@@ -1290,22 +1281,6 @@ function listedAgentRow(
   };
 }
 
-function startTaskRows(query: string, start: (prompt: string) => void): readonly PaletteRow[] {
-  const label = startTaskLabel(query);
-
-  if (label === undefined) return [];
-
-  return [
-    {
-      icon: <PlusIcon />,
-      label,
-      terms: [label],
-      replayMasked: true,
-      onChoose: () => start(query.trim()),
-    },
-  ];
-}
-
 type InboxStanding = Pick<InboxView, "open" | "chosen">;
 
 function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
@@ -1407,10 +1382,6 @@ function taskCommandRows(
   const commands: readonly { item: PanelCommand; run: () => void }[] = [
     ...(renamed === undefined ? [] : [{ item: PANEL_COMMAND.RENAME_TASK, run: renamed }]),
     { item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) },
-    {
-      item: PANEL_COMMAND.NEW_CHILD_TASK,
-      run: () => tasks.newTask.onOpenRelated(task.id, TASK_CREATE_RELATION_KIND.SUB_TASK_OF),
-    },
     {
       item: PANEL_COMMAND.ADD_RELATION,
       run: () => tasks.onAddRelation(task.id, TASK_RELATION_KIND.SUB_TASK),
@@ -1794,7 +1765,6 @@ export function CommandPalette({
   const [openings, setOpenings] = useState(0);
   const [query, setQuery] = useState("");
   const keystrokes = useKeystrokeSpans(PANEL_SPAN.KEYSTROKE_COMMAND_PALETTE);
-  const queryClient = useQueryClient();
   const [fromPanel, setFromPanel] = useState(false);
   const chosen = useRef<(() => void) | undefined>(undefined);
   const shown = useRef(false);
@@ -1809,10 +1779,6 @@ export function CommandPalette({
           setFilter(PALETTE_FILTER.ALL);
           setOpenings((count) => count + 1);
           setQuery("");
-          void queryClient.resetQueries({
-            queryKey: paletteFilesQueryOptions(tasks.activeTaskId).queryKey,
-            exact: true,
-          });
           setOpen(true);
         }
       : undefined,
@@ -2076,22 +2042,16 @@ export function CommandPalette({
     [workspaceAgents],
   );
 
-  const drafts = useDraftWriter();
+  const filesPlace =
+    taskId === undefined || repository === null ? undefined : { taskId, repository };
 
-  const startTask = (prompt: string) =>
-    choose(() => {
-      drafts.update(
-        { kind: DRAFT_PLACE.NEW_TASK, workspaceId: tasks.newTask.workspaceId ?? null },
-        (was) => ({ ...was, text: prompt }),
-      );
+  const filesRead = useHeld({ ...repositoryPathsQuery(filesPlace), enabled: filesAsked });
+  const held = filesOpen ? filesHeld(filesRead) : undefined;
+  const filesRetry = useMutation(repositoryPathsRetryMutation());
 
-      if (tab === PANEL_TAB.SETTINGS) onTabChange(PANEL_TAB.TASKS);
-      tasks.newTask.onOpen();
-    });
-
-  const filesQuery = useQuery({ ...paletteFilesQueryOptions(taskId), enabled: filesAsked });
-  const held = filesOpen ? filesHeld(filesQuery) : undefined;
-  const retryFiles = () => void filesQuery.refetch();
+  const retryFiles = () => {
+    if (filesPlace !== undefined) filesRetry.mutate(filesPlace);
+  };
 
   const paths = held?.read === FILES_READ.LISTED ? held.paths : undefined;
   const fileQuery = filter === PALETTE_FILTER.FILES || tokens.length > 0 ? sought : undefined;
@@ -2342,9 +2302,6 @@ export function CommandPalette({
             .map((kind) => ({ kind, rows: rowsFor(kind), notice: noticeFor(kind) }))
             .filter((section) => section.rows.length > 0 || section.notice !== undefined)
             .map(kindSection),
-          ...(phone
-            ? [{ id: PAGE_GROUP.START, label: undefined, rows: startTaskRows(sought, startTask) }]
-            : []),
         ];
 
     let place = 0;

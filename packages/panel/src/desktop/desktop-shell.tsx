@@ -77,7 +77,6 @@ import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
-import { NewTaskDialog } from "../tasks/new-task-dialog.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -99,7 +98,6 @@ import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
-import { NewTaskButton } from "./new-task-button.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
 import { PersonPageSkeleton } from "./person-frame.js";
@@ -445,7 +443,7 @@ function useFocusHandedBack(held: RefObject<Holder | undefined>): void {
 
 function usePlaceCommands(
   pastGate: boolean,
-  tab: PanelTab,
+  _tab: PanelTab,
   onTabChange: (tab: PanelTab) => void,
   tasks: TasksControl,
   settings: SettingsPanelProps,
@@ -474,22 +472,15 @@ function usePlaceCommands(
 
   const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
 
+  // Note that ⌘N starts work where work starts, the Chief of Staff's composer, and focuses it once its chat stands.
   useAppCommand(
     APP_COMMAND.NEW_TASK,
     pastGate && tasks.signedIn
-      ? () => {
-          if (chief !== undefined) {
-            tasks.placeLeave.arrive(openChief, () => {
-              onTabChange(PANEL_TAB.TASKS);
-              askChiefComposer();
-            });
-
-            return;
-          }
-
-          if (tab === PANEL_TAB.SETTINGS) onTabChange(PANEL_TAB.TASKS);
-          tasks.newTask.onOpen();
-        }
+      ? () =>
+          tasks.placeLeave.arrive(openChief, () => {
+            onTabChange(PANEL_TAB.TASKS);
+            askChiefComposer();
+          })
       : undefined,
   );
   useAppCommand(APP_COMMAND.SETTINGS, pastGate ? () => onTabChange(PANEL_TAB.SETTINGS) : undefined);
@@ -618,7 +609,6 @@ interface ShellPlacesInput {
   readonly watched: string | undefined;
   readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
-  readonly newTaskDialog: React.JSX.Element;
   readonly phoneAccount: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
@@ -791,7 +781,6 @@ export function DesktopShell({
     [tasks, taskRows],
   );
 
-  const newTaskDialog = useMemo(() => <NewTaskDialog newTask={tasks.newTask} />, [tasks.newTask]);
   const { onSignOut } = settings;
 
   const phoneAccount = useMemo(
@@ -891,7 +880,6 @@ export function DesktopShell({
     watched: lookedAt?.id,
     mentionedAgents,
     chipCards,
-    newTaskDialog,
     phoneAccount,
     away,
     descriptionToggle,
@@ -930,7 +918,6 @@ export function ShellPlaces(): React.JSX.Element {
     keepOverlay,
     mentionedAgents,
     chipCards,
-    newTaskDialog,
     descriptionToggle,
     taskDrawn,
     setToggleRoom,
@@ -1027,9 +1014,6 @@ export function ShellPlaces(): React.JSX.Element {
             lead={
               <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
                 <SidebarToggle sidebar={sidebar} />
-                {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
-                  <NewTaskButton tasks={tasks} />
-                ) : null}
                 {sidebar.collapsed ? (
                   <ReplayUnmask>
                     <OfflineMark />
@@ -1051,7 +1035,6 @@ export function ShellPlaces(): React.JSX.Element {
             <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
           </div>
         ) : null}
-        {newTaskDialog}
       </ShellMarks>
     </div>
   );
@@ -1201,7 +1184,7 @@ export function VersionHistoryFrame({
 }: {
   children: (exit: () => void) => React.ReactNode;
 }): React.JSX.Element {
-  const { tasks, room, mentionedAgents, chipCards, newTaskDialog } = useShellPlaces();
+  const { tasks, room, mentionedAgents, chipCards } = useShellPlaces();
   const exitHistory = useVersionHistoryDoor(tasks).back;
 
   return (
@@ -1209,7 +1192,6 @@ export function VersionHistoryFrame({
       <MentionedAgents value={mentionedAgents}>
         <ChipCards value={chipCards}>{children(exitHistory)}</ChipCards>
       </MentionedAgents>
-      {newTaskDialog}
     </div>
   );
 }

@@ -359,6 +359,17 @@ export function pastedKeyFits(pasted: string): boolean {
   return Option.isSome(readPastedKey(pasted));
 }
 
+/** The prefix a hint keeps: `sk-` and the one lowercase word after it that names the key's kind, as `sk-ant-` or `sk-proj-`, or Cursor's `crsr_`. */
+const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|crsr_)/u;
+const HINT_TAIL_CHARS = 4;
+
+/** The hint an account is shown of a key: its prefix and its last four characters, as `sk-ant-…abcd`, never the key. */
+export function pastedKeyHint(revealed: string): string {
+  const prefix = HINT_PREFIX.exec(revealed)?.[0] ?? "";
+
+  return `${prefix}…${revealed.slice(-HINT_TAIL_CHARS)}`;
+}
+
 /**
  * Saving a key for a provider (PUT); a request naming no kind saves an API
  * key. A credential replaces the one of its kind its id names, keeping that

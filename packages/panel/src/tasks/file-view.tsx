@@ -1,6 +1,6 @@
 import { shortCommit } from "@repo/features/code-ref-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import type { TasksTreeAnswer } from "@repo/features/tasks-view";
+import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -41,6 +41,13 @@ import { FILE_TREE_WIDTH, type FileTreeWidth } from "../desktop/folded-groups.js
 import { KEY_LAYERS, PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import type { ReadFolder } from "../file-tree/contract.js";
+import {
+  readHeld,
+  repositoryFileQuery,
+  repositoryFolderQuery,
+  repositoryPathsQuery,
+  repositoryReadPlace,
+} from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
@@ -56,13 +63,6 @@ import {
 } from "./file-tab-model.js";
 import { FileTreePane } from "./file-tree-pane.js";
 import { listingOf } from "./folder-listings.js";
-import {
-  ReadRefused,
-  refusedAnswer,
-  taskFileQueryOptions,
-  taskTreeKey,
-  taskTreeQueryOptions,
-} from "./repository-reads.js";
 import { linkPressOf } from "./use-open-link.js";
 import {
   FILE_HISTORY_STEP,
@@ -71,6 +71,8 @@ import {
   type OpenFile,
 } from "./use-side-panel.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
+
+const UNLISTED: TasksTreeAnswer = { failure: TASK_CALL_FAILURE.UNANSWERED };
 
 interface ToggleWords {
   readonly open: string;
@@ -559,27 +561,26 @@ export function FileView({
   history: FileHistory;
 }): React.JSX.Element {
   const queryClient = useQueryClient();
-  const latestPlace = useRef(place);
-  latestPlace.current = place;
-  const taskId = "taskId" in place ? place.taskId : undefined;
-  const workspaceId = "workspaceId" in place ? place.workspaceId : undefined;
-  const readRepository = "repository" in place ? place.repository : undefined;
-  useEffect(() => {
-    void queryClient.invalidateQueries({
-      queryKey: taskTreeKey(latestPlace.current),
-      refetchType: "none",
-    });
-  }, [queryClient, taskId, workspaceId, readRepository]);
+  const readPlace = repositoryReadPlace(place, repository);
+  const latestPlace = useRef(readPlace);
+  latestPlace.current = readPlace;
 
   const listFolder = useCallback(
-    (path: string, recursive = false): Promise<TasksTreeAnswer> =>
-      queryClient
-        .fetchQuery(taskTreeQueryOptions(latestPlace.current, path, recursive))
-        .catch((cause: unknown): TasksTreeAnswer => refusedAnswer(cause)),
+    (path: string): Promise<TasksTreeAnswer> => {
+      const at = latestPlace.current;
+
+      return readHeld(queryClient, repositoryFolderQuery(at, path)).catch(
+        (): TasksTreeAnswer => UNLISTED,
+      );
+    },
     [queryClient],
   );
 
-  const listWhole = useCallback(() => listFolder("", true), [listFolder]);
+  const listWhole = useCallback((): Promise<TasksTreeAnswer> => {
+    const at = latestPlace.current;
+
+    return readHeld(queryClient, repositoryPathsQuery(at)).catch((): TasksTreeAnswer => UNLISTED);
+  }, [queryClient]);
 
   const commit = file.commit;
 
@@ -596,21 +597,10 @@ export function FileView({
   const readText = (): Promise<WholeText> =>
     read.kind === FILE_READ.READY
       ? Promise.resolve({ kind: WHOLE_TEXT.READ, text: read.text })
-      : queryClient
-          .fetchQuery(
-            taskFileQueryOptions(place, {
-              path: file.path,
-              firstLine: 1,
-              lastLine: 1,
-              raw: true,
-              ...(commit === undefined ? undefined : { ref: commit }),
-            }),
-          )
-          .then(wholeTextOf, (cause: unknown) =>
-            cause instanceof ReadRefused
-              ? wholeTextOf(cause.answer)
-              : { kind: WHOLE_TEXT.UNREAD, cause: cause },
-          );
+      : readHeld(queryClient, repositoryFileQuery(readPlace, file.path, commit)).then(
+          wholeTextOf,
+          (cause: unknown) => ({ kind: WHOLE_TEXT.UNREAD, cause }),
+        );
 
   const fileViewEnd = useFileViewEnd({
     path: file.path,
@@ -697,7 +687,13 @@ export function FileView({
       )}
       <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...tree.body}>
         <Fragment key={file.path}>
-          <FileTab key={commit ?? HEAD_READ} place={place} file={file} onRead={onRead} />
+          <FileTab
+            key={commit ?? HEAD_READ}
+            place={place}
+            repository={repository}
+            file={file}
+            onRead={onRead}
+          />
         </Fragment>
         {browsing ? (
           <FileTreePane

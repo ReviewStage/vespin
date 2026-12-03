@@ -302,7 +302,7 @@ const NO_ROWS: Pick<AgentsControl, ListedRows> = {
   pullRequests: new Map(),
 };
 
-/** The open task's agents control as `useAgents` holds it, with where the newest read of the models stands, which New task alone waits on and the window hands it apart (`NewTaskShown.modelsRead`). */
+/** The open task's agents control as `useAgents` holds it, with where the newest read of the models stands, which the New Manager card waits on and the window hands it apart (`NewTaskShown.modelsRead`). */
 export interface HeldTaskAgents {
   readonly control: TaskAgentsControl;
   readonly modelsRead: ModelsRead;
