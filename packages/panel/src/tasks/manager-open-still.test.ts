@@ -690,6 +690,39 @@ test("a chat asks for no older page as its own scrolls run on past the reader's 
   );
 });
 
+test.each([
+  {
+    name: "a wheel turned down, away from the top",
+    move: (log: Element) => log.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 })),
+  },
+  {
+    name: "a tap that moves nothing",
+    move: (log: Element) => {
+      touchAt(log, "touchstart", 300);
+      touchAt(log, "touchend", 300);
+    },
+  },
+])(
+  "a chat asks for no older page as the log's own scroll moves up just after $name",
+  async ({ move }) => {
+    stand(400);
+    const { container, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+    const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+    // Note that a row above the view folding shut (as a tap on Show less does) or measured shorter moves the scroll up by as much, within the reader's 500 ms.
+    await act(async () => {
+      move(log);
+      scrollLogTo(log, 300);
+      scrollLogTo(log, 260);
+
+      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+    });
+    await settleQueries();
+
+    assert.deepEqual(older, [], "no page is read above the drawn rows by a move away from it");
+  },
+);
+
 test("the message over a gap holds its head as the reader's read closes the gap under it", async () => {
   const { frames } = await openKept(
     { messages: [...said_(12, 11), ...said_(3, 1)], gaps: [{ above: 11, below: 3 }] },

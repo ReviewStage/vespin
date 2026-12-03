@@ -67,13 +67,14 @@ function typesWords(target: EventTarget | null): boolean {
 /**
  * The reader's own moves of a log (`useReaderMoves`): whether now is still
  * theirs, as a scroll that runs now is; taking the one read of older
- * messages their latest move licenses, where it is still theirs; and a door
- * that hears each move as it is made, saying whether it goes toward the
- * log's top.
+ * messages their latest move licenses, where it is still theirs, the page
+ * above the log's top only for a move toward it (`up`); and a door that
+ * hears each move as it is made, saying whether it goes toward the log's
+ * top.
  */
 interface ReaderMoves {
   readonly theirs: () => boolean;
-  readonly take: () => boolean;
+  readonly take: (up: boolean) => boolean;
   readonly hear: (heard: (towardTop: boolean) => void) => () => void;
 }
 
@@ -112,7 +113,10 @@ const ConversationContext = createContext<ConversationScroll | undefined>(undefi
  * it theirs until it is let go however it goes (a context menu or the window
  * losing focus among them). Checking never extends it. Each move licenses at
  * most one read of older messages, by the log's top or a gap, spent as it
- * asks (`take`), so one move reads one page however fast pages land. Note
+ * asks (`take`), so one move reads one page however fast pages land; and only
+ * a move toward the top, or a press, as on the scrollbar, licenses the page
+ * above the log's top, so a move away from it never reads one as the log's
+ * own scroll moves up. Note
  * that time is read from `performance`, the clock every check reads alike,
  * whether an event or a page landing asks.
  */
@@ -120,6 +124,7 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
   const at = useRef(Number.NEGATIVE_INFINITY);
   const pressed = useRef(false);
   const licensed = useRef(false);
+  const licensedUp = useRef(false);
   const listeners = useRef(new Set<(towardTop: boolean) => void>());
 
   const theirs = useCallback(
@@ -127,12 +132,16 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
     [],
   );
 
-  const take = useCallback(() => {
-    if (!licensed.current || !theirs()) return false;
-    licensed.current = false;
+  const take = useCallback(
+    (up: boolean) => {
+      if (!(up ? licensedUp.current : licensed.current) || !theirs()) return false;
+      licensed.current = false;
+      licensedUp.current = false;
 
-    return true;
-  }, [theirs]);
+      return true;
+    },
+    [theirs],
+  );
 
   const hear = useCallback((heard: (towardTop: boolean) => void) => {
     listeners.current.add(heard);
@@ -153,6 +162,7 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
     const moved = (towardTop: boolean) => {
       at.current = performance.now();
       licensed.current = true;
+      licensedUp.current = towardTop;
 
       for (const heard of listeners.current) heard(towardTop);
     };
@@ -179,6 +189,7 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
       if (event.button !== MAIN_BUTTON) return;
       pressed.current = true;
       licensed.current = true;
+      licensedUp.current = true;
     };
 
     const letGo = () => {
@@ -329,7 +340,7 @@ export function Conversation({
 
       if (top < 0 || top > element.clientHeight * NEAR_TOP_SCREENS) return;
 
-      if (nearTop.current !== undefined && reader.take()) nearTop.current();
+      if (nearTop.current !== undefined && reader.take(true)) nearTop.current();
     },
     [list, reader],
   );
@@ -636,7 +647,7 @@ export function ConversationGap({
 
       if (stands.bottom < view.top - view.height || stands.top > view.bottom + view.height) return;
 
-      if (!reader.take()) return;
+      if (!reader.take(false)) return;
       asked = true;
       reach.current();
     };
