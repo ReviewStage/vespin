@@ -103,6 +103,7 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/host/src/fixture-stage.ts",
           "packages/ui-native/src/ask-acts-fit-model.ts",
           "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
@@ -119,6 +120,10 @@
     ]
   },
   "areas": [
+    {
+      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
+      "flows": ["agent", "page-comment"]
+    },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]

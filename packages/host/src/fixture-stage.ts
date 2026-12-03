@@ -28,7 +28,13 @@ export const FIXTURE_IDS = {
 /** The fixture's task by name, which the panel's list says. */
 export const FIXTURE_TASK_NAME = "Teammate invitations";
 
-/** One version of the funnel page: the steps it counts, in a self-contained document. */
+/**
+ * One version of the funnel page: the steps it counts, in a self-contained
+ * document. Note that it opens on its words, with no heading of its own,
+ * because `show_page` tells an agent to draw no banner title, since every
+ * client names a shown page itself, in its bar, its tab, or its row, so a
+ * heading here stood its name twice on an iPad's page (STAG-7984's T5).
+ */
 function funnelPage(version: number, at: string, steps: readonly (readonly [string, number])[]) {
   const rows = steps.map(([step, invites]) => `<tr><td>${step}</td><td>${invites}</td></tr>`);
 
@@ -44,7 +50,6 @@ function funnelPage(version: number, at: string, steps: readonly (readonly [stri
       "table{border-collapse:collapse;margin-top:12px}td,th{padding:6px 12px;border-bottom:1px solid var(--app-border);text-align:left}",
       "td:last-child{text-align:right;font-variant-numeric:tabular-nums}",
       "</style></head><body>",
-      "<h1>Invite funnel</h1>",
       "<p>Invites sent in the staging workspace over seven days, and how far each got.</p>",
       "<table><tr><th>Step</th><th>Invites</th></tr>",
       ...rows,
