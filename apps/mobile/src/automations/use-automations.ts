@@ -132,12 +132,11 @@ function useOlderRunsPage(
     () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
     [workspaceId],
   );
+
   const { data: on = false } = useQuery({ ...appStateQuery, select });
   const [stopped, setStopped] = useState<{ at: string; failed: boolean } | undefined>(undefined);
   // The run the ask out was made below, read by a scroll in the same tick as another.
   const out = useRef<string | undefined>(undefined);
-  const readRef = useRef(read);
-  readRef.current = read;
 
   const ask = useCallback(() => {
     if (!on || oldest === undefined || out.current === oldest) return;
@@ -145,7 +144,7 @@ function useOlderRunsPage(
     out.current = at;
     setStopped(undefined);
 
-    readRef.current().then(
+    read().then(
       (answer) => {
         if (out.current !== at) return;
         out.current = undefined;
@@ -159,7 +158,7 @@ function useOlderRunsPage(
         setStopped({ at, failed: true });
       },
     );
-  }, [on, oldest]);
+  }, [on, oldest, read]);
 
   const here = stopped?.at === oldest ? stopped : undefined;
   const standing = on && oldest !== undefined && here === undefined;

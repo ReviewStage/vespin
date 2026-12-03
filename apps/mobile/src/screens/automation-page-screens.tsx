@@ -486,6 +486,7 @@ export function AutomationRunsScreen({
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
   const older = useOlderRuns(automationId, workspaceId, runs?.at(-1)?.id);
   const loadOlder = older.load;
+
   const atEnd = useCallback(
     (reached: boolean) => {
       if (reached) loadOlder?.();
