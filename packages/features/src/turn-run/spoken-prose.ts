@@ -12,15 +12,15 @@
  * left as written.
  */
 
+import { fenceAfter } from "../markdown-fence.js";
+import { TASK_ITEM_BOX } from "../task-item-box.js";
+
 /**
  * Each pattern below is read over model text, so each is written to scan in
  * linear time: a quantified run never borders another that could take the
  * same characters, and a span's content excludes its own delimiter, so a
  * failed match stops at the next one rather than at the end of the line.
  */
-
-/** A fence line of a code block: three or more ticks or tildes, with an optional language. */
-const CODE_FENCE = /^[ \t]*(?:`{3,}|~{3,})[^`]*$/u;
 
 /** A thematic break: a line of only dashes, stars, or underscores, three or more. */
 const THEMATIC_BREAK = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/u;
@@ -32,7 +32,10 @@ const BLOCKQUOTE = /^[ \t]*(?:>[ \t]*)*/u;
 const HEADING_OPEN = /^#{1,6}[ \t]+/u;
 
 /** A bullet or numbered list marker, then a task box, if there is one. */
-const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/u;
+const LIST_MARKER = new RegExp(
+  String.raw`^(?:[-*+]|\d{1,9}[.)])[ \t]+(?:${TASK_ITEM_BOX.source}[ \t]+)?`,
+  "u",
+);
 
 /** An image or a link, inline or by reference: its text stands, its target goes. */
 const IMAGE_OR_LINK = /!?\[([^[\]]*)\](?:\([^()]*\)|\[[^[\]]*\])/gu;
@@ -108,15 +111,15 @@ function spokenLine(line: string): string {
  */
 export function spokenProse(text: string): string {
   const lines: string[] = [];
-  let fenced = false;
+  let fence: string | undefined;
 
   for (const line of text.split("\n")) {
-    if (CODE_FENCE.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
+    const after = fenceAfter(fence, line);
+    const fenceLine = after !== fence;
 
-    lines.push(fenced ? line : spokenLine(line));
+    fence = after;
+
+    if (!fenceLine) lines.push(fence === undefined ? spokenLine(line) : line);
   }
 
   return lines.join("\n");

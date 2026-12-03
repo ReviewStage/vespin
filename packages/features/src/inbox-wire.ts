@@ -22,6 +22,7 @@ import { taskRefSchema } from "./cli-task-ref.js";
 import { markersAsNames } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
+import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pagePlaceSchema, pageVersionNumberSchema } from "./page-wire.js";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
@@ -1146,12 +1147,10 @@ const STARTED_TITLE_CHARS = 60;
 
 const STARTED_TITLE_FALLBACK = "Untitled item";
 
-const CODE_FENCE = /^\s*(?:```|~~~)/u;
-
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
 function plainLine(line: string): string {
-  if (CODE_FENCE.test(line) || THEMATIC_BREAK.test(line)) return "";
+  if (fenceOpened(line) !== undefined || THEMATIC_BREAK.test(line)) return "";
 
   return linkLabels(line.replace(/!\[/gu, "["))
     .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u, "")

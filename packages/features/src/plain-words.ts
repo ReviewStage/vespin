@@ -1,6 +1,7 @@
 // plain-words.ts -- markdown as the plain words of a line too short to draw it: a card's title, and a preview's whole words on one line.
 
 import { INLINE_SPAN, readInline } from "./composer-markdown.js";
+import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { namedPlainLinks, type PlainLinkNames } from "./place-chip-model.js";
 
@@ -14,9 +15,6 @@ const LINE_MARKS = /^(?:#{1,6}|>|[-*+]|\d+[.)])\s+/u;
  * emphasis.
  */
 const STRAY_MARKS = /\*\*|`/gu;
-
-/** A markdown fence's opening or closing line, which plain words leave out. */
-const FENCE_LINE = /^\s*(?:```|~~~)/u;
 
 /** What marks words cut short. */
 const CUT_MARK = "…";
@@ -36,7 +34,9 @@ const plainWordsKept = new Map<string, string>();
  * chip's name, as a row's preview says one.
  */
 export function cardTitle(text: string, links?: PlainLinkNames): string {
-  const first = text.split("\n").find((line) => line.trim().length > 0 && !FENCE_LINE.test(line));
+  const first = text
+    .split("\n")
+    .find((line) => line.trim().length > 0 && fenceOpened(line) === undefined);
 
   if (first === undefined) return "";
   const said = plainLine(first);
@@ -130,7 +130,7 @@ export function plainWords(text: string): string {
 
   const said = text
     .split("\n")
-    .filter((line) => !FENCE_LINE.test(line))
+    .filter((line) => fenceOpened(line) === undefined)
     .map(plainLine)
     .filter((line) => line.length > 0)
     .join(" ");
