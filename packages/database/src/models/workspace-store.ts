@@ -933,7 +933,7 @@ function agentTaskReachedBy(userId: string): SQL {
 }
 
 /** The condition that the account sees the task row as its GitHub access allows (`seenThroughGitHub`), for a statement that gates its workspace already. */
-export function taskSeenBy(userId: string): SQL {
+function taskSeenBy(userId: string): SQL {
   return seenThroughGitHub(userId, {
     access: task.githubAccess,
     owner: task.userId,
@@ -941,9 +941,27 @@ export function taskSeenBy(userId: string): SQL {
   });
 }
 
+/** The condition that the account reaches the task row, its membership of the task's workspace stated by `membership`: asked (`taskReachableBy`) or joined (`taskReachedByJoin`). */
+function taskReachedThrough(userId: string, membership: SQL): SQL {
+  return sql`(${membership} and ${taskSeenBy(userId)})`;
+}
+
 /** The condition that the account may read and write the task row a statement reads: it is a member of the task's workspace, and sees it as its GitHub access allows. */
 export function taskReachableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, task.organizationId)} and ${taskSeenBy(userId)})`;
+  return taskReachedThrough(userId, memberOfWorkspace(userId, task.organizationId));
+}
+
+/**
+ * The condition a statement that reads the task row joins `member` on, so
+ * it reads only a task the account reaches (`taskReachableBy`): the joined
+ * row is the account's membership of the task's workspace, and the rest of
+ * the rule is asked beside it. Note that the live reads join membership
+ * rather than ask it, so each keeps this one condition rather than its own.
+ */
+export function taskReachedByJoin(userId: string): SQL {
+  const membership = sql`(${eq(member.organizationId, task.organizationId)} and ${eq(member.userId, userId)})`;
+
+  return taskReachedThrough(userId, membership);
 }
 
 /** The task under this id, where the account is a member of its workspace; any other id reads as no task. */

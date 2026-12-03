@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { readTaskHeaders } from "@repo/database/models/task-store";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
+import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 interface TokenScope {
@@ -20,6 +21,14 @@ export interface GitHubReached {
   readonly githubAccess: GitHubAccess;
   readonly ownerId: string | null;
   readonly repository: string | null;
+}
+
+/** A task's or an agent's row as a statement reads it: the columns of `GitHubReached`, each a column or an alias's. */
+export interface GitHubReachedColumns {
+  readonly id: SQLWrapper;
+  readonly githubAccess: SQLWrapper;
+  readonly ownerId: SQLWrapper;
+  readonly repository: SQLWrapper;
 }
 
 function tokenScopeOf(row: Omit<GitHubReached, "id">): TokenScope | undefined {
@@ -65,6 +74,25 @@ export function answers(reach: AnswerReach | undefined, row: GitHubReached): boo
     scope.ownerId === reach.scope.ownerId &&
     scope.repository === reach.scope.repository
   );
+}
+
+/**
+ * `answers` as SQL, over the row a statement reads, for a store that keeps
+ * to the reach before it bounds its rows: the same three ways in, stated
+ * alike. A row with no owner or no repository reads as null rather than
+ * false, which a statement's filter takes as false, as `tokenScopeOf` does.
+ * There is no SQL for no reach: a statement without one keeps every row.
+ */
+export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL {
+  const { scope } = reach;
+  const own = reach.ownTaskId === null ? [reach.ownAgentId] : [reach.ownAgentId, reach.ownTaskId];
+
+  const sameScope =
+    scope === undefined
+      ? sql`false`
+      : sql`(${eq(row.githubAccess, GITHUB_ACCESS.TOKEN)} and ${eq(row.ownerId, scope.ownerId)} and ${eq(sql`lower(${row.repository})`, scope.repository)})`;
+
+  return sql`(${eq(row.githubAccess, GITHUB_ACCESS.APP)} or ${inArray(row.id, own)} or ${sameScope})`;
 }
 
 export const answerableTaskIds = (

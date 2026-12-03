@@ -32,7 +32,7 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskReachableBy, taskSeenBy } from "@repo/database/models/workspace-store";
+import { taskReachableBy, taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
 import {
@@ -78,11 +78,6 @@ function ofSubject({ taskId, pageId }: TaskCommentsSubject): SQL | undefined {
   );
 }
 
-/** The subject's threads, on a task the account reaches. */
-function onSubject(userId: string, subject: TaskCommentsSubject): SQL | undefined {
-  return and(ofSubject(subject), taskSeenBy(userId));
-}
-
 /** A thread joined, or none, that is not the subject's. Note that a thread joined out reads as null, which this takes as another's. */
 function offSubject(subject: TaskCommentsSubject): SQL {
   return not(sql`coalesce(${ofSubject(subject)}, false)`);
@@ -97,11 +92,6 @@ function subjectOf({
   readonly page: string;
 }): TaskCommentsSubject {
   return page === DESCRIPTION_THREADS ? { taskId: id } : { taskId: id, pageId: page };
-}
-
-/** The account's membership of the task's workspace, which each statement joins. Note that membership is a join, as the record's live read reads it, rather than the held read's subquery. */
-function memberOfTask(userId: string): SQL | undefined {
-  return and(eq(member.organizationId, task.organizationId), eq(member.userId, userId));
 }
 
 /** The subject's threads, as `findThreads` reads them, those `narrowed` names alone where it names any. */
@@ -133,8 +123,8 @@ function threadsStatement(userId: string, subject: TaskCommentsSubject, narrowed
         .select(selection)
         .from(descriptionCommentThread)
         .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-        .innerJoin(member, memberOfTask(userId))
-        .where(and(onSubject(userId, subject), narrowed)),
+        .innerJoin(member, taskReachedByJoin(userId))
+        .where(and(ofSubject(subject), narrowed)),
   );
 }
 
@@ -168,11 +158,9 @@ function entriesStatement(userId: string, subject: TaskCommentsSubject, narrowed
           eq(descriptionCommentThread.id, descriptionComment.threadId),
         )
         .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-        .innerJoin(member, memberOfTask(userId))
+        .innerJoin(member, taskReachedByJoin(userId))
         .leftJoin(user, eq(user.id, descriptionComment.userId))
-        .where(
-          and(eq(descriptionComment.taskId, subject.taskId), onSubject(userId, subject), narrowed),
-        ),
+        .where(and(eq(descriptionComment.taskId, subject.taskId), ofSubject(subject), narrowed)),
   );
 }
 
@@ -202,12 +190,12 @@ function filesStatement(userId: string, subject: TaskCommentsSubject, narrowed?:
           eq(descriptionCommentThread.id, descriptionComment.threadId),
         )
         .innerJoin(task, eq(task.id, descriptionCommentThread.taskId))
-        .innerJoin(member, memberOfTask(userId))
+        .innerJoin(member, taskReachedByJoin(userId))
         .where(
           and(
             eq(attachment.taskId, subject.taskId),
             eq(descriptionComment.kind, DESCRIPTION_COMMENT_ENTRY.COMMENT),
-            onSubject(userId, subject),
+            ofSubject(subject),
             narrowed,
           ),
         ),
