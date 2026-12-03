@@ -446,6 +446,8 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_BILLING_PORTAL: "workspace.billingPortal",
   WORKSPACE_BILLING_FOLLOW: "workspace.billingFollow",
   WORKSPACE_BILLING_RETRY: "workspace.billingRetry",
+  WORKSPACE_BILLING_USAGE_FOLLOW: "workspace.billingUsageFollow",
+  WORKSPACE_BILLING_USAGE_RETRY: "workspace.billingUsageRetry",
   WORKSPACE_MACHINES_READ: "workspace.machinesRead",
 } as const;
 
@@ -928,6 +930,8 @@ export const PORT_ACT_USE = {
   WORKSPACE_BILLING_PORTAL: ACT_USE.WRITE,
   WORKSPACE_BILLING_FOLLOW: ACT_USE.READ,
   WORKSPACE_BILLING_RETRY: ACT_USE.READ,
+  WORKSPACE_BILLING_USAGE_FOLLOW: ACT_USE.READ,
+  WORKSPACE_BILLING_USAGE_RETRY: ACT_USE.READ,
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 

@@ -467,6 +467,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
       refusal: "Could not read that workspace's billing again on this system.",
     },
   }),
+  WORKSPACE_BILLING_USAGE_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_BILLING_USAGE,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's usage on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_BILLING_USAGE_RETRY",
+      refusal: "Could not read that workspace's usage again on this system.",
+    },
+  }),
   WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: liveFollow({
     slice: LIVE_READ.TOKEN_REPOSITORIES,
     hold: HOLD.WINDOW,
