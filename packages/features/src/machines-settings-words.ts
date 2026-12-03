@@ -21,6 +21,7 @@ export const MACHINE_SETTINGS_WORDS = {
   CAPTION:
     "Each machine's own settings for agents' terminal commands and apps. A machine takes a change as soon as it's online.",
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
+  RUNS_AGENTS: "Can run agents",
   COMMANDS: "Terminal commands",
   COMMANDS_DETAIL:
     "For commands cloud agents run here. Agents running on this machine follow their own permissions.",

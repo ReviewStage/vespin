@@ -92,13 +92,18 @@
   }
 
   /* The room of a ⋯ a row lacks (`SettingsRowActSlot`) is kept only where
-     the row's controls are a value, a role or a sum, so its value stands in
-     one column with the values of the rows that end in a ⋯. Beside any
-     other control, a button, a switch, a picker, a ✓, it stands nowhere,
-     gap and all, so that control ends at the card's padding as every row's
-     last control does, whatever its neighbors end in. */
-  .ui-settings-row-line:not(:has(.ui-settings-row-controls .ui-settings-row-value))
-  > .ui-settings-row-end:not(:has(> :not(.ui-settings-row-act-slot))) {
+     the row's controls are a value, a role or a sum, or end in a glyph-wide
+     press, a fold's chevron, so that value or chevron stands in one column
+     with those of the rows that end in a ⋯. Beside any other control, a
+     button, a switch, a picker, a ✓, it stands nowhere, gap and all, so that
+     control ends at the card's padding as every row's last control does,
+     whatever its neighbors end in. */
+  .ui-settings-row-line:not(
+    :has(
+      .ui-settings-row-controls .ui-settings-row-value,
+      .ui-settings-row-controls > .ui-button[data-icon-only="true"]:last-child
+    )
+  ) > .ui-settings-row-end:not(:has(> :not(.ui-settings-row-act-slot))) {
     display: none;
   }
 

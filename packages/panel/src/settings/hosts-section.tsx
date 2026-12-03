@@ -3,6 +3,7 @@ import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_UNINSTALL_COMMAND, hostInstallCommand } from "@repo/features/host-wire";
+import type { MachineLine } from "@repo/features/machine-live";
 import { isThisMac, type ListedMachine, machineName, THIS_MAC } from "@repo/features/machine-name";
 import {
   type HostStanding,
@@ -33,11 +34,15 @@ import {
   ExternalIcon,
   OutsideSteps,
   Reveal,
+  RunAgentsIcon,
+  SETTINGS_ROW_INDENT,
   SETTINGS_ROW_STATE,
   SETTINGS_SKELETON_CONTROL,
   SettingsBlock,
   SettingsLine,
   SettingsRow,
+  SettingsRowActSlot,
+  SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
   SettingsRowsFold,
@@ -54,7 +59,7 @@ import {
   useSecond,
 } from "@repo/ui";
 import { LANDED, land } from "@repo/ui/landed";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -114,11 +119,12 @@ import { SwitchRow } from "./switch-row.js";
  * host removed on its machine by `vespin-host uninstall` leaves the list by
  * itself. Adding takes a Linux server and a Mac alike, through one command.
  *
- * In the desktop app, This Mac always stands first, with Run agents on this
- * Mac in Remove's place: a switch that reads whether this Mac's host
- * stands (`AppThisMacHost.enrolled`), which turning on enrolls and turning
- * off removes, after asking, since that takes the host and its agents'
- * folders off this Mac. While on it says the host's standing, and offline
+ * In the desktop app, This Mac always stands first, drawn as every machine
+ * is, with Run agents on this Mac first among its own settings under it: a
+ * switch that reads whether this Mac's host stands
+ * (`AppThisMacHost.enrolled`), which turning on enrolls and turning off
+ * removes, after asking, since that takes the host and its agents' folders
+ * off this Mac. While on, its row says the host's standing, and setting up
  * until the service lists it. A Mac removed from anywhere else reads off,
  * since nothing enrolls it again unasked. A Mac whose host is another
  * account's says so where turning it on or off is refused. A browser tab has no This
@@ -214,12 +220,15 @@ function StandingLine({
   host,
   book,
   joined,
+  runsAgents,
   facts,
 }: {
   host: HostLine;
   book: PresenceBook;
   /** Whether the host joined while the page stands. */
   joined: boolean;
+  /** Whether it says it can run agents, which every standing host can. */
+  runsAgents: boolean;
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
 }): React.JSX.Element {
@@ -227,6 +236,7 @@ function StandingLine({
     <MachineStandingLine
       standing={standingOf(host, book, joined)}
       platform={host.platform}
+      runsAgents={runsAgents}
       facts={facts}
     />
   );
@@ -304,7 +314,9 @@ function HostRow({
       row={{
         leading: <MachineMark platform={host.platform} standing={standingOf(host, book, joined)} />,
         label: <ReplayMask>{label}</ReplayMask>,
-        description: <StandingLine host={host} book={book} joined={joined} facts={facts} />,
+        description: (
+          <StandingLine host={host} book={book} joined={joined} runsAgents facts={facts} />
+        ),
         landed: joined,
         control: chevron,
       }}
@@ -313,17 +325,19 @@ function HostRow({
 }
 
 /**
- * This Mac's row in the desktop app: Run agents on this Mac, on while its
- * host stands. Its line says what the switch does in either state, that
- * agents run here only where their start picks This Mac, and while on,
- * what its host says under that: setting up until the service lists it,
- * failed while the app cannot start its host, won't start while its host
- * dies each time launchd starts it. Note that the row's words are This Mac,
- * as every list of machines calls it, and the switch's own name says what
- * it sets.
+ * This Mac's row in the desktop app, drawn as every machine's row is: its
+ * mark, This Mac, and its line, with its settings folded under it. While its
+ * host stands the line says so (Can run agents), or what its host says
+ * instead: setting up until the service lists it, failed while the app
+ * cannot start its host, won't start while its host dies each time launchd
+ * starts it. While off it says only what the machine lets cloud agents do,
+ * since commands and computer use reach it either way. It has no ⋯, since
+ * This Mac is never removed from here, so it keeps that room after its
+ * chevron, which then stands where every other row's does.
  */
 function ThisMacRow({
   host,
+  machine,
   book,
   on,
   needsApproval,
@@ -331,14 +345,15 @@ function ThisMacRow({
   wontStart,
   facts,
   chevron,
-  onChange,
 }: {
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
-  /** The chevron of its settings' fold, before its switch, as Computer use's stands before its own. */
+  /** The chevron of its settings' fold, before the room of the ⋯ it lacks. */
   chevron: React.ReactNode;
-  /** This Mac as the service lists it; none before it does. */
+  /** This Mac as the service lists it among hosts; none before it does. */
   host: HostLine | undefined;
+  /** This Mac as the machines read holds it; none where its app never joined. */
+  machine: MachineLine | undefined;
   book: PresenceBook;
   on: boolean;
   /** Whether macOS holds its host until the member allows the app in Login Items. */
@@ -347,7 +362,6 @@ function ThisMacRow({
   setupFailed: boolean;
   /** Whether its host dies each time launchd starts it. */
   wontStart: boolean;
-  onChange: (next: boolean) => void;
 }): React.JSX.Element {
   const { mutate: openLoginItems } = useMutation(pressMutation(ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS));
   // Note that a reader is told at once where this Mac's host could not be started, as the row turns to Failed or Won't start.
@@ -362,47 +376,51 @@ function ThisMacRow({
           : "",
   );
 
-  const standingLine = setupFailed ? (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION} block>
+  // Note that off, This Mac still takes cloud agents' commands while its app listens, so its dot says that.
+  const listening =
+    machine === undefined
+      ? undefined
+      : machine.listening
+        ? DEVICE_STANDING.ONLINE
+        : DEVICE_STANDING.OFFLINE;
+
+  const description = !on ? (
+    <MachineStandingLine standing={undefined} platform={DEVICE_PLATFORM.DARWIN} facts={facts} />
+  ) : setupFailed ? (
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.FAILED]}
     </SettingsRowStateLine>
   ) : wontStart ? (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION} block>
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
       {THIS_MAC_WORDS.WONT_START}
     </SettingsRowStateLine>
   ) : host === undefined ? (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN} block>
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.SETTING_UP]}
     </SettingsRowStateLine>
   ) : (
-    <StandingLine host={host} book={book} joined={true} facts={facts} />
+    <StandingLine host={host} book={book} joined={true} runsAgents facts={facts} />
   );
 
-  // Note that the switch says what it does in either state, since its name is This Mac's own, and on, the host's standing follows on a line of its own.
-  const description = on ? (
-    <>
-      {THIS_MAC_WORDS.ON}
-      {standingLine}
-    </>
-  ) : (
-    THIS_MAC_WORDS.OFF
-  );
-
-  // Note that the dot on the glyph says online or offline only once the host stands; the line says setting up and failed.
-  const standing =
-    on && !setupFailed && host !== undefined ? standingOf(host, book, true) : undefined;
+  // Note that the dot on the glyph says online or offline only once the host stands, or off, whether the app listens; the line says setting up and failed.
+  const standing = !on
+    ? listening
+    : !setupFailed && host !== undefined
+      ? standingOf(host, book, true)
+      : undefined;
 
   return (
     <>
-      <SwitchRow
-        leading={<MachineMark platform={DEVICE_PLATFORM.DARWIN} standing={standing} />}
-        label={THIS_MAC}
-        switchLabel={THIS_MAC_WORDS.SWITCH}
-        labelReplayUnmasked
-        detail={description}
-        checked={on}
-        before={chevron}
-        onChange={onChange}
+      <MenuRow
+        thing={THIS_MAC}
+        actions={[]}
+        row={{
+          leading: <MachineMark platform={DEVICE_PLATFORM.DARWIN} standing={standing} />,
+          label: <ReplayUnmask>{THIS_MAC}</ReplayUnmask>,
+          description,
+          control: chevron,
+          end: <SettingsRowActSlot />,
+        }}
       />
       {/* Note that a host that dies as it starts says nothing itself, so the row says why agents can't run here. */}
       <Reveal shown={on && wontStart && !setupFailed}>
@@ -437,6 +455,36 @@ function ThisMacRow({
         </SettingsRow>
       </Reveal>
     </>
+  );
+}
+
+/**
+ * Run agents on this Mac, first among This Mac's own settings: a switch that
+ * reads whether this Mac's host stands, which turning on enrolls and starts
+ * and turning off removes, after asking. Its line says what it does in either
+ * state, since agents run here only where their start picks This Mac.
+ */
+function ThisMacAgentsRow({
+  on,
+  onChange,
+}: {
+  on: boolean;
+  onChange: (next: boolean) => void;
+}): React.JSX.Element {
+  return (
+    <SwitchRow
+      indent={SETTINGS_ROW_INDENT.MARK}
+      leading={
+        <SettingsRowMark>
+          <RunAgentsIcon />
+        </SettingsRowMark>
+      }
+      label={THIS_MAC_WORDS.SWITCH}
+      labelReplayUnmasked
+      detail={on ? THIS_MAC_WORDS.ON : THIS_MAC_WORDS.OFF}
+      checked={on}
+      onChange={onChange}
+    />
   );
 }
 
@@ -812,10 +860,16 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                 room={false}
                 label={MACHINES_WORDS.settingsOf(THIS_MAC)}
                 opened={openedFor(thisMacId)}
-                rows={agentRows(thisMacMachine?.id)}
+                rows={
+                  <>
+                    <ThisMacAgentsRow on={thisMacOn} onChange={switchThisMac} />
+                    {agentRows(thisMacMachine?.id)}
+                  </>
+                }
                 head={(chevron) => (
                   <ThisMacRow
                     host={listedMac}
+                    machine={thisMacMachine}
                     book={book}
                     on={thisMacOn}
                     needsApproval={thisMac.needsApproval === true}
@@ -823,7 +877,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
                     wontStart={thisMac.wontStart === true}
                     facts={agentFacts(thisMacMachine?.id)}
                     chevron={chevron}
-                    onChange={switchThisMac}
                   />
                 )}
               />
