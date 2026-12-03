@@ -1,4 +1,5 @@
-import { AUTH_PAGE_MARK, authPageDocument } from "@repo/features/auth-page-document";
+import { authPageDocument } from "@repo/features/auth-page-document";
+import { AUTH_PAGE_MARK } from "@repo/features/auth-page-kind";
 import type { LandingTone } from "@repo/features/landing-outcome";
 
 export const LOOPBACK_CONNECTION_SOURCE = {

@@ -9,7 +9,7 @@ import {
   AUTH_PAGE_TONE,
   type AuthPageMark,
   type AuthPageTone,
-} from "@repo/features/auth-page-document";
+} from "@repo/features/auth-page-kind";
 import { compile, optimize } from "@tailwindcss/node";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

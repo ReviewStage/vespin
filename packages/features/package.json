@@ -109,6 +109,7 @@
     "./cli-workspace": "./src/cli-workspace.js",
     "./audio-signature": "./src/audio-signature.js",
     "./auth-page-document": "./src/auth-page-document.js",
+    "./auth-page-kind": "./src/auth-page-kind.js",
     "./gif-frames": "./src/gif-frames.js",
     "./image-signature": "./src/image-signature.js",
     "./installed-skill-check": "./src/installed-skill-check.js",

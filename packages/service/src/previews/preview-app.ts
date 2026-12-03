@@ -1,12 +1,8 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { agentIdOfTaskNumber } from "@repo/database/models/task-number-store";
 import { AGENT_PORTS_WORDS } from "@repo/features/agent-ports-model";
-import {
-  AUTH_PAGE_MARK,
-  AUTH_PAGE_TONE,
-  type AuthPageDocument,
-  authPageDocument,
-} from "@repo/features/auth-page-document";
+import { type AuthPageDocument, authPageDocument } from "@repo/features/auth-page-document";
+import { AUTH_PAGE_MARK, AUTH_PAGE_TONE } from "@repo/features/auth-page-kind";
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
