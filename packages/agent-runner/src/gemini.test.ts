@@ -136,7 +136,7 @@ function promptWords(prompts: readonly Schema.Json[]): string[] {
 }
 
 it.effect(
-  "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model set, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
+  "runs a multi-turn conversation on the key alone: agy installed and spawned without the bearer or another key, the agent's model and thinking level set through agy's config options, instructions leading the first prompt only, every update and each prompt's usage posted, and the key never posted",
   () =>
     Effect.gen(function* () {
       const service = fakeService(RUNNER_EVENT.IDLE);
@@ -186,9 +186,13 @@ it.effect(
           ],
         },
       ]);
-      assert.deepEqual(receivedParams(process, "session/set_model"), [
-        { sessionId: FAKE_SESSION, modelId: "gemini-4-neon-high" },
+      // Google's ACP guide: the model and its thinking level are two pickers, set through
+      // `session/set_config_option` since ACP removed `session/set_model`.
+      assert.deepEqual(receivedParams(process, "session/set_config_option"), [
+        { sessionId: FAKE_SESSION, configId: "model", value: "gemini-4-neon" },
+        { sessionId: FAKE_SESSION, configId: "thought_level", value: "high" },
       ]);
+      assert.deepEqual(receivedParams(process, "session/set_model"), []);
       const prompts = promptWords(receivedParams(process, "session/prompt"));
       assert.equal(prompts.length, 2);
       assert.ok(prompts[0]?.includes(INSTRUCTIONS) && prompts[0].includes("Run the tests."));

@@ -62,6 +62,119 @@ function initializeResult(images: boolean): Schema.Json {
   };
 }
 
+/**
+ * The thinking levels agy 1.5.21 offers each model, by value, as its
+ * `session/new` answered them: a model's levels change with the model.
+ */
+const RECORDED_LEVELS = new Map([
+  [
+    "gemini-4-neon",
+    [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra" },
+    ],
+  ],
+  [
+    "gemini-3.1-pro",
+    [
+      { value: "low", name: "Low" },
+      { value: "high", name: "High" },
+    ],
+  ],
+]);
+
+const RECORDED_MODELS = [
+  { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+  { value: "gemini-3.1-pro", name: "Gemini 3.1 Pro" },
+];
+
+const RECORDED_MODES = [
+  {
+    value: "default",
+    name: "Default",
+    description: "Ask before edits and commands, per your permission settings.",
+  },
+  {
+    value: "accept-edits",
+    name: "Accept edits",
+    description: "Approve file edits in the workspace without asking.",
+  },
+  { value: "plan", name: "Plan", description: "Plan carefully before executing a task." },
+];
+
+interface Chosen {
+  model: string;
+  thoughtLevel: string;
+  mode: string;
+}
+
+/** The `configOptions` agy 1.5.21 answers on `session/new`, `session/load`, and `session/set_config_option`. */
+function configOptionsOf(chosen: Chosen): Schema.Json {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: chosen.model,
+      options: RECORDED_MODELS,
+    },
+    {
+      id: "thought_level",
+      name: "Thinking Level",
+      category: "thought_level",
+      type: "select",
+      currentValue: chosen.thoughtLevel,
+      options: RECORDED_LEVELS.get(chosen.model) ?? [],
+    },
+    {
+      id: "mode",
+      name: "Mode",
+      category: "mode",
+      type: "select",
+      currentValue: chosen.mode,
+      options: RECORDED_MODES,
+    },
+  ];
+}
+
+/** Sets one picker as agy does, keeping the thinking level where the new model offers it, else its highest. */
+function chose(chosen: Chosen, configId: string, value: string): string | undefined {
+  switch (configId) {
+    case "model": {
+      const levels = (RECORDED_LEVELS.get(value) ?? []).map((level) => level.value);
+
+      if (levels.length === 0) return `Model "${value}" is not available`;
+      chosen.model = value;
+
+      if (!levels.includes(chosen.thoughtLevel)) chosen.thoughtLevel = levels.at(-1) ?? "";
+
+      return undefined;
+    }
+
+    case "thought_level":
+      if (!(RECORDED_LEVELS.get(chosen.model) ?? []).some((level) => level.value === value)) {
+        return `Thinking level "${value}" is not offered for model "${chosen.model}"`;
+      }
+
+      chosen.thoughtLevel = value;
+
+      return undefined;
+    case "mode":
+      if (!RECORDED_MODES.some((mode) => mode.value === value)) {
+        return "Auto mode is not available: it needs the OS terminal sandbox and may not be rolled out to you yet";
+      }
+
+      chosen.mode = value;
+
+      return undefined;
+    default:
+      return `no config option ${configId}`;
+  }
+}
+
 const RECORDED_USAGE = {
   inputTokens: 234,
   outputTokens: 63,
@@ -173,6 +286,7 @@ export function fakeAgy(
       let canceled = Deferred.makeUnsafe<void>();
       let prompts = 0;
       let asked = 0;
+      const chosen: Chosen = { model: "gemini-3.1-pro", thoughtLevel: "low", mode: "default" };
 
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -267,7 +381,11 @@ export function fakeAgy(
 
           for (const each of script.replay ?? []) yield* update(sessionId, each);
 
-          return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
+          return yield* write({
+            jsonrpc: "2.0",
+            id: id ?? 0,
+            result: { sessionId, configOptions: configOptionsOf(chosen) },
+          });
         });
 
       const take = (message: FakeMessage) =>
@@ -310,8 +428,31 @@ export function fakeAgy(
               return yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
-                result: { sessionId: FAKE_SESSION },
+                result: { sessionId: FAKE_SESSION, configOptions: configOptionsOf(chosen) },
               });
+
+            case "session/set_config_option": {
+              const { configId, value } = params;
+
+              const refused =
+                Predicate.isString(configId) && Predicate.isString(value)
+                  ? chose(chosen, configId, value)
+                  : "configId and value must be strings";
+
+              if (refused !== undefined) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32602, message: refused },
+                });
+              }
+
+              return yield* write({
+                jsonrpc: "2.0",
+                id: id ?? 0,
+                result: { configOptions: configOptionsOf(chosen) },
+              });
+            }
 
             case "session/set_model":
               return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
