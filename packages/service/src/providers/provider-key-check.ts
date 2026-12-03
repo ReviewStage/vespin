@@ -49,7 +49,8 @@ import { providerModelOf } from "./model-catalog.js";
  * least thinking Gemini 4 takes, a fraction of a cent on a billed key and
  * nothing on a key Google refuses, sent once per save beside the check
  * above. Only a refusal's status and Google's documented words for it are
- * read (`MODEL_REFUSALS`): a free tier or billing to set up, a key Google
+ * read (`MODEL_REFUSALS`): a free tier or billing to set up, Prepay credit
+ * run out, a key Google
  * refuses unrestricted, one blocked as leaked, and a project needing
  * verification or payment. A 200, any other answer, a failure to connect,
  * or no answer in time leaves the check above's answer standing.
@@ -119,6 +120,7 @@ export const PROVIDER_KEY_CHECK = {
   WRONG_PROVIDER: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
   UNREACHABLE: PROVIDER_KEY_REJECTION.UNREACHABLE,
   NEEDS_BILLING: PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+  OUT_OF_CREDIT: PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
   UNRESTRICTED_KEY: PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
   LEAKED_KEY: PROVIDER_KEY_REJECTION.LEAKED_KEY,
   NEEDS_VERIFICATION: PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
@@ -139,6 +141,7 @@ const HTTP_STATUS = {
 type ModelRefusal = (typeof PROVIDER_KEY_CHECK)[
   | "INVALID"
   | "NEEDS_BILLING"
+  | "OUT_OF_CREDIT"
   | "UNRESTRICTED_KEY"
   | "LEAKED_KEY"
   | "NEEDS_VERIFICATION"];
@@ -146,7 +149,7 @@ type ModelRefusal = (typeof PROVIDER_KEY_CHECK)[
 /**
  * Google's refusals of a model check, first match wins, each from its own
  * page: https://aistudio.google.com/docs/api-errors.md (402
- * `payment_required`, 400 `failed_precondition` "for example, disabled
+ * `payment_required`, "Your Prepay credit balance is depleted", 400 `failed_precondition` "for example, disabled
  * billing", 403 `permission_denied`),
  * https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
  * ("reported as leaked", `FREE_TIER_VERIFICATION_REQUIRED`,
@@ -167,7 +170,7 @@ const MODEL_REFUSALS: ReadonlyArray<{
 }> = [
   {
     statuses: [HTTP_STATUS.PAYMENT_REQUIRED],
-    refusal: PROVIDER_KEY_CHECK.NEEDS_BILLING,
+    refusal: PROVIDER_KEY_CHECK.OUT_OF_CREDIT,
   },
   {
     statuses: [HTTP_STATUS.BAD_REQUEST, HTTP_STATUS.FORBIDDEN],

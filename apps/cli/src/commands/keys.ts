@@ -41,6 +41,7 @@ function rejectionWords(provider: ModelApiProvider, plan: boolean, why: Provider
     // Note that the Gemini refusals read as the provider's own, because the CLI saves no Google key.
     case PROVIDER_KEY_REJECTION.INVALID:
     case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
+    case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:
     case PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY:
     case PROVIDER_KEY_REJECTION.LEAKED_KEY:
     case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:

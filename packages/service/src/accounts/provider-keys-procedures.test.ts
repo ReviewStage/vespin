@@ -592,7 +592,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ],
           [
             documented("paid", 402, "payment_required", "Your Prepay credit balance is depleted."),
-            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+            PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
           ],
           // https://aistudio.google.com/docs/api-key.md
           [

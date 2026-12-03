@@ -357,6 +357,8 @@ export function keyRejectionWords(
       return "Too many tries in the last hour. Try again later.";
     case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
       return "This key's Google Cloud project is on the free tier, which can't run Gemini 4 Neon. Set up billing for it in AI Studio, then try again.";
+    case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:
+      return "This key's Google billing account is out of Prepay credit. Add credits in AI Studio's Billing page, then try again.";
     case PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY:
       return "Google refuses unrestricted keys. In AI Studio's API Keys page, restrict this key to the Gemini API, then try again.";
     case PROVIDER_KEY_REJECTION.LEAKED_KEY:
