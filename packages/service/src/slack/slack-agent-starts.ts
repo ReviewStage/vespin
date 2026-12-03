@@ -163,10 +163,7 @@ import {
   type AgentAttachment,
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
-import {
-  CONVERSATION_MEDIA_TYPE,
-  type ConversationMediaType,
-} from "@repo/features/conversation-picture-wire";
+import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
@@ -271,20 +268,6 @@ const CUT_MARK = "\n… (cut to fit; read the rest in Slack)";
 
 /** The most pictures of one turn shared in its thread: its first ones shown. */
 const TURN_UPLOADS = 10;
-
-/** The extension a shown picture is named with in Slack, by its type, which Slack draws it by. */
-const MEDIA_EXTENSION = {
-  [CONVERSATION_MEDIA_TYPE.PNG]: "png",
-  [CONVERSATION_MEDIA_TYPE.JPEG]: "jpg",
-  [CONVERSATION_MEDIA_TYPE.WEBP]: "webp",
-  [CONVERSATION_MEDIA_TYPE.WEBM]: "webm",
-  [CONVERSATION_MEDIA_TYPE.MP4]: "mp4",
-  [CONVERSATION_MEDIA_TYPE.WAV]: "wav",
-  [CONVERSATION_MEDIA_TYPE.MP3]: "mp3",
-  [CONVERSATION_MEDIA_TYPE.M4A]: "m4a",
-  [CONVERSATION_MEDIA_TYPE.AAC]: "aac",
-  [CONVERSATION_MEDIA_TYPE.OGG]: "ogg",
-} as const satisfies Record<ConversationMediaType, string>;
 
 /** The emoji the bot marks a reply it posted on an inbox thread with, as Slack names 👀; no agent stands there to react. */
 const HEARD_EMOJI = "eyes";
