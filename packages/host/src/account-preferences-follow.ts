@@ -17,7 +17,6 @@ import type {
   SoundAddParams,
   SoundChoiceAnswerView,
   SoundChoiceParams,
-  SoundIdParams,
   SoundRenameParams,
   SoundStateView,
 } from "@repo/features/agent-view";
@@ -429,19 +428,6 @@ function soundWith(
   };
 }
 
-/** `sounds` without the sound `id`, in their list and in any slot that played it. */
-function soundWithout(sounds: AccountSounds, id: string): AccountSounds {
-  const kept = (chosen: string | undefined) => (chosen === id ? undefined : chosen);
-
-  return {
-    list: sounds.list.filter((each) => each.id !== id),
-    choices: {
-      [SOUND_CLIP_SLOT.FINISH]: kept(sounds.choices[SOUND_CLIP_SLOT.FINISH]),
-      [SOUND_CLIP_SLOT.ASK]: kept(sounds.choices[SOUND_CLIP_SLOT.ASK]),
-    },
-  };
-}
-
 /**
  * A sound added, in the list at once under an id the host mints, and
  * playing in the slot the press named, as the service plays it. An add
@@ -477,24 +463,6 @@ export function soundAdded(
               }),
             }
           : { refused: answer },
-      ),
-  };
-}
-
-/** A sound removed, gone from the list and from any slot that played it at once, as the service lets it go. */
-export function soundRemoved(
-  send: (removal: SoundIdParams) => Effect.Effect<SoundStateView>,
-  readerId: () => string | undefined,
-): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, SoundIdParams, SoundStateView> {
-  return {
-    kind: ACCOUNT_PREFERENCES,
-    keys: () => readerRow(readerId),
-    change:
-      ({ id }) =>
-      ({ sounds }) => ({ sounds: soundWithout(sounds, id) }),
-    send: (removal) =>
-      Effect.map(send(removal), (answer) =>
-        "failure" in answer ? { refused: answer } : { answer, txid: undefined },
       ),
   };
 }

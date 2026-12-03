@@ -12,7 +12,6 @@ import {
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
   type SoundAddParams,
-  type SoundIdParams,
   type SubscriptionLabelParams,
   type SubscriptionOrderParams,
 } from "@repo/features/agent-view";
@@ -50,12 +49,7 @@ import {
   gateClosed,
   gateOf,
 } from "./account-gate.js";
-import {
-  soundAdded,
-  soundChosen,
-  soundRemoved,
-  soundRenamed,
-} from "./account-preferences-follow.js";
+import { soundAdded, soundChosen, soundRenamed } from "./account-preferences-follow.js";
 import {
   type AppAllowedCommandList,
   type AppDevicePresence,
@@ -714,7 +708,7 @@ function actsOf(
 
   const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
 
-  // Note that a sound belongs to the account alone, so it is drawn at once where any of its workspaces has Instant surfaces on, as the account's other Settings writes are, and held to the account that asked it, so one waiting its turn is never sent under another.
+  // Note that a sound belongs to the account alone, so one added is drawn at once where any of its workspaces has Instant surfaces on, as the account's other Settings writes are, and held to the account that asked it, so one waiting its turn is never sent under another. A removal still waits on the service, since the row that played it is reset only once it is gone.
   const soundAddNow = instantly(
     soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
     ({ add }) => asked(client.addSound(add)),
@@ -723,12 +717,6 @@ function actsOf(
 
   const soundAdd = (add: SoundAddParams) =>
     Effect.suspend(() => soundAddNow({ add, drawnId: dependencies.kernel.createId() }));
-
-  const soundRemove = instantly(
-    soundRemoved((sent) => asked(client.removeSound(sent)), dependencies.accountId),
-    (removal: SoundIdParams) => asked(client.removeSound(removal)),
-    SIGNED_OUT_SINCE,
-  );
 
   const commandWrite = (write: AllowedCommandWriteParams) =>
     Effect.suspend(() => {
@@ -813,7 +801,7 @@ function actsOf(
       pool,
       soundRenamed((rename) => asked(client.renameSound(rename)), dependencies.accountId),
     ),
-    SOUND_REMOVE: soundRemove,
+    SOUND_REMOVE: (removal) => asked(client.removeSound(removal)),
     VIEW_CHOICE_WRITE: declaredWrite(
       pool,
       viewChoiceWritten((write) => asked(client.writeViewChoice(write))),

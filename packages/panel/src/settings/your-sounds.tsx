@@ -1,5 +1,4 @@
 import type { AccountSounds } from "@repo/features/account-preferences-live";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   SOUND_CLIP_BOUNDS,
@@ -9,7 +8,6 @@ import {
   soundSaved,
 } from "@repo/features/sound-clip-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAppSettingsView } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_DEFAULTS,
   APP_SETTING_SCHEMA,
@@ -44,10 +42,9 @@ import {
   COMPLETION_SOUND_GROUP_OF,
   type CompletionSoundGroup,
 } from "@repo/wire/app-settings";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useAccountKey, useAccountPreferences } from "../account-choices.js";
-import type { ActResult } from "../act.js";
+import { useAccountPreferences } from "../account-choices.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
@@ -63,8 +60,6 @@ import {
   soundNameOfFile,
 } from "../sound-clip.js";
 import { showToast } from "../toast.js";
-import { appStateIn } from "../use-app-state.js";
-import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { MenuRow } from "./menu-row.js";
 import { useSettingRowWrite } from "./row-write.js";
 import type { ChoiceMenu } from "./schema-rows.js";
@@ -86,9 +81,6 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * is masked in session replay wherever it is drawn; only the clip and the
  * name travel, never the file's name itself.
  */
-
-/** The window's sounds whose removal is still out, so a row one of them emptied is left for it to settle; held past the page that asked, since a removal may answer after it has gone. */
-const REMOVALS_OUT = new Set<string>();
 
 const SOUND_WORDS = {
   ADD: "Add a sound…",
@@ -179,8 +171,8 @@ interface SoundManage {
 interface Slot {
   readonly menu: ChoiceMenu;
   readonly upload: React.ReactNode;
-  /** Writes the setting back to its default where it plays the sound a removal took (`gone`, none where it was refused), or plays none while no other removal is out to settle it. */
-  readonly forget: (gone: string | undefined, othersOut: boolean) => void;
+  /** Writes the setting back to its default where it played the sound removed. */
+  readonly forget: (id: string) => void;
   /** Stores the setting as the account's own and chooses `id` for it. */
   readonly choose: (id: string) => void;
 }
@@ -207,22 +199,6 @@ function useSlot(
   const choosing = useMutation(pressMutation(ACT_KIND.SOUND_CHOOSE));
   const stored = view.settings[field] === token;
   const chosen = chosenSound(sounds, slot)?.id;
-  // Note that a removal may answer after the page that asked it has gone, so its forget reads the row from the window's state as it stands then, never from this page's draw.
-  const client = useQueryClient();
-  const accountId = useAccountKey();
-
-  const standsNow = () => {
-    const state = appStateIn(client);
-    const held = state === undefined ? undefined : selectAppSettingsView(state)?.[field];
-
-    const own =
-      state === undefined || accountId === undefined
-        ? undefined
-        : state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.rows;
-
-    return { stored: held === token, chosen: chosenSound(own?.sounds, slot)?.id };
-  };
-
   // Each pick of the row, its own sounds' and its schema options' alike, counted as it is made.
   const picks = useRef(0);
 
@@ -292,14 +268,8 @@ function useSlot(
         <IconButton icon={<PlusIcon />} label={SOUND_WORDS.ADD_HINT} onClick={() => add(slot)} />
       </Tooltip>
     ),
-    // Note that the row is read as it stands once the removal settles, after any choice asked before it has been taken or put back: it goes back to its default where it still plays the sound removed, or plays none while no other removal is out, since a row another removal still out emptied is that one's to settle, refused or kept; a pick made since, a built-in or another of the account's, stands.
-    forget: (gone, othersOut) => {
-      const now = standsNow();
-      const playsGone = gone !== undefined && now.chosen === gone;
-
-      if (now.stored && (playsGone || (now.chosen === undefined && !othersOut))) {
-        write.run(APP_SETTING_DEFAULTS[field]);
-      }
+    forget: (id) => {
+      if (stored && chosen === id) write.run(APP_SETTING_DEFAULTS[field]);
     },
     choose,
   };
@@ -549,9 +519,6 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
   const [removing, setRemoving] = useState<Sound>();
   const removal = useMutation(actMutation(ACT_KIND.SOUND_REMOVE));
-  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.SOUND_REMOVE));
-  const instant = useInstantAccountWrites();
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.SOUND_CLIP_WRITE);
 
   const removeAct = useConfirmAct(removal, {
     send: () => {
@@ -559,37 +526,11 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
       if (sound === undefined) return Promise.resolve();
 
-      REMOVALS_OUT.add(sound.id);
-
-      // Note that every removal settles the rows as it ends, kept or refused, so a row emptied by one still out is reset by whichever ends last, and only where its sound is gone.
-      const forget = (answer: ActResult<typeof ACT_KIND.SOUND_REMOVE> | undefined) => {
-        REMOVALS_OUT.delete(sound.id);
-        const othersOut = REMOVALS_OUT.size > 0;
-        const gone = answer === undefined || "failure" in answer ? undefined : sound.id;
-        finish.forget(gone, othersOut);
-        ask.forget(gone, othersOut);
-      };
-
-      if (!instant) {
-        return removal.mutateAsync({ id: sound.id }).then(forget, (cause: unknown) => {
-          forget(undefined);
-          throw cause;
-        });
-      }
-
-      // Note that the host takes the sound away as it is asked, so the question goes at once and a refusal, the sound back, is said in a toast; it is sent apart from the question's mutation, which never stands busy on it.
-      void removeAtOnce({ id: sound.id }).then(
-        (answer) => {
-          if ("failure" in answer) refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED));
-          forget(answer);
-        },
-        () => {
-          refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED));
-          forget(undefined);
-        },
-      );
-
-      return Promise.resolve();
+      return removal.mutateAsync({ id: sound.id }).then((answer) => {
+        if ("failure" in answer) return;
+        finish.forget(sound.id);
+        ask.forget(sound.id);
+      });
     },
     answered: (answer) =>
       "failure" in answer
