@@ -103,6 +103,8 @@ public final class LiveActivityModule: Module {
   /// The activities ended because a newer one started, whose end the service is not told, since it would drop the newer one's token.
   private var superseded: Set<String> = []
   private var watchers: [Task<Void, Never>] = []
+  /// The activities whose token and end are followed, so one the launch's scan and `activityUpdates` both name is followed once.
+  private var followed: Set<String> = []
   private var callPressObserver: NSObjectProtocol?
   /// Where the call's presses wait their turn, taken one at a time in the order they came.
   private var callPressQueue: AsyncStream<CallPress>.Continuation?
@@ -265,11 +267,12 @@ public final class LiveActivityModule: Module {
         self?.took(startToken: Self.hex(data))
         return true
       })
-    for activity in Activity<AgentsActivityAttributes>.activities where !superseded.contains(activity.id) {
-      follow(activity.id)
-    }
+    // Note that the activities already standing are scanned only once `activityUpdates` is made, which narrows the moment where one that starts between the two is named by neither; `follow` takes one both name once.
     watchers.append(
-      Self.iterate({ Activity<AgentsActivityAttributes>.activityUpdates.map { $0.id } }) { [weak self] id in
+      Self.iterate(
+        { Activity<AgentsActivityAttributes>.activityUpdates.map { $0.id } },
+        made: { [weak self] _ in self?.followStanding() }
+      ) { [weak self] id in
         guard let self else { return false }
         self.keepNewest(preferring: id)
         if !self.superseded.contains(id) { self.follow(id) }
@@ -277,8 +280,16 @@ public final class LiveActivityModule: Module {
       })
   }
 
-  /// Follows the update token and end of the activity whose id is `id`.
+  /// Follows every agents' activity that stands and is not superseded.
+  @MainActor private func followStanding() {
+    for activity in Activity<AgentsActivityAttributes>.activities where !superseded.contains(activity.id) {
+      follow(activity.id)
+    }
+  }
+
+  /// Follows the update token and end of the activity whose id is `id`, unless they are already followed.
   @MainActor private func follow(_ id: String) {
+    guard followed.insert(id).inserted else { return }
     watchers.append(
       Self.iterate({ Self.standing(id)?.pushTokenUpdates }) { [weak self] data in
         self?.took(activity: id, token: Self.hex(data))
@@ -287,7 +298,7 @@ public final class LiveActivityModule: Module {
     watchers.append(
       Self.iterate(
         { Self.standing(id)?.activityStateUpdates.map { $0 == .ended || $0 == .dismissed } },
-        gone: { [weak self] in self?.ended(activity: id) }
+        made: { [weak self] made in if !made { self?.ended(activity: id) } }
       ) { [weak self] gone in
         guard gone else { return true }
         self?.ended(activity: id)
@@ -300,19 +311,18 @@ public final class LiveActivityModule: Module {
     Activity<AgentsActivityAttributes>.activities.first { $0.id == id }
   }
 
-  /// Iterates the sequence `updates` makes off the main actor, handing each element to `take` on it until `take` answers false; where it makes none, as for an activity already gone by the time its task looks it up, `gone` is called on the main actor instead.
+  /// Iterates the sequence `updates` makes off the main actor, handing each element to `take` on it until `take` answers false. `made` is told on the main actor first whether `updates` made one, which it doesn't for an activity already gone by the time its task looks it up.
   ///
   /// Note that no ActivityKit sequence is made or iterated on the main actor, because entering one can hold ActivityKit's own lock while it waits on its push token queue, as that queue, handing a token on, waits on the same lock: on the main actor that froze the app at launch. Off it, that wait holds this task alone. An activity never crosses to the main actor, since ActivityKit's `Activity` isn't marked `Sendable`: only its id, a token's bytes, or whether it ended do, and the module's state still moves on the main actor alone, in `take`.
   private static func iterate<Updates: AsyncSequence>(
     _ updates: @escaping @Sendable () -> Updates?,
-    gone: @escaping @MainActor @Sendable () -> Void = {},
+    made: @escaping @MainActor @Sendable (Bool) -> Void = { _ in },
     _ take: @escaping @MainActor @Sendable (Updates.Element) -> Bool
   ) -> Task<Void, Never> where Updates.Element: Sendable {
     Task.detached {
-      guard let sequence = updates() else {
-        await gone()
-        return
-      }
+      let sequence = updates()
+      await made(sequence != nil)
+      guard let sequence else { return }
       do {
         for try await element in sequence {
           guard await take(element) else { return }
