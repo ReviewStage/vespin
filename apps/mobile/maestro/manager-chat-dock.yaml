@@ -4,10 +4,15 @@
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 # Each opening is shot twice: as soon as its newest message stands, and once
 # every animation has ended, so a composer that settles late shows in the
-# first frame.
+# first frame. On an iPad the open thread is shot upright and in landscape,
+# and still stands once the window is turned upright again.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+# Note that the window is turned back upright however the flow ends, because
+# a run left in landscape fails every flow after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
 ---
 # Launched on the host's Inbox fixture, whose release Manager's chat holds a
 # few messages (`@repo/host/fixture-inbox`'s `MANAGER_CHAT`); each line the
@@ -73,6 +78,23 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-chat-thread
+# On an iPad, the thread turned to landscape beside the chat, then upright
+# again, where it still stands: a turn back upright used to hide the
+# inspector and close the thread (run 47196114485).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: manager-chat-thread-landscape
+      - assertVisible: "Thread"
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - runFlow:
+          file: subflows/thread-stands.yaml
 - tapOn:
     id: "thread-composer-field"
 - assertVisible: "space"
