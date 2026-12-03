@@ -45,6 +45,8 @@ Create Deployment in Vercel, then pass the address it prints as
 (`apps/web/agent-image/`, `packages/agent-runner`) needs that image pushed
 before its Preview can start an agent: pull requests skip the Agent image job,
 so run CI on the branch by hand first (`gh workflow run ci.yml --ref <branch>`).
+That run uses the branch's own `ci.yml`, so a branch cut before the manual
+trigger landed takes `main` first.
 
 ## Developing without Vespin's accounts
 
