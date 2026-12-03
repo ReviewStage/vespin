@@ -200,10 +200,14 @@ export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBare
   return { offer, bare };
 }
 
-/** The skills a `/` offers as a native list's source: one group with no header, each skill a row by its name, its description under it, led by the skill's glyph. */
+/** The skills a `/` offers as a native list's source: one group with no header, each skill a row by its word (`/name`), as the composer's old list and the panel's draw it, its description under it, led by the skill's glyph. */
 export function skillSource(offered: {
   readonly query: string;
-  readonly skills: readonly { readonly name: string; readonly detail?: string | undefined }[];
+  readonly skills: readonly {
+    readonly name: string;
+    readonly word: string;
+    readonly detail?: string | undefined;
+  }[];
   readonly empty: string | undefined;
 }): OfferSource {
   return {
@@ -217,7 +221,7 @@ export function skillSource(offered: {
               rows: offered.skills.map((skill) => ({
                 id: skill.name,
                 glyph: GLYPH.SKILL,
-                name: skill.name,
+                name: skill.word,
                 detail: skill.detail,
               })),
             },
