@@ -1,4 +1,4 @@
-// undelivered-mark.tsx -- the mark under a message of the reader's that did not go, an Inbox reply's or a line sent to an agent: the alert and "Not delivered" in the danger ink, whose press opens the system's menu headed by why, with Retry, Edit, and Delete; and such a reply standing in a box's head with its words.
+// undelivered-mark.tsx -- the mark under a message of the reader's that did not go, an Inbox reply's or a line sent to an agent: the alert and "Not delivered" in the danger ink, whose press opens the system's menu headed by why, with Try again, Edit, and Delete; and such a reply standing in a box's head with its words.
 
 import { HStack, Image, Menu, Section, Spacer, Button as SwiftUIButton } from "@expo/ui/swift-ui";
 import {
@@ -37,7 +37,7 @@ export type UndeliveredLine = {
  * The mark a message of the reader's that did not go stands under its
  * words, as Messages marks one: the alert and "Not delivered" in the
  * danger ink, after "New thread" for a thread's start, whose press opens
- * the system's menu headed by why, with Retry, Edit, and Delete in red. It
+ * the system's menu headed by why, with Try again, Edit, and Delete in red. It
  * is SwiftUI's, so a React Native row stands it in an `InlineHost`.
  */
 export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
@@ -92,7 +92,7 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
  * the page over it draws no message of its own for it, such as an ask's
  * answer sent from a Manager's chat thread, which goes to the ask's Inbox
  * thread: its words, cut to one line in the muted ink, then its mark, whose
- * menu offers Retry, Edit, and Delete (`UndeliveredMark`).
+ * menu offers Try again, Edit, and Delete (`UndeliveredMark`).
  */
 export function UndeliveredReply({
   words,

@@ -24,7 +24,7 @@ function stay(): void {}
 function FailureNotes(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="failure-note-retry" title="With Retry">
+      <CatalogSection id="failure-note-retry" title="With Try again">
         <div className="catalog-frame">
           <FailureNote failure={CATALOG_FAILURE} onRetry={stay}>
             The message could not be sent.
