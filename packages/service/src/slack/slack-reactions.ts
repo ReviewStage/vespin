@@ -5,7 +5,6 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { causeKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
   MESSAGE_CHANNEL,
@@ -17,7 +16,6 @@ import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { afterResponse } from "../http/after-response.js";
 import { memberIn } from "./slack-agent-starts.js";
 import { SlackBot } from "./slack-bot.js";
 
@@ -197,25 +195,13 @@ const handFeedback = Effect.fnUntraced(function* (reacted: SlackFeedback) {
   }
 });
 
-export function actOnSlackReaction(payload: UnparsedWireValue, retried: boolean) {
+export function slackReactionInbound(payload: UnparsedWireValue, retried: boolean) {
   const added = readEither(ReactionAddedSchema, { excess: EXCESS_KEYS.DROP })(payload);
 
   if (Result.isFailure(added)) return undefined;
   const reacted = feedbackOf(added.success, retried);
 
-  if (Predicate.isString(reacted)) return heardLine(reacted);
+  if (Predicate.isString(reacted)) return { heard: heardLine(reacted), work: undefined };
 
-  return Effect.andThen(
-    heardLine("acted"),
-    afterResponse(
-      "a Slack reaction",
-      handFeedback(reacted).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("a Slack reaction was not handed to the agent", {
-            failure: causeKind(cause),
-          }),
-        ),
-      ),
-    ),
-  );
+  return { heard: heardLine("acted"), work: handFeedback(reacted) };
 }

@@ -18,6 +18,7 @@ import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dis
 import { latestTurnsOf, listMessagesBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
+import type { ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { AGENT_GOAL_STATE, readGoal } from "@repo/features/agent-goal-model";
 import {
   AGENT_BOUNDS,
@@ -27,6 +28,7 @@ import {
 import { GOAL_REACH, HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
+import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -35,6 +37,7 @@ import {
   SERVER_SWITCH_HISTORY,
   SERVER_SWITCH_REFUSAL,
 } from "../../events/server-events.js";
+import { afterResponse } from "../../http/after-response.js";
 import {
   credentialMissing,
   HOSTED_REFUSAL,
@@ -54,7 +57,7 @@ import { contextWindowOf } from "./context.js";
 import { harnessOf } from "./native-runtime.js";
 import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
 import { type SwitchHistory, switchHistoryOf } from "./replay.js";
-import { runnerHalted } from "./runtime-sessions.js";
+import { HALT_BEARER, runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
   type PendingSwitch,
@@ -153,6 +156,18 @@ const historyOf = (agent: Agent, choice: ModelChoice) =>
     return yield* switchHistoryOf(agent, windowTokens, compacted);
   });
 
+function stillWaiting(held: WireValue | null | undefined, pending: PendingSwitch): boolean {
+  const waiting = Option.getOrUndefined(pendingSwitchOf(held));
+
+  return (
+    waiting !== undefined &&
+    waiting.to === pending.to &&
+    waiting.choice.model === pending.choice.model &&
+    waiting.choice.effort === pending.choice.effort &&
+    waiting.choice.contextWindow === pending.choice.contextWindow
+  );
+}
+
 const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
   Effect.gen(function* () {
     const target = targetOf(agent);
@@ -165,12 +180,9 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
       }
 
+      if (!stillWaiting(Option.getOrUndefined(standing)?.pendingSwitch, pending)) return undefined;
+
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
-
-      if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
-        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-      }
-
       const history = yield* hostedStoreOrUnavailable(historyOf(agent, pending.choice));
 
       const switched: AgentSwitched = {
@@ -203,10 +215,10 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      return history;
+      return { history, sessionId };
     });
 
-    return yield* underDispatchClaim(agent.conversationId, moved).pipe(
+    const applied = yield* underDispatchClaim(agent.conversationId, moved).pipe(
       Effect.tapError(logStoreFailureAmong),
       Effect.catch((failure) => {
         if (failure instanceof DispatchClaimHeld) return Effect.succeed(undefined);
@@ -214,6 +226,22 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return Effect.fail("_tag" in failure ? HOSTED_REFUSAL.UNAVAILABLE : failure);
       }),
     );
+
+    if (applied === undefined) return undefined;
+    const { sessionId } = applied;
+
+    if (sessionId !== undefined) {
+      yield* afterResponse(
+        "switch: the old harness's runner",
+        Effect.flatMap(runnerHalted(agent, from, sessionId, HALT_BEARER.KEEP), (halted) =>
+          halted
+            ? Effect.void
+            : Effect.logWarning("switch: the old harness's runner was not ended"),
+        ),
+      );
+    }
+
+    return applied.history;
   });
 
 const switchCounted = (
@@ -314,14 +342,6 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   }
 
   const pending: PendingSwitch = { to, choice, account, olderSteps: 0 };
-  const history = yield* switchApplied(agent, from, pending);
-
-  if (history !== undefined) {
-    yield* switchCounted(agent, from, pending, history);
-    const now = yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
-
-    return Option.getOrElse(now, () => agent);
-  }
 
   const kept = writePending(pending);
 
@@ -331,9 +351,11 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  yield* Effect.logInfo(`an agent's switch from ${from} to ${to} waits on its turn`).pipe(
+  yield* Effect.logInfo(`an agent's switch from ${from} to ${to} is picked`).pipe(
     Effect.annotateLogs({ agentId: agent.id }),
   );
+
+  yield* afterResponse("switch: a picked switch", appliedPendingSwitch(agent));
 
   return asSummaryReads(agent, { to, choice });
 });
@@ -368,6 +390,23 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
 
   if (history !== undefined) yield* switchCounted(agent, from, pending.value, history);
 });
+
+export const switchedBeforeSend = (agent: Agent, runtime: ConversationRuntime) =>
+  Effect.gen(function* () {
+    yield* Effect.result(appliedPendingSwitch(agent));
+    const routing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
+
+    if (Option.getOrUndefined(routing)?.runtime === runtime) return Option.none<Agent>();
+
+    return yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.logWarning("switch: a picked switch did not apply before a send", cause),
+        Option.none<Agent>(),
+      ),
+    ),
+  );
 
 export const agentAfterPendingSwitch = (agent: Agent) =>
   appliedPendingSwitch(agent).pipe(

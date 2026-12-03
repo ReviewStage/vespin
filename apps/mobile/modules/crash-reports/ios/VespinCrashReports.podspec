@@ -1,4 +1,3 @@
-# VespinCrashReports.podspec -- whether this device shares usage data, kept where the AppDelegate's Sentry start reads it as the app launches (`CrashReportsModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinCrashReports'
   s.version        = '0.1.0'

@@ -1,11 +1,3 @@
-/**
- * tools.tsx -- the Tools screen: our own tools as a coding agent is offered them, each with its definition's size and whether it loads on the first turn or only on search.
- *
- * Every figure is the deploy's code (the catalog read), never use: a tool
- * listed from the first turn costs its definition on every turn, so its size
- * is what an agent pays for it whether or not it calls it.
- */
-
 import {
   ADMIN_TOOL_LOADING,
   type AdminCatalog,
@@ -32,10 +24,8 @@ import {
   useCatalogDetail,
 } from "./catalog-page.js";
 
-/** What the page holds, said once over it. */
 const TOOLS_NOTE = `${PRODUCT_NAME}'s own tools as a coding agent is offered them, in the order its tool list names them; press one for what the agent is told. A tool loaded on the first turn costs its definition on every turn; one found on search costs a search step the first time it is called. A gated tool is offered only where its gate opens.`;
 
-/** What the tools table is titled and named by. */
 const TOOLS_TITLE = `${PRODUCT_NAME}'s tools`;
 
 const LOADING_LABEL = {
@@ -43,7 +33,6 @@ const LOADING_LABEL = {
   [ADMIN_TOOL_LOADING.SEARCH]: "On search",
 } as const satisfies Record<AdminToolLoading, string>;
 
-/** How many rows the table's skeleton stands. */
 const SKELETON_ROWS = 8;
 
 const characters = (count: number) => `${formatCount(count)} characters`;
@@ -81,7 +70,6 @@ const TOOL_COLUMNS = column.columns([
   }),
 ]);
 
-/** The headline cards, in the order they stand. */
 const TOOL_STATS: readonly StatSpec<AdminCatalog>[] = [
   {
     key: "tools",
@@ -93,13 +81,11 @@ const TOOL_STATS: readonly StatSpec<AdminCatalog>[] = [
     key: "first-turn",
     label: () => "Loaded on the first turn",
     value: (catalog) => formatCount(firstTurn(catalog.tools).length),
-    // Note that we say "up to", because a gated tool among them is offered only where its gate opens.
     hint: (catalog) =>
       `up to ${characters(definitionChars(firstTurn(catalog.tools)))} on every turn`,
   },
 ];
 
-/** A tool's detail as its dialog shows it: where it loads, its gate, its size, then what the agent is told. */
 function toolDetail(tool: AdminCatalogTool): CatalogDetail {
   return {
     title: tool.name,

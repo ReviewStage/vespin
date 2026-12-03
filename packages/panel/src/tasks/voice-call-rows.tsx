@@ -1,20 +1,3 @@
-/**
- * voice-call-rows.tsx -- what a call into an agent draws in its transcript: the voice's lines, and the rules each call begins and ends at.
- *
- * A call's lines are the caller's and the voice's, stored as rows of the
- * agent's conversation in the order they were said (`voice-call-lines.ts`).
- * The caller's line is drawn as any line of theirs (`agent-tab.tsx`), and
- * the voice's here as the agent's own reply is: its words on no ground at
- * the column's left, when it was said under them with its Copy, and no
- * mark, label, or tone of its own. A call is marked only by the two rules
- * it stands between: "Call started", or a teammate's chip and "started a
- * call", and the day and time it began, before the row its first line
- * stands in, or after every row while it stands with no line yet; and
- * "Call ended", or the teammate's chip and "ended a call", and how long it
- * ran, to the end of its last line on the call's clock, after the row its
- * last line stands in, once it no longer stands (`callItemsOf`).
- */
-
 import { messageWords } from "@repo/features/agent-parts";
 import type { AgentSender, AgentTranscriptMessage } from "@repo/features/agent-wire";
 import type { CallSpan } from "@repo/features/voice-call-lines";
@@ -36,7 +19,6 @@ import { Message, MessageContent } from "../ai-elements/message.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
-/** A line the voice said on a call, drawn as the agent's own reply is: its words, then when it was said and its Copy. */
 export function VoiceLineRow({ message }: { message: AgentTranscriptMessage }): React.JSX.Element {
   const words = messageWords(message);
 
@@ -55,13 +37,11 @@ export function VoiceLineRow({ message }: { message: AgentTranscriptMessage }): 
   );
 }
 
-/** The rule each call that begins at a row stands on before it: "Call started", or a teammate's chip and "started a call", and when. */
 export function CallStarts({
   spans,
   callerOf,
 }: {
   spans: readonly CallSpan[] | undefined;
-  /** The teammate whose call it was, by its caller; none for the reader's own. */
   callerOf: (caller: AgentSender) => Actor | undefined;
 }): React.JSX.Element | null {
   if (spans === undefined) return null;
@@ -94,13 +74,11 @@ export function CallStarts({
   );
 }
 
-/** The rule each call that ends at a row stands on after it: "Call ended", or a teammate's chip and "ended a call", and how long it ran. */
 export function CallEnds({
   spans,
   callerOf,
 }: {
   spans: readonly CallSpan[] | undefined;
-  /** The teammate whose call it was, by its caller; none for the reader's own. */
   callerOf: (caller: AgentSender) => Actor | undefined;
 }): React.JSX.Element | null {
   if (spans === undefined) return null;

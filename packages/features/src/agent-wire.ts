@@ -181,6 +181,7 @@ export const LOCAL_AGENT_REFUSAL = {
   NOT_OWNER: "not-owner",
   GITHUB_SIGN_IN: "github-sign-in",
   PERMISSION_MODES: "permission-modes",
+  PAUSED: "paused",
 } as const;
 
 export type LocalAgentRefusal = (typeof LOCAL_AGENT_REFUSAL)[keyof typeof LOCAL_AGENT_REFUSAL];

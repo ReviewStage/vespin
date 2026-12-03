@@ -24,6 +24,7 @@ import { MEMBER_MCP_PATH } from "@repo/service/member-mcp/resource";
 import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
 import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
+import { SLACK_INBOUND } from "@repo/service/slack/slack-inbound-bounds";
 import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 
@@ -131,6 +132,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(GITHUB_DELIVERY_READ.PATH)],
     dispatches: false,
     queueTopic: GITHUB_DELIVERY_READ.TOPIC,
+  },
+  {
+    file: routeKeyOf(SLACK_INBOUND.PATH),
+    maxDuration: SLACK_INBOUND.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(SLACK_INBOUND.PATH)],
+    dispatches: false,
+    queueTopic: SLACK_INBOUND.TOPIC,
   },
   {
     file: routeKeyOf(WORKSPACE_DRIVE_BUILD.PATH),

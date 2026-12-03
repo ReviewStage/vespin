@@ -3,12 +3,6 @@ import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * split-bars.tsx -- one bar split into equal segments: two and three that
- * fit, six that fold into "3 more" at a pane's width and into "5 more" on a
- * phone's, the folded segment's press listing the rest.
- */
-
 interface Change {
   readonly id: string;
   readonly title: string;
@@ -35,7 +29,6 @@ const MORE: SplitBarMore<Change> = {
     })),
 };
 
-/** The bar of `count` changes, `width` wide. */
 function Changes({ count, width }: { count: number; width: string }): React.JSX.Element {
   return (
     <div style={{ width }}>

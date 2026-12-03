@@ -5,7 +5,6 @@ import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
-  EXPERIMENT,
   joinedTeamOf,
   SETUP_AUDIENCE,
   SETUP_GATE,
@@ -49,7 +48,6 @@ import { DELETE_WORDS } from "../settings/workspace-page.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { appStateQuery, selectAppSettingsView, selectWorkspacesFailed } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
@@ -287,8 +285,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const last = at === steps.length - 1;
   // The team's workspace setup made and then left for Just me, which Finish deletes or asks about; none otherwise.
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
-  // Note that the delete asks for the workspace's name to be typed, as Settings' does, only under Unified surfaces.
-  const gateDelete = useWorkspaceExperiment(leftTeam, EXPERIMENT.UNIFIED_SURFACES);
 
   const leftRead = useQuery({
     ...workspaceMembersQuery(leftTeam),
@@ -557,7 +553,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       <ConfirmDialog
         open
         confirm={teamDelete}
-        gate={gateDelete ? leftName : undefined}
+        gate={leftName}
         other={{ verb: TEAM_DELETE_WORDS.KEEP, onPress: finishNow }}
         question={{
           title: TEAM_DELETE_WORDS.TITLE(teamName),

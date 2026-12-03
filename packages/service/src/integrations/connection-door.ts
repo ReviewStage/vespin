@@ -27,6 +27,7 @@ import {
 import { readStoredTools, storeTools } from "./integration-tool-store.js";
 import { INTEGRATION, integrationInstructions } from "./integrations.js";
 import {
+  bearerCredential,
   callMcpTool,
   listMcpToolSchemas,
   MCP_TOOLS_FAILURE,
@@ -293,7 +294,7 @@ export function listConnectionTools(
     const url = INTEGRATION[connection.value.provider].MCP_URL;
 
     const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      listMcpToolSchemas(url, token),
+      listMcpToolSchemas(url, bearerCredential(token)),
     );
 
     if (Result.isFailure(read)) {
@@ -357,7 +358,7 @@ export function callConnectionTool(
     const url = INTEGRATION[connection.value.provider].MCP_URL;
 
     const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      callMcpTool(url, token, tool, input),
+      callMcpTool(url, bearerCredential(token), tool, input),
     );
 
     if (Result.isFailure(read)) return Result.fail(read.failure);

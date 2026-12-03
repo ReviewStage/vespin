@@ -2,7 +2,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { stayingOnWeb } from "@repo/features/link-open";
 import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
+import { HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import {
   UPDATE_ROW_ACTION,
@@ -22,7 +22,6 @@ import { useQuery } from "@tanstack/react-query";
 import { appPlatform } from "../app-platform.js";
 import { reloadAsAsked, useReloadAskedWhole } from "../update-toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 const UPDATE_NEEDED_WORDS = {
   TITLE: "Update required",
@@ -87,14 +86,10 @@ function useUpdatesOffered(): boolean {
   );
 }
 
-export function useUpdateNeeded(workspaceId: string | undefined): boolean {
-  const offered = useUpdatesOffered();
-  const unified = useWorkspaceExperiment(workspaceId, EXPERIMENT.UNIFIED_SURFACES);
-
-  const needed =
-    useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true;
-
-  return needed && (offered || unified);
+export function useUpdateNeeded(): boolean {
+  return (
+    useQuery({ ...appStateQuery, select: (state) => state.network.updateNeeded }).data === true
+  );
 }
 
 export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX.Element {

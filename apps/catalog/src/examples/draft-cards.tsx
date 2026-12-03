@@ -4,15 +4,6 @@ import type { ReactNode } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * draft-cards.tsx -- words an agent wrote to be sent elsewhere, drawn as
- * they will look when sent: a Slack message with its bold, italic, struck
- * words, code span, and labeled link, an email under its subject, and a
- * plain draft, each line break where it was written. The catalog's copy
- * acts are the browser's own clipboard, the rich one with its HTML beside
- * its words; an app hands in its shell's.
- */
-
 const copyText = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
 const copyRich = ({ html, text }: DraftCopy): Promise<void> =>

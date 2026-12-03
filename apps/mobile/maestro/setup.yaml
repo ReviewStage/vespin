@@ -1,13 +1,3 @@
-# setup.yaml -- a new account's setup on the phone, for an account a team invited after its setup kept Just me: an account owed setup lands on the team it joined in the tabs' place, goes on to the survey, skips it, and reaches Connect an agent.
-#
-# Launched on the host's Inbox fixture with `-setupOwed true`, which stands
-# the account as one that started setup on another device and never
-# finished it (`fixture-host.ts`'s `withSetupOwed`), its place kept as Just
-# me at the survey, so the gate owes setup. The fixture's account is a
-# member of Relay, which Grace Hopper invited it into, so setup walks the
-# invited steps from the first it has not passed, the joining card
-# (`setupPlaceOf`). The fixture's account holds no plan or key, so Connect
-# an agent offers only its ways to add one, and no server is reached.
 appId: dev.vespin.ios
 ---
 - launchApp:

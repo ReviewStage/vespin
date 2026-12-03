@@ -64,6 +64,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
+import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
@@ -87,6 +88,7 @@ import { chatOfLine } from "./manager-chat-line.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
+import { switchedBeforeSend } from "./switch.js";
 import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
 
 export interface SteerLine {
@@ -459,6 +461,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   );
 
   const routing = yield* Effect.fromResult(read.routing);
+
   const runtime = yield* admittedRuntime(userId, agent, routing);
 
   if (!runsGoal(runtime) && leadingCommand(line.text)?.name === SLASH_COMMAND.GOAL) {
@@ -480,6 +483,23 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const task = held.value;
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  const standing = Option.getOrUndefined(routing);
+
+  if (standing?.pendingSwitch != null && (yield* Effect.fromResult(read.running)) === undefined) {
+    const switched = yield* switchedBeforeSend(agent, standing.runtime);
+
+    if (Option.isSome(switched)) {
+      return yield* steerAgentWritten(
+        agentSessions,
+        writer,
+        userId,
+        switched.value,
+        asked,
+        delivery,
+      );
+    }
+  }
 
   if (delivery === STEER_DELIVERY.HELD_WHILE_BOOTING) {
     const queued = yield* heldWhileBooting(userId, agent, steered);
@@ -756,8 +776,15 @@ const WAITED_TURNS = { RESUME_LIMIT: 100 } as const;
 
 export const resumeWaitedTurns = /* @__PURE__ */ Effect.fn("web/resumeWaitedTurns")(function* (
   now: number,
+  late?: LateCatches,
 ) {
   const released = yield* releaseWaitedTurns(new Date(now), WAITED_TURNS.RESUME_LIMIT);
+  late?.add(
+    lateAmong(
+      released.map((turn) => turn.waitedUntil.getTime()),
+      yield* Clock.currentTimeMillis,
+    ),
+  );
   yield* handWaitedTurnsOn(released);
 
   return released.length;

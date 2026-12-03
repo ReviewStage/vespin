@@ -14,13 +14,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * port-tables.tsx -- a cloud agent's ports as a table: each line a port with
- * Open under This Mac and Share under Team link, a press turning its place
- * on, the glyph lit and a stop beside it; one action busy; one place alone,
- * as a host that forwards nothing draws it; and the note where no port is.
- */
-
 const PORTS = [
   { port: 5173, detail: "vite dev" },
   { port: 3001, detail: "email preview" },
@@ -31,7 +24,6 @@ const COLUMNS = [
   { key: "team", icon: <LinkIcon />, label: "Team link" },
 ] as const;
 
-/** A cell's action, its glyph lit while its place is on, busy while it gets ready. */
 function Act({
   on,
   busy = false,
