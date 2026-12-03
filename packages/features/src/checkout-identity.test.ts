@@ -114,11 +114,15 @@ test(
     const { worktree } = await sharedClone(t);
     const fresh = worktree("fresh");
     const halfway = worktree("halfway");
+    const blank = worktree("blank");
     assert.equal(ran(halfway, CHECKOUT_IDENTITY_KEPT_SCRIPT, ADA), 0);
     git(halfway, ["config", "--worktree", "--unset", "user.name"]);
+    assert.equal(ran(blank, CHECKOUT_IDENTITY_KEPT_SCRIPT, ADA), 0);
+    git(blank, ["config", "--worktree", "user.name", ""]);
 
     assert.equal(ran(fresh, CHECKOUT_IDENTITY_KEPT_SCRIPT), CHECKOUT_IDENTITY_EXIT.UNSET);
     assert.equal(ran(halfway, CHECKOUT_IDENTITY_KEPT_SCRIPT), CHECKOUT_IDENTITY_EXIT.UNSET);
+    assert.equal(ran(blank, CHECKOUT_IDENTITY_KEPT_SCRIPT), CHECKOUT_IDENTITY_EXIT.UNSET);
     assert.throws(() => git(fresh, ["config", "--get", "user.email"]));
   },
   GIT_DEADLINE,

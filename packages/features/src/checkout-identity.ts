@@ -60,14 +60,14 @@ export const CHECKOUT_IDENTITY_SCRIPT = ["set -e", ...OWN_CONFIG, ...SET_HANDED]
 
 /**
  * Keeps the identity the checkout's own config holds, a name and an email
- * both, and sets the one handed only where it holds no whole one: run at
- * every launch over a checkout that may stand from an earlier one. Exits
- * `UNSET` where it holds none and none was handed.
+ * both and neither empty, and sets the one handed only where it holds no
+ * whole one: run at every launch over a checkout that may stand from an
+ * earlier one. Exits `UNSET` where it holds none and none was handed.
  */
 export const CHECKOUT_IDENTITY_KEPT_SCRIPT = [
   "set -e",
   ...OWN_CONFIG,
-  'if git config "$own" --get user.name >/dev/null && git config "$own" --get user.email >/dev/null; then exit 0; fi',
+  'if [ -n "$(git config "$own" --get user.name)" ] && [ -n "$(git config "$own" --get user.email)" ]; then exit 0; fi',
   `if [ -z "$${EMAIL}" ]; then exit ${CHECKOUT_IDENTITY_EXIT.UNSET}; fi`,
   ...SET_HANDED,
 ].join("\n");

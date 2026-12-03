@@ -162,6 +162,11 @@ export function agentWorktreeScript(input: {
     '  git worktree add --quiet --force --force --detach "$making" "$head" || { unmade; return 1; }',
     '  if [ -n "$unborn" ]; then',
     '    git -C "$making" symbolic-ref HEAD "refs/heads/$branch" || { unmade; return 1; }',
+    // Note that an agent on the branch may have committed since it was read, so a branch that now resolves is started from detached and clean, as one that resolved already is.
+    '    if git -C "$making" rev-parse --verify --quiet HEAD >/dev/null; then',
+    '      git -C "$making" reset --quiet --hard || { unmade; return 1; }',
+    '      git -C "$making" checkout --quiet --detach || { unmade; return 1; }',
+    "    fi",
     "  fi",
     '  if [ -n "$restoring" ]; then',
     '    git -C "$making" restore --source="$archive" --worktree -- . || { unmade; return 1; }',
