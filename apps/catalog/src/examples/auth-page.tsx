@@ -208,17 +208,13 @@ function AuthPages(): React.JSX.Element {
       >
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthMark />}
-              title={`Continuing to ${PRODUCT_NAME}…`}
-              description="This window will close soon."
-            />
+            <AuthPage mark={<AuthMark />} title="Finishing sign-in…" />
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
               mark={<AuthMark tone={LANDING_TONE.DANGER} />}
-              title={`${PRODUCT_NAME} could not continue`}
-              description="Start sign-in again."
+              title={`${PRODUCT_NAME} could not be reached`}
+              description="Sign in again."
             />
           </div>
         </div>

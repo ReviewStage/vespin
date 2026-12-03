@@ -104,12 +104,12 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: hooked.id });
   await settle();
 
-  assert.equal(copyFieldValue(page, "address")?.textContent, hooked.webhookUrl);
+  assert.equal(copyFieldValue(page, "URL")?.textContent, hooked.webhookUrl);
   assert.equal(copyFieldValue(page, "secret"), undefined, "no secret is shown unasked");
-  act(() => button("Copy address").click());
+  act(() => button("Copy URL").click());
   await settle();
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
-  assert.ok(copiedShown(button("Copy address")));
+  assert.ok(copiedShown(button("Copy URL")));
   act(() => button("New secret").click());
   await settle();
   assert.deepEqual(world.secretsAsked, [], "nothing is replaced before the developer says so");

@@ -9,7 +9,7 @@ export const QUEUE_WORDS = {
   DELETE: "Delete",
   CANCEL: "Cancel",
   RESUME: "Resume",
-  STOPPED: "Queue paused because you interrupted",
+  STOPPED: "Queue paused because you stopped the agent",
   TURN_FAILED: "Queue paused because the turn failed",
   REFUSED: "Queue paused: the next message could not be sent",
   BOOT_FAILED: "Queue paused until the machine starts",
