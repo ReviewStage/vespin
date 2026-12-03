@@ -939,7 +939,7 @@ export interface InboxThreadSlides {
 }
 
 /** `slides` with `slide` after them. */
-export function inboxThreadSlidesWith(
+function inboxThreadSlidesWith(
   slides: InboxThreadSlides | undefined,
   slide: InboxThreadSlide,
 ): InboxThreadSlides {

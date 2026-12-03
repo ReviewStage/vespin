@@ -57,7 +57,7 @@ export function olderAnswerStanding(
 }
 
 /** The surface's ask: its subject, such as the thread or the agent, the cursor it reads below, and where it stands. */
-export interface OlderRead<Before> {
+interface OlderRead<Before> {
   readonly subject: string;
   readonly before: Before;
   readonly standing: OlderReadStanding;
