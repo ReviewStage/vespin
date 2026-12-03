@@ -10,7 +10,10 @@
  * thread's own order (`inboxThreadWithOlder`), so each lands between the first
  * message and those drawn after it and none drawn moves. A message the
  * newest run lets go as a reply lands is kept among them, so no message
- * goes unread between the pages and the run.
+ * goes unread between the pages and the run. Where the run
+ * jumps past every message it carried, as after a stretch offline, or a
+ * message carried outside it, as an open ask pinned there, leaves it, the
+ * pages go and are read again, so none is missed or drawn stale.
  */
 
 import type { AgentInboxThreadOlderAnswer } from "@repo/features/agent-view";
@@ -78,7 +81,7 @@ export function useThreadOlder(
   const start = inboxThreadRunStart(thread);
   const cursor = mine === undefined ? start?.id : mine.before;
 
-  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them, as is one let go while the first page is out, which then lands below it; one gone from within the run, as one withdrawn, is not.
+  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them, as is one let go while the first page is out, which then lands below it (`inboxThreadLetGo`).
   useEffect(() => {
     const was = before.current;
     before.current = thread;
@@ -94,7 +97,16 @@ export function useThreadOlder(
     const base = mine ?? pending;
 
     if (base === undefined) return;
-    const left = inboxThreadLetGo(was, thread, start);
+    const left = inboxThreadLetGo(was, thread);
+
+    // Note that pages that no longer join what the thread carries go, with the ask out, and are read again from the new run's start as the reader nears it.
+    if (left === undefined) {
+      out.current = undefined;
+      setAsked(undefined);
+      setHeld(undefined);
+
+      return;
+    }
 
     if (left.length > 0) setHeld({ ...base, messages: inboxThreadJoined(base.messages, left) });
   }, [thread, mine, start, itemId]);

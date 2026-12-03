@@ -30,8 +30,8 @@ import {
   id,
   lineLimit,
   monospacedDigit,
-  onAppear,
   onDisappear,
+  onGeometryChange,
   onScrollPhaseChange,
   overlay,
   padding,
@@ -362,8 +362,8 @@ type ThreadPageProps = {
 
 /**
  * The line under a thread's first message where its earlier messages stand:
- * their words muted, told shown to its page (`onStanding`) while the system
- * shows it, or, once their read failed, the problem with Try again. Note
+ * their words muted, told to its page (`onStanding`) whether it stands in
+ * the window's view as it moves, or, once their read failed, the problem with Try again. Note
  * that it is a scroll target of its own, as the rule counting the replies
  * is.
  */
@@ -377,15 +377,17 @@ function OlderLine({
   readonly onStanding: (shown: boolean) => void;
 }) {
   const colors = useColors();
+  const { height: viewport } = useWindowDimensions();
 
+  // Note that the line is told in view by its frame in the window, as a feed's card is, because the page's stack is not lazy, so SwiftUI shows every row of it at once, the line above the reader's view included.
   const modifiers = useMemo(
     () => [
       padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
       id(THREAD_OLDER),
-      onAppear(() => onStanding(true)),
+      onGeometryChange(({ y, height }) => onStanding(y + height > 0 && y < viewport)),
       onDisappear(() => onStanding(false)),
     ],
-    [onStanding],
+    [onStanding, viewport],
   );
 
   return (
@@ -1140,7 +1142,7 @@ function ThreadPageBody(props: ThreadPageProps) {
   const leads = older?.from;
   const runs = useMemo(() => threadRuns(messages, root, leads), [messages, root, leads]);
 
-  // Whether the line where the earlier messages stand is shown, which asks their next page on each draw while it is, as the panel's line asks as it nears the view.
+  // Whether the line where the earlier messages stand is in view, which asks their next page on each draw while it is, as the panel's line asks as it nears the view.
   const [olderSeen, showOlder] = useState(false);
   const olderShown = olderSeen && older?.words !== undefined;
   const onOlderShown = older?.onShown;

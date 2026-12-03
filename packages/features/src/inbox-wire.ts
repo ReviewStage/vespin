@@ -759,13 +759,33 @@ export function inboxThreadWithOlder<
   return older.length === 0 ? thread : inboxThreadJoined(thread, older);
 }
 
-/** The messages `was` held that `thread` no longer carries and that stand older than its newest run's `start`: those the run let go as a reply landed, rather than one gone from within it, as one withdrawn. */
+/**
+ * What a thread's earlier pages keep of `was` as its carried messages move
+ * to `thread`: the messages its newest run let go, older than the new
+ * run's start, where the run only slid on. None where the pages no longer
+ * join what is carried and are read again: the new run starts past every
+ * message `was` carried, so one may stand unseen between them, or a message
+ * carried outside the run, as an open ask pinned there, left it, so its
+ * copy held is stale. A message gone from within the run, as one deleted,
+ * is not kept.
+ */
 export function inboxThreadLetGo<
   Message extends { readonly createdAt: number; readonly id: string },
->(was: readonly Message[], thread: readonly Message[], start: Message): readonly Message[] {
-  const carried = new Set(thread.map((message) => message.id));
+>(was: readonly Message[], thread: readonly Message[]): readonly Message[] | undefined {
+  const start = inboxThreadRunStart(thread);
 
-  return was.filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
+  if (start === undefined) return [];
+  const carried = new Set(thread.map((message) => message.id));
+  const wasStart = inboxThreadRunStart(was);
+  const wasRun = wasStart === undefined ? 0 : was.length - INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const unpinned = was.slice(0, wasRun).some((message) => !carried.has(message.id));
+
+  if (unpinned || !was.some((message) => message.id === start.id)) return undefined;
+
+  return was
+    .slice(wasRun)
+    .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
 }
 
 export const inboxMessageSchema = EffectSchema.Struct({

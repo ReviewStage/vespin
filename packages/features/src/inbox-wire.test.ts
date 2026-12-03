@@ -8,6 +8,7 @@ import {
   type InboxMessage,
   type InboxReadAsk,
   inboxStartTitle,
+  inboxThreadLetGo,
   inboxThreadWithOlder,
   standingAsk,
 } from "./inbox-wire.js";
@@ -127,4 +128,18 @@ test("an older page lands between a thread's first message and those drawn after
     inboxThreadWithOlder(drawn, page).map((message) => message.createdAt),
     [1, 5, 6, 10, 11, 12],
   );
+});
+
+test("a thread's earlier pages keep what its newest run let go only while the run slides on, and are read again where it no longer joins them", () => {
+  const run = (from: number) => Array.from({ length: 50 }, (_, at) => said(from + at));
+  const carried = [said(1), ...run(51)];
+
+  assert.deepEqual(
+    inboxThreadLetGo(carried, [said(1), ...run(52)])?.map((message) => message.createdAt),
+    [51],
+  );
+  // Note that after a stretch offline the run starts past every message carried, so 101 was never seen.
+  assert.equal(inboxThreadLetGo(carried, [said(1), ...run(102)]), undefined);
+  // Note that an ask pinned outside the run, 20, leaves it as it is withdrawn, so a copy held of it is stale.
+  assert.equal(inboxThreadLetGo([said(1), said(20), ...run(51)], carried), undefined);
 });
