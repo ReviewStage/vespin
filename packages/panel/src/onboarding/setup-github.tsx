@@ -39,6 +39,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import {
   type Mutation,
   type UseQueryResult,
+  useIsMutating,
   useMutation,
   useMutationState,
   useQuery,
@@ -47,7 +48,11 @@ import { useEffect, useState } from "react";
 import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
+import {
+  githubTokenQuery,
+  repositoryListsQuery,
+  tokenRepositoriesRetryMutation,
+} from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { replayMaskedError } from "../settings/marks.js";
@@ -250,6 +255,8 @@ interface Checks {
   readonly refusal: string | undefined;
   /** Keyed as no case spells the name. */
   readonly unconfirmed: ReadonlySet<string>;
+  /** Whether any of the tab's checks, either way, still waits on the service. */
+  readonly settling: boolean;
 }
 
 /** A check sent for `workspaceId`, as the window's mutations hold it; none for another workspace's. */
@@ -300,6 +307,7 @@ function useChecks(kind: CheckKind, workspaceId: string): Checks {
   return {
     refusal: refused.at(-1)?.refusal,
     unconfirmed: new Set(standing.flatMap((one) => (one.pending && one.checked ? [one.key] : []))),
+    settling: standing.some((one) => one.pending),
   };
 }
 
@@ -534,9 +542,16 @@ export function GitHubSetup({
   const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
   const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
   const reached = confirmedOf(app.checked, appChecks) + confirmedOf(token.checked, tokenChecks) > 0;
+
+  // Note that an App check moves what the token's list holds only once the list is read again, so setup hears nothing new while either is out, rather than a Skip over a repository agents still reach.
+  const rereading =
+    useIsMutating({ mutationKey: tokenRepositoriesRetryMutation().mutationKey }) > 0;
+
+  const holding = appChecks.settling || rereading;
+
   useEffect(() => {
-    onReached(reached);
-  }, [reached, onReached]);
+    if (!holding) onReached(reached);
+  }, [reached, holding, onReached]);
   // Note that an App installed on no repositories offers its install again, since GitHub's page is where the App is given one.
   const installed = listing.data?.installed === true && app.rows.length > 0;
   const onTokenAlone = !installed && token.checked.length > 0;
