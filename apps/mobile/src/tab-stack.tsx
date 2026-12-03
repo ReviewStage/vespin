@@ -16,6 +16,7 @@ import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
+import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -197,6 +198,11 @@ export function TabStack() {
             headerBackVisible: true,
             unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
           }),
+        // Note that a Search result standing as its detail's root is said last, so a lead given its page above keeps its own items but never brings its Back again.
+        ...(standsAsDetailRoot(route, APP_SIDEBAR && !compact) && {
+          headerBackVisible: false,
+          gestureEnabled: false,
+        }),
       })}
     >
       {agentRouteBar(agentBarReads)}
