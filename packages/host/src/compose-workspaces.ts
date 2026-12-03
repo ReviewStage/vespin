@@ -268,6 +268,7 @@ interface WorkspacesReach {
 type WorkspaceSealed<Answer> = (
   poll: boolean,
   after?: string,
+  sync?: string,
 ) => Effect.Effect<
   Answer | { readonly failure: string; readonly cause?: FailureFacts; readonly gone: boolean }
 >;
@@ -369,6 +370,7 @@ function workspaceSeal<Answer>(
     userId: string,
     poll: boolean,
     after: string | undefined,
+    sync: string | undefined,
   ) => Effect.Effect<
     Answer | { readonly failure: string; readonly cause?: FailureFacts },
     never,
@@ -377,9 +379,9 @@ function workspaceSeal<Answer>(
 ): WorkspaceSealed<Answer> {
   const userId = dependencies.accountId();
 
-  return (poll, after) =>
+  return (poll, after, sync) =>
     gate() && userId !== undefined
-      ? Effect.map(served(seal(userId, poll, after)), (sealed) => {
+      ? Effect.map(served(seal(userId, poll, after, sync)), (sealed) => {
           if (!isFailed(sealed)) return sealed;
 
           return {
@@ -648,15 +650,16 @@ function workspacePeople(reach: WorkspacesReach) {
     const membersReads = yield* workspaceMembersReads({
       gate,
       seal: (workspaceId) =>
-        workspaceSeal(reach, (userId, poll, after) =>
+        workspaceSeal(reach, (userId, poll, after, sync) =>
           client.workspaces.liveRead(
             WORKSPACE_MEMBERS_READ,
-            { userId, workspaceId },
+            { userId, workspaceId, ...(sync === undefined ? undefined : { sync }) },
             poll ? { after } : undefined,
           ),
         ),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_MEMBERS_FOLLOW),
       pool: dependencies.pool,
+      instant: (workspaceId) => dependencies.instant?.(workspaceId) === true,
     });
 
     const invitationsReads = yield* workspaceInvitationsReads({

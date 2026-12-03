@@ -41,7 +41,8 @@
  * answers it whole, as a write its `lost` statement finds took that away
  * does, and as a reader too far behind is; one that names no sync
  * id is answered as a snapshot's reader is. Every table such a read reads
- * is logged. Where it binds pages (`page`), a whole answer to a build that
+ * is logged, but one it names unlogged (`unlogged`), whose writes no window
+ * would take. Where it binds pages (`page`), a whole answer to a build that
  * reads them comes a few parents at a time, newest first (`./live-pages.ts`).
  *
  * Each part's statement is built through `liveRowsStatement`, whose
@@ -60,6 +61,7 @@ import {
   liveStatementOf,
 } from "@repo/database/core/live-statement";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { TopicKind } from "@repo/database/sync/notification";
 import type { SyncTable } from "@repo/database/sync/sync-table";
 import {
   type AnyLiveRead,
@@ -257,14 +259,21 @@ interface LiveCursorBinding<Read extends AnyLiveRead> {
   ): Effect.Effect<LiveCursorStanding, StoreFailure, DatabaseServices>;
 }
 
-/** A table whose moved rows name a part's own rows: the part's own table, or another with the column its log rows name the part's key under. */
-type OwnSource = SyncTable | { readonly table: SyncTable; readonly column: PgColumn };
+/**
+ * A table whose moved rows name a part's own rows: the part's own table,
+ * another with the column its log rows name the part's key under, or
+ * another with the topic kind its rows name the part's key under, such as a
+ * membership's account.
+ */
+type OwnSource =
+  | SyncTable
+  | { readonly table: SyncTable; readonly column: PgColumn }
+  | { readonly table: SyncTable; readonly topic: TopicKind };
 
-/** A table whose moved rows name a part's own rows, with the column of its log rows that names them. */
-interface OwnKeyed {
-  readonly table: SyncTable;
-  readonly column: string;
-}
+/** A table whose moved rows name a part's own rows, with the column of its log rows, or the topic kind of their topics, that names them. */
+type OwnKeyed =
+  | { readonly table: SyncTable; readonly column: string }
+  | { readonly table: SyncTable; readonly topic: TopicKind };
 
 /** A part's own rows as a delta read answers them gone: the key its rows are named by, and the tables whose moved rows name them. */
 interface OwnPart {
@@ -278,6 +287,13 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
   readonly whole: readonly SyncTable[];
   /** The tables whose moved rows are taken whatever topics they name, since they name none of a reader's; their keys only narrow statements that keep their own rule of who reads them. */
   readonly anyTopic: readonly SyncTable[];
+  /**
+   * The tables it reads that the log does not see, each named on no topic
+   * the read is woken on, so no window would take its writes even were they
+   * logged: a write to one shows only in a whole answer, as such a write
+   * shows a snapshot's reader only at its hold's end. None where left out.
+   */
+  readonly unlogged?: readonly SyncTable[];
   /** The topics a moved row must name to be taken, where they are wider than those the read is woken on; those where left out. */
   reach?(params: LiveReadParams<Read>): LiveTopics;
   /**
@@ -420,6 +436,16 @@ function ownParts<Read extends AnyLiveRead>(
     const sources: readonly OwnSource[] = Array.isArray(named) ? named : [named as OwnSource];
 
     const keyed = sources.map((source): OwnKeyed => {
+      if ("topic" in source) {
+        if (!source.table.topics.some((topic) => topic.kind === source.topic)) {
+          throw new Error(
+            `the live read ${read.name}'s ${part} is keyed by ${source.topic}, which ${source.table.name}'s rows name no topic of`,
+          );
+        }
+
+        return source;
+      }
+
       const table = "table" in source ? source.table : source;
       const column = "table" in source ? source.column.name : key;
 
@@ -460,7 +486,10 @@ export function bindLiveRead<
 
   if ((binding.delta !== undefined) !== (read.mode === LIVE_MODE.DELTA))
     throw new Error(`the live read ${read.name} answers deltas only in delta mode`);
-  const unlogged = binding.reads.find((table) => table.log === undefined);
+
+  const unlogged = binding.reads.find(
+    (table) => table.log === undefined && !(binding.delta?.unlogged ?? []).includes(table),
+  );
 
   if (binding.delta !== undefined && unlogged !== undefined) {
     throw new Error(
@@ -496,7 +525,7 @@ export function bindLiveRead<
 /** A delta read's binding as the procedures read it: its own parts keyed, and its statements, a page's among them, each built or none. */
 function boundDelta<Read extends AnyLiveRead>(
   read: Read,
-  { page, statements, own, ...delta }: LiveDeltaBinding<Read>,
+  { page, statements, own, unlogged: _unlogged, ...delta }: LiveDeltaBinding<Read>,
 ): BoundDelta<Read> {
   return {
     ...delta,
