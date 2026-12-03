@@ -30,7 +30,7 @@ import type { OlderInboxItems } from "./inbox-older-items.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
 import {
   keptPages,
-  reconciled,
+  reconciledBelow,
   rowsJoined,
   spanReadAgain,
   withPageRead,
@@ -268,12 +268,16 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         const landed = yield* readInto(held, read, before);
 
         if (landed === undefined) return UNANSWERED;
-        held.window = withPageRead(held.window, before, pageOf(landed)) ?? held.window;
+        const below = held.window;
+        const page = pageOf(landed);
+        const laid = withPageRead(below, before, page);
 
-        // Note that a page below says of each item drawn apart from the window that it reaches past.
-        if (held.window !== undefined) {
-          const unverified = reconciled(held.unverified, held.window, movedAt);
-          const apart = reconciled(held.apart, held.window, movedAt);
+        // Note that a page laid below the window says only of the items older than those it held, since it answers none above its cursor.
+        if (below !== undefined && laid !== undefined) {
+          const ceiling = Math.min(...below.rows.map(movedAt));
+          const unverified = reconciledBelow(held.unverified, page, ceiling, movedAt);
+          const apart = reconciledBelow(held.apart, page, ceiling, movedAt);
+          held.window = laid;
           held.unverified = unverified.unverified;
           held.apart = apart.unverified;
           older.gone([...unverified.gone, ...apart.gone]);

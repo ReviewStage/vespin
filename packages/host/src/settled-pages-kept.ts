@@ -29,7 +29,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
 import {
   keptPages,
-  reconciled,
+  reconciledBelow,
   rowsJoined,
   spanReadAgain,
   withPageRead,
@@ -173,14 +173,16 @@ export function settledPagesKeep(
   };
 
   /** Lets go through `gone` of the tasks `held` drew from a launch before that its pages now say are gone, those they have not reached still unverified. */
+  // Note that a page laid below the window says only of the tasks older than those it held, since it answers none above its cursor.
   const reconcile = (
     held: Holding,
+    page: LogPage<SettledTask, SettledPageCursor>,
+    ceiling: number,
     gone: (taskIds: readonly string[]) => Effect.Effect<void>,
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
-      if (held.window === undefined) return Effect.void;
-      const unverified = reconciled(held.unverified, held.window, finishedAt);
-      const apart = reconciled(held.apart, held.window, finishedAt);
+      const unverified = reconciledBelow(held.unverified, page, ceiling, finishedAt);
+      const apart = reconciledBelow(held.apart, page, ceiling, finishedAt);
       held.unverified = unverified.unverified;
       held.apart = apart.unverified;
 
@@ -227,18 +229,23 @@ export function settledPagesKeep(
         });
 
       if (before !== undefined) {
-        // Note that the page is laid on the pages held only where it was read below their own cursor.
-        const at = held.window?.before !== undefined && sameCursor(held.window.before, before);
         const landed = yield* read(before);
 
         if (landed === undefined) return { failed: true } as const;
 
-        if (at && held.window?.before !== undefined) {
-          held.window =
-            withPageRead(held.window, held.window.before, pageOf(landed)) ?? held.window;
+        const below = held.window;
+        const page = pageOf(landed);
+        // Note that the page is laid on the pages held only where it was read below their own cursor as it lands.
+        const at = below?.before !== undefined && sameCursor(below.before, before);
+
+        const laid =
+          at && below?.before !== undefined ? withPageRead(below, below.before, page) : undefined;
+
+        if (below !== undefined && laid !== undefined) {
+          held.window = laid;
+          yield* reconcile(held, page, Math.min(...below.rows.map(finishedAt)), io.gone);
         }
 
-        yield* reconcile(held, io.gone);
         yield* keepNow(workspaceId, held);
 
         return answerOf(landed.next);

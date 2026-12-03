@@ -85,23 +85,49 @@ export function withPageRead<Row extends LogRow, Cursor>(
  * that a row as old as the fresh rows' oldest stays unverified, since the
  * service breaks such a tie by more than the time a row carries.
  */
-export function reconciled<Row extends LogRow, Cursor>(
+function reconciled<Row extends LogRow, Cursor>(
   drawn: readonly Row[],
   window: LogWindow<Row, Cursor>,
   timeOf: RowTime<Row>,
 ): Reconciled<Row> {
-  const fresh = new Set(window.rows.map((row) => row.id));
+  return reconciledWithin(drawn, window, Number.POSITIVE_INFINITY, timeOf);
+}
+
+/**
+ * What `page`, read below `ceiling`, the time the oldest row held before it
+ * last moved, says of `drawn`: as `reconciled` says, but only of the rows
+ * older than `ceiling`, since a page read below a cursor answers no row
+ * above it; those as new or newer stay as they stood.
+ */
+export function reconciledBelow<Row extends LogRow, Cursor>(
+  drawn: readonly Row[],
+  page: LogPage<Row, Cursor>,
+  ceiling: number,
+  timeOf: RowTime<Row>,
+): Reconciled<Row> {
+  return reconciledWithin(drawn, page, ceiling, timeOf);
+}
+
+/** What `read` says of `drawn` among the rows that moved before `ceiling`: each of them it does not hold is gone where newer than the oldest it holds, or at all where it reached the list's end; the rest stay unverified. */
+function reconciledWithin<Row extends LogRow, Cursor>(
+  drawn: readonly Row[],
+  read: LogPage<Row, Cursor>,
+  ceiling: number,
+  timeOf: RowTime<Row>,
+): Reconciled<Row> {
+  const fresh = new Set(read.rows.map((row) => row.id));
 
   const floor =
-    window.before === undefined
+    read.before === undefined
       ? Number.NEGATIVE_INFINITY
-      : Math.min(...window.rows.map((row) => timeOf(row)));
+      : Math.min(...read.rows.map((row) => timeOf(row)));
 
   const left = drawn.filter((row) => !fresh.has(row.id));
+  const within = (row: Row) => timeOf(row) > floor && timeOf(row) < ceiling;
 
   return {
-    gone: left.flatMap((row) => (timeOf(row) > floor ? [row.id] : [])),
-    unverified: left.filter((row) => timeOf(row) <= floor),
+    gone: left.flatMap((row) => (within(row) ? [row.id] : [])),
+    unverified: left.filter((row) => !within(row)),
   };
 }
 
