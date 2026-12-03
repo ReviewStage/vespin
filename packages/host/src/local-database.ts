@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
-  input TEXT NOT NULL
+  input TEXT NOT NULL,
+  kept_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS refused (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -295,6 +296,14 @@ const accountFolder = Effect.fn("host/localDatabaseFolder")(function* (
   return path.join(stateRoot, ACCOUNTS_FOLDER, accountId);
 });
 
+/** Adds `outbox`'s `kept_at` where a build from before it made the table; its rows read as kept now (`local-queues.ts`), so none is let go early. */
+function outboxKeptAtAdded(connection: LocalDatabaseConnection): void {
+  const columns = connection.prepare("PRAGMA table_info(outbox)").all();
+
+  if (!columns.some((column) => column.name === "kept_at"))
+    connection.exec("ALTER TABLE outbox ADD COLUMN kept_at INTEGER;");
+}
+
 /** Creates the tables, sets WAL, and clears the cached lists where the stored schema hash is not `hash`, in one transaction. */
 function prepared(connection: LocalDatabaseConnection, hash: string): void {
   connection.exec("PRAGMA journal_mode = WAL;");
@@ -303,6 +312,7 @@ function prepared(connection: LocalDatabaseConnection, hash: string): void {
 
   try {
     connection.exec(CREATE_TABLES);
+    outboxKeptAtAdded(connection);
 
     const [stored] = connection
       .prepare("SELECT value FROM meta WHERE key = ?")

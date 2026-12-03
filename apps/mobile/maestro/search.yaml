@@ -103,16 +103,22 @@ env:
 # On an iPad the results stand beside the task, so an agent and a person
 # found open in the same detail column in its place, the row picked standing
 # selected; a person's row ends in no chevron, since nothing is pushed over
-# the list. The scopes, a row of chips that fades at the column's edge, narrow
-# the results beside what is open.
+# the list. Each result picked stands as the detail's root, as Mail's
+# message does, with no Back to the empty detail it replaced. The scopes, a
+# row of chips that fades at the column's edge, narrow the results beside
+# what is open.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      - assertNotVisible:
+          id: "BackButton"
       - assertVisible: "Fix ledger rounding"
       - tapOn: "Fix ledger rounding"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
+      - assertNotVisible:
+          id: "BackButton"
       - takeScreenshot: search-opened-agent
       - tapOn: "rounding"
       - eraseText

@@ -63,8 +63,8 @@ export const TASK_PANE = {
 
 export type TaskPane = (typeof TASK_PANE)[keyof typeof TASK_PANE];
 
-/** What the way out of a task is called where no page stands behind it, and it opens Home. */
-export const HOME_BACK = "Home";
+/** What the way out of a task is called where no page stands behind it, and it opens the reader's Chief of Staff on the workspace's root. */
+export const HOME_BACK = "Chief of Staff";
 
 /** What the way out of a task is called where the page behind it has no name yet. */
 const BACK = "Back";

@@ -234,6 +234,8 @@ export interface Agent {
   readonly face?: ManagerFace | null;
   /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; null for a shared Manager and a coder, and absent where a caller built the agent without it. */
   readonly managerRole?: ManagerRole | null;
+  /** A Manager's instructions, as its team wrote them; null for none and for a coder, and absent where a caller built the agent without it. */
+  readonly instructions?: string | null;
   readonly createdAt: Date;
   /** Where its runner runs: a Vercel Sandbox, or its starter's Mac; a Vercel Sandbox where unsaid. */
   readonly machine?: AgentMachineKind;
@@ -359,6 +361,8 @@ export type NewAgent = AgentPlace & {
   readonly face?: ManagerFace | undefined;
   /** The part a Manager plays for the account that starts it (`MANAGER_ROLE`): its Chief of Staff, which serves that account; none for a shared Manager and a coder. */
   readonly managerRole?: ManagerRole | undefined;
+  /** A Manager's instructions, as its creator wrote them; none for a Manager made without them, and for a coder. */
+  readonly instructions?: string | undefined;
 };
 
 /** A repository a Start names for the agent beside its own: `owner/name` as reached, and the branch its checkout is cloned at, none for its default branch. */
@@ -416,6 +420,7 @@ const AGENT_COLUMNS = {
   kind: agentTable.kind,
   face: agentTable.face,
   managerRole: agentTable.managerRole,
+  instructions: agentTable.instructions,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
@@ -481,6 +486,7 @@ export function agentLineOf(agent: Agent): AgentLine {
     automationOrigin,
     descriptionSnapshot: _descriptionSnapshot,
     prompt: _prompt,
+    instructions: _instructions,
     ...line
   } = agent;
 
@@ -571,6 +577,7 @@ const AgentRowSchema = Schema.Struct({
   kind: Schema.Literals(Object.values(AGENT_KIND)),
   face: Schema.NullOr(managerFaceSchema),
   managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+  instructions: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
@@ -581,6 +588,7 @@ const {
   automationOrigin: _automationOrigin,
   descriptionSnapshot: _descriptionSnapshot,
   prompt: _prompt,
+  instructions: _instructions,
   ...LINE_ROW_FIELDS
 } = AgentRowSchema.fields;
 
@@ -761,6 +769,7 @@ const insertAgent = SqlSchema.findOne({
     deviceId: Schema.NullOr(Schema.String),
     permissionMode: agentPermissionModeSchema,
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
+    instructions: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: CommittedAgentRowSchema,
@@ -798,6 +807,7 @@ const insertAgent = SqlSchema.findOne({
           managerRole: write.managerRole,
           // Note that a Chief of Staff serves the account it is made under, and no other, so its owner and its member are one.
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
+          instructions: write.instructions,
           idempotencyKey: write.idempotencyKey,
           createdAt: write.now,
         })
@@ -892,6 +902,24 @@ const updateManagerFaceRow = SqlSchema.findOneOption({
       db
         .update(agentTable)
         .set({ face })
+        .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
+        .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
+    ),
+});
+
+/** A Manager's instructions written whole, or cleared with null, where the account reaches it; a coder, which keeps none, is no row. */
+const updateManagerInstructionsRow = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    instructions: Schema.NullOr(Schema.String),
+  }),
+  Result: CommittedAgentRowSchema,
+  execute: ({ userId, agentId, instructions }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ instructions })
         .where(and(reachableAgent(userId, agentId), eq(agentTable.kind, AGENT_KIND.MANAGER)))
         .returning({ ...AGENT_COLUMNS, txid: CURRENT_TXID }),
     ),
@@ -1000,17 +1028,6 @@ const updateAgentTargetDeviceRow = SqlSchema.void({
   execute: ({ userId, agentId, targetDeviceId }) =>
     Database.use((db) =>
       db.update(agentTable).set({ targetDeviceId }).where(reachableAgent(userId, agentId)),
-    ),
-});
-
-const markTurnFastRefused = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, turnId: Schema.String }),
-  execute: ({ userId, turnId }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set({ fastRefused: true })
-        .where(and(eq(turns.userId, userId), eq(turns.id, turnId))),
     ),
 });
 
@@ -1416,8 +1433,17 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
     ),
 });
 
-/** The runtimes whose sandbox we open ourselves, with a runner in it: the native harnesses. */
-const NATIVE_RUNTIMES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX] as const;
+/**
+ * The runtimes whose sandbox we open ourselves, with a runner in it: every
+ * native harness, every runtime but the retired one. Note that it is read
+ * off the runtime set itself, because a harness left out reads as the
+ * retired runtime, which takes any model as a plain pick, so a pick of
+ * another provider's model never switched it.
+ */
+const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
+  (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
+    runtime !== CONVERSATION_RUNTIME.RETIRED,
+);
 
 /** A sandbox's agent id as its tag spells it, before a query takes it as a `uuid`. */
 const AGENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -2607,6 +2633,9 @@ export function createAgent(
           deviceId: started.deviceId ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
+          // Note that only a Manager keeps instructions, so a coder's are never written.
+          instructions:
+            (started.kind === AGENT_KIND.MANAGER ? started.instructions : undefined) ?? null,
           now,
         }).pipe(
           // An insert that returned no row is the database breaking its own contract, not an outcome.
@@ -3284,18 +3313,6 @@ export function updateAgentChoiceCommitted(
   );
 }
 
-/** The MCP servers switched off for the agent, the whole list, which its next turn on is not handed; nothing for an agent of a workspace the account is not in. */
-export function updateAgentServers(
-  userId: string,
-  agentId: string,
-  disabledServers: readonly string[],
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(
-    updateAgentServersCommitted(userId, agentId, disabledServers),
-    Option.map(agentOf),
-  );
-}
-
 /** The agent's MCP servers switched, as `updateAgentServers` switches them, and the transaction its row was written in. */
 export function updateAgentServersCommitted(
   userId: string,
@@ -3328,6 +3345,18 @@ export function updateManagerFaceCommitted(
 ): AgentStoreEffect<Option.Option<AgentCommitted>> {
   return Effect.map(
     updateManagerFaceRow({ userId, agentId, face }),
+    Option.map(({ txid, ...agent }) => ({ agent, txid })),
+  );
+}
+
+/** A Manager's instructions written whole, or cleared with null, read by its next turn; nothing for a coder or an agent out of the account's reach. */
+export function updateManagerInstructionsCommitted(
+  userId: string,
+  agentId: string,
+  instructions: string | null,
+): AgentStoreEffect<Option.Option<AgentCommitted>> {
+  return Effect.map(
+    updateManagerInstructionsRow({ userId, agentId, instructions }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
   );
 }
@@ -3417,11 +3446,6 @@ export function updateAgentTargetDevice(
   targetDeviceId: string,
 ): AgentStoreEffect<void> {
   return updateAgentTargetDeviceRow({ userId, agentId, targetDeviceId });
-}
-
-/** The account's turn marked as one a step of ran at standard speed because Anthropic refused it Fast; nothing written for a turn the account does not own. */
-export function recordTurnFastRefused(userId: string, turnId: string): AgentStoreEffect<void> {
-  return markTurnFastRefused({ userId, turnId });
 }
 
 /** A turn's count of description notes, as a reservation left it: the turn, and every note it has taken or holds reserved, the reservation's own among them. */
@@ -3851,6 +3875,17 @@ export function openSandboxesOfReached(
 
 /** A native agent's runtime and who pays for it, which together decide the models it may move to (`runtimeModelRule`). */
 export type NativeRoute = typeof NativeRouteSchema.Type;
+
+/**
+ * The agent's conversation row locked for the rest of the caller's
+ * transaction, the lock a switch to another harness takes before it moves
+ * the conversation's runtime and the agent's model (`switch.ts`), so a read
+ * of the runtime after it stands until the transaction ends; answers
+ * whether the conversation stands. Only inside a transaction.
+ */
+export function lockedConversation(conversationId: string): AgentStoreEffect<boolean> {
+  return Effect.map(lockAgentConversation({ conversationId }), Option.isSome);
+}
 
 /**
  * The native runtime of the agent of the conversation named and its payer;

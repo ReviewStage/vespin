@@ -19,15 +19,18 @@ import type { Effect } from "effect";
 /** A live read's name: the procedure that answers it. */
 export type LiveReadName = keyof (typeof hostedContract)["live"];
 
-/** The values a live read is bound to, by the param each fills: an id, or a list as the read's query spells it. */
-export type LiveParams<Param extends string> = Readonly<Record<Param, string>>;
-
 /** What moved past a delta reader's sync id: the keys of each table's rows, and the ids its rows name under a topic kind. */
 export interface SyncMoved {
   /** The values of the column among the keys of the table's moved rows, each once. */
   keys(table: SyncTable, column: PgColumn): readonly string[];
   /** The ids the table's moved rows name under the kind, each once. */
   topics(table: SyncTable, kind: TopicKind): readonly string[];
+  /** Each of the table's moved rows apart: its value under the column, and the ids it names under the kind, so a row's own topics are read with its key rather than pooled with the window's. */
+  named(
+    table: SyncTable,
+    column: PgColumn,
+    kind: TopicKind,
+  ): readonly { readonly key: string; readonly topics: readonly string[] }[];
 }
 
 /** The topics a read is woken on: named by its params alone, or looked up from them. */
@@ -48,17 +51,26 @@ function keyValues(row: SyncWindowRow, column: string): readonly string[] {
 export function ownMovedKeys<Part extends string>(
   own: ReadonlyMap<
     Part,
-    { readonly sources: readonly { readonly table: SyncTable; readonly column: string }[] }
+    {
+      readonly sources: readonly (
+        | { readonly table: SyncTable; readonly column: string }
+        | { readonly table: SyncTable; readonly topic: TopicKind }
+      )[];
+    }
   >,
   rows: readonly SyncWindowRow[],
 ): ReadonlyMap<Part, ReadonlySet<string>> {
   const moved = new Map<Part, ReadonlySet<string>>();
 
   for (const [part, { sources }] of own) {
-    const keys = sources.flatMap(({ table, column }) =>
+    const keys = sources.flatMap((source) =>
       rows
-        .filter((row) => row.reached && row.table === table.name)
-        .flatMap((row) => keyValues(row, column)),
+        .filter((row) => row.reached && row.table === source.table.name)
+        .flatMap((row) =>
+          "topic" in source
+            ? row.topics.flatMap(([kind, id]) => (kind === source.topic ? [id] : []))
+            : keyValues(row, source.column),
+        ),
     );
 
     moved.set(part, new Set(keys));
@@ -80,5 +92,11 @@ export function syncMovedOf(rows: readonly SyncWindowRow[]): SyncMoved {
         ),
       ),
     ],
+    named: (table, column, kind) =>
+      of(table).flatMap((row) => {
+        const topics = row.topics.flatMap(([named, id]) => (named === kind ? [id] : []));
+
+        return keyValues(row, column.name).map((key) => ({ key, topics }));
+      }),
   };
 }

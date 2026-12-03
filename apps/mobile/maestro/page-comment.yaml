@@ -60,18 +60,23 @@ env:
 # since the web view hands the paragraph to accessibility as one run of
 # words, and its center can fall between its lines, far from the word a
 # press there selects. Maestro takes a point's percentages as whole numbers.
+# An iPad's points stand at the paragraph's first line (16%) and second (19%),
+# since the page opens on its words with no heading over them (STAG-7984's T5);
+# a phone's at the paragraph's own first line, as its later presses are, since
+# the window's point there fell on the table's Step (run 46986605573).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - longPressOn:
-          point: "10%,28%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,25%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - longPressOn:
-          point: "57%,32%"
+          point: "58%,16%"
 - extendedWaitUntil:
     visible: "Comment"
     timeout: 5000
@@ -110,7 +115,7 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "57%,35%"
+          point: "58%,19%"
 - waitForAnimationToEnd
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere
@@ -131,7 +136,7 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "57%,32%"
+          point: "58%,16%"
 - assertVisible: "Is seven days the right window?"
 - assertVisible: "Resolve"
 - waitForAnimationToEnd

@@ -130,7 +130,7 @@ import { CURSOR_START } from "./transcript.js";
  * new agent to the default branch.
  */
 
-export const REPLAY_BOUNDS = {
+const REPLAY_BOUNDS = {
   /** The most characters of a step's one-line summary drawn from words; the step's words themselves are replayed whole. */
   SUMMARY_CHARS: 160,
   /** The most rows of the source's transcript read, the newest at or before where it is cut, besides its brief, and the most read after a fork's cut for the files it edited. */
@@ -1422,38 +1422,38 @@ export interface SwitchHistory {
 /**
  * The agent's own steps fitted to the window of the model it switches to,
  * as its first session there will be handed them (`switchReplayOf`), with
- * nothing beside them yet: none older where they all fit, and otherwise how
- * many of its oldest steps do not, and their summary, the one its own
- * replay carried folded in, where `summarize` writes one. A summary that
- * could not be written is none, since those steps go to the agent as a file
- * either way. Note that it runs before the switch changes anything, so a
- * summary that fails changes nothing.
+ * nothing beside them yet, and no model asked: none older where they all
+ * fit; else how many of its oldest steps do not fit beside the summary its
+ * old harness wrote at its latest compaction (`compacted`), sized by its own
+ * words, with that summary standing for them, where it was written and
+ * fits; else how many do not fit alone.
  */
 export const switchHistoryOf = (
   agent: Agent,
   windowTokens: number,
-  summarize: (
-    dropped: readonly ReplayStep[],
-    earlier: ReplaySummary | undefined,
-  ) => Effect.Effect<Option.Option<ReplaySummary>>,
+  compacted: string | undefined,
 ): Effect.Effect<SwitchHistory, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
     const own = yield* ownStepsOf(agent, undefined);
 
     if (own === undefined) return { olderSteps: 0, summary: undefined };
+    const budget = replayBudgetBytes(windowTokens, REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS, 0);
+    const none = () => Effect.succeed(Option.none<ReplaySummary>());
+    const whole = yield* fitReplay(own.steps, own.carried, budget, none);
 
-    const fitted = yield* fitReplay(
-      own.steps,
-      own.carried,
-      replayBudgetBytes(windowTokens, REPLAY_FIT.INSTRUCTIONS_FALLBACK_TOKENS, 0),
-      summarize,
-    );
+    if (whole.kept.length === own.steps.length || compacted === undefined) {
+      return { olderSteps: own.steps.length - whole.kept.length, summary: undefined };
+    }
 
+    // Note that the summary is fitted as the one the replay carries, so the newest steps beside it are sized by its own words.
+    const recap: ReplaySummary = { text: compacted, steps: own.steps.length };
+    const fitted = yield* fitReplay(own.steps, recap, budget, none);
     const olderSteps = own.steps.length - fitted.kept.length;
-    // Note that the summary its own replay carried stands for steps before the oldest, not for those left out here.
-    const written = olderSteps > 0 && fitted.summary !== own.carried ? fitted.summary : undefined;
 
-    return { olderSteps, summary: written };
+    return {
+      olderSteps,
+      summary: fitted.summary === undefined ? undefined : { ...recap, steps: olderSteps },
+    };
   });
 
 /** What the first session after a switch is handed: the replay's block, its note first, and the steps it leaves out as the file's text, where it leaves any out. */
@@ -1493,12 +1493,14 @@ export const switchReplayOf = (
     const { steps, totalSteps } = own;
     const { windowTokens, instructionsTokens, besideBytes } = fit;
     const cut = Math.min(measured.olderSteps, steps.length);
+    const budget = replayBudgetBytes(windowTokens, instructionsTokens, besideBytes);
+    const none = () => Effect.succeed(Option.none<ReplaySummary>());
 
     const fitted = yield* fitReplay(
       steps.slice(cut),
       cut === 0 ? own.carried : measured.summary,
-      replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
-      () => Effect.succeed(Option.none()),
+      budget,
+      none,
     );
 
     const textOf = (held: FittedSteps, olderSteps: number | undefined) =>
@@ -1511,13 +1513,24 @@ export const switchReplayOf = (
       });
 
     // Note that the window is told with the longest note, which names a file of every step.
-    const held = withinWindow(
-      fitted,
-      (each) =>
-        instructionsTokens +
-        replayTokens(new TextEncoder().encode(textOf(each, steps.length)).byteLength + besideBytes),
-      windowTokens,
-    );
+    const heldOf = (each: FittedSteps) =>
+      withinWindow(
+        each,
+        (told) =>
+          instructionsTokens +
+          replayTokens(
+            new TextEncoder().encode(textOf(told, steps.length)).byteLength + besideBytes,
+          ),
+        windowTokens,
+      );
+
+    const recapped = heldOf(fitted);
+
+    // Note that a recap this launch has no room for leaves the steps it stood for free to come back, so they are fitted again from the newest.
+    const held =
+      cut > 0 && recapped.summary === undefined
+        ? heldOf(yield* fitReplay(steps, own.carried, budget, none))
+        : recapped;
 
     const left = steps.slice(0, steps.length - held.kept.length);
 

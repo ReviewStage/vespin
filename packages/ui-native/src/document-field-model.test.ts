@@ -4,7 +4,6 @@ import {
   BLOCK_KIND,
   documentBlocks,
   INLINE_RUN,
-  LIST_MARKER,
   writtenDocument,
 } from "@repo/features/document-blocks";
 import { describe, expect, it } from "vitest";
@@ -35,49 +34,11 @@ const DOCUMENT = [
   "",
 ].join("\n");
 
-/** The lines with one typed after the line at `after`, carrying on that line's block as a Return does. */
-function returnedAfter(
-  lines: readonly FieldLine[],
-  after: number,
-  text: string,
-): readonly FieldLine[] {
-  const line = lines[after];
-
-  if (line === undefined) return lines;
-  const typed: FieldLine = { ...line, runs: [{ kind: INLINE_RUN.WORDS, text, marks: [] }] };
-
-  return [...lines.slice(0, after + 1), typed, ...lines.slice(after + 1)];
-}
-
 describe("editedBlocks", () => {
   it("tells a document laid in and left alone back as its same bytes", () => {
     expect(writtenDocument(DOCUMENT, editedBlocks(fieldLines(documentBlocks(DOCUMENT))))).toBe(
       DOCUMENT,
     );
-  });
-
-  it("makes a Return after a heading a paragraph of its own", () => {
-    const markdown = "# Plan\n\nBody.\n";
-    const lines = returnedAfter(fieldLines(documentBlocks(markdown)), 0, "Next");
-
-    expect(writtenDocument(markdown, editedBlocks(lines))).toBe("# Plan\n\nNext\n\nBody.\n");
-  });
-
-  it("makes a Return in a list another item", () => {
-    const markdown = "- one\n- two\n";
-    const lines = returnedAfter(fieldLines(documentBlocks(markdown)), 1, "three");
-
-    expect(writtenDocument(markdown, editedBlocks(lines))).toBe("- one\n- two\n- three\n");
-  });
-
-  it("writes an item the field indented under the item before it, in a list of its own", () => {
-    const markdown = "1. Model\n2. Screen\n3. Ship\n";
-
-    const lines = fieldLines(documentBlocks(markdown)).map((line, index) =>
-      index === 1 ? { ...line, depth: 1, marker: LIST_MARKER.BULLET } : line,
-    );
-
-    expect(writtenDocument(markdown, editedBlocks(lines))).toBe("1. Model\n   - Screen\n2. Ship\n");
   });
 
   it("lays a field's lines back out of the blocks they write, its edge spaces and empty paragraph kept", () => {

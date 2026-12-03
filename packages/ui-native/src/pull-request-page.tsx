@@ -2,6 +2,7 @@
 
 import {
   Circle,
+  Group,
   HStack,
   Image,
   Menu,
@@ -33,6 +34,8 @@ import {
   menuIndicator,
   monospacedDigit,
   offset,
+  onAppear,
+  onDisappear,
   onTapGesture,
   padding,
   redacted,
@@ -49,7 +52,7 @@ import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect, useMemo, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
 import { font } from "./font.js";
@@ -606,7 +609,33 @@ type MarkRowProps = {
   readonly count?: RowCount | undefined;
   /** Whether what it counts is still read, so its end, where nothing says it yet, stands as the system's placeholder where it will, as the checks' count does while they are read. */
   readonly reading?: boolean | undefined;
+  /** Told on each draw while the system shows the row, such as a conversation's earlier entries, which ask for their page as the reader scrolls to them; none where nothing hears it. */
+  readonly onShown?: (() => void) | undefined;
 };
+
+/**
+ * `children` told shown (`onShown`) on each draw while the system shows
+ * them, as `RowList`'s run end is told. Note that it tells again on each
+ * draw, because the system shows a row once, and a page laid under it
+ * while it stands moves nothing that would show it again.
+ */
+function ShownRow({
+  onShown,
+  children,
+}: {
+  readonly onShown: () => void;
+  readonly children: ReactElement;
+}) {
+  const [shown, show] = useState(false);
+
+  useEffect(() => {
+    if (shown) onShown();
+  });
+
+  const modifiers = useMemo(() => [onAppear(() => show(true)), onDisappear(() => show(false))], []);
+
+  return <Group modifiers={modifiers}>{children}</Group>;
+}
 
 /** What a row counts at its end, as the panel's tab counts it: a glyph saying how what it counts went where one does, and the count, both in its tone; heard as `heard`. */
 export type RowCount = {
@@ -682,6 +711,7 @@ export function MarkRow({
   pushes,
   count,
   reading = false,
+  onShown,
 }: MarkRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.FACE);
@@ -727,7 +757,7 @@ export function MarkRow({
     />
   );
 
-  return (
+  const framed = (
     <RowFrame
       id={id}
       row={row}
@@ -743,6 +773,8 @@ export function MarkRow({
       }}
     />
   );
+
+  return onShown === undefined ? framed : <ShownRow onShown={onShown}>{framed}</ShownRow>;
 }
 
 /**

@@ -41,7 +41,7 @@ import {
   automationRunsAnswerSchema,
 } from "../automation-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
-import { HOSTED_API_ERROR } from "../service-wire.js";
+import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 
 /**
@@ -135,9 +135,10 @@ export const automationsContract = {
         }),
       ),
     ),
+  /** The automation's newest runs, or, with `before`, the page of them fired before the run it names; a client released before paging sends none. */
   runs: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: `${AUTOMATION_PATH}/runs` as const }))
-    .input(EffectSchema.Struct(pathId))
+    .input(EffectSchema.Struct({ ...pathId, before: EffectSchema.optionalKey(wireUuidSchema) }))
     .output(EffectSchema.flip(automationRunsAnswerSchema)),
 };

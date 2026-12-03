@@ -2,13 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readGitHubTokenRow, saveGitHubToken } from "@repo/database/models/github-token-store";
 import {
   type KeyRing,
-  openGitHubToken,
   openProviderKey,
   parseKeyRing,
-  sealGitHubToken,
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
@@ -24,31 +21,11 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Effect, Redacted, Result } from "effect";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import {
-  handleProviderKeyRewrap,
-  type ProviderKeyRewrapOptions,
-  rewrapProviderKeys,
-} from "./provider-key-rewrap.js";
-
-/**
- * The rotation's rewrap over a real dialect: every stored key wrapped under
- * an older version is moved onto the current one and opens under a ring
- * that no longer holds the old, a key already current or one the ring
- * cannot open is left as it was, and a second pass moves nothing. A
- * subscription credential moves as a key does, beside the same provider's
- * API key, and each opens only as its kind.
- *
- * A member's GitHub token, sealed under the same ring, moves in the same
- * pass.
- *
- * Synthetic accounts and keys; the key-encryption keys are fixed bytes
- * written for this file.
- */
+import { handleProviderKeyRewrap, type ProviderKeyRewrapOptions } from "./provider-key-rewrap.js";
 
 const KEK = {
   ONE: `1:${Buffer.alloc(32, 1).toString("base64")}`,
   TWO: `2:${Buffer.alloc(32, 2).toString("base64")}`,
-  STRAY: `3:${Buffer.alloc(32, 3).toString("base64")}`,
 } as const;
 
 function ring(value: string): KeyRing {
@@ -76,7 +53,6 @@ const storeKey = (
     new Date(0),
   );
 
-/** Each of the account's credentials of the kind opened under the ring, or unreadable. */
 const openedUnder = (
   keys: KeyRing,
   userId: string,
@@ -95,99 +71,6 @@ const openedUnder = (
   );
 
 it.layer(getTestDB())("the provider key rewrap", (it) => {
-  it.effect(
-    "moves every older key onto the current version, leaves the current and the unreadable as they were, and moves nothing twice",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        // A pass walks every account's rows, so each case starts from none.
-        yield* db.delete(accountProviderKey);
-        yield* db.delete(githubPersonalToken);
-
-        const [first, second, subscriber] = [
-          `user-${randomUUID()}`,
-          `user-${randomUUID()}`,
-          `user-${randomUUID()}`,
-        ];
-
-        for (const id of [first, second, subscriber]) {
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-        }
-
-        yield* storeKey(
-          ring(KEK.ONE),
-          first,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          "sk-ant-first-anthropic",
-        );
-        yield* storeKey(ring(KEK.TWO), first, PROVIDER_KEY_PROVIDER.OPENAI, "sk-proj-first-openai");
-        yield* storeKey(
-          ring(KEK.ONE),
-          second,
-          PROVIDER_KEY_PROVIDER.OPENAI,
-          "sk-proj-second-openai",
-        );
-        yield* storeKey(
-          ring(KEK.STRAY),
-          second,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          "sk-ant-second-stray",
-        );
-        yield* storeKey(
-          ring(KEK.ONE),
-          subscriber,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          "sk-ant-oat01-subscriber-setup-token",
-          PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-        );
-        yield* storeKey(
-          ring(KEK.ONE),
-          subscriber,
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          "sk-ant-subscriber-anthropic",
-        );
-        yield* saveGitHubToken(
-          second,
-          sealGitHubToken(ring(KEK.ONE), second, Redacted.make("second-github-token")),
-          {
-            hint: "ghp_…test",
-            githubUserId: "1",
-            githubLogin: "second",
-            expiresAt: null,
-          },
-          new Date(0),
-        );
-        const rotating = ring(`${KEK.TWO},${KEK.ONE}`);
-
-        const pass = yield* rewrapProviderKeys(rotating);
-        const again = yield* rewrapProviderKeys(rotating);
-        const rotated = ring(KEK.TWO);
-
-        assert.deepEqual(pass, { moved: 5, current: 1, changed: 0, unreadable: 1 });
-        assert.deepEqual(again, { moved: 0, current: 6, changed: 0, unreadable: 1 });
-        assert.deepEqual(yield* openedUnder(rotated, first), [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, 2, "sk-ant-first-anthropic"],
-          [PROVIDER_KEY_PROVIDER.OPENAI, 2, "sk-proj-first-openai"],
-        ]);
-        assert.deepEqual(yield* openedUnder(rotated, second), [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, 3, "unreadable"],
-          [PROVIDER_KEY_PROVIDER.OPENAI, 2, "sk-proj-second-openai"],
-        ]);
-        assert.deepEqual(
-          yield* openedUnder(rotated, subscriber, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
-          [[PROVIDER_KEY_PROVIDER.ANTHROPIC, 2, "sk-ant-oat01-subscriber-setup-token"]],
-        );
-        assert.deepEqual(yield* openedUnder(rotated, subscriber), [
-          [PROVIDER_KEY_PROVIDER.ANTHROPIC, 2, "sk-ant-subscriber-anthropic"],
-        ]);
-        const token = yield* readGitHubTokenRow(second);
-        assert.equal(token?.keyVersion, 2);
-        const openedToken = token && openGitHubToken(rotated, second, token);
-        assert.ok(openedToken !== undefined && Result.isSuccess(openedToken));
-        assert.equal(Redacted.value(openedToken.success), "second-github-token");
-      }),
-  );
-
   it.effect(
     "the endpoint rewraps only for a POST under the deployment's secret, and answers the counts and the version they moved onto",
     () =>

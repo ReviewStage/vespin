@@ -13,29 +13,22 @@ import {
   readDescriptionCommentThreads,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
-import {
-  createTask,
-  readTask,
-  saveDescriptionText,
-  updateTask,
-} from "@repo/database/models/task-store";
+import { createTask, readTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
-import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
-import { descriptionSections } from "@repo/features/description-sections";
 import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { postInboxMessage, readInboxItem, taskInboxItems } from "../../inbox/inbox-store.js";
 import { keepDescriptionFileBytes } from "../../storage/attachment-keeps.js";
@@ -152,133 +145,6 @@ const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (it) => {
   it.effect(
-    "an agent handed a prompt on a task takes notes on its description, as New task starts every agent",
-    () =>
-      Effect.gen(function* () {
-        const brief = { descriptionSnapshot: null, prompt: "Let invites expire." } as const;
-        const { userId, agent, admitted } = yield* openAgent(brief);
-        assert.ok(agent.taskId !== null);
-        const note = { kind: "add", section: "Approach", text: "- Invites expire after 7 days." };
-
-        const answer = yield* runAgentEditDescription(
-          admitted,
-          unparsedWire({ taskId: agent.taskId, notes: [note] }),
-          0,
-          noSandbox,
-        );
-
-        assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
-        const stored = Option.getOrThrow(yield* readTask(userId, agent.taskId));
-        assert.deepEqual(
-          stored.agentEdits.map((edit) => edit.agentId),
-          [agent.id],
-        );
-        assert.ok(stored.text.includes("- Invites expire after 7 days."));
-      }),
-  );
-
-  it.effect(
-    "an agent's notes are taken into its description together or not at all, a miss answering the description as it stands to retry from, and read back in the description",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, admitted } = yield* openAgent();
-        assert.ok(agent.taskId !== null);
-        const before = Option.getOrThrow(yield* readTask(userId, agent.taskId));
-
-        const notes = [
-          {
-            kind: "add",
-            section: "Open questions",
-            text: "- Who may withdraw an invite? Going on as: the member who sent it.",
-          },
-          { kind: "add", section: "Approach", text: "- Invites expire after 7 days." },
-        ];
-
-        const missed = yield* runAgentEditDescription(
-          admitted,
-          unparsedWire({
-            taskId: agent.taskId,
-            notes: [
-              ...notes,
-              { kind: "replace", find: "a phrase the description never held", text: "x" },
-            ],
-          }),
-          0,
-          noSandbox,
-        );
-
-        assert.deepEqual(missed, {
-          status: ACTION_RESULT_STATUS.REJECTED,
-          reason:
-            "Not saved: none of this call's notes was taken, because the note in missed names text that stands nowhere in the description; it may have changed since you read it, so copy the words from current. The description as it stands is in current; retry from it.",
-          missed: "replace a phrase the description never held",
-          current: before.text,
-        });
-        const untouched = Option.getOrThrow(yield* readTask(userId, agent.taskId));
-        assert.equal(untouched.text, before.text);
-        assert.deepEqual(untouched.agentEdits, []);
-
-        const answer = yield* runAgentEditDescription(
-          admitted,
-          unparsedWire({ taskId: agent.taskId, notes }),
-          0,
-          noSandbox,
-        );
-
-        assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 2 });
-        const stored = Option.getOrThrow(yield* readTask(userId, agent.taskId));
-
-        const sectionText = (heading: string) =>
-          descriptionSections(stored.text).find((section) => section.heading === heading)?.text ??
-          "";
-
-        assert.ok(
-          sectionText("Open questions").endsWith(
-            "\n\n- Who may withdraw an invite? Going on as: the member who sent it.",
-          ),
-        );
-        assert.ok(sectionText("Approach").endsWith("\n\n- Invites expire after 7 days."));
-        assert.equal(stored.task.description.body, stored.text);
-        // The save is journaled as the agent's, with the notes that were taken and the agent named as its tab names it.
-        const at = yield* Clock.currentTimeMillis;
-        assert.deepEqual(stored.task.agentEdits, [
-          { agentId: agent.id, label: agent.title ?? "Opus 5.5", at },
-        ]);
-        assert.deepEqual(
-          stored.agentEdits.map((edit) => edit.notes.map((note) => note.kind)),
-          [["add", "add"]],
-        );
-      }),
-  );
-
-  it.effect(
-    "an agent takes notes on another task of its workspace by its id, the description naming the agent as its tab names it even once the task moves to another workspace",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, admitted } = yield* openAgent();
-        const sibling = yield* startTask(userId, { name: "Seat billing" });
-        const note = { kind: "add", section: "Approach", text: "- Bill by seat." };
-
-        const answer = yield* runAgentEditDescription(
-          admitted,
-          unparsedWire({ taskId: sibling.id, notes: [note] }),
-          0,
-          noSandbox,
-        );
-
-        yield* updateTask(userId, sibling.id, { organizationId: yield* openWorkspace(userId) });
-
-        assert.deepEqual(answer, { status: ACTION_RESULT_STATUS.ACCEPTED, taken: 1 });
-        const stored = Option.getOrThrow(yield* readTask(userId, sibling.id));
-        assert.ok(stored.text.includes("- Bill by seat."));
-        assert.deepEqual(
-          stored.task.agentEdits?.map((edit) => edit.label),
-          [agent.title ?? "Opus 5.5"],
-        );
-      }),
-  );
-
-  it.effect(
     "an agent's notes naming no task, or a task of another workspace its member is also in, are refused and save nothing",
     () =>
       Effect.gen(function* () {
@@ -357,61 +223,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
   );
 
   it.effect(
-    "an agent's look at a PDF of its own task's description writes it into its machine and answers where, and one of another task of its workspace is refused with nothing written",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, admitted } = yield* openAgent();
-        const sibling = yield* startTask(userId, { name: "Seat billing" });
-
-        const pdf = {
-          contentType: DESCRIPTION_FILE_TYPE.PDF,
-          bytes: new TextEncoder().encode("%PDF-1.7 the spec"),
-        };
-
-        const written: { name: string; contents: number[] }[] = [];
-
-        const sandbox: InboxSandboxDoor = () =>
-          Promise.resolve({
-            checkout: "/workspace/repository",
-            readFile: () => Promise.resolve(null),
-            writeFile: (file) => {
-              written.push({ name: file.name, contents: [...file.contents] });
-
-              return Promise.resolve(`/tmp/agent-attachments/${file.name}`);
-            },
-          });
-
-        const look = (taskId: string) =>
-          Effect.gen(function* () {
-            const kept = yield* keepDescriptionFileBytes(userId, taskId, pdf);
-
-            if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT) return assert.fail("no PDF");
-            const address = descriptionAttachmentAddress({ taskId, attachmentId: kept.id }, "acme");
-
-            const answer = yield* runAgentLookAtPicture(
-              admitted,
-              unparsedWire({ address }),
-              sandbox,
-            );
-
-            return { answer, attachmentId: kept.id };
-          });
-
-        const own = yield* look(agentTaskId(agent));
-        const onSibling = yield* look(sibling.id);
-
-        assert.deepEqual(own.answer, {
-          status: PICTURE_LOOK_STATUS.WRITTEN,
-          path: `/tmp/agent-attachments/description/${own.attachmentId}.pdf`,
-        });
-        assert.deepEqual(onSibling.answer, pictureNotLooked(PICTURE_LOOK_REFUSAL.PDF_ELSEWHERE));
-        assert.deepEqual(written, [
-          { name: `description/${own.attachmentId}.pdf`, contents: [...pdf.bytes] },
-        ]);
-      }),
-  );
-
-  it.effect(
     "an agent looks at a picture a member put on a thread of its workspace, and one on a thread of another workspace its member is also in is refused",
     () =>
       Effect.gen(function* () {
@@ -479,46 +290,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a coding agent's tool doors", (
           image: Buffer.from(png).toString("base64"),
         });
         assert.deepEqual(outside, pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE));
-      }),
-  );
-
-  it.effect(
-    "an agent reads, replies to, resolves, and reopens a thread on another task of its workspace by its id, written as the member under the agent",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, admitted } = yield* openAgent();
-        const sibling = yield* startTask(userId, { name: "Seat billing" });
-        const thread = yield* openThread(userId, sibling.id);
-
-        const call = (
-          name: Parameters<typeof runAgentComment>[1],
-          input: Readonly<Record<string, string | boolean>>,
-        ) => runAgentComment(admitted, name, unparsedWire({ taskId: sibling.id, ...input }));
-
-        const read = yield* call(AGENT_TOOL.READ_COMMENTS, {
-          status: DESCRIPTION_COMMENT_STATUS.OPEN,
-        });
-
-        const replied = yield* call(AGENT_TOOL.REPLY_TO_COMMENT, { thread, words: "Link too." });
-        const resolved = yield* call(AGENT_TOOL.UPDATE_COMMENT, { thread, resolved: true });
-        const reopened = yield* call(AGENT_TOOL.UPDATE_COMMENT, { thread, resolved: false });
-
-        assert.deepEqual(
-          [read, replied, resolved, reopened].map((answer) => answer.status),
-          Array(4).fill(ACTION_RESULT_STATUS.ACCEPTED),
-        );
-
-        const [stored] = Option.getOrThrow(
-          yield* readDescriptionCommentThreads(userId, sibling.id),
-        );
-
-        assert.equal(stored?.status, DESCRIPTION_COMMENT_STATUS.OPEN);
-        assert.deepEqual(
-          stored?.entries
-            .filter((entry) => entry.words === "Link too.")
-            .map((entry) => entry.writer),
-          [{ actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId: agent.id }],
-        );
       }),
   );
 

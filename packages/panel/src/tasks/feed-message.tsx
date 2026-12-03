@@ -1,19 +1,3 @@
-/**
- * feed-message.tsx -- one message of a thread in an Inbox feed card, whatever the thread: its writer's face and name, naming them as the Inbox's own thread does, when it was sent, its words, what stands under them, and the actions it offers.
- *
- * A task agent's Inbox thread and a Manager's chat thread stand side by side
- * in the feed (`inbox-feed.tsx`), so each of their messages is drawn here,
- * the two differing in what they hand it alone. The writer is named as the
- * Inbox's thread names them (`inbox-pane.tsx`): the agent by its name, which
- * hangs its card, a Manager's its Manager's card, and opens it; a member by
- * their name, which hangs their card and opens their page (`ActorRef`). The
- * agent's face is its Manager's where it is one, else its glyph; a member's,
- * their picture. Its actions are a chat message's bar and menu
- * (`useMessageActions`), each where the message takes it. The message the
- * reader's reminder on its thread stands on, come due, wears the reminder's
- * mark (`ChannelMessage`'s `reminded`).
- */
-
 import { knownAsk } from "@repo/features/inbox-list-model";
 import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -39,43 +23,30 @@ import { ResolvedComment } from "./inbox-resolved.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
 
-/** Who wrote a feed card's message. */
 export const FEED_WRITER = {
   AGENT: "agent",
   PERSON: "person",
 } as const;
 
-/** A feed card's message's writer: the thread's agent, or a member. */
 export type FeedWriter =
   | {
       readonly kind: typeof FEED_WRITER.AGENT;
-      /** The agent as the task list carries it, whose name hangs its card; none before it is listed, its name standing alone. */
       readonly subject: AgentSubject | undefined;
-      /** What it is called while it is not listed. */
       readonly name: string;
-      /** Its Manager's face, where it is one, which stands in its glyph's place. */
       readonly face: ManagerFaceValue | undefined;
       readonly models: readonly CatalogModel[] | undefined;
-      /** Opens its page. */
       readonly onOpen: () => void;
     }
   | {
       readonly kind: typeof FEED_WRITER.PERSON;
-      /** The member as the wire names them; none where it names nobody. */
       readonly who: { readonly userId: string; readonly name: string } | undefined;
     };
 
-/** A writer's face and name, each as its row draws it. */
 interface WriterParts {
   readonly avatar: ReactNode;
   readonly name: ReactNode;
 }
 
-/**
- * The agent's face on its message, as every place naming an agent draws it
- * (`ActorMark`): its Manager's face where it is one, else its harness's mark
- * on its square, the worker's hard hat until the harness is known.
- */
 function AgentFace({
   face,
   subject,
@@ -97,7 +68,6 @@ function AgentFace({
   return <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />;
 }
 
-/** A member's face and name, read against the workspace's members, each hanging their card and opening their page. */
 function usePersonParts(
   who: { readonly userId: string; readonly name: string } | undefined,
 ): WriterParts {
@@ -109,7 +79,6 @@ function usePersonParts(
   };
 }
 
-/** A writer's face and name, as the Inbox's thread draws them. */
 function useWriterParts(writer: FeedWriter): WriterParts {
   const person = usePersonParts(writer.kind === FEED_WRITER.PERSON ? writer.who : undefined);
 
@@ -127,11 +96,6 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   };
 }
 
-/**
- * One message of a feed card's thread: `writer` named over its words
- * (`children`) with `at` beside, `under` under them, and its `actions`'
- * bar over its corner and menu beside it.
- */
 export function FeedMessage({
   messageId,
   writer,
@@ -146,15 +110,10 @@ export function FeedMessage({
 }: {
   messageId: string;
   writer: FeedWriter;
-  /** When it was sent. */
   at: number;
-  /** Whether its words were edited since it was sent. */
   edited?: boolean | undefined;
-  /** Whether the reader's reminder on its thread stands on it and came due. */
   reminded?: boolean | undefined;
-  /** When that reminder was for, where known. */
   remindedAt?: number | undefined;
-  /** Removes that reminder, which its mark's × presses; none draws no ×. */
   onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
@@ -185,12 +144,6 @@ export function FeedMessage({
   );
 }
 
-/**
- * The card at the head of the reply that answered an ask, as the Inbox's
- * thread draws it (`inbox-pane.tsx`): the ask it answered, found on the
- * item's thread, its picks checked; none for a reply that answers nothing,
- * or answers an ask the read no longer carries or this build does not know.
- */
 function AnswerHead({
   item,
   message,
@@ -208,15 +161,6 @@ function AnswerHead({
   return <AnsweredCard ask={asked} title={item.title} answers={answers} />;
 }
 
-/**
- * A member's answer on the Inbox thread of an ask a Manager's thread
- * carries, as a thread laying it among its messages where it was written
- * (`chatThreadLines`) draws it, a feed card's and a thread's tab alike: the
- * member's own message under their face and name, the ask's controls as
- * the answer left them at its head (`AnswerHead`) and its note and files
- * after, as the Inbox's own thread draws the reply that answered. Its
- * actions are its item's message's, copying the item's link.
- */
 export function AskAnswerMessage({
   item,
   message,
@@ -227,12 +171,9 @@ export function AskAnswerMessage({
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
-  /** Removes the reminders of the card it stands in that came due, which its right-click's Remove reminder presses; none where none came due. */
   onRemoveDue?: (() => void) | undefined;
-  /** Opens the thread it stands in, which Reply in thread presses; none where it stands in that thread already. */
   onView: (() => void) | undefined;
 }): React.JSX.Element {
-  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the note names.
   const { chips } = useMessageFiles(item.id, message, images);
 
   const actions = useMessageActions({
@@ -260,14 +201,6 @@ export function AskAnswerMessage({
   );
 }
 
-/**
- * A member's resolve without an answer of an ask a Manager's thread or a
- * feed card carries, laid where it was resolved (`chatThreadLines`), where
- * an answer would stand (`AskAnswerMessage`), as the classic Inbox's thread
- * draws it (`ResolvedComment`): the resolver's face and name, "resolved
- * this without an answer" and when, and the note the close carried under
- * it, its files read under the ask's own item.
- */
 export function AskResolvedMessage({
   item,
   resolve,
@@ -290,17 +223,14 @@ export function AskResolvedMessage({
   );
 }
 
-/** The item's agent as its messages name it: listed, its card hung from its name, which opens it; else by the holder's name alone. */
 export interface ItemWriter {
   readonly subject: AgentSubject | undefined;
   readonly name: string;
-  /** A Manager's face, for a Manager's own item on no task. */
   readonly face: ManagerFaceValue | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly onOpen: () => void;
 }
 
-/** One message an item's thread holds, in its card (`FeedMessage`), offering what a chat message offers that acts on an item: Reply in thread, its item's link, Mark as unread, which marks the whole item, and the item's reminder set on it (`remind`), where given. */
 export function HeldItemMessage({
   item,
   message,
@@ -322,19 +252,14 @@ export function HeldItemMessage({
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
   remind?: MessageRemind | undefined;
-  /** Whether the item's reminder stands on this message and came due. */
   reminded?: boolean | undefined;
-  /** When that reminder was for, where known. */
   remindedAt?: number | undefined;
-  /** Removes that reminder, which its mark's × presses; none draws no ×. */
   onRemoveReminder?: (() => void) | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
-  // Note that the bar stands outside the words' files (`MessageWords`), so Copy is handed them, carrying a picture the words name.
   const { chips } = useMessageFiles(item.id, message, images);
 
-  // Note that an item keeps one mark and one link, so each of its messages copies the item's link and marks the whole item unread.
   const actions = useMessageActions({
     words: message.text,
     files: filesByName(chips),
@@ -365,13 +290,6 @@ export function HeldItemMessage({
   );
 }
 
-/**
- * One message of a Manager's chat thread in a feed card: its writer, and
- * its files and words as the chat draws them (`ChatMessageBody`), so a
- * picture a member's words name stands where its marker does; its words
- * whole, and quoted into the card's box by Reply over them, as the
- * thread's tab offers.
- */
 export function ChatThreadMessage({
   message,
   writer,
@@ -383,11 +301,8 @@ export function ChatThreadMessage({
 }: {
   message: ManagerChatLiveMessage;
   writer: FeedWriter;
-  /** Whether the reader's reminder on the thread stands on this message and came due. */
   reminded?: boolean | undefined;
-  /** When that reminder was for, where known. */
   remindedAt?: number | undefined;
-  /** Removes that reminder, which its mark's × presses; none draws no ×. */
   onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under: ReactNode;

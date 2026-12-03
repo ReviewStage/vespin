@@ -1,21 +1,34 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
-import { OWN_TRANSCRIPT } from "@repo/host/app-state";
+import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
+import { useAgentRoute } from "../agent-route.js";
+import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
+import { useLinkReads } from "../places/link-reads.js";
+import { usePlaceArrivals } from "../places/place-binding.js";
+import { usePlaceLeave } from "../places/place-leave.js";
+import { useWindowPlace } from "../places/routed-places.js";
+import { SHELL_ROOM } from "../shell-room.js";
+import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
+import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
   agentsControl,
@@ -24,7 +37,7 @@ import {
   tellingTranscripts,
 } from "../testing/tasks-control.js";
 import { windowRouter } from "../testing/window-router.js";
-import { appStateQuery } from "../use-app-state.js";
+import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 
 /**
@@ -177,49 +190,127 @@ test("a task whose description was never read and could not be read draws from i
   );
 });
 
-test("a transcript never read whose read failed offers Try again in the log's place", async () => {
-  heldTranscript();
-  const page = mount(opened({ read: true, listed: true }));
-  await settle();
+/** Two workspaces the account is in, the second holding the task an Inbox item stands on. */
+const PERSONAL = {
+  id: "workspace-personal",
+  name: "Personal",
+  slug: "personal",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
 
-  act(() =>
-    testQueryClientNow().setQueryData(appStateQuery.queryKey, (document) =>
-      document === undefined
-        ? undefined
-        : {
-            ...document,
-            version: document.version + 1,
-            [LIVE_READ.TRANSCRIPT]: { [AGENT.id]: { [OWN_TRANSCRIPT]: { failed: true as const } } },
-          },
-    ),
+const ACME = {
+  id: "workspace-acme",
+  name: "Acme",
+  slug: "acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
+/** The task list as it stands: one task of Acme's, and not the task a kept Inbox row names, which aged out of it. */
+const LISTED = {
+  ...IDLE_TASKS_VIEW,
+  listStatus: TASKS_READ.READY,
+  workspaces: [PERSONAL, ACME],
+  tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
+};
+
+/** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as the router stands it. */
+function mountTab() {
+  let control: TasksControl | undefined;
+  let inbox: InboxRoute | undefined;
+
+  function Probe() {
+    const placeLeave = usePlaceLeave();
+    const homeView = useHomeRoute({ listed: () => control?.workspace?.slug });
+
+    control = useTasksTab({
+      tasks: LISTED,
+      run: { fixtureMode: false, profile: "idle" },
+      signedIn: true,
+      account: "dev@example.com",
+      shown: true,
+      unseenAgents: [],
+      onOpenIntegrations: () => undefined,
+      onOpenApiKeys: () => undefined,
+      onOpenSettings: () => undefined,
+      placeLeave,
+      room: SHELL_ROOM.WIDE,
+      agentView: useAgentRoute(),
+      unknownWorkspaceView: useUnknownWorkspaceRoute(),
+      homeView,
+      taskView: useTaskRoute(),
+      place: useWindowPlace().place,
+      arrivals: usePlaceArrivals(),
+      linkReads: useLinkReads(),
+      visitTask: () => false,
+      openTask: () => false,
+      startStands: () => undefined,
+      leaveStart: () => false,
+    }).control;
+    inbox = useInboxRoute();
+
+    return null;
+  }
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Probe)))));
+
+  return {
+    control: () => control ?? assert.fail("the tab stands"),
+    inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+  };
+}
+
+test("a link to a kept Inbox item whose task the list no longer carries opens in the workspace the service names, since the row names none", async () => {
+  const itemId = "5d1e2f3a-4b5c-4d6e-8f70-819203a4b5c6";
+
+  const kept = {
+    id: itemId,
+    agentId: AGENT.id,
+    key: "b5c6",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Retry failed emails?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  handState(
+    {},
+    {
+      tasks: LISTED,
+      [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: { "aged-out": [kept] } } },
+    },
   );
-  await settle();
 
-  const log = page.container.querySelector(".desktop-agent .agent-tab");
-  assert.match(log?.textContent ?? "", /The transcript could not be read\./u);
-  assert.ok(
-    [...(log?.querySelectorAll("button") ?? [])].some((button) =>
-      /Retry/u.test(button.textContent ?? ""),
-    ),
-    "Try again, in the log's place",
-  );
-});
-
-test("a task neither listed nor ever read whose read failed offers Retry and Close task in its place", async () => {
-  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [] } });
-  const left: string[] = [];
-  const failed = opened({ read: false, listed: false });
-
-  const page = mount({
-    ...failed,
-    region: { kind: TASK_REGION.FAILED },
-    onLeaveTask: () => left.push(TASK.id),
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true),
+    [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: () =>
+      Promise.resolve({ agentId: AGENT.id, taskId: "aged-out", workspaceId: ACME.id }),
   });
 
+  const tab = mountTab();
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: PERSONAL.slug,
+      place: { kind: LINK_DESTINATION.INBOX_ITEM, itemId },
+    }),
+  );
   await settle();
 
-  const buttons = [...page.container.querySelectorAll("button")];
-  assert.ok(buttons.some((button) => button.textContent === "Retry"));
-  act(() => buttons.find((button) => button.textContent === "Close task")?.click());
-  assert.deepEqual(left, [TASK.id], "Close task leaves the task");
+  // Note that the list carries no row of the task, so only the service's answer names Acme.
+  assert.deepEqual(tab.inbox().chosen, {
+    taskId: "aged-out",
+    itemAgentId: AGENT.id,
+    itemId,
+    opened: true,
+  });
+  assert.equal(tab.control().workspace?.id, ACME.id);
 });

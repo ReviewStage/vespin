@@ -4,13 +4,19 @@ import type {
   installedSkillInstallAnswerSchema,
   installedSkillWrittenAnswerSchema,
 } from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import { declaredWrite, type EntityPool } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import {
+  INSTALLED_SKILL_CALL_FAILURE,
+  type InstalledSkillContentView,
+} from "@repo/features/installed-skill-view";
+import type { LIVE_READ } from "@repo/features/live-wire";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INSTALLED_SKILL_ACTS, INSTALLED_SKILL_FOLLOWS } from "./contract/index.js";
+import { type HeldFetch, heldFetch } from "./held-fetch.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -22,29 +28,9 @@ import {
 } from "./installed-skills-follow.js";
 import type { HeldSlice } from "./live-collection.js";
 import type { RunMode } from "./run-mode.js";
+import type { WindowFocus } from "./window-focus.js";
 
-/**
- * compose-installed-skills.ts -- the skills the account installs, held for the windows that draw them and asked of the service on the window's behalf: one read, a paste drafted into the form, a skill created or changed from it, a paste previewed and installed, a skill's folder brought in from a Mac, or one removed.
- *
- * What Settings › Skills draws, a workspace's skills beside the account's
- * own, it holds (`heldSlice`): the host follows them on the service's live
- * read for the account signed in as it started, into the sync engine's pool
- * (`installed-skills-follow.ts`), from the first window's hold, and keeps
- * them among the few let go latest after the last lets go, laid on their
- * app-state slice and told on it (`liveTold`). A sign-out lets
- * every follow go and lays none, and the account gate opening follows the
- * holds anew (`open`).
- *
- * A removal is a write declared there, drawn over every held read of the
- * skill the moment it is asked; an install, a create, and a change draw from their answers, since
- * only the service reads what it installs. Each answers the service's answer whole, as the window's view of
- * it: the answer, or why there is none, with the skill it names. A skill
- * read whole and a preview are fetched and held nowhere. Behind a closed account gate, or on a run that
- * sends nothing, every ask answers unanswered.
- */
-
-/** The service's side of installed skills, as this concern asks it. */
-export type InstalledSkillsClient = Pick<
+type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
   | "liveRead"
   | "read"
@@ -60,44 +46,53 @@ export type InstalledSkillsClient = Pick<
 export interface InstalledSkillsDependencies {
   kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };
   account: Pick<AccountComposer, "capabilitiesActive">;
-  /** The account signed in now, which a follow names from its start; none where nobody is. */
   accountId: () => string | undefined;
   client: InstalledSkillsClient;
-  /** The sync engine's pool, which each held workspace's skills stand in. */
   pool: EntityPool;
-  /** Where the account keeps each workspace's skills last read across a launch; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
+  /** The windows coming forward, on which each skill View holds is read again. */
+  focus: WindowFocus;
 }
 
 export interface InstalledSkillsComposer extends Composer {
-  /** The installed skills' plain asks and live follow, answered directly as the panel's port asks them. */
   readonly acts: HostActTable<typeof INSTALLED_SKILL_ACTS> &
     HostActTable<typeof INSTALLED_SKILL_FOLLOWS>;
-  /** Every held workspace's skills followed anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
-  /** Every follow let go and no read laid, as a sign-out lets them go; the windows' holds stand. */
   readonly reset: Effect.Effect<void>;
 }
 
 const UNANSWERED = { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const;
 
-/** The skills an install or a folder brought in made, and the transaction they were written in. */
 type InstalledSkillsMade = typeof installedSkillInstallAnswerSchema.Type;
 
-/** The skill a form created or changed, and the transaction it was written in. */
 type InstalledSkillWritten = typeof installedSkillWrittenAnswerSchema.Type;
 
-/** Why a write made no skills, as every failure the window hears says it. */
 interface Unmade {
   readonly failure: string;
 }
 
-/** Whether a write's answer is the skills it made, rather than why it made none. */
+/** Which skill one read whole is: the workspace View stands in under Instant surfaces, and the skill. */
+class SkillContentKey extends Data.Class<{
+  readonly workspaceId: string;
+  readonly skillId: string;
+}> {}
+
+/** What a skill read whole holds after an ask: the answer, but a failure over an answer it held leaves that answer standing, and a skill gone takes its place. */
+function contentOver(
+  answer: InstalledSkillContentView,
+  held: InstalledSkillContentView | undefined,
+): Option.Option<InstalledSkillContentView> {
+  if (!("failure" in answer) || answer.failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND) {
+    return Option.some(answer);
+  }
+
+  return held !== undefined && !("failure" in held) ? Option.none() : Option.some(answer);
+}
+
 function madeSkills(view: InstalledSkillsMade | Unmade): view is InstalledSkillsMade {
   return "skills" in view;
 }
 
-/** Whether a form's write answered the skill it wrote, rather than why it wrote none. */
 function wroteSkill(view: InstalledSkillWritten | Unmade): view is InstalledSkillWritten {
   return "skill" in view;
 }
@@ -130,31 +125,43 @@ export function composeInstalledSkills(
       held: dependencies.held,
     });
 
-    return composed(dependencies, gate, http, skills);
+    const contents = yield* heldFetch<typeof LIVE_READ.INSTALLED_SKILL_CONTENT, SkillContentKey>({
+      // Note that a skill read whole is held for the session alone and never kept on the device: a skill's own words may carry a credential the service's check does not catch.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
+      empty: NO_KEYS_HELD,
+      path: ({ workspaceId, skillId }) => [workspaceId, skillId],
+      gate,
+      focus: dependencies.focus,
+      fetch: ({ skillId }, held) =>
+        Effect.map(
+          gate()
+            ? Effect.provideService(client.read(skillId), HttpClient.HttpClient, http)
+            : Effect.succeed<InstalledSkillContentView>(UNANSWERED),
+          (answer: InstalledSkillContentView) => contentOver(answer, held),
+        ),
+      denied: (view) =>
+        "failure" in view && view.failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND,
+      tell: liveTold(kernel.emit, INSTALLED_SKILL_FOLLOWS.INSTALLED_SKILL_CONTENT_FOLLOW),
+    });
+
+    return composed(dependencies, gate, http, skills, contents);
   });
 }
 
-/** The composer's one table, built from its seams; nothing here starts anything but what a window holds. */
 function composed(
   dependencies: InstalledSkillsDependencies,
   gate: () => boolean,
   http: HttpClient.HttpClient,
   skills: HeldSlice<string>,
+  contents: HeldFetch<SkillContentKey, InstalledSkillContentView>,
 ): InstalledSkillsComposer {
   const { client, pool } = dependencies;
 
-  /** The service asked behind the gate, over the host's own HTTP client, its answer handed on as it stands, so a failure's cause reaches the window. */
   const asked = <Answer>(
     call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
   ): Effect.Effect<Answer | typeof UNANSWERED> =>
     gate() ? Effect.provideService(call, HttpClient.HttpClient, http) : Effect.succeed(UNANSWERED);
 
-  /**
-   * The skills a write made, an install's or a folder's brought in from a
-   * Mac, drawn on every held read whose scope they are in the moment it
-   * answers, each standing until those reads carry its transaction; its
-   * answer handed on as it stands.
-   */
   const drawnMade = <View extends Unmade>(write: Effect.Effect<View | InstalledSkillsMade>) =>
     Effect.gen(function* () {
       const view = yield* write;
@@ -170,7 +177,6 @@ function composed(
       return view;
     });
 
-  /** The skill a form created or changed, drawn as an install's are. */
   const drawnWritten = <View extends Unmade>(write: Effect.Effect<View | InstalledSkillWritten>) =>
     Effect.gen(function* () {
       const view = yield* write;
@@ -182,27 +188,37 @@ function composed(
       return view;
     });
 
-  /** The installed skills' plain asks and live follow, answered as the panel's port asks them (`INSTALLED_SKILL_ACTS`, `INSTALLED_SKILL_FOLLOWS`). */
   const acts: InstalledSkillsComposer["acts"] = {
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
     INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
+    // Note that a skill saved is read whole again wherever View holds it, so its words are never the ones from before the save.
     INSTALLED_SKILLS_UPDATE: ({ skillId, form }) =>
-      drawnWritten(asked(client.update(skillId, form))),
+      Effect.tap(drawnWritten(asked(client.update(skillId, form))), (view) =>
+        "failure" in view ? Effect.void : contents.wake((key) => key.skillId === skillId),
+      ),
     INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
     INSTALLED_SKILLS_IMPORT: (folder) => drawnMade(asked(client.importFolder(folder))),
     INSTALLED_SKILLS_REMOVE: declaredWrite(
       pool,
       skillRemoved((removal) => asked(client.remove(removal.skillId))),
     ),
-    // A workspace's skills are held for the windows while Settings › Skills shows them.
     INSTALLED_SKILLS_FOLLOW: {
       hold: ({ workspaceId }) => skills.hold(workspaceId),
       retry: ({ workspaceId }) => skills.retry(workspaceId),
     },
+    INSTALLED_SKILL_CONTENT_FOLLOW: {
+      hold: (key) => contents.hold(new SkillContentKey(key)),
+      retry: (key) => contents.retry(new SkillContentKey(key)),
+    },
   };
 
-  // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`).
-  return { methods: {}, acts, lifetime: Effect.void, open: skills.open, reset: skills.end };
+  return {
+    methods: {},
+    acts,
+    lifetime: Effect.void,
+    open: Effect.andThen(skills.open, contents.open),
+    reset: Effect.andThen(skills.end, contents.end),
+  };
 }

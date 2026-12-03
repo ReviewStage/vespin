@@ -107,7 +107,7 @@ function deliveredAgainAfter(again: Duration.Duration): QueueAnswer {
  * again shortly where the agent's runner lease is held, and failed for the
  * queue to deliver again where its store or machine was unreachable.
  */
-export const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")(function* (
+const consumeTurnDelivery = /* @__PURE__ */ Effect.fn("web/consumeTurnDelivery")(function* (
   message: WireValue | QueuedAgentTurn,
 ): Effect.fn.Return<QueueAnswer, unknown, DatabaseServices> {
   const delivered = yield* Effect.option(decodeTurnMessage(message));

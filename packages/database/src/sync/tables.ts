@@ -19,7 +19,8 @@
  * A table a delta read reads is logged too (`log`), its every write, or,
  * for one rewritten in place more often than any delta read reads it, its
  * rows' arrival and removal alone (`LOG.ROWS`): the task list's tables and
- * the inbox items' (`@repo/service`'s `tasksRead`, `inboxItemsRead`), each
+ * the inbox items', and a task's comments' (`@repo/service`'s `tasksRead`,
+ * `inboxItemsRead`, `taskCommentsRead`), each
  * declared logged once for every read that follows it by deltas.
  */
 
@@ -74,8 +75,14 @@ import { taskRead } from "../schemas/task-read.js";
 import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
+import {
+  workspaceInstallScript,
+  workspaceRepositoryRunAction,
+  workspaceRepositorySetup,
+} from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
 import { defineSyncTable, LOG, type SyncTable } from "./sync-table.js";
@@ -159,6 +166,8 @@ export const agentFollowerSync = defineSyncTable(agentFollower, {
  * so is when its pull request was last read, because every read of the pull
  * request rewrites that, and when it was last on screen, because a client
  * showing it rewrites that every minute; no view reads any of them live.
+ * A Manager's instructions are ignored too, because no view reads them live:
+ * its Settings read them by the Manager's own read by id.
  */
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
@@ -166,7 +175,7 @@ export const agentSync = defineSyncTable(agentTable, {
     { kind: TOPIC.TASK, column: agentTable.taskId },
     { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
   ],
-  ignore: [agentTable.lastStep, agentTable.publishedRead],
+  ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
   log: LOG.EVERY,
 });
 
@@ -651,9 +660,10 @@ const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
   ignore: [deviceAgentRequest.bytes],
 });
 
-/** A comment thread on a task's plan, on the task's topic. */
+/** A comment thread on a task's plan, on the task's topic, logged for the comments' delta read (`@repo/service`'s `taskCommentsRead`). */
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
   topics: [{ kind: TOPIC.TASK, column: descriptionCommentThread.taskId }],
+  log: LOG.EVERY,
 });
 
 /**
@@ -663,6 +673,7 @@ export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentTh
  */
 export const descriptionCommentSync = defineSyncTable(descriptionComment, {
   topics: [{ kind: TOPIC.TASK, column: descriptionComment.taskId }],
+  log: LOG.EVERY,
 });
 
 /**
@@ -911,6 +922,20 @@ export const installedSkillSync = defineSyncTable(installedSkill, {
 });
 
 /**
+ * A workspace's environment variable, on the workspace's environment topic,
+ * which only the open environment reads of the workspace are woken on. No
+ * column is ignored: a variable added, set again, made secret, or deleted
+ * moves the row Settings reads, and only a sealed value's columns move with
+ * nothing else beside them, which no view reads, so no write wakes a read
+ * for nothing worth sparing.
+ */
+export const workspaceEnvironmentVariableSync = defineSyncTable(workspaceEnvironmentVariable, {
+  topics: [
+    { kind: TOPIC.WORKSPACE_ENVIRONMENT, column: workspaceEnvironmentVariable.organizationId },
+  ],
+});
+
+/**
  * A transcript's message, on its conversation's topic alone. Note that no
  * column is ignored and no wider topic is taken, because a journal is
  * rewritten in place on every streamed step: each write transaction
@@ -1009,6 +1034,25 @@ export const workspaceSandboxSizeSync = defineSyncTable(workspaceSandboxSize, {
   log: LOG.EVERY,
 });
 
+/**
+ * A workspace's install script, on the workspace's topic, so a member's
+ * open sandbox read (`WORKSPACE_SANDBOX_MOVED_READ`) hears it saved or
+ * removed. No other read of the topic reads it, so nothing else wakes.
+ */
+export const workspaceInstallScriptSync = defineSyncTable(workspaceInstallScript, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceInstallScript.organizationId }],
+});
+
+/** A repository's setup script, on its workspace's topic, as the install script is. */
+export const workspaceRepositorySetupSync = defineSyncTable(workspaceRepositorySetup, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositorySetup.organizationId }],
+});
+
+/** One of a repository's run actions, on its workspace's topic, as the install script is. */
+export const workspaceRepositoryRunActionSync = defineSyncTable(workspaceRepositoryRunAction, {
+  topics: [{ kind: TOPIC.WORKSPACE, column: workspaceRepositoryRunAction.organizationId }],
+});
+
 export const SYNC_TABLES: readonly SyncTable[] = [
   taskSync,
   taskBlockSync,
@@ -1026,6 +1070,9 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   workspaceFormerSlugSync,
   workspaceExperimentSync,
   workspaceSandboxSizeSync,
+  workspaceInstallScriptSync,
+  workspaceRepositorySetupSync,
+  workspaceRepositoryRunActionSync,
   githubInstallationSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
@@ -1071,6 +1118,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   memorySync,
   memoryRecallSync,
   installedSkillSync,
+  workspaceEnvironmentVariableSync,
   integrationInstallationSync,
   slackInstallationSync,
   slackChannelRepositorySync,

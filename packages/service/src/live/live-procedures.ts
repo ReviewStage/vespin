@@ -11,8 +11,8 @@
  * only the digests Postgres computes of them, or answered unchanged at the
  * hold's end, its digests and no rows, and the desktop asks again
  * (`sealedParts`). The hold looks again every 3 s, or every
- * second for a read someone watches move, or, for a read Sync wakes
- * (`../sync/live-queries.ts`), whenever a write to its topics lands, and
+ * second for a read someone watches move, or, for a read Sync wakes,
+ * whenever a write to its topics lands, and
  * then answers with that write's txid (`liveQueryParts`). The account's
  * inbox is one such read (`accountInboxRead`).
  *
@@ -137,6 +137,16 @@
  * statement reads; woken by an install, a disconnect, Sentry's uninstall, a
  * repository named, and the reader's own membership moving
  * (`workspaceIntegrationsRead`).
+ * `GET /api/live/workspace-sandbox-moved?workspaceId=` answers its sandbox
+ * size and when its install script, each repository's setup script, and
+ * each run action was last saved, never a script, to a member of it; woken
+ * by any of them saved or removed and the reader's own membership moving
+ * (`workspaceSandboxMovedRead`).
+ * `GET /api/live/workspace-environment?workspaceId=` answers its
+ * environment variables, to a member of it, on the same membership check,
+ * each config's value beside them and never a secret's; woken by a variable
+ * added, set, made secret, or deleted, and the reader's own membership
+ * moving (`workspaceEnvironmentRead`).
  *
  * `GET /api/live/automations?workspaceId=` answers a workspace's automations
  * the account reads, each with its newest run, and
@@ -223,6 +233,7 @@
  * an open window within one coalesce window.
  */
 
+import type { ContractedRouter } from "@orpc/server";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readSyncWindow, SYNC_LOG, syncStanding } from "@repo/database/models/sync-log";
@@ -230,6 +241,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { presentedClient } from "@repo/features/client-identity";
+import type { HostedContract } from "@repo/features/contract";
 import {
   type AnyLiveRead,
   LIVE_PARAM,
@@ -248,6 +260,8 @@ import {
 import { Duration, Effect, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
+import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
+import { afterResponse } from "../http/after-response.js";
 import { heldUntil } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
@@ -257,7 +271,12 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { accountMiddleware, heldReadMiddleware, hosted } from "../orpc/base.js";
+import {
+  accountMiddleware,
+  type HostedProcedureContext,
+  heldReadMiddleware,
+  hosted,
+} from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
@@ -279,12 +298,13 @@ import { hostsRead } from "./reads/hosts.js";
 import { inboxItemsRead } from "./reads/inbox-items.js";
 import { inboxOlderRead } from "./reads/inbox-older.js";
 import { inboxSearchRead } from "./reads/inbox-search.js";
+import { inboxThreadRead } from "./reads/inbox-thread.js";
 import { installedSkillsRead } from "./reads/installed-skills.js";
 import { integrationStatusesRead } from "./reads/integration-statuses.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
-import { managerChatRead } from "./reads/manager-chat.js";
+import { managerChatRead, managerChatThreadRead } from "./reads/manager-chat.js";
 import { managerThreadsRead } from "./reads/manager-threads.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
@@ -306,10 +326,12 @@ import {
   tasksRead,
 } from "./reads/tasks.js";
 import { viewChoicesRead } from "./reads/view-choices.js";
+import { workspaceEnvironmentRead } from "./reads/workspace-environment.js";
 import { workspaceIntegrationsRead } from "./reads/workspace-integrations.js";
 import { workspaceInvitationsRead } from "./reads/workspace-invitations.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
 import { workspaceMemoriesRead } from "./reads/workspace-memories.js";
+import { workspaceSandboxMovedRead } from "./reads/workspace-sandbox-moved.js";
 import { workspacesRead } from "./reads/workspaces.js";
 
 export interface LiveProcedureSeams {
@@ -619,7 +641,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
  * because a look resumes after a wait on no request's span, and each
  * statement Sentry saw then was a trace of its own named for the database.
  */
-export function liveQueryParts<Read extends AnyLiveRead>(
+function liveQueryParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
   asked: { readonly [LIVE_POLL.AFTER]?: string },
@@ -783,6 +805,17 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
   return new Set(rows.map((row) => String(row.id)));
 });
 
+/** Whether what a window moved took the reader's admission to a delta read's rows away where no `whole` table names it (`lost`): a row its statement finds; never for a read that binds none or a window that moved nothing. */
+const admissionLost = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
+  delta: NonNullable<BoundLiveRead<Read>["delta"]>,
+  params: LiveReadParams<Read>,
+  rows: DeltaStanding["window"]["rows"],
+): Effect.fn.Return<boolean, HostedRefusal, SqlClient.SqlClient> {
+  if (delta.lost === undefined || rows.length === 0) return false;
+
+  return (yield* withheldKeys(delta.lost(params, syncMovedOf(rows)))).size > 0;
+});
+
 /**
  * A bound live read's parts in delta mode (`delta`), for a reader that
  * names the sync id it holds every row at. Each look reads the settled id
@@ -807,10 +840,10 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
  * a reader that names no id, whose id is below the oldest the log kept or
  * past the settled one, that is more than `SYNC_LOG.MOST` rows behind, or
  * whose admission to the rows moved (a `whole` table's row naming its
- * account), or that may hold the first page of a read that binds pages for
- * its whole answer (`FirstPagesHealedAt`), in pages where it is
- * `paged` and the read binds them
- * (`pagedParts`). Otherwise each part is its statement narrowed to what moved,
+ * account, or a row its `lost` statement finds), or that may hold the
+ * first page of a read that binds pages for its whole answer
+ * (`FirstPagesHealedAt`), in pages where it is `paged` and the read binds
+ * them (`pagedParts`). Otherwise each part is its statement narrowed to what moved,
  * with the reader's id it was read past and the id to read past next, the
  * ids of its own rows a write the reader's topics reach moved that the
  * narrowed read no longer finds (`gone`), and the txids of the writes its
@@ -842,38 +875,44 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   /** The txids of the windows held past, which the answer carries, since it is read past them too. */
   const passed = new Set<string>();
 
-  const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> =
-    hostedStoreOrUnavailable(
-      Effect.gen(function* () {
-        const { settled, behind } = yield* syncStanding();
+  const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
+    function* () {
+      const { settled, behind, window } = yield* hostedStoreOrUnavailable(
+        Effect.gen(function* () {
+          const standing = yield* syncStanding();
 
-        const window = yield* readSyncWindow({
-          past: from ?? settled,
-          settled,
-          tables: query.reads.map((table) => table.name),
-          anyTopic: delta.anyTopic.map((table) => table.name),
-          topics: reached,
-        });
+          const window = yield* readSyncWindow({
+            past: from ?? standing.settled,
+            settled: standing.settled,
+            tables: query.reads.map((table) => table.name),
+            anyTopic: delta.anyTopic.map((table) => table.name),
+            topics: reached,
+          });
 
-        const admissionMoved = window.rows.some(
+          return { ...standing, window };
+        }),
+      );
+
+      const admissionMoved =
+        window.rows.some(
           (row) =>
             row.reached &&
             whole.has(row.table) &&
             row.topics.some(([kind, id]) => kind === TOPIC.ACCOUNT && accounts.has(id)),
-        );
+        ) || (yield* admissionLost(delta, params, window.rows));
 
-        const because = wholeBecause({
-          from,
-          settled,
-          floor: window.floor,
-          rows: window.rows.length,
-          admissionMoved,
-          firstPageHeld,
-        });
+      const because = wholeBecause({
+        from,
+        settled,
+        floor: window.floor,
+        rows: window.rows.length,
+        admissionMoved,
+        firstPageHeld,
+      });
 
-        return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
-      }),
-    );
+      return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
+    },
+  );
 
   const look: Effect.Effect<DeltaLook<PartOf<Read>>, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
@@ -1058,7 +1097,8 @@ function boundParts<Read extends AnyLiveRead>(
   // SAFETY: a declaration names its held and older parts among its own (`LiveReadDeclaration`).
   const older = olderParts as readonly PartOf<Read>[] | undefined;
   const sync = asked[LIVE_POLL.SYNC];
-  const page = asked[LIVE_POLL.PAGE];
+  // Note that a read whose whole answer comes in no pages takes `page` as its own param, as a task's comments name the page they are on, so only one that binds pages reads it as a page.
+  const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
 
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 
@@ -1160,7 +1200,9 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
 }
 
 /** The live reads, each to a signed-in caller who is the account it names. */
-export function liveProcedures(seams: LiveProcedureSeams) {
+export function liveProcedures(
+  seams: LiveProcedureSeams,
+): ContractedRouter<HostedContract["live"], HostedProcedureContext> {
   const signedIn = hosted.live.use(heldReadMiddleware).use(accountMiddleware(seams.resolveUserId));
   const answerWorkspaces = answerBoundRead(workspacesRead);
 
@@ -1169,6 +1211,7 @@ export function liveProcedures(seams: LiveProcedureSeams) {
     inboxItems: signedIn.inboxItems.effect(answerBoundRead(inboxItemsRead)),
     inboxOlder: signedIn.inboxOlder.effect(answerBoundRead(inboxOlderRead)),
     inboxSearch: signedIn.inboxSearch.effect(answerBoundRead(inboxSearchRead)),
+    inboxThread: signedIn.inboxThread.effect(answerBoundRead(inboxThreadRead)),
     tasks: signedIn.tasks.effect(answerBoundRead(tasksRead)),
     taskRows: signedIn.taskRows.effect(answerBoundRead(taskRowsRead)),
     taskSearch: signedIn.taskSearch.effect(answerBoundRead(taskSearchRead)),
@@ -1187,6 +1230,7 @@ export function liveProcedures(seams: LiveProcedureSeams) {
     taskHistory: signedIn.taskHistory.effect(answerBoundRead(taskHistoryRead)),
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
     managerChat: signedIn.managerChat.effect(answerBoundRead(managerChatRead)),
+    managerChatThread: signedIn.managerChatThread.effect(answerBoundRead(managerChatThreadRead)),
     managerThreads: signedIn.managerThreads.effect(answerBoundRead(managerThreadsRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
@@ -1202,6 +1246,11 @@ export function liveProcedures(seams: LiveProcedureSeams) {
       // Note that this read is the only one a client makes of the account's workspaces, so it makes the first.
       yield* pluginWriteOrUnavailable(
         ensurePersonalWorkspace(asked.context.userId, seams.workspaces),
+      );
+      // Note that it makes the member's Chief of Staff where none stands yet past the answer, as a client opens, since one waits for setup (`chief-of-staff.ts`).
+      yield* afterResponse(
+        "Chiefs of Staff as the workspaces are read",
+        chiefsOfStaffEnsured(asked.context.userId),
       );
 
       return yield* answerWorkspaces(asked);
@@ -1222,6 +1271,14 @@ export function liveProcedures(seams: LiveProcedureSeams) {
 
     workspaceIntegrations: signedIn.workspaceIntegrations.effect(
       answerBoundRead(workspaceIntegrationsRead),
+    ),
+
+    workspaceSandboxMoved: signedIn.workspaceSandboxMoved.effect(
+      answerBoundRead(workspaceSandboxMovedRead),
+    ),
+
+    workspaceEnvironment: signedIn.workspaceEnvironment.effect(
+      answerBoundRead(workspaceEnvironmentRead),
     ),
 
     pullRequestChapters: signedIn.pullRequestChapters.effect(

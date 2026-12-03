@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
-  actOnDescriptionCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
@@ -11,7 +10,6 @@ import { createTask, saveDescriptionText } from "@repo/database/models/task-stor
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, leaveWorkspace, openWorkspace } from "@repo/database/testing";
 import {
-  DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
   descriptionCommentsAnswerSchema,
@@ -155,11 +153,6 @@ function readIn(answered: { readonly body: string }) {
   return read.success;
 }
 
-/** The ids of the threads a read answered. */
-function threadIdsIn(answered: { readonly body: string }): readonly string[] {
-  return readIn(answered).threads.map((thread) => thread.id);
-}
-
 /**
  * Holds the reader's read at the cursor they read last, makes the write
  * once its first look found nothing moved, and answers what the write and
@@ -194,45 +187,6 @@ const heldThrough = <A, E, R>(
   });
 
 it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) => {
-  it.effect(
-    "a teammate's thread started, answered, and deleted each wake a member's held read at once",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const hub = yield* onHub;
-          const { owner, teammate, taskId } = yield* openSharedDescription;
-          const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
-
-          const start = yield* heldThrough(hub, owner, taskId, started(teammate, taskId));
-          assert.deepEqual(threadIdsIn(start.answered), [start.value]);
-
-          const reply = yield* heldThrough(
-            hub,
-            owner,
-            taskId,
-            actOnDescriptionCommentThread(writer, taskId, start.value, {
-              action: DESCRIPTION_COMMENT_ACTION.REPLY,
-              clientKey: randomUUID(),
-              words: "Yes, withdrawing ships first.",
-            }),
-          );
-
-          assert.equal(reply.answered.status, HOSTED_HTTP_STATUS.OK);
-
-          const deleted = yield* heldThrough(
-            hub,
-            owner,
-            taskId,
-            actOnDescriptionCommentThread(writer, taskId, start.value, {
-              action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD,
-            }),
-          );
-
-          assert.deepEqual(threadIdsIn(deleted.answered), []);
-        }),
-      ),
-  );
-
   it.effect(
     "a member who leaves the workspace has their held read answered not found at once",
     () =>

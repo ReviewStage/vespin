@@ -1,0 +1,1196 @@
+/**
+ * isolation-accounts.test.ts -- one account's own rows, which no other account reads or writes.
+ *
+ * Over a real dialect, an account's own settings, sign-ins, keys, and phones reach
+ * none but the account, member, or workspace they belong to: each case
+ * writes as one synthetic account and reads, changes, or deletes as
+ * another, a teammate, or an outsider. The cases share one PGlite, so each
+ * opens its own accounts and workspaces and never reads a table whole.
+ */
+
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { describe, it } from "@effect/vitest";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
+import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import {
+  CHATGPT_DEVICE_LOGIN,
+  GEMINI_PLAN_LOGIN,
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
+import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
+import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
+import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
+import { EXPERIMENT } from "@repo/settings";
+import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
+import { eq } from "drizzle-orm";
+import { Clock, Duration, Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { Database, type DatabaseServices, type StoreFailure } from "../../core/query.js";
+import { accountSoundChoice } from "../../schemas/account-sound.js";
+import { accountViewChoice } from "../../schemas/account-view-choice.js";
+import {
+  account,
+  oauthAccessToken,
+  oauthClient,
+  oauthConsent,
+  oauthRefreshToken,
+  user,
+} from "../../schemas/auth.js";
+import { MAC_APP_ICON_STANDING } from "../../schemas/mac-app-icon.js";
+import { turns } from "../../schemas/storage.js";
+import { task } from "../../schemas/task.js";
+import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
+import {
+  getTestDB,
+  openAccount,
+  openAccounts,
+  openWorkspace,
+  startTask,
+} from "../../testing/index.js";
+import {
+  addAllowedCommand,
+  editAllowedCommand,
+  listAllowedCommands,
+  removeAllowedCommand,
+} from "../account-allowed-commands.js";
+import {
+  addSound,
+  chooseSound,
+  readSoundClip,
+  removeSound,
+  renameSound,
+} from "../account-sounds.js";
+import {
+  readAccountAccess,
+  readAccountPreferences,
+  writeAccountPreferences,
+} from "../account-store.js";
+import { readAccountTimeZone, writeAccountTimeZone } from "../account-time-zone.js";
+import { writeViewChoice } from "../account-view-choices.js";
+import { createAgent } from "../agent-store.js";
+import {
+  beginChatGptDeviceLogin,
+  dropChatGptDeviceLogin,
+  settleChatGptDeviceLogin,
+  withChatGptDeviceLoginLocked,
+} from "../chatgpt-device-login-store.js";
+import {
+  beginGeminiPlanLogin,
+  dropGeminiPlanLogin,
+  recordGeminiPlanLoginCodeSent,
+  recordGeminiPlanLoginCommand,
+  settleGeminiPlanLogin,
+  withGeminiPlanLoginLocked,
+} from "../gemini-plan-login-store.js";
+import {
+  claimGitHubConnectIntent,
+  githubConnection,
+  openGitHubConnectIntent,
+} from "../github-connection-store.js";
+import {
+  type GitHubTokenFacts,
+  readGitHubTokenRow,
+  saveGitHubToken,
+  setGitHubTokenStatus,
+} from "../github-token-store.js";
+import {
+  claimLiveActivityStart,
+  endLiveActivityOnPhone,
+  forgetLiveActivityToken,
+  LIVE_ACTIVITY_TOKEN,
+  listLiveActivityPhones,
+  readAgentManagers,
+  recordLiveActivityEnded,
+  recordLiveActivityPushed,
+  registerLiveActivityToken,
+  releaseLiveActivityStart,
+} from "../live-activity-store.js";
+import { keepMacAppIcon, readMacAppIcon } from "../mac-app-icon-store.js";
+import { revokeOAuthClient } from "../oauth-grants.js";
+import { readLastActive, stampPresence } from "../presence-store.js";
+import {
+  listAccountProviderKeyRows,
+  listProviderKeyRows,
+  removeProviderKey,
+  resealProviderKey,
+  saveProviderKey,
+  setPlanStatus,
+  setProviderKeyForAgents,
+  withProviderKeyLocked,
+} from "../provider-key-store.js";
+import {
+  deletePushDeviceToken,
+  listPushDevices,
+  registerPushDevice,
+  unregisterPushDevice,
+} from "../push-device-store.js";
+import { keepRunsOnPick, readRunsOnPick } from "../runs-on-pick.js";
+import { keepWriteReceipt, writeReceiptStands } from "../write-receipts.js";
+
+/** A synthetic Mac the Runs on pick names. */
+const STUDIO = "6f0c1d0e-6b1a-4d43-9a49-2b7b6f1f0a11";
+
+it.layer(getTestDB())("one account's own rows, which no other account reads or writes", (it) => {
+  /**
+   * A row one account keeps, read back as that account and as another: the
+   * keeper reads what it kept, and the other reads what an account that kept
+   * nothing reads. `keep` answers the key the row is kept under, if any.
+   */
+  const OWN_ROWS: readonly {
+    readonly model: string;
+    readonly keep: (
+      owner: string,
+      other: string,
+    ) => Effect.Effect<string, StoreFailure, DatabaseServices>;
+    readonly read: (
+      account: string,
+      key: string,
+    ) => Effect.Effect<unknown, StoreFailure, DatabaseServices>;
+    readonly asOwner: unknown;
+    readonly asOther: unknown;
+  }[] = [
+    {
+      model: "an account's experiments",
+      keep: (owner, other) =>
+        Effect.gen(function* () {
+          yield* writeAccountPreferences(owner, {
+            experiments: { [EXPERIMENT.TURN_CHANGES]: true },
+          });
+          yield* writeAccountPreferences(other, { preferences: {} });
+
+          return "";
+        }),
+      read: (account) => Effect.map(readAccountPreferences(account), (row) => row?.experiments),
+      asOwner: { [EXPERIMENT.TURN_CHANGES]: true },
+      asOther: {},
+    },
+    {
+      model: "a write receipt",
+      keep: (owner) =>
+        Effect.gen(function* () {
+          const key = randomUUID();
+          yield* keepWriteReceipt(owner, key, 30 * 24 * 60 * 60_000);
+
+          return key;
+        }),
+      read: writeReceiptStands,
+      asOwner: true,
+      asOther: false,
+    },
+    {
+      model: "an account's last Runs on pick",
+      keep: (owner) =>
+        Effect.as(keepRunsOnPick(owner, { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO }), ""),
+      read: (account) => readRunsOnPick(account),
+      asOwner: Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO }),
+      asOther: Option.none(),
+    },
+  ];
+
+  it.effect.each(OWN_ROWS)("$model is read by the account that kept it alone", (row) =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const key = yield* row.keep(owner, other);
+
+      assert.deepEqual(yield* row.read(owner, key), row.asOwner);
+      assert.deepEqual(yield* row.read(other, key), row.asOther);
+    }),
+  );
+
+  describe("the allowed commands store", () => {
+    const prefixesOf = (userId: string) =>
+      Effect.map(listAllowedCommands(userId), (rows) => rows.map((row) => row.prefix));
+
+    it.effect("no member reads, edits, or removes another's commands", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        yield* addAllowedCommand({
+          userId: owner,
+          prefix: ["make"],
+          agentId: null,
+          at: new Date(),
+        });
+        const [kept] = yield* listAllowedCommands(owner);
+
+        assert.deepEqual(yield* listAllowedCommands(other), []);
+        yield* editAllowedCommand({
+          userId: other,
+          id: kept?.id ?? "",
+          prefix: ["rm"],
+          at: new Date(),
+        });
+        yield* removeAllowedCommand(other, kept?.id ?? "");
+        assert.deepEqual(yield* prefixesOf(owner), [["make"]]);
+      }),
+    );
+  });
+
+  describe("the account sounds store", () => {
+    const { FINISH } = SOUND_CLIP_SLOT;
+
+    /** The bytes a WAV opens with, padded with a mark that tells two clips apart. */
+    const clipOf = (mark: number) => ({
+      contentType: SOUND_CLIP_TYPE.WAV,
+      bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, mark]),
+    });
+
+    /** The sound each of the account's two sounds plays, as its choices stand. */
+    const choicesOf = (userId: string) =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const rows = yield* db
+          .select({ slot: accountSoundChoice.slot, soundId: accountSoundChoice.soundId })
+          .from(accountSoundChoice)
+          .where(eq(accountSoundChoice.userId, userId));
+
+        return Object.fromEntries(rows.map((row) => [row.slot, row.soundId]));
+      });
+
+    it.effect("one account cannot read, rename, remove, or choose another's sound", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const sound = yield* addSound(owner, "Glass", clipOf(1));
+
+        assert.ok(Option.isNone(yield* readSoundClip(other, sound.id)));
+        assert.ok(Option.isNone(yield* renameSound(other, sound.id, "Taken")));
+        assert.deepEqual(yield* chooseSound(other, FINISH, sound.id), { id: null });
+        yield* removeSound(other, sound.id);
+
+        assert.deepEqual(yield* choicesOf(other), {});
+        const kept = yield* readSoundClip(owner, sound.id);
+        assert.ok(Option.isSome(kept));
+      }),
+    );
+  });
+
+  describe("the account store's access", () => {
+    it.effect(
+      "reads the role and the grant of support access on the account's own row, and no other account's",
+      () =>
+        Effect.gen(function* () {
+          const admin = yield* openAccount;
+          const member = yield* openAccount;
+          const db = yield* Database;
+          const until = new Date("2026-11-12T09:00:00.000Z");
+          yield* db
+            .update(user)
+            .set({ role: "admin", supportAccessUntil: until })
+            .where(eq(user.id, admin));
+
+          assert.deepEqual(yield* readAccountAccess(admin), {
+            role: "admin",
+            supportAccessUntil: until,
+          });
+          // A new account holds the column's default and no grant, whatever another account was given.
+          assert.deepEqual(yield* readAccountAccess(member), {
+            role: "user",
+            supportAccessUntil: undefined,
+          });
+        }),
+    );
+  });
+
+  describe("the account time zone", () => {
+    it.effect("a write keeps the caller's own zone alone, and a later one replaces it", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+
+        assert.ok(Option.isNone(yield* readAccountTimeZone(owner)));
+
+        yield* writeAccountTimeZone(owner, "America/New_York");
+        assert.deepEqual(yield* readAccountTimeZone(owner), Option.some("America/New_York"));
+        assert.ok(Option.isNone(yield* readAccountTimeZone(other)));
+
+        yield* writeAccountTimeZone(other, "Asia/Tokyo");
+        yield* writeAccountTimeZone(owner, "Europe/Lisbon");
+        assert.deepEqual(yield* readAccountTimeZone(owner), Option.some("Europe/Lisbon"));
+        assert.deepEqual(yield* readAccountTimeZone(other), Option.some("Asia/Tokyo"));
+      }),
+    );
+  });
+
+  describe("the account view choices store", () => {
+    const KEY = VIEW_CHOICE_KEY.MANAGER_SORT;
+
+    /** Two accounts, each the owner of a workspace of its own. */
+    const openAccounts = Effect.gen(function* () {
+      const db = yield* Database;
+      const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
+
+      for (const id of [owner, other]) {
+        yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+      }
+
+      return {
+        owner,
+        other,
+        ownerWorkspace: yield* openWorkspace(owner),
+        otherWorkspace: yield* openWorkspace(other),
+      };
+    });
+
+    /** Each choice the account keeps, as `workspace → value`, the account's own under `account`. */
+    const choicesOf = (userId: string) =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+
+        const rows = yield* db
+          .select({
+            organizationId: accountViewChoice.organizationId,
+            value: accountViewChoice.value,
+          })
+          .from(accountViewChoice)
+          .where(eq(accountViewChoice.userId, userId));
+
+        return Object.fromEntries(rows.map((row) => [row.organizationId ?? "account", row.value]));
+      });
+
+    it.effect("one account cannot keep a choice in another's workspace, or touch another's", () =>
+      Effect.gen(function* () {
+        const { owner, other, ownerWorkspace, otherWorkspace } = yield* openAccounts;
+        yield* writeViewChoice(owner, {
+          id: randomUUID(),
+          key: KEY,
+          organizationId: ownerWorkspace,
+          value: MANAGER_SORT.NAME,
+        });
+
+        assert.ok(
+          Option.isNone(
+            yield* writeViewChoice(other, {
+              id: randomUUID(),
+              key: KEY,
+              organizationId: ownerWorkspace,
+              value: MANAGER_SORT.CREATED,
+            }),
+          ),
+        );
+        assert.ok(
+          Option.isNone(
+            yield* writeViewChoice(other, {
+              id: randomUUID(),
+              key: KEY,
+              organizationId: ownerWorkspace,
+              value: null,
+            }),
+          ),
+        );
+        yield* writeViewChoice(other, {
+          id: randomUUID(),
+          key: KEY,
+          organizationId: otherWorkspace,
+          value: MANAGER_SORT.CREATED,
+        });
+        assert.deepEqual(yield* choicesOf(owner), { [ownerWorkspace]: MANAGER_SORT.NAME });
+        assert.deepEqual(yield* choicesOf(other), { [otherWorkspace]: MANAGER_SORT.CREATED });
+      }),
+    );
+  });
+
+  describe("the presence store", () => {
+    it.effect("a beat stamps the caller's own account alone, and a later one moves it on", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const start = yield* Clock.currentTimeMillis;
+
+        yield* stampPresence(owner);
+        assert.deepEqual(
+          Option.map(yield* readLastActive(owner), (at) => at.getTime()),
+          Option.some(start),
+        );
+        assert.ok(Option.isNone(yield* readLastActive(other)));
+
+        yield* TestClock.adjust("30 seconds");
+        yield* stampPresence(owner);
+        assert.deepEqual(
+          Option.map(yield* readLastActive(owner), (at) => at.getTime()),
+          Option.some(start + 30_000),
+        );
+      }),
+    );
+  });
+
+  describe("the push device store", () => {
+    const BUNDLE_ID = "dev.vespin.ios";
+
+    /** A device token as Apple spells one: 32 bytes in lower-case hex, synthetic. */
+    const token = () => randomUUID().replaceAll("-", "").repeat(2);
+    it.effect(
+      "one account neither reads nor unregisters another's phone, and a token Apple says is gone goes whoever holds it",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+
+          const phone = {
+            token: token(),
+            environment: PUSH_ENVIRONMENT.SANDBOX,
+            bundleId: BUNDLE_ID,
+          };
+
+          yield* registerPushDevice(owner, phone);
+
+          assert.deepEqual(yield* listPushDevices(other), []);
+          assert.equal(yield* unregisterPushDevice(other, phone), false);
+          assert.equal((yield* listPushDevices(owner)).length, 1);
+
+          assert.equal(yield* unregisterPushDevice(owner, phone), true);
+          assert.equal(yield* unregisterPushDevice(owner, phone), false);
+          assert.deepEqual(yield* listPushDevices(owner), []);
+
+          yield* registerPushDevice(owner, phone);
+          assert.equal(yield* deletePushDeviceToken(phone), true);
+          assert.equal(yield* deletePushDeviceToken(phone), false);
+          assert.deepEqual(yield* listPushDevices(owner), []);
+        }),
+    );
+  });
+
+  describe("the provider key store", () => {
+    const sealed = (sealedKey: string) => ({ keyVersion: 1, sealedDataKey: "wrap", sealedKey });
+
+    const shown = (
+      rows: readonly { provider: string; kind: string; sealedKey: string; status: string }[],
+    ) => rows.map((row) => [row.provider, row.kind, row.sealedKey, row.status]);
+
+    it.effect(
+      "an account's keys of every kind are read together in the providers' order, and no other account's among them",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const { ANTHROPIC, OPENAI } = PROVIDER_KEY_PROVIDER;
+          const { API_KEY, CHATGPT_OAUTH, CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
+          const { UNVERIFIED, VERIFIED } = PROVIDER_KEY_STATUS;
+          yield* saveProviderKey(
+            owner,
+            OPENAI,
+            CHATGPT_OAUTH,
+            sealed("plan"),
+            "…a",
+            null,
+            new Date(1),
+          );
+          yield* saveProviderKey(owner, ANTHROPIC, API_KEY, sealed("key"), "…b", null, new Date(2));
+          yield* saveProviderKey(
+            owner,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            sealed("token"),
+            "…c",
+            null,
+            new Date(3),
+          );
+          yield* saveProviderKey(other, OPENAI, API_KEY, sealed("theirs"), "…d", null, new Date(4));
+
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(owner)), [
+            [ANTHROPIC, API_KEY, "key", VERIFIED],
+            [ANTHROPIC, CLAUDE_SETUP_TOKEN, "token", UNVERIFIED],
+            [OPENAI, CHATGPT_OAUTH, "plan", UNVERIFIED],
+          ]);
+          assert.deepEqual(shown(yield* listAccountProviderKeyRows(other)), [
+            [OPENAI, API_KEY, "theirs", VERIFIED],
+          ]);
+        }),
+    );
+
+    it.effect(
+      "a ChatGPT sign-in is kept as its own kind with its expiry, resealed in place under its lock only from the seal it was read with, and no other account reads or reseals it",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const { OPENAI } = PROVIDER_KEY_PROVIDER;
+          const { API_KEY, CHATGPT_OAUTH } = PROVIDER_KEY_KIND;
+          yield* saveProviderKey(
+            owner,
+            OPENAI,
+            CHATGPT_OAUTH,
+            sealed("signin-1"),
+            "ChatGPT",
+            null,
+            new Date(1),
+            new Date(3_600_000),
+          );
+
+          const [held] = yield* listProviderKeyRows(owner, CHATGPT_OAUTH);
+          const id = held?.id ?? "";
+
+          const resealed = yield* withProviderKeyLocked(
+            owner,
+            OPENAI,
+            CHATGPT_OAUTH,
+            undefined,
+            (row) =>
+              resealProviderKey(
+                owner,
+                Option.getOrThrow(row).id,
+                Option.getOrThrow(row).sealedKey,
+                sealed("signin-2"),
+                new Date(7_200_000),
+              ),
+          );
+
+          const stale = yield* resealProviderKey(
+            owner,
+            id,
+            "signin-1",
+            sealed("signin-3"),
+            new Date(9_000_000),
+          );
+
+          const othersReseal = yield* resealProviderKey(
+            other,
+            id,
+            "signin-2",
+            sealed("signin-4"),
+            new Date(9_000_000),
+          );
+
+          const othersLocked = yield* withProviderKeyLocked(
+            other,
+            OPENAI,
+            CHATGPT_OAUTH,
+            id,
+            (row) => Effect.succeed(Option.isNone(row)),
+          );
+
+          assert.deepEqual([resealed, stale, othersReseal], [true, false, false]);
+          assert.equal(othersLocked, true);
+          const [row] = yield* listProviderKeyRows(owner, CHATGPT_OAUTH);
+          assert.deepEqual(
+            [
+              row?.sealedKey,
+              row?.status,
+              row?.accessExpiresAt?.getTime(),
+              row?.createdAt.getTime(),
+            ],
+            ["signin-2", PROVIDER_KEY_STATUS.UNVERIFIED, 7_200_000, 1],
+          );
+          assert.deepEqual(yield* listProviderKeyRows(owner, API_KEY), []);
+          assert.deepEqual(yield* listProviderKeyRows(other, CHATGPT_OAUTH), []);
+        }),
+    );
+
+    it.effect(
+      "a call naming a subscription reaches that one alone, one naming none the first, and no account reaches another's by its id",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          const { ANTHROPIC } = PROVIDER_KEY_PROVIDER;
+          const { CLAUDE_SETUP_TOKEN } = PROVIDER_KEY_KIND;
+
+          const add = (account: string, seal: string) =>
+            saveProviderKey(
+              account,
+              ANTHROPIC,
+              CLAUDE_SETUP_TOKEN,
+              sealed(seal),
+              "sk-ant-oat…",
+              null,
+              new Date(1_000),
+              null,
+              { add: true },
+            );
+
+          const first = yield* add(owner, "first");
+          const second = yield* add(owner, "second");
+          yield* add(other, "theirs");
+
+          const shownOf = (account: string) =>
+            Effect.map(listProviderKeyRows(account, CLAUDE_SETUP_TOKEN), (rows) =>
+              rows.map((row) => [row.sealedKey, row.status, row.forAgents]),
+            );
+
+          yield* setPlanStatus(
+            owner,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            PROVIDER_KEY_STATUS.LIMIT_REACHED,
+            new Date(9_000),
+            new Date(2_000),
+            new Date(5_000),
+            second,
+          );
+          yield* setPlanStatus(
+            owner,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            PROVIDER_KEY_STATUS.INVALID,
+            undefined,
+            new Date(2_000),
+            new Date(5_000),
+            first,
+          );
+          assert.equal(
+            yield* setProviderKeyForAgents(owner, ANTHROPIC, CLAUDE_SETUP_TOKEN, false, second),
+            true,
+          );
+          assert.deepEqual(yield* shownOf(owner), [
+            ["first", PROVIDER_KEY_STATUS.INVALID, true],
+            ["second", PROVIDER_KEY_STATUS.LIMIT_REACHED, false],
+          ]);
+
+          assert.equal(
+            yield* setProviderKeyForAgents(other, ANTHROPIC, CLAUDE_SETUP_TOKEN, false, first),
+            false,
+          );
+          yield* removeProviderKey(other, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
+
+          const othersLock = yield* withProviderKeyLocked(
+            other,
+            ANTHROPIC,
+            CLAUDE_SETUP_TOKEN,
+            first,
+            (row) => Effect.succeed(Option.isNone(row)),
+          );
+
+          assert.equal(othersLock, true);
+          yield* add(other, "theirs-2");
+          assert.deepEqual(
+            (yield* shownOf(owner)).map(([seal]) => seal),
+            ["first", "second"],
+            "another account's calls by the owner's ids reach none of the owner's subscriptions",
+          );
+
+          yield* removeProviderKey(owner, ANTHROPIC, CLAUDE_SETUP_TOKEN);
+          assert.deepEqual(
+            (yield* shownOf(owner)).map(([seal]) => seal),
+            ["second"],
+            "a removal naming none removes the first, and the next one becomes the first",
+          );
+          yield* removeProviderKey(owner, ANTHROPIC, CLAUDE_SETUP_TOKEN, second);
+          assert.deepEqual(yield* shownOf(owner), []);
+          assert.deepEqual(
+            (yield* shownOf(other)).map(([seal]) => seal),
+            ["theirs", "theirs-2"],
+          );
+        }),
+    );
+  });
+
+  describe("a pending ChatGPT device-code login", () => {
+    const AT = new Date("2026-11-06T01:00:00Z");
+    const LAPSES = new Date("2026-11-06T01:15:00Z");
+    const LATER = new Date("2026-11-06T01:30:00Z");
+
+    /** The login's row as a check reads it, or none. */
+    const readLogin = (userId: string, loginId: string) =>
+      withChatGptDeviceLoginLocked({ userId, loginId }, (row) =>
+        Effect.succeed(Option.getOrUndefined(row)),
+      );
+
+    it.effect("one account neither reads, settles, nor drops another's login", () =>
+      Effect.gen(function* () {
+        const [owner, other] = [yield* openAccount, yield* openAccount];
+        const loginId = randomUUID();
+        yield* beginChatGptDeviceLogin({ userId: owner, loginId }, "sealed", LAPSES, AT);
+
+        assert.equal(yield* readLogin(other, loginId), undefined);
+        yield* settleChatGptDeviceLogin({ userId: other, loginId }, CHATGPT_DEVICE_LOGIN.REFUSED);
+        yield* dropChatGptDeviceLogin({ userId: other, loginId });
+        yield* beginChatGptDeviceLogin({ userId: other, loginId: randomUUID() }, "s", LATER, LATER);
+
+        const standing = yield* readLogin(owner, loginId);
+        assert.equal(standing?.sealedCodes, "sealed");
+        assert.equal(standing?.outcome, null);
+      }),
+    );
+  });
+
+  describe("a pending Google AI plan login", () => {
+    const AT = new Date("2026-12-01T19:00:00Z");
+    const LAPSES = new Date("2026-12-01T19:10:00Z");
+
+    /** The login's row as a check reads it, or none. */
+    const readLogin = (userId: string, loginId: string) =>
+      withGeminiPlanLoginLocked({ userId, loginId }, (row) =>
+        Effect.succeed(Option.getOrUndefined(row)),
+      );
+
+    it.effect("one account neither reads, moves, nor drops another's login", () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const other = yield* openAccount;
+        const loginId = randomUUID();
+        yield* beginGeminiPlanLogin(
+          { userId: owner, loginId },
+          "sandbox-own",
+          { add: true },
+          LAPSES,
+          AT,
+        );
+
+        const theirs = { userId: other, loginId };
+        assert.equal(yield* readLogin(other, loginId), undefined);
+        assert.equal(yield* recordGeminiPlanLoginCommand(theirs, "cmd-other"), false);
+        yield* recordGeminiPlanLoginCodeSent(theirs, AT);
+        yield* settleGeminiPlanLogin(theirs, GEMINI_PLAN_LOGIN.REFUSED);
+        assert.deepEqual(yield* dropGeminiPlanLogin(theirs), Option.none());
+        // Note that the other account's start drops none of the owner's logins.
+        yield* beginGeminiPlanLogin(
+          { userId: other, loginId: randomUUID() },
+          "sandbox-other",
+          {},
+          LAPSES,
+          AT,
+        );
+
+        assert.deepEqual(yield* readLogin(owner, loginId), {
+          sandboxName: "sandbox-own",
+          adds: true,
+          replaces: null,
+          commandId: null,
+          codeSentAt: null,
+          outcome: null,
+          expiresAt: LAPSES,
+        });
+      }),
+    );
+  });
+
+  describe("a member's OAuth grants", () => {
+    const DESKTOP = "desktop";
+    const ALLOWED_AT = new Date("2026-11-03T10:00:00Z");
+    const REFRESHED_AT = new Date("2026-11-04T09:00:00Z");
+
+    /** Two accounts, and two outside clients beside a desktop client, as the provider registers them. */
+    const openGrants = Effect.gen(function* () {
+      const db = yield* Database;
+      const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
+      const [claude, codex] = [`client-${randomUUID()}`, `client-${randomUUID()}`];
+      yield* db
+        .insert(user)
+        .values([owner, other].map((id) => ({ id, name: "Test User", email: `${id}@app.test` })));
+      yield* db.insert(oauthClient).values([
+        {
+          id: randomUUID(),
+          clientId: claude,
+          name: "Claude",
+          redirectUris: ["https://claude.test/cb"],
+        },
+        { id: randomUUID(), clientId: codex, name: null, redirectUris: ["http://127.0.0.1/cb"] },
+      ]);
+      yield* db
+        .insert(oauthClient)
+        .values({ id: DESKTOP, clientId: DESKTOP, name: "Desktop", redirectUris: [] })
+        .onConflictDoNothing();
+
+      return { owner, other, claude, codex };
+    });
+
+    /** The member's Allow of a client, as the consent page leaves it. */
+    const allow = (userId: string, clientId: string) =>
+      Database.use((db) =>
+        db.insert(oauthConsent).values({
+          id: randomUUID(),
+          userId,
+          clientId,
+          scopes: ["vespin:mcp", "offline_access"],
+          createdAt: ALLOWED_AT,
+          updatedAt: ALLOWED_AT,
+        }),
+      );
+
+    /**
+     * A refresh token the client holds for the member, minted and rotated where
+     * given, with an access token naming it; a rotated one is revoked, as the
+     * provider marks the token a refresh spends.
+     */
+    const mint = (
+      userId: string,
+      clientId: string,
+      {
+        mintedAt = null,
+        rotatedAt = null,
+      }: { mintedAt?: Date | null; rotatedAt?: Date | null } = {},
+    ) =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const refreshId = randomUUID();
+        yield* db.insert(oauthRefreshToken).values({
+          id: refreshId,
+          token: randomUUID(),
+          userId,
+          clientId,
+          scopes: ["vespin:mcp", "offline_access"],
+          createdAt: mintedAt,
+          rotatedAt,
+          revoked: rotatedAt,
+        });
+        yield* db.insert(oauthAccessToken).values({
+          id: randomUUID(),
+          token: randomUUID(),
+          userId,
+          clientId,
+          refreshId,
+          scopes: ["vespin:mcp"],
+        });
+      });
+
+    /** How many refresh and access tokens the client holds for the member. */
+    const held = (userId: string, clientId: string) =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const refresh = yield* db.select().from(oauthRefreshToken);
+        const access = yield* db.select().from(oauthAccessToken);
+        const consents = yield* db.select().from(oauthConsent);
+
+        const theirs = (row: { userId: string | null; clientId: string }) =>
+          row.userId === userId && row.clientId === clientId;
+
+        return {
+          refresh: refresh.filter(theirs).length,
+          access: access.filter(theirs).length,
+          consents: consents.filter(theirs).length,
+        };
+      });
+
+    it.effect(
+      "a revoke deletes that member's tokens and Allow for that client and nobody else's",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other, claude, codex } = yield* openGrants;
+          yield* allow(owner, claude);
+          yield* allow(owner, codex);
+          yield* allow(other, claude);
+          yield* mint(owner, claude);
+          yield* mint(owner, claude, { rotatedAt: REFRESHED_AT });
+          yield* mint(owner, codex);
+          yield* mint(other, claude);
+
+          yield* revokeOAuthClient(owner, claude);
+
+          assert.deepEqual(yield* held(owner, claude), { refresh: 0, access: 0, consents: 0 });
+          assert.deepEqual(yield* held(owner, codex), { refresh: 1, access: 1, consents: 1 });
+          assert.deepEqual(yield* held(other, claude), { refresh: 1, access: 1, consents: 1 });
+        }),
+    );
+  });
+
+  describe("the GitHub connection store", () => {
+    /** A row's sealed tokens and their expiries, as the GitHub App's sign-in leaves them; every field null once revoked. */
+    interface RowTokens {
+      readonly accessToken: string | null;
+      readonly refreshToken: string | null;
+      readonly accessTokenExpiresAt: Date | null;
+      readonly refreshTokenExpiresAt: Date | null;
+    }
+
+    const HOUR_MS = Duration.toMillis(Duration.hours(1));
+
+    /** Tokens as a fresh sign-in leaves them under the test clock's epoch: eight hours of access, six months of refresh. */
+    const FRESH_TOKENS: RowTokens = {
+      accessToken: "sealed-fixture-token",
+      refreshToken: "sealed-fixture-refresh",
+      accessTokenExpiresAt: new Date(8 * HOUR_MS),
+      refreshTokenExpiresAt: new Date(180 * 24 * HOUR_MS),
+    };
+
+    /** An account row as Better Auth leaves one for a provider, its tokens sealed and beside the point here. */
+    const linkProvider = (
+      userId: string,
+      providerId: string,
+      tokens: RowTokens = FRESH_TOKENS,
+      updatedAt = new Date(0),
+    ) =>
+      Database.use((db) =>
+        db.insert(account).values({
+          id: randomUUID(),
+          accountId: "4242",
+          providerId,
+          userId,
+          ...tokens,
+          updatedAt,
+        }),
+      );
+
+    it.effect("an intent is claimed by its own account as often as asked, never by another", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const intent = yield* openGitHubConnectIntent(owner);
+
+        assert.equal(
+          yield* claimGitHubConnectIntent(intent, other),
+          GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT,
+        );
+        assert.equal(yield* claimGitHubConnectIntent(intent, owner), GITHUB_CONNECT_CLAIM.CLAIMED);
+        assert.equal(yield* claimGitHubConnectIntent(intent, owner), GITHUB_CONNECT_CLAIM.CLAIMED);
+        assert.equal(
+          yield* claimGitHubConnectIntent(intent, other),
+          GITHUB_CONNECT_CLAIM.OTHER_ACCOUNT,
+        );
+        assert.equal(
+          yield* claimGitHubConnectIntent("never-minted", owner),
+          GITHUB_CONNECT_CLAIM.EXPIRED,
+        );
+      }),
+    );
+
+    it.effect("an account reads as connected only with a GitHub account row of its own", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        yield* linkProvider(other, "google");
+        assert.deepEqual(yield* githubConnection(owner), { connected: false, login: null });
+
+        yield* linkProvider(owner, "github");
+
+        assert.deepEqual(yield* githubConnection(owner), { connected: true, login: null });
+        assert.deepEqual(yield* githubConnection(other), { connected: false, login: null });
+      }),
+    );
+  });
+
+  describe("the GitHub token store", () => {
+    const FACTS: GitHubTokenFacts = {
+      hint: "ghp_…test",
+      githubUserId: "7",
+      githubLogin: "member",
+      expiresAt: null,
+    };
+
+    const sealed = (sealedToken: string) => ({ keyVersion: 1, sealedDataKey: "wrap", sealedToken });
+    it.effect(
+      "a save replaces the member's row, no other member reads it, and a status lands only on the seal it names",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+          yield* saveGitHubToken(owner, sealed("first"), FACTS, new Date(1));
+          yield* saveGitHubToken(owner, sealed("second"), FACTS, new Date(2));
+
+          yield* setGitHubTokenStatus(owner, "first", GITHUB_TOKEN_STATUS.INVALID, new Date(3));
+          const afterStale = yield* readGitHubTokenRow(owner);
+          yield* setGitHubTokenStatus(owner, "second", GITHUB_TOKEN_STATUS.INVALID, new Date(4));
+          const afterCurrent = yield* readGitHubTokenRow(owner);
+
+          assert.equal(afterStale?.sealedToken, "second");
+          assert.equal(afterStale?.status, GITHUB_TOKEN_STATUS.VERIFIED);
+          assert.equal(afterCurrent?.status, GITHUB_TOKEN_STATUS.INVALID);
+          assert.equal(yield* readGitHubTokenRow(other), undefined);
+        }),
+    );
+  });
+
+  describe("the account's Mac app icons", () => {
+    const SAFARI = "com.apple.Safari";
+
+    const ICON = "iVBORw0KGgo=";
+
+    /** What a read answers, without the instant it was kept at. */
+    function standingOf(read: Option.Option<{ readonly standing: string }>) {
+      return Option.map(read, (kept) => ({
+        standing: kept.standing,
+        iconPng: "iconPng" in kept ? kept.iconPng : undefined,
+      }));
+    }
+
+    it.effect(
+      "a keep is the caller's own account's alone, a later answer replaces it, and it leaves with the account",
+      () =>
+        Effect.gen(function* () {
+          const { owner, other } = yield* openAccounts;
+
+          yield* keepMacAppIcon(owner, SAFARI, {
+            standing: MAC_APP_ICON_STANDING.DRAWN,
+            iconPng: ICON,
+          });
+
+          assert.deepEqual(
+            standingOf(yield* readMacAppIcon(owner, SAFARI)),
+            Option.some({ standing: MAC_APP_ICON_STANDING.DRAWN, iconPng: ICON }),
+          );
+          assert.ok(Option.isNone(yield* readMacAppIcon(other, SAFARI)));
+
+          yield* keepMacAppIcon(owner, SAFARI, { standing: MAC_APP_ICON_STANDING.MISSING });
+
+          assert.deepEqual(
+            standingOf(yield* readMacAppIcon(owner, SAFARI)),
+            Option.some({ standing: MAC_APP_ICON_STANDING.MISSING, iconPng: undefined }),
+          );
+
+          const db = yield* Database;
+          yield* db.delete(user).where(eq(user.id, owner));
+          assert.ok(Option.isNone(yield* readMacAppIcon(owner, SAFARI)));
+        }),
+    );
+  });
+
+  describe("the live activity store", () => {
+    const BUNDLE_ID = "dev.vespin.ios";
+
+    /** A token as Apple spells one: 32 bytes in lower-case hex, synthetic. */
+    const token = () => randomUUID().replaceAll("-", "").repeat(2);
+
+    /** A phone registered under the account, by its device token and gateway. */
+    const phoneOf = (userId: string) =>
+      Effect.gen(function* () {
+        const phone = { token: token(), environment: PUSH_ENVIRONMENT.PRODUCTION };
+        yield* registerPushDevice(userId, { ...phone, bundleId: BUNDLE_ID });
+
+        return phone;
+      });
+
+    /** A Manager of the account's in the workspace given; its id. */
+    const managerIn = (userId: string, workspaceId: string) =>
+      Effect.gen(function* () {
+        const started = yield* createAgent(userId, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: null,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
+        });
+
+        return Option.getOrThrow(started).agent.id;
+      });
+
+    /** An agent of the account's on a task of its own, with a turn in the status given that started at the instant given; its id and the turn's. */
+    const agentWithTurn = (userId: string, status: TurnStatus, startedAt: Date) =>
+      Effect.gen(function* () {
+        const task = yield* startTask(userId, { name: "Session refresh" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Session refresh\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        assert.ok(Option.isSome(started));
+        const { agent } = started.value;
+
+        const [turn] = yield* (yield* Database)
+          .insert(turns)
+          .values({
+            userId,
+            conversationId: agent.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status,
+            queuedAt: startedAt,
+            startedAt,
+          })
+          .returning({ id: turns.id });
+
+        assert.ok(turn);
+
+        return { agentId: agent.id, taskId: task.id, turnId: turn.id };
+      });
+
+    it.effect(
+      "an agent works under its task's Manager where the account sees it and reaches the task, and no account reads another's agents' Managers",
+      () =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+          const { owner, other } = yield* openAccounts;
+          const seen = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(1_000_000));
+          const unseen = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(2_000_000));
+          const unreached = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(3_000_000));
+
+          const [ownTask] = yield* db
+            .select({ workspaceId: task.organizationId })
+            .from(task)
+            .where(eq(task.id, seen.taskId));
+
+          assert.ok(ownTask);
+          const ownManager = yield* managerIn(owner, ownTask.workspaceId);
+          const theirWorkspace = yield* openWorkspace(other);
+          const theirManager = yield* managerIn(other, theirWorkspace);
+          yield* db
+            .update(task)
+            .set({ managerAgentId: ownManager })
+            .where(eq(task.id, seen.taskId));
+          // Note that the store admits no Manager of another workspace, so the row is written as a stale one would stand.
+          yield* db
+            .update(task)
+            .set({ managerAgentId: theirManager })
+            .where(eq(task.id, unseen.taskId));
+
+          // Note that a task the account no longer reaches, here one moved to a workspace it is no member of, keeps naming a Manager the account sees.
+          yield* db
+            .update(task)
+            .set({ organizationId: theirWorkspace, managerAgentId: ownManager })
+            .where(eq(task.id, unreached.taskId));
+          const agentIds = [seen.agentId, unseen.agentId, unreached.agentId];
+
+          assert.deepEqual(
+            [...(yield* readAgentManagers(owner, agentIds))].map(([agentId, manager]) => [
+              agentId,
+              manager.id,
+            ]),
+            [[seen.agentId, ownManager]],
+          );
+          assert.equal((yield* readAgentManagers(other, agentIds)).size, 0);
+        }),
+    );
+
+    it.effect("one account neither records nor forgets another's activity by its phone id", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const phone = yield* phoneOf(owner);
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.START, token());
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        const [before] = yield* listLiveActivityPhones(owner);
+        assert.ok(before);
+
+        assert.ok(before.startToken && before.startedAt && before.activityToken);
+        assert.equal(
+          yield* claimLiveActivityStart(other, before.pushDeviceId, {
+            startToken: before.startToken,
+            read: before,
+            now: new Date(1_000),
+          }),
+          false,
+        );
+        yield* recordLiveActivityPushed(other, before.pushDeviceId, {
+          sentAt: before.startedAt,
+          sentState: "theirs",
+          startedAt: before.startedAt,
+        });
+        yield* releaseLiveActivityStart(other, before.pushDeviceId, before.startedAt);
+        assert.equal(yield* recordLiveActivityEnded(other, before.pushDeviceId, before), false);
+        yield* forgetLiveActivityToken(
+          other,
+          before.pushDeviceId,
+          LIVE_ACTIVITY_TOKEN.START,
+          before.startToken,
+        );
+        yield* forgetLiveActivityToken(
+          other,
+          before.pushDeviceId,
+          LIVE_ACTIVITY_TOKEN.ACTIVITY,
+          before.activityToken,
+        );
+        yield* endLiveActivityOnPhone(other, phone);
+
+        assert.deepEqual(yield* listLiveActivityPhones(owner), [before]);
+      }),
+    );
+
+    it.effect("a phone that moves to another account leaves its activity behind", () =>
+      Effect.gen(function* () {
+        const { owner, other } = yield* openAccounts;
+        const phone = yield* phoneOf(owner);
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+        yield* registerPushDevice(owner, { ...phone, bundleId: BUNDLE_ID });
+        assert.equal((yield* listLiveActivityPhones(owner)).length, 1);
+
+        yield* registerPushDevice(other, { ...phone, bundleId: BUNDLE_ID });
+        assert.deepEqual(yield* listLiveActivityPhones(owner), []);
+        assert.deepEqual(yield* listLiveActivityPhones(other), []);
+      }),
+    );
+  });
+});

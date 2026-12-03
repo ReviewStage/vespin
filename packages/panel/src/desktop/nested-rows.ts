@@ -1,33 +1,8 @@
-/**
- * nested-rows.ts -- how a list's rows nest under their parents: each row's place among its siblings, and where a move among them lands.
- *
- * Every list of the sidebar's tasks, Tasks' groups and the account's
- * sections alike, draws its rows through `drawnTaskRows`, each child task
- * first moved into the list holding its parent (`homedTaskRows`), so it
- * stands under its parent wherever that stands. The rows a list draws are
- * handed back as the same list for as long as each row stands where it
- * stood, at the same depth and fold, so what draws them draws again only
- * as they change.
- *
- * A list whose rows the reader orders, an account's section, keeps them in
- * an order of its own, which nesting redraws: a child stands under its
- * parent wherever its entry stands. So a move is made among a row's
- * siblings as they are drawn, the rows under the same parent or at the
- * top, and lands its entry beside the sibling's, which is all that orders
- * them; and a row let go at a slot lands before the row at the top drawn
- * after it, never inside another's child tasks. A reader hears each row's
- * level and its place among its siblings (`nestsOf`), since the rows stand
- * flat in one list.
- */
-
 import type { DrawnTaskRow } from "@repo/features/task-list-model";
-import type { TaskSummary } from "@repo/features/task-wire";
 import type { ListRowNest } from "@repo/ui";
 
-/** A drawn row as a move reads it: how deep it stands. */
 type Depth = Pick<DrawnTaskRow, "depth">;
 
-/** For each drawn row, the index of the row it stands nested under; -1 for a row at the top. */
 function parentsOf(nested: readonly Depth[]): number[] {
   const above: number[] = [];
 
@@ -40,19 +15,13 @@ function parentsOf(nested: readonly Depth[]): number[] {
   });
 }
 
-/** The drawn rows standing beside the one at `at`, itself among them: those nested under the same parent, or at the top, by their index among the drawn. */
-export function siblingsAt(nested: readonly Depth[], at: number): number[] {
+function siblingsAt(nested: readonly Depth[], at: number): number[] {
   const parents = parentsOf(nested);
   const parent = parents[at];
 
   return nested.flatMap((_, each) => (parents[each] === parent ? [each] : []));
 }
 
-/**
- * Each drawn row's place among its siblings, which a reader hears with its
- * level, as a nested list's items are read; none for every row of a list
- * that nests none, which reads as the plain list it is.
- */
 export function nestsOf(nested: readonly Depth[]): (ListRowNest | undefined)[] {
   if (nested.every(({ depth }) => depth === 0)) return nested.map(() => undefined);
   const parents = parentsOf(nested);
@@ -71,12 +40,6 @@ export function nestsOf(nested: readonly Depth[]): (ListRowNest | undefined)[] {
   }));
 }
 
-/**
- * The drawn row a move of the row at `from` toward the slot `to` lands
- * beside: the sibling whose rows `to` falls among, or, where that is the
- * row's own, the next sibling down; none where the move would carry it out
- * from under its parent, or past its last sibling.
- */
 export function movedBeside(
   nested: readonly Depth[],
   from: number,
@@ -90,15 +53,4 @@ export function movedBeside(
   const beside = reached === own && to > from ? own + 1 : reached;
 
   return beside === own ? undefined : siblings[beside];
-}
-
-/** Where a row let go at the drawn slot `at` lands in `tasks`, the order the list keeps: before the row at the top drawn next, or last where none is. */
-export function storedSlot(
-  tasks: readonly TaskSummary[],
-  nested: readonly DrawnTaskRow[],
-  at: number,
-): number {
-  const next = nested.slice(at).find(({ depth }) => depth === 0);
-
-  return next === undefined ? tasks.length : tasks.indexOf(next.task);
 }

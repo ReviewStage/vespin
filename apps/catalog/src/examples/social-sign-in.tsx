@@ -1,11 +1,12 @@
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
-import { GAP, SocialProviderButton, SocialSignInChoices, Stack } from "@repo/ui";
+import { GAP, SocialSignInChoices, Stack } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 /**
- * social-sign-in.tsx -- a button for every social provider, one opening
- * while the others stand unavailable, and one provider's button on its own.
+ * social-sign-in.tsx -- a button for every social provider, GitHub used
+ * last, then one opening while the others stand unavailable, and one
+ * provider's button on its own.
  */
 
 function SocialSignIn(): React.JSX.Element {
@@ -13,7 +14,11 @@ function SocialSignIn(): React.JSX.Element {
     <>
       <CatalogSection id="social-sign-in-choices" title="Every provider, then one opening">
         <Stack gap={GAP.CONTROL}>
-          <SocialSignInChoices pending={undefined} onPress={() => undefined} />
+          <SocialSignInChoices
+            pending={undefined}
+            lastUsed={SOCIAL_PROVIDER.GITHUB}
+            onPress={() => undefined}
+          />
         </Stack>
         <Stack gap={GAP.CONTROL}>
           <SocialSignInChoices
@@ -23,11 +28,13 @@ function SocialSignIn(): React.JSX.Element {
         </Stack>
       </CatalogSection>
       <CatalogSection id="social-provider-button" title="One provider's button">
-        <SocialProviderButton
-          provider={Object.values(SOCIAL_PROVIDER)[0] ?? SOCIAL_PROVIDER.GITHUB}
-          pending={undefined}
-          onPress={() => undefined}
-        />
+        <Stack gap={GAP.CONTROL}>
+          <SocialSignInChoices
+            providers={[SOCIAL_PROVIDER.GITHUB]}
+            pending={undefined}
+            onPress={() => undefined}
+          />
+        </Stack>
       </CatalogSection>
     </>
   );

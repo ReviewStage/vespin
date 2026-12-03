@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list keeping its focused field over the keyboard, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data, and a row's time said and moved on natively.
 
 import {
   createModifier,
@@ -20,6 +20,7 @@ const MODIFIER = {
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
   FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
+  KEEPS_FIELD_IN_VIEW: "vespinKeepsFieldInView",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -27,12 +28,26 @@ const MODIFIER = {
   ROW_SWIPES: "vespinRowSwipes",
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
+  ROW_TIME: "vespinRowTime",
 } as const;
 
 /** Which bar a subtitle stands under: a split view column's, SwiftUI's own, or the native stack's a compact screen is pushed under. */
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
 
 export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
+
+/**
+ * A row's time said by the native module from the moment `at`, in epoch
+ * milliseconds, as `@repo/features/time-format`'s `sinceText` says it ("now",
+ * "5m", "3h", "Oct 1"), and heard as `sinceHeard` says it, moved on by
+ * SwiftUI's own minute timeline and on the app's return to the front, so no
+ * row draws again in JavaScript as the minute turns. It stands on a `Text`
+ * and draws in that text's place, the text's own font and inks around it; a
+ * build without the module draws the text as it was given.
+ */
+export function rowTime(at: number): ModifierConfig {
+  return createModifier(MODIFIER.ROW_TIME, { at });
+}
 
 /** A list's row whose cell draws no keyboard focus ring, such as a row of a list that keeps a selection, which its own fill already shows; the views inside the row keep their own focus effects. */
 export function cellFocusRingOff(): ModifierConfig {
@@ -183,6 +198,19 @@ export function floatingFieldRoom(): ModifierConfig {
   return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
 }
 
+/**
+ * A list that keeps the field holding the keyboard over the keyboard as the
+ * row it stands in grows, lifting it just over the keyboard, such as a feed
+ * card whose box stands an `@`'s list over its field, as the system keeps a
+ * focused field in view. Note that it is the app's own, since a `List`
+ * scrolls a field into view only as it takes the keyboard, and SwiftUI's
+ * `scrollPosition(id:)` never moves a `List`; a field the reader scrolled out
+ * of view is left there.
+ */
+export function keepsFieldInView(): ModifierConfig {
+  return createModifier(MODIFIER.KEEPS_FIELD_IN_VIEW, {});
+}
+
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */
 export function dragLink(url: string): ModifierConfig {
   return createModifier(MODIFIER.DRAG_LINK, { url });
@@ -250,12 +278,15 @@ export function dropLink(onDrop: (url: string) => void): ModifierConfig {
  * `previewTree`, where `previewed`), only as a long press opens it, so a row holds no view of
  * an item or a preview nobody opened. A press hands on the place of the item
  * pressed (`menuPressAt`). Note that it stands on the row's content inside
- * its frame, so the menu lifts the row's words as the system's own does.
+ * its frame, so the menu lifts the row's words as the system's own does;
+ * with `card`, its corners, the content lifts as a rounded card capped to
+ * the room beside the menu (`LiftedCardShape` in `RowMenu.swift`).
  */
 export function rowMenu(
   menu: string,
   previewed: boolean,
   onPress: (path: readonly number[]) => void,
+  card = 0,
 ): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.ROW_MENU,
@@ -263,7 +294,7 @@ export function rowMenu(
       decodePressedPlace,
       Option.map(({ path }) => onPress(path)),
     ),
-    { menu, previewed },
+    { menu, previewed, card },
   );
 }
 

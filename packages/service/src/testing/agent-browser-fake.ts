@@ -45,7 +45,6 @@ import {
 import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import {
   AgentBrowser,
-  agentBrowserOver,
   BROWSER_UNREACHABLE,
   BrowserUnreachable,
 } from "../agents/browser/agent-browser.js";
@@ -85,7 +84,7 @@ export interface FakeCdpCommand {
 }
 
 /** How the bridge comes up: ready, unable to reach the browser, never saying anything, or unable only on its first PTY, as just after a fresh start. */
-export const FAKE_BRIDGE = {
+const FAKE_BRIDGE = {
   READY: "ready",
   ERROR: "error",
   SILENT: "silent",
@@ -331,7 +330,7 @@ export interface FakeSandboxScenario {
   readonly blobs?: MemoryBlobStore;
 }
 
-export const FAKE_SANDBOX = {
+const FAKE_SANDBOX = {
   NAME: "eve-sbx-browser-fixture",
   RUNNING_SESSION: "sbs_running",
   RESUMED_SESSION: "sbs_resumed",
@@ -346,7 +345,7 @@ export const FAKE_IMAGE: AgentImageService = {
 };
 
 /** Where the fake sandbox's recorder leaves its video, under the sandbox user's home, as a read prints it. */
-export const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
+const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 
 /** `Sandbox` over one sandbox as the scenario has it, and the commands it ran, by the run each ran in. */
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
@@ -486,20 +485,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   };
 
   return { api, ran, creates };
-}
-
-/**
- * `AgentBrowser` over a running sandbox under the session given and a
- * ready bridge in front of the peer: the double a suite that drives a
- * browser provides.
- */
-export function agentBrowserTestLayer(
-  peer: FakeCdpPeer,
-  sessionId: string,
-): Layer.Layer<AgentBrowser> {
-  const { api } = fakeSandboxApi({ status: SANDBOX_STATUS.RUNNING, sessionId });
-
-  return Layer.succeed(AgentBrowser, agentBrowserOver(api, fakeBridgePty(peer), FAKE_IMAGE));
 }
 
 /**

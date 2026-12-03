@@ -72,6 +72,8 @@ command -v maestro >/dev/null 2>&1 || {
 }
 
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+# The app's process name, as the simulator's log names it (`sample_busy_app`).
+executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
 
 # Prints the udid of the simulator `$1` names: a device's name, as `xcrun
 # simctl list devices` names it, with its iOS version after an `@` where it
@@ -184,6 +186,22 @@ simulator_rotates() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1`'s first boot finishes its data migration,
+# read from its device type as `simulator_rotates` reads it: `false` for the
+# iPhone Duo, whose first boot failed its migration in every lane, and again
+# after an erase, while its flows ran as on any other boot (7 of 7 lanes after
+# #12076, among them job 143650744751 of run 46930470117); else `true`.
+simulator_migrates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
@@ -223,8 +241,10 @@ MAESTRO_FLOW_SECONDS=2700
 # where its first boot's data migration failed. Note that `bootstatus` ends
 # on a failed migration as on a finished one, saying only "Data Migration
 # Failed", and the lane booted so went on with the system's first-run state
-# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
-# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527);
+# an erased device migrates afresh. The iPhone Duo is the exception: its
+# migration fails however often it is erased, so its failed migration is its
+# normal state and it is never erased (`simulator_migrates`).
 # Each such erase is counted in the job's summary, as the reruns are. Note
 # that only a device this run created on GitHub Actions is erased (see
 # `simulator_udid`), since an erase wipes every app and its data: anywhere
@@ -234,6 +254,12 @@ boot_simulator() {
     said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
+    # Note that only a lookup that answers `false` skips the erase, so a
+    # failed lookup erases as before.
+    if [[ "$(simulator_migrates "$1")" == false ]]; then
+        echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
+        return 0
+    fi
     if [[ "${GITHUB_ACTIONS:-}" != true ]] || ! grep -qxF "$1" "$created_simulators"; then
         echo "warning: the first boot's data migration failed on $1; it is left as it is, since only a simulator this run created on GitHub Actions is erased; erase it yourself where its first-run state misbehaves" >&2
         return 0
@@ -476,12 +502,15 @@ run_suite() {
             --format junit --output "$2/report.xml" \
             "$APP_DIRECTORY/maestro" 2>&1 | tee "$2/console.log"
     } &
-    local suite=$! watcher status=0
+    local suite=$! watcher sampler status=0
     watch_suite "$suite" "$2" "$1" &
     watcher=$!
+    sample_busy_app "$1" "$2" &
+    sampler=$!
     wait "$suite" || status=$?
     kill "$watcher" 2>/dev/null || true
     wait "$watcher" 2>/dev/null || true
+    stop_sampler "$sampler"
     return "$status"
 }
 
@@ -558,6 +587,83 @@ watch_suite() {
             return 0
         fi
     done
+}
+
+# Samples every thread of the app on the simulator `$1` once a flow finds its
+# main thread busy, its output under `$2`: where XCTest says the app's main
+# run loop left a query unanswered for its 30 seconds ("MT did not respond
+# in time"), the app's process is sampled for five seconds with macOS's
+# `sample` into `$2/debug/<flow>/logs/main-thread-busy-sample.txt`, once a
+# flow, the flow as `$3` names it, or else as Maestro's log of a suite names
+# the one it runs, and the sample is counted in the job's summary. Note that
+# Maestro names a flow run again under the same output `<flow>-2` and on, as
+# the notification rounds run theirs, so the sample lands in the newest of
+# them. Note too that a simulator's processes are the Mac's own, so the
+# pid the simulator's log names is the one `sample` reads. Note too that
+# every thread is kept, not the main thread's alone, because a main thread
+# that never answers again may be waiting on another, whose stack names the
+# other half: the iPhone Duo's stood busy from an agent's push until its
+# flow was stopped six minutes on, and the device log named no frame of it
+# (STAG-9380, run 46871980527), so a change to this script runs that push's
+# flows, tasks-search-open and sender, on the Duo (`maestro/affected-flows.json`).
+# `sample` is run as the runner's user, and through `sudo` where that is
+# refused and `sudo` asks no password, as on CI.
+sample_busy_app() {
+    local log="$2/debug/maestro.log" pattern='\[([0-9]+)[]:]' line pid flow dir file sampled=" "
+    xcrun simctl spawn "$1" log stream --style syslog \
+        --predicate "process == \"$executable\" AND eventMessage CONTAINS \"MT did not respond in time\"" 2>/dev/null |
+        while IFS= read -r line; do
+            [[ "$line" =~ $pattern ]] || continue
+            pid=${BASH_REMATCH[1]}
+            flow=${3:-}
+            if [[ -z "$flow" ]]; then
+                flow=$(grep -o 'Running flow .*' "$log" 2>/dev/null | tail -n 1 || true)
+                flow=${flow#Running flow }
+            fi
+            [[ -n "$flow" ]] || continue
+            dir=$(ls -td "$2/debug/$flow" "$2/debug/$flow"-[0-9]* 2>/dev/null | head -n 1 || true)
+            dir=${dir:-"$2/debug/$flow"}
+            [[ "$sampled" != *" $dir "* ]] || continue
+            sampled+="$dir "
+            file="$dir/logs/main-thread-busy-sample.txt"
+            mkdir -p "$(dirname "$file")"
+            echo "==> the app's main thread stood busy in $flow on $1 at $(date -u +%H:%M:%S); sampling its threads" >&2
+            if sample "$pid" 5 -mayDie -file "$file" >/dev/null 2>&1 ||
+                sudo -n sample "$pid" 5 -mayDie -file "$file" >/dev/null 2>&1; then
+                if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+                    printf '%s: the app'"'"'s main thread stood busy in %s; its threads were sampled into %s\n\n' \
+                        "${name:-simulator}" "$flow" "${file#"$output"/}" >>"$GITHUB_STEP_SUMMARY"
+                fi
+            else
+                echo "warning: the app's threads in $flow could not be sampled" >&2
+            fi
+        done
+}
+
+# Stops the sampler running as the process `$1` (`sample_busy_app`): its log
+# stream first, so no sample starts, then whatever still runs half a minute
+# later. Note that a sample already being taken is let finish, since `sample`
+# writes its report only as its five seconds end, so a suite ending during
+# one, as a hang in its last flow may, kept neither the stack nor its line in
+# the job's summary; the sampler's own shells and the sample are spared, and
+# the loop, its stream closed, ends once that sample is written.
+stop_sampler() {
+    local pid
+    for pid in $(descendants "$1"); do
+        case "$(ps -o comm= -p "$pid" 2>/dev/null || true)" in
+            *bash | *sample | *sudo) ;;
+            *) kill "$pid" 2>/dev/null || true ;;
+        esac
+    done
+    for _ in {1..30}; do
+        kill -0 "$1" 2>/dev/null || break
+        sleep 1
+    done
+    for pid in $(descendants "$1"); do
+        kill "$pid" 2>/dev/null || true
+    done
+    kill "$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || true
 }
 
 # Prints, one a line, each flow under the output `$1` that failed, by its
@@ -716,9 +822,23 @@ run_notification_round() {
     xcrun simctl uninstall "$1" "$bundle_id" || true
     xcrun simctl install "$1" "$app" || return 1
     allow_notifications "$1" || return 1
-    run_maestro "$1" "$2" "$directory/background.yaml" || return 1
+    run_sampled_maestro "$1" "$2" "$directory/background.yaml" || return 1
     xcrun simctl push "$1" "$bundle_id" "$directory/$3" || return 1
-    run_maestro "$1" "$2" "$directory/$4"
+    run_sampled_maestro "$1" "$2" "$directory/$4"
+}
+
+# Runs the Maestro flow at `$3` on the simulator `$1`, its output under `$2`
+# (`run_maestro`), with the app's threads sampled where its main thread
+# stands busy (`sample_busy_app`), as a suite's are, the flow named by its
+# file, since Maestro's log of a lone flow names its file rather than the
+# flow.
+run_sampled_maestro() {
+    local sampler status=0
+    sample_busy_app "$1" "$2" "$(basename "$3" .yaml)" &
+    sampler=$!
+    run_maestro "$1" "$2" "$3" || status=$?
+    stop_sampler "$sampler"
+    return "$status"
 }
 
 # Runs the notification flow on the booted simulator `$1`, its output under

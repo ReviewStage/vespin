@@ -88,6 +88,7 @@ import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { chatOfLine } from "./manager-chat-line.js";
+import { ManagerFirstBoot } from "./manager-first-boot.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
@@ -703,6 +704,18 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
     if (queued !== undefined) return queued;
 
+    // A Manager's first words wait while its workspace's drive is built, as a Start's first line does (`manager-first-boot.ts`).
+    // Note that the words are queued with the boot itself, so no line sent meanwhile goes ahead of them.
+    if (
+      (yield* Effect.fromResult(read.sessionId)) === undefined &&
+      (yield* (yield* ManagerFirstBoot).held(agentSessions, agent, {
+        userId,
+        ...queuedLineOf(steered),
+      }))
+    ) {
+      return { outcome: STEER_OUTCOME.QUEUED };
+    }
+
     // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
     // send to an agent never switched reads nothing more; the words wait for the harness it switches to.
     const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
@@ -968,6 +981,23 @@ const lostLineMessage = (target: ConversationTarget, agent: Agent, line: LostLin
   });
 
 /**
+ * Whether every member who sent one of the lines given may still write to
+ * the agent (`writesToAgent`), as its next launch may spend. A line of no
+ * member's, as the app's or an automation's, was admitted by its steer and
+ * names no member to ask again.
+ */
+const sentByWriters = (
+  agent: Agent,
+  routing: Option.Option.Value<Effect.Success<ReturnType<typeof readAgentRouting>>>,
+  lines: readonly LostLine[],
+) =>
+  Effect.forEach(lines, (each) =>
+    each.sender === MESSAGE_SENDER.MEMBER && each.senderUserId !== null
+      ? writesToAgent(each.senderUserId, agent, routing)
+      : Effect.succeed(true),
+  ).pipe(Effect.map((admitted) => admitted.every(Boolean)));
+
+/**
  * A turn its plan's limit cut short handed on to a launch on the next
  * payer, acting for the agent's starter as every native call does: the line
  * that opened it (`turnOpeningLine`) handed again as it was first
@@ -1014,7 +1044,12 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return false;
   const line = yield* turnOpeningLine(target, turn.turnId);
 
-  if (Option.isNone(line)) return false;
+  if (Option.isNone(line) || Option.isNone(routing)) return false;
+
+  // Note that the relaunch chooses its payer anew, so a teammate's line the agent's plan no longer admits, as since its starter connected a plan of their own alone, goes no further.
+  const lines = [line.value, ...(yield* turnWaitingLines(target, turn.turnId))];
+
+  if (!(yield* sentByWriters(agent.value, routing.value, lines))) return false;
   const message = yield* lostLineMessage(target, agent.value, line.value);
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);

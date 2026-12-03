@@ -310,7 +310,7 @@ export const STORE_WRITE_EFFECT = {
  * it: a day and an hour, far past the longest a runner holds a line before
  * it opens the turn that takes it.
  */
-export const WITHDRAWN_LINE_KEEP_MS = 25 * 60 * 60 * 1000;
+const WITHDRAWN_LINE_KEEP_MS = 25 * 60 * 60 * 1000;
 
 type StoreWriteEffect = (typeof STORE_WRITE_EFFECT)[keyof typeof STORE_WRITE_EFFECT];
 

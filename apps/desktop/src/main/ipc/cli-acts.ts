@@ -1,11 +1,3 @@
-/**
- * cli-acts.ts -- the act that installs the `vespin` command into this Mac's account, answered on the act port.
- *
- * Only a panel installs it, so the procedure refuses any other window. What
- * the install answers, installed or failed in the script's own words, crosses
- * as the answer (`@repo/host/contract`'s `cli.ts`).
- */
-
 import { actPortFor, type PlatformActProcedures, refuseUnlessPanel } from "@repo/host/act-port";
 import { CLI_ACT_KIND, type CliInstallAnswer } from "@repo/host/contract";
 import type { Effect } from "effect";
@@ -14,7 +6,6 @@ import type { WebContents } from "electron";
 type CliActKind = (typeof CLI_ACT_KIND)[keyof typeof CLI_ACT_KIND];
 
 export interface CliActsDependencies {
-  /** Installs the command and answers how it went; the install script's own run, or a test's. */
   install: () => Effect.Effect<CliInstallAnswer>;
 }
 

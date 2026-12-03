@@ -24,12 +24,6 @@ import type { ReportHandlers } from "../bridge-host";
 import type { MicrophoneRouteWatch } from "../native/microphone-route";
 import type { PanelManager } from "../window/panel-manager";
 
-/**
- * Which microphone answers a count can be built from. A total `Record` like
- * the bridges in `@repo/settings`, so a sixth status does not build until
- * someone has said whether the ask decided it — the three that map to nothing
- * are the point rather than an oversight.
- */
 const MICROPHONE_STATUS_COUNTED_AS = {
   [MICROPHONE_STATUS.GRANTED]: PRODUCT_PERMISSION_RESULT.GRANTED,
   [MICROPHONE_STATUS.DENIED]: PRODUCT_PERMISSION_RESULT.DENIED,
@@ -41,33 +35,21 @@ const MICROPHONE_STATUS_COUNTED_AS = {
 interface WindowSurfaceDependencies {
   panels: Pick<PanelManager, "displayIdFor" | "focusIfExpanded">;
   requestMicrophone: () => Promise<MicrophoneStatus>;
-  /** Reads the microphone every second until the app comes to the front again, calling `onGranted` where the developer turns it on meanwhile. */
   watchMicrophoneUntilActive: (onGranted: () => void) => void;
   microphoneRoute: () => MicrophoneRoute | undefined;
   microphoneRouteWatcher: () => MicrophoneRouteWatch | undefined;
   recordProductEvent: RecordProductEvent;
   openExternal: (url: string) => Promise<void>;
-  /** Opens System Settings at Login Items (`SMAppService.openSystemSettingsLoginItems()`), rejecting where it could not. */
   openLoginItems: () => Promise<void>;
-  /** Writes words to the system's clipboard. */
   copyText: (words: string) => void;
-  /** Writes a PNG, its bytes in base64, to the system's clipboard as a picture; answers false where the bytes draw no picture. */
   copyImage: (png: string) => boolean;
-  /** Writes words to the system's clipboard as rich text, their HTML beside their plain text, and a PNG, its bytes in base64, beside them where one is given. */
   copyRich: (rich: { readonly html: string; readonly text: string; readonly png?: string }) => void;
-  /** Asks where to save a file in the system's save dialog over the asking window and writes it there, answering whether it was saved. */
   saveFile: (sender: WebContents, name: string, text: string) => Promise<boolean>;
-  /** Carries a note to the people who make the app, answering whether it arrived. */
   deliverFeedback: (submission: FeedbackSubmission) => Effect.Effect<FeedbackResult>;
-  /** Keeps whether a panel holds unsaved work, which a quit, a restart to update, and a sign-out ask about. */
   tellUnsavedWork: (sender: WebContents, holding: boolean) => void;
-  /** Keeps which commands a panel offers now, which the menu bar dims the rest of while it is focused. */
   tellMenuOffers: (sender: WebContents, commands: readonly AppCommand[]) => void;
-  /** Keeps what a panel shows now, or none, which the Mac hands off to the member's iPhone while it is focused. */
   tellHandoff: (sender: WebContents, activity: HandoffActivity | null) => void;
-  /** Keeps the voice call a panel holds, or none once it ends, which the floating call window draws. */
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
-  /** Hands a press on the floating call window's card on, answering false where the asking window is not the call window. */
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
 }
 
@@ -75,26 +57,12 @@ type WindowSurfaceActKind = (typeof WINDOW_SURFACE_ACT_KIND)[keyof typeof WINDOW
 
 const surfacePort = actPortFor<WebContents>();
 
-/**
- * What a window asks of the system it is drawn on. The focus is a panel's
- * own act and refused from anywhere else: it is about the display one panel
- * stands on, and no other surface has one. A save is a panel's too, since
- * only a panel draws a File tab, and its dialog hangs over the panel that
- * asked, and so is a still, of the panel that asked and answered to it
- * alone, since only a panel's ⌃Tab previews its tabs. An empty part is no
- * still. Unsaved work is a panel's to tell of, since only a panel edits,
- * and the build's label a panel's to hide, since only a panel draws it, and
- * refused in a build that draws none. A voice call is a panel's to tell
- * of, since only a panel holds one, and a press on the call's card the
- * floating call window's alone. The rest read no window.
- */
 export function windowSurfaceProcedures(
   dependencies: WindowSurfaceDependencies,
 ): Pick<PlatformActProcedures<WebContents>, WindowSurfaceActKind> {
   const { panels } = dependencies;
 
   return {
-    // A window that is not a panel, and a panel on no display, are the same refusal.
     [WINDOW_SURFACE_ACT_KIND.WINDOW_FOCUS_PANEL]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.WINDOW_FOCUS_PANEL
     ].effect(function* ({ context, errors }) {
@@ -118,9 +86,6 @@ export function windowSurfaceProcedures(
 
       return status;
     }),
-    // Probed rather than read from the document: the route decides which
-    // device the press about to happen opens, and macOS moves the default
-    // between presses.
     [WINDOW_SURFACE_ACT_KIND.MICROPHONE_ROUTE]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.MICROPHONE_ROUTE
     ].handler(() => {
@@ -128,7 +93,6 @@ export function windowSurfaceProcedures(
 
       return dependencies.microphoneRoute();
     }),
-    // Privacy & Security's Microphone pane, where a refused microphone is let back in, read while it stands open so a grant made there brings the panel that sent the developer back to the front.
     [WINDOW_SURFACE_ACT_KIND.MICROPHONE_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.MICROPHONE_OPEN_SETTINGS
     ].handler(async ({ context }) => {
@@ -142,7 +106,6 @@ export function windowSurfaceProcedures(
         if (displayId !== undefined) panels.focusIfExpanded(displayId);
       });
     }),
-    // The pane that lists every app's notifications, ours among them.
     [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS
     ].handler(() =>
@@ -150,7 +113,6 @@ export function windowSurfaceProcedures(
         "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
       ),
     ),
-    // Privacy & Security's Screen Recording pane, where the grant that lets agents see an app's window is changed.
     [WINDOW_SURFACE_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS
     ].handler(() =>
@@ -158,7 +120,6 @@ export function windowSurfaceProcedures(
         "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
       ),
     ),
-    // Privacy & Security's Accessibility pane, where the grant that lets agents click and type in an app is changed.
     [WINDOW_SURFACE_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS
     ].handler(() =>
@@ -166,7 +127,6 @@ export function windowSurfaceProcedures(
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
       ),
     ),
-    // Login Items, where the member allows the host's agent that macOS holds for them, opened the one way Apple names.
     [WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS
     ].handler(() => dependencies.openLoginItems()),
@@ -232,21 +192,6 @@ export function windowSurfaceReports(
   dependencies: Pick<WindowSurfaceDependencies, "recordProductEvent">,
 ): Pick<ReportHandlers, "recordSurfaceEvent"> {
   return {
-    /**
-     * The one counting channel the renderer has. Every other event is emitted
-     * where its act happens, in this process; these are surface motion no
-     * main-process handler can see.
-     *
-     * Two gates rather than one. `isProductSurfaceEventName` is the narrowing
-     * that matters: it refuses every name outside the surface set, so a
-     * renderer cannot reach the acts — a forged `session:act_send` or
-     * `account:act` dies at the bridge guard rather than becoming a count of
-     * something nobody did. Then the vocabulary's own reader rebuilds the
-     * properties from that event's allowlist, so what is queued is what this
-     * build declared and never what arrived. A malformed send is dropped in
-     * silence, because a renderer that miscounts is a bug to find in the
-     * counts rather than a reason to throw into a `send` nothing is waiting on.
-     */
     recordSurfaceEvent(_context, name, properties) {
       const read = productEventFromWire({ name, at: Date.now(), properties: properties ?? {} });
 

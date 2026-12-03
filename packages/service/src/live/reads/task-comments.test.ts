@@ -13,7 +13,9 @@ import {
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
+import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { taskSync } from "@repo/database/sync/tables";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { TASK_COMMENTS_READ, threadsOfLiveRows } from "@repo/features/description-comment-live";
@@ -23,10 +25,13 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import type { SyncMoved } from "../../sync/live-query.js";
 import {
   actOnDescriptionCommentThread,
   startDescriptionCommentThread,
@@ -48,7 +53,8 @@ interface TaskCommentsSubject {
  * agree for the description's own threads and for a page's, as threads are
  * started, answered by a member and an agent, sent to an agent, edited,
  * resolved, reopened, and deleted, files among them, and for an account
- * that does not reach the task.
+ * that does not reach the task. A delta reader is answered whole where the
+ * task moved and shut it out (`lost`).
  *
  * Synthetic accounts, tasks, and words throughout.
  */
@@ -276,6 +282,51 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
 
         assert.deepEqual(yield* liveThreadsOf(stranger, onPlan), []);
         assert.deepEqual(yield* liveThreadsOf(stranger, onPage), []);
+      }),
+  );
+
+  it.effect(
+    "answers a delta reader whole where the task moved and shut it out, and never where the reader still reaches it or the task did not move",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Invites",
+        });
+
+        // The task moves onto its starter's own GitHub token, which the teammate has none of.
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+
+        const movedTasks = (ids: readonly string[]): SyncMoved => ({
+          keys: (table) => (table === taskSync ? ids : []),
+          topics: () => [],
+          named: () => [],
+        });
+
+        const lost = (reader: string, moved: SyncMoved) =>
+          Effect.gen(function* () {
+            const statement = taskCommentsRead.delta?.lost?.(
+              { userId: reader, id: taskId, page: "" },
+              moved,
+            );
+
+            if (statement === undefined) return false;
+
+            return (yield* runLive(Option.getOrThrow(statement))).length > 0;
+          });
+
+        assert.equal(yield* lost(teammate, movedTasks([taskId])), true);
+        assert.equal(yield* lost(owner, movedTasks([taskId])), false);
+        assert.equal(yield* lost(teammate, movedTasks([])), false);
       }),
   );
 });

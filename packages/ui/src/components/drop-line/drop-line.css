@@ -1,5 +1,3 @@
-/* drop-line.css -- the line where carried files would land (`drop-line.tsx`), in the focus ring's ink and width, over the window. */
-
 @layer components {
   .ui-drop-line {
     position: fixed;

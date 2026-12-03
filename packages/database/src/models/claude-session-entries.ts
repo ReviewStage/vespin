@@ -964,6 +964,74 @@ function keyFields(userId: string, conversationId: string, key: SessionEntryKey)
   };
 }
 
+/**
+ * The summary Claude Code writes as it compacts a session: a user message
+ * marked as the summary, its words a string or text blocks.
+ */
+const decodeSummaryWords = Schema.decodeUnknownOption(
+  Schema.Struct({
+    isCompactSummary: Schema.Literal(true),
+    message: Schema.Struct({ content: Schema.String }),
+  }),
+);
+
+const decodeSummaryBlocks = Schema.decodeUnknownOption(
+  Schema.Struct({
+    isCompactSummary: Schema.Literal(true),
+    message: Schema.Struct({
+      content: Schema.Array(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
+    }),
+  }),
+);
+
+const findLatestCompactSummary = SqlSchema.findOneOption({
+  Request: Schema.Struct({ ...OwnerFields, sessionId: Schema.String }),
+  Result: Schema.Struct({ entry: EntrySchema }),
+  execute: ({ userId, conversationId, sessionId }) =>
+    Database.use((db) =>
+      db
+        .select({ entry: claudeSessionEntries.entry })
+        .from(claudeSessionEntries)
+        .innerJoin(conversations, eq(conversations.id, claudeSessionEntries.conversationId))
+        .where(
+          and(
+            ownConversation(userId, conversationId),
+            eq(claudeSessionEntries.conversationId, conversationId),
+            eq(claudeSessionEntries.sessionId, sessionId),
+            isNull(claudeSessionEntries.subpath),
+            sql`${claudeSessionEntries.entry}->>'isCompactSummary' = 'true'`,
+          ),
+        )
+        .orderBy(desc(claudeSessionEntries.id))
+        .limit(1),
+    ),
+});
+
+/**
+ * The words of the summary Claude Code wrote at the latest compaction of the
+ * session's main transcript in the account's conversation, as the session
+ * goes on from it; none where it never compacted or the entry does not read.
+ */
+export function latestCompactSummary(
+  userId: string,
+  conversationId: string,
+  sessionId: string,
+): EntryEffect<string | undefined> {
+  return Effect.map(findLatestCompactSummary({ userId, conversationId, sessionId }), (row) => {
+    const words = Option.flatMap(row, ({ entry }) =>
+      Option.orElse(
+        Option.map(decodeSummaryWords(entry), (read) => read.message.content),
+        () =>
+          Option.map(decodeSummaryBlocks(entry), (read) =>
+            read.message.content.map((block) => block.text ?? "").join(""),
+          ),
+      ),
+    );
+
+    return Option.getOrUndefined(Option.filter(words, (text) => text.length > 0));
+  });
+}
+
 /** The entries given appended to the key's transcript in the account's conversation, in their order; nothing where the conversation is not the account's. */
 export function appendSessionEntries(
   userId: string,

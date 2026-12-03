@@ -17,34 +17,18 @@ import {
   SEALING,
 } from "../shared/store-failure-guard.ts";
 
-/**
- * A store read the service recovers from is written down first, so an
- * outage that every caller passes over still reaches the logs. Where a
- * recovery (`Effect.orElseSucceed`, `ignore`, `option`, `result`, `catch`,
- * and their kin) takes an effect that is, at its root, a call of a function
- * imported from `@repo/database/models/*`, the effect must pass through
- * `Effect.tapError(logStoreFailure…)` on its way, or through
- * `hostedStoreOrUnavailable`, which taps it itself. The rule reads syntax,
- * not types: what it calls a store read is a model's call, written in place,
- * passed through `.pipe`, `Effect.map` and their kin; a read made inside an
- * `Effect.gen`, or through a helper of the service's own, is not seen.
- */
-
 type Node = ESTree.Node;
 
-/** The name a member's property is spelled with, where it is a plain name. */
 function propertyName(node: Node): string | undefined {
   if (node.type !== "MemberExpression" || node.computed) return undefined;
   return node.property.type === "Identifier" ? node.property.name : undefined;
 }
 
-/** The combinator `Effect.<name>` names, where the node is one. */
 function effectMember(node: Node, effects: ReadonlySet<string>): string | undefined {
   if (node.type !== "MemberExpression" || node.object.type !== "Identifier") return undefined;
   return effects.has(node.object.name) ? propertyName(node) : undefined;
 }
 
-/** The combinator a call or a bare member names, and the arguments it was given. */
 function combinatorOf(
   node: Node,
   effects: ReadonlySet<string>,
@@ -57,18 +41,15 @@ function combinatorOf(
   return name === undefined ? undefined : { name, args: [] };
 }
 
-/** The arity at which each recovery takes its effect first, data-first. */
 function dataFirstArity(name: string): number {
   return RECOVERIES.get(name) ?? Number.POSITIVE_INFINITY;
 }
 
-/** Whether a recovery's call is its curried form, a pipe step: fewer arguments than data-first, or `Effect.ignore` handed only its options. */
 function isCurried(name: string, args: readonly Node[]): boolean {
   if (LOGGING_OPTION.has(name) && args.length === 1) return args[0]?.type === "ObjectExpression";
   return args.length < dataFirstArity(name);
 }
 
-/** Whether a handler is written in place and answers by failing again, as `() => Effect.fail(…)` or a body that only returns one does, which recovers nothing. */
 function failsAgain(handler: Node, effects: ReadonlySet<string>): boolean {
   if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") {
     return false;
@@ -87,16 +68,9 @@ function failsAgain(handler: Node, effects: ReadonlySet<string>): boolean {
   return name !== undefined && FAILING.has(name);
 }
 
-/**
- * Whether a recovery passes over its effect's failure unwritten: not
- * `Effect.ignore` asked to log it, and, for one that takes a handler, a
- * handler written in place that neither fails again nor logs the failure
- * it is handed. A named handler, such as a refusal mapper, is not judged.
- */
 function passesOver(name: string, args: readonly Node[], effects: ReadonlySet<string>): boolean {
   if (LOGGING_OPTION.has(name)) return !args.some((argument) => asksToLog(argument));
   const handler = args.at(-1);
-  // Note that `orElseSucceed`'s thunk answers a value whatever it is named, so it always recovers.
   if (dataFirstArity(name) === 1 || name === "orElseSucceed" || handler === undefined) return true;
   if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") {
     return false;
@@ -118,11 +92,9 @@ export const storeFailureLoggedRule = defineRule({
     },
   },
   createOnce(context) {
-    // Note that both hold local names, so an alias of `Effect` or of a model's function is no way around the rule.
     let effects = new Set<string>();
     let reads = new Set<string>();
 
-    /** Whether a combinator, as a pipe step or a call, writes the failure down. */
     const isLoggingTap = (node: Node): boolean => {
       const step = combinatorOf(node, effects);
       if (step === undefined || !LOGGING_TAPS.has(step.name)) return false;
@@ -130,17 +102,11 @@ export const storeFailureLoggedRule = defineRule({
       return handler !== undefined && logsStoreFailure(handler);
     };
 
-    /**
-     * The model's function an effect reads unlogged at its root, or none
-     * where it is logged, sealed, or no model's read as far as the syntax
-     * says.
-     */
     const unloggedRead = (node: Node): string | undefined => {
       if (node.type !== "CallExpression") return undefined;
       const { callee } = node;
       if (callee.type === "Identifier") {
         if (reads.has(callee.name)) return callee.name;
-        // `hostedStoreOrUnavailable` taps `logStoreFailure` before it refuses.
         return undefined;
       }
       if (propertyName(callee) === "pipe" && callee.type === "MemberExpression") {
@@ -186,7 +152,6 @@ export const storeFailureLoggedRule = defineRule({
         }
       },
       CallExpression(node) {
-        // Data-first: `Effect.option(read(…))`, `Effect.orElseSucceed(read(…), () => …)`.
         const step = combinatorOf(node, effects);
         if (
           step !== undefined &&
@@ -200,7 +165,6 @@ export const storeFailureLoggedRule = defineRule({
           }
         }
 
-        // Piped: `read(…).pipe(…, Effect.orElseSucceed(() => …))`, logged only by a tap ahead of the recovery.
         const { callee } = node;
         if (callee.type !== "MemberExpression" || propertyName(callee) !== "pipe") return;
         const read = unloggedRead(callee.object);

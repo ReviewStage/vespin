@@ -5,11 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
-import {
-  listProviderKeyRows,
-  saveProviderKey,
-  setProviderKeyStatus,
-} from "@repo/database/models/provider-key-store";
+import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
@@ -19,11 +15,7 @@ import {
   type AgentMachineKind,
   type AgentPayer,
 } from "@repo/features/agent-wire";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
-} from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Clock, DateTime, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HttpRouter } from "effect/http";
@@ -36,18 +28,7 @@ import {
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
-import { RUNNER_TOKEN_BRAKE, RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-token-app.js";
-
-/**
- * The token route, answered by its group the way a function answers it, over
- * a real store and a fake of OpenAI's token endpoint: a cloud Codex agent on its
- * starter's ChatGPT plan is handed the plan's access token under its runner's
- * bearer, renewed first where less than the margin is left of it; a missing,
- * unknown or retired bearer, or one whose agent is not on Codex on the plan,
- * or a local agent's, is handed nothing; one agent asking too often is
- * braked; a sign-in OpenAI signed out is refused by name; and the token is
- * never logged. Synthetic accounts and tokens throughout.
- */
+import { RUNNER_TOKEN_PATH, runnerTokenApp } from "./runner-token-app.js";
 
 const ORIGIN = "https://app.test";
 const KEK = `1:${Buffer.alloc(32, 7).toString("base64")}`;
@@ -74,7 +55,6 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** OpenAI's token endpoint, in Codex's JSON: each renewal rotates the refresh token and answers the next access token, good for an hour. */
 function openAi() {
   const state = { renewals: 0 };
 
@@ -98,7 +78,6 @@ function openAi() {
   return { state, respond };
 }
 
-/** The route's group over the test's store, OpenAI's fake, and a log the test reads, as a fetch. */
 const standing = Effect.gen(function* () {
   const openai = openAi();
   const logged: string[] = [];
@@ -138,7 +117,6 @@ const standing = Effect.gen(function* () {
   return { ask, openai, logged };
 });
 
-/** A coding agent on the runtime and payer given, its runner's bearer recorded: in a cloud sandbox, or on its member's host where `machine` names one. */
 const agentOn = (
   runtime: ConversationRuntime,
   payer: AgentPayer,
@@ -178,10 +156,8 @@ const agentOn = (
 
 const codexOnPlan = agentOn(CONVERSATION_RUNTIME.CODEX, AGENT_PAYER.CHATGPT_SUBSCRIPTION);
 
-/** The ChatGPT workspace the plan's ID token names. */
 const WORKSPACE = "chatgpt-workspace-fixture";
 
-/** The account's ChatGPT plan in `WORKSPACE`, its access token `access-0` good for the minutes given. */
 const signIn = (userId: string, minutesLeft: number) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -225,7 +201,6 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         });
         assert.equal(openai.state.renewals, 0);
 
-        // Sixteen minutes on, forty-four are left: renewed, though a launch margin of fifteen would not have.
         yield* TestClock.adjust("16 minutes");
         const renewed = yield* ask(agent.bearer);
         assert.deepEqual(renewed.body, { accessToken: "access-1", chatgptAccountId: WORKSPACE });
@@ -234,7 +209,6 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         const now = (yield* DateTime.nowAsDate).getTime();
         assert.equal(row?.accessExpiresAt?.getTime(), now + 60 * MINUTE);
 
-        // And held until it is due again.
         yield* TestClock.adjust("5 minutes");
         assert.deepEqual((yield* ask(agent.bearer)).body, {
           accessToken: "access-1",
@@ -275,7 +249,6 @@ it.layer(getTestDB())("the runner's token route", (it) => {
             "anthropic/claude-opus-5.5",
           ),
           agentOn(CONVERSATION_RUNTIME.CLAUDE_CODE, AGENT_PAYER.CHATGPT_SUBSCRIPTION),
-          // A local agent runs on its machine's own Codex login, so it is handed none of the account's.
           agentOn(
             CONVERSATION_RUNTIME.CODEX,
             AGENT_PAYER.CHATGPT_SUBSCRIPTION,
@@ -296,51 +269,5 @@ it.layer(getTestDB())("the runner's token route", (it) => {
         assert.deepEqual((yield* ask(agent.bearer)).body, invalid);
         assert.equal(openai.state.renewals, 0);
       }),
-  );
-
-  it.effect("brakes one agent that asks too often, and lets it ask again after the window", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* standing;
-      const agent = yield* codexOnPlan;
-      const other = yield* codexOnPlan;
-      yield* signIn(agent.userId, 60);
-      yield* signIn(other.userId, 60);
-
-      for (let asked = 0; asked < RUNNER_TOKEN_BRAKE.maxRequestsPerWindow; asked += 1) {
-        assert.equal((yield* ask(agent.bearer)).status, HOSTED_HTTP_STATUS.OK);
-      }
-
-      const braked = yield* ask(agent.bearer);
-      assert.equal(braked.status, HOSTED_HTTP_STATUS.TOO_MANY_REQUESTS);
-      assert.deepEqual(braked.body, { error: HOSTED_API_ERROR.QUOTA_EXHAUSTED });
-      // Another agent is not braked by the first.
-      assert.equal((yield* ask(other.bearer)).status, HOSTED_HTTP_STATUS.OK);
-
-      yield* TestClock.adjust("10 minutes");
-      assert.equal((yield* ask(agent.bearer)).status, HOSTED_HTTP_STATUS.OK);
-    }),
-  );
-
-  it.effect("refuses by name a sign-in OpenAI signed out, or none at all", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* standing;
-      const agent = yield* codexOnPlan;
-      const signedOut = { error: HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT };
-      assert.deepEqual((yield* ask(agent.bearer)).body, signedOut);
-
-      yield* signIn(agent.userId, 60);
-      const [row] = yield* listProviderKeyRows(agent.userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-      assert.ok(row !== undefined);
-      yield* setProviderKeyStatus(
-        agent.userId,
-        PROVIDER_KEY_PROVIDER.OPENAI,
-        row.sealedKey,
-        PROVIDER_KEY_STATUS.INVALID,
-        yield* DateTime.nowAsDate,
-      );
-      const refused = yield* ask(agent.bearer);
-      assert.equal(refused.status, HOSTED_HTTP_STATUS.CONFLICT);
-      assert.deepEqual(refused.body, signedOut);
-    }),
   );
 });

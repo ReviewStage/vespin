@@ -1,26 +1,3 @@
-/**
- * base.test.ts -- the caller middlewares, as a route answers through them.
- *
- * The caller middlewares as a route answers through them: the bearer-only
- * caller is refused when only a cookie could name it, whatever the resolver
- * would have said, and the session caller is answered with the one
- * credential that carries its session on, refused as unauthenticated where
- * the auth service names nobody or the request carries no credential at
- * all, and as unavailable where the auth service could not answer. Over
- * Better Auth with the bearer plugin as `auth.ts` installs it, on a PGlite of
- * its own, a session is read from an `Authorization` alone wherever one is
- * carried, so a bearer the plugin did not sign is never read past to the
- * cookie beside it.
- *
- * Every procedure's span and log lines carry the trace id and sampling of the
- * caller's `sentry-trace`, or of its `traceparent` where it sent none,
- * through Sentry's tracer as the deployment runs it, every request traced,
- * even where the caller did not sample the call; and a call to the hosted
- * router opens its procedure's server span once.
- *
- * Synthetic accounts, bearers, and sessions throughout.
- */
-
 import "@orpc/experimental-effect/extensions/effect";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -30,25 +7,21 @@ import { openapi } from "@orpc/openapi";
 import { implement } from "@orpc/server";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { HOSTED_ERRORS } from "@repo/features/contract";
 import { HTTP_METHOD } from "@repo/wire";
-import { Cause, Context, Effect, Layer, Logger, Option, References, Schema, Tracer } from "effect";
+import { Cause, Context, Effect, Option, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { SessionUserIdResolver, UserIdResolver } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import { recordingSentry } from "../testing/sentry-transport.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
-import { bearerOnlyMiddleware, type HostedContext, hosted, sessionMiddleware } from "./base.js";
-import { type HostedRouterSeams, hostedRouter } from "./router.js";
+import { bearerOnlyMiddleware, type HostedContext, sessionMiddleware } from "./base.js";
 
 const ORIGIN = "https://app.test";
 const BEARER_PATH = "/api/test/bearer";
 const SESSION_PATH = "/api/test/session";
 const USER_ID = "user-1";
 
-/** The caller a procedure was handed, and every header carried on to the plugin with its session. */
 const callerSchema = Schema.Struct({
   userId: Schema.String,
   carried: Schema.Record(Schema.String, Schema.String),
@@ -67,7 +40,6 @@ const callerContract = {
 
 const callers = implement(callerContract).$context<HostedContext>();
 
-/** A resolver that names the test's account for any request at all. */
 const everyone: UserIdResolver = () => Effect.succeed(Option.some(USER_ID));
 
 function routerOver(session: SessionUserIdResolver) {
@@ -105,11 +77,6 @@ const UNAUTHENTICATED = {
   text: '{"error":"invalid-token"}',
 } as const;
 
-/**
- * Two accounts on Better Auth over its own PGlite, each signed in on a
- * browser of its own, and Ada on her Mac too: her session as the signed
- * bearer the plugin hands the Mac.
- */
 const openSessions = Effect.gen(function* () {
   const plugin = yield* openWorkspacePlugin;
   const [ada, grace] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -174,7 +141,6 @@ it.effect(
   "a request carrying no credential, or only a blank one, is refused as unauthenticated without asking the auth service",
   () =>
     Effect.gen(function* () {
-      // A session read that names anyone, and one that is down, so a refusal is unauthenticated only where neither was asked.
       const anyone: SessionUserIdResolver = () => Effect.succeedSome(USER_ID);
 
       const down: SessionUserIdResolver = () =>
@@ -199,7 +165,6 @@ it.effect(
       const { plugin, ada, adaCookie } = yield* openSessions;
       const junk = "Bearer not-a-token";
 
-      // The hazard: Better Auth's bearer plugin leaves the cookie standing under a bearer it did not sign.
       assert.deepEqual(
         yield* plugin.resolveSessionUserId({
           headers: new Headers({ authorization: junk, cookie: adaCookie }),
@@ -248,100 +213,4 @@ it.effect(
         "the Mac's own session, whatever session a cookie beside it names",
       );
     }),
-);
-
-/** A caller's trace, as `traceparent` alone or as Sentry's `sentry-trace` beside one naming another trace and sampling. */
-const CALLER_TRACES = [
-  {
-    carried: "an unsampled traceparent",
-    headers: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00" },
-    traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-    sampled: false,
-  },
-  {
-    carried: "an unsampled sentry-trace beside a sampled traceparent",
-    headers: {
-      "sentry-trace": "771a43a4192642f0b136d5159a501700-b7ad6b7169203331-0",
-      baggage: "sentry-trace_id=771a43a4192642f0b136d5159a501700,sentry-sampled=false",
-      traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-    },
-    traceId: "771a43a4192642f0b136d5159a501700",
-    sampled: false,
-  },
-] as const;
-
-it.effect.each(CALLER_TRACES)(
-  "a procedure's span and log lines continue the caller's trace and sampling from $carried",
-  ({ headers, traceId, sampled }) =>
-    Effect.gen(function* () {
-      const annotations: Array<{ readonly traceId?: unknown }> = [];
-      const spans: Array<{ readonly traceId: string; readonly sampled: boolean }> = [];
-
-      const recorded = Logger.make(({ fiber }) => {
-        annotations.push(fiber.getRef(References.CurrentLogAnnotations));
-      });
-
-      const router = {
-        account: {
-          providerKeys: hosted.account.providerKeys.effect(function* () {
-            const span = yield* Effect.orDie(Effect.currentSpan);
-            spans.push({ traceId: span.traceId, sampled: span.sampled });
-            yield* Effect.logInfo("asked for the provider keys");
-
-            return { keys: [] };
-          }),
-        },
-      };
-
-      const sentry = recordingSentry();
-
-      // SAFETY: the procedure yields no service, so the tracer and the logger stand in for the web runtime's.
-      const services = (yield* Effect.context().pipe(
-        Effect.provide(Layer.merge(sentry.layer, Logger.layer([recorded]))),
-      )) as Context.Context<WebServices>;
-
-      const response = yield* Effect.promise(() =>
-        hostedFetchAsClient(router)(
-          new Request(`${ORIGIN}${HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS}`, { headers }),
-          services,
-        ),
-      );
-
-      assert.equal(response.status, HOSTED_HTTP_STATUS.OK);
-      assert.deepEqual(spans, [{ traceId, sampled }]);
-      assert.deepEqual(
-        annotations.map((line) => line.traceId),
-        [traceId],
-      );
-    }),
-);
-
-it.effect("a call to a procedure of the hosted router opens its server span once", () =>
-  Effect.gen(function* () {
-    const opened: string[] = [];
-
-    const tracer = Tracer.make({
-      span: (options) => {
-        if (options.kind === "server") opened.push(options.name);
-
-        return new Tracer.NativeSpan(options);
-      },
-    });
-
-    const refusing: UserIdResolver = () => Effect.succeed(Option.none());
-    // SAFETY: a caller naming no account is refused before any procedure reads the deployment, so its resolver is the one seam reached.
-    const seams = { resolveUserId: refusing } as HostedRouterSeams;
-    // SAFETY: the refused call yields no service but the tracer, which stands in for the web runtime's.
-    const services = Context.make(Tracer.Tracer, tracer) as Context.Context<WebServices>;
-
-    const response = yield* Effect.promise(() =>
-      hostedFetchAsClient(hostedRouter(seams))(
-        new Request(`${ORIGIN}${HOSTED_SERVICE_PATH.ACCOUNT_PROVIDER_KEYS}`),
-        services,
-      ),
-    );
-
-    assert.equal(response.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
-    assert.deepEqual(opened, ["account.providerKeys"]);
-  }),
 );

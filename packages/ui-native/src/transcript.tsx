@@ -82,6 +82,7 @@ import {
   PictureSetProvider,
   TurnActs,
   useCopyWords,
+  useMessageGround,
 } from "./held-menu.js";
 import { emojiIndex, IconPickerEmojiSheet } from "./icon-picker-emoji.js";
 import { InlineHost } from "./inline-host.js";
@@ -679,6 +680,7 @@ function ChannelSaid({
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
   // Note that a message's menu, and each thing it carried, ends with its reactions and then its reminder, as the panel's does.
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
+  const ground = useMessageGround();
 
   const replyAct: readonly HeldAct[] =
     thread === undefined || open === undefined
@@ -786,7 +788,12 @@ function ChannelSaid({
   return (
     <View style={styles.message}>
       {bare ? (
-        <HeldMenu acts={threadAct} groups={reacting} width={rowWidth(drawing.column)}>
+        <HeldMenu
+          acts={threadAct}
+          groups={reacting}
+          width={rowWidth(drawing.column)}
+          ground={ground}
+        >
           {message}
         </HeldMenu>
       ) : (
@@ -1634,6 +1641,7 @@ function OpeningCard({
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
+        surface={colors.SURFACE}
       >
         <Press
           onPress={() => drawing.onToggle(item)}

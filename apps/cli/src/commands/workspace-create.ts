@@ -1,12 +1,3 @@
-/**
- * workspace-create.ts -- `vespin workspace create <name>`: a new workspace, the signed-in member its owner.
- *
- * One `workspaces.create`, whose service trims and bounds the name and
- * spells the slug from it, as Create workspace in the app does. The default
- * workspace the config keeps is left as it is; `vespin workspace use` moves
- * it to the new one.
- */
-
 import { Effect } from "effect";
 import { Argument, Command } from "effect/cli";
 import { answer } from "../output.js";

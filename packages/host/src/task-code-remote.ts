@@ -19,8 +19,6 @@ import { type CodeLines, type CodeToken, codeLinesSchema } from "@repo/features/
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import { Deferred, Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import {
-  type AskedProcess,
-  type AskedProcessListeners,
   answerFor,
   type SpawnAskedProcess,
   type StandingProcess,
@@ -56,12 +54,6 @@ export const taskCodeAnswerSchema = Schema.Struct({
   id: Schema.Number,
   lines: codeLinesSchema,
 });
-
-/** A process that colors, as the asking side holds it: a message sent to it, and its end. */
-export type TaskCodeProcess = AskedProcess<typeof taskCodeRequestSchema.Encoded>;
-
-/** What the process's spawner hands what it hears: each message, and the process's exit. */
-export type TaskCodeProcessListeners = AskedProcessListeners;
 
 /** Starts a process that colors, wired to `listeners`; a throw is a process that could not be started. */
 export type SpawnTaskCodeProcess = SpawnAskedProcess<typeof taskCodeRequestSchema.Encoded>;

@@ -24,6 +24,7 @@
  * it did before anything was kept.
  */
 
+import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
@@ -62,6 +63,41 @@ export interface HeldKept<Key, Rows> {
   readonly shared?: boolean | undefined;
 }
 
+/**
+ * What a held read declares it keeps across a launch (`heldSlice`'s and
+ * `heldFetch`'s `kept`): its answers in a store, or nothing, and why
+ * (`@repo/sync`'s `NOT_KEPT`). Note that the declaration is required, so a
+ * new read that says neither fails to typecheck.
+ */
+export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
+
+/** The declaration of a read the platform keeps no store for, as a browser tab keeps none of the held reads. */
+export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
+
+/** Whether a workspace experiment is on: in the workspace named, or in any of the account's where none is named, as an account-wide read asks. */
+export type ExperimentOn = (workspaceId?: string) => boolean;
+
+/**
+ * `kept` drawn and written only while `on` says so for a key, as a read
+ * kept behind an experiment is: while it is off, nothing kept is laid back
+ * and nothing is written, so the read stands as it did before it was kept.
+ * Note that a copy is let go whether or not it is on, so a delete or a
+ * refusal never leaves one to draw once it is turned on.
+ */
+export function gatedKept<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  on: (key: Key) => boolean,
+): HeldKeeping<Key, Rows> {
+  if ("ephemeral" in kept) return kept;
+
+  return {
+    loaded: (key) => Effect.suspend(() => (on(key) ? kept.loaded(key) : Effect.undefined)),
+    keep: (key, rows) => Effect.suspend(() => (on(key) ? kept.keep(key, rows) : Effect.void)),
+    forget: kept.forget,
+    shared: kept.shared,
+  };
+}
+
 /** How much of one read a store keeps: its newest `entries` keys, each answer at most `characters` of JSON, one past it not kept. */
 interface HeldKeptBound {
   readonly entries: number;
@@ -72,7 +108,7 @@ interface HeldKeptBound {
 export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 /** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
-const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
+export const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
 
 /** A `held_read` row as the driver answers it. */
 const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
@@ -168,6 +204,21 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
       tried(() => {
         connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
       }, undefined),
+  };
+}
+
+/**
+ * `store` with its kept answers drawn only while `drawn` holds, as the
+ * browser tab's are only where its experiment is on; a load while it does
+ * not answers none, so the read waits on the service as it did before
+ * anything was kept. Note that what is kept and let go goes on either way,
+ * since nothing draws it until a load does.
+ */
+export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): HeldKeptStore {
+  return {
+    loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
+    kept: store.kept,
+    forgotten: store.forgotten,
   };
 }
 

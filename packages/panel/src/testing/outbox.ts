@@ -13,7 +13,6 @@ import type { SendingMessage } from "@repo/features/agent-view";
 import type { AppTranscript } from "@repo/host/app-state";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { useSyncExternalStore } from "react";
 import type { MessageSender, MessageUnsender } from "../tasks/use-agent-composer.js";
 
 /** Each agent's messages on their way and refused, by the agent's id, in the order sent. */
@@ -57,11 +56,6 @@ export function onOutbox(listener: () => void): () => void {
 /** The agent's messages on their way and refused. */
 function outboxOf(agentId: string): readonly SendingMessage[] {
   return record.get(agentId) ?? NONE;
-}
-
-/** The agent's messages on their way and refused, drawn again as they move. */
-export function useOutbox(agentId: string): readonly SendingMessage[] {
-  return useSyncExternalStore(onOutbox, () => outboxOf(agentId));
 }
 
 /**

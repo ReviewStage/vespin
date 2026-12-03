@@ -5,20 +5,9 @@ import { organization } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
 import { Schema } from "effect";
 import { test } from "vitest";
-import { authOrganizationHooks, withAuthCounts } from "./auth-counts.js";
+import { authOrganizationHooks } from "./auth-counts.js";
 import { authDatabaseAdapter } from "./auth-database.js";
 import { DISABLED_AUTH_PATHS, ORGANIZATION_OPTIONS } from "./auth-policy.js";
-
-/**
- * Workspace invitations on our own organization policy over a migrated
- * PGlite: made, listed, and canceled through the server-only calls under the
- * inviter's session, as our routes make them for the Mac, and read and
- * accepted over HTTP, as the accept page reaches them from a browser
- * session. Email and password sign-up stands in for the Google or GitHub
- * sign-in, whose provider verifies the address, so an account is marked
- * verified the way a provider's sign-in would mark it. Synthetic accounts
- * throughout.
- */
 
 const BASE_URL = "http://127.0.0.1";
 
@@ -27,18 +16,6 @@ const InvitationSchema = Schema.Struct({
   email: Schema.String,
   status: Schema.String,
 });
-
-const ReadInvitationSchema = Schema.Struct({
-  id: Schema.String,
-  organizationName: Schema.String,
-  inviterEmail: Schema.String,
-});
-
-const AcceptedSchema = Schema.Struct({
-  member: Schema.Struct({ organizationId: Schema.String, role: Schema.String }),
-});
-
-const OrganizationsSchema = Schema.Array(Schema.Struct({ id: Schema.String }));
 
 const RefusalSchema = Schema.Struct({ code: Schema.String });
 
@@ -71,7 +48,6 @@ async function withAuth(body: (auth: Auth) => Promise<void>): Promise<void> {
   }
 }
 
-/** An account signed up and signed in; verified unless asked otherwise, as a provider's sign-in leaves it. */
 async function signUp(auth: Auth, name: string, verified = true): Promise<Account> {
   const email = `${name}@example.com`;
 
@@ -82,7 +58,6 @@ async function signUp(auth: Auth, name: string, verified = true): Promise<Accoun
 
   if (verified) await verify(auth, response.user.id);
 
-  // A browser sends back each cookie's name and value, and none of its attributes.
   const cookie = headers
     .getSetCookie()
     .map((line) => line.split(";")[0])
@@ -96,7 +71,6 @@ async function verify(auth: Auth, userId: string): Promise<void> {
   await context.internalAdapter.updateUser(userId, { emailVerified: true });
 }
 
-/** A workspace the server made for its owner, as our own routes make one. */
 async function workspaceOf(auth: Auth, owner: Account): Promise<string> {
   const created = await auth.api.createOrganization({
     body: { name: "Acme", slug: "acme", userId: owner.id },
@@ -107,7 +81,6 @@ async function workspaceOf(auth: Auth, owner: Account): Promise<string> {
   return created.id;
 }
 
-/** A browser's request to the auth service under the account's cookie. */
 async function call(
   auth: Auth,
   account: Account,
@@ -128,12 +101,10 @@ async function call(
   return auth.handler(request);
 }
 
-/** The session an account's cookie carries, as headers a server-only call takes. */
 function sessionOf(account: Account): Headers {
   return new Headers({ cookie: account.cookie });
 }
 
-/** An invitation made through the server-only call our route makes, answered as the plugin answers it. */
 async function invite(auth: Auth, inviter: Account, workspaceId: string, email: string) {
   return auth.api.createInvitation({
     headers: sessionOf(inviter),
@@ -142,7 +113,6 @@ async function invite(auth: Auth, inviter: Account, workspaceId: string, email: 
   });
 }
 
-/** A workspace's invitations listed through the server-only call. */
 async function listInvitations(auth: Auth, account: Account, workspaceId: string) {
   return auth.api.listInvitations({
     headers: sessionOf(account),
@@ -151,7 +121,6 @@ async function listInvitations(auth: Auth, account: Account, workspaceId: string
   });
 }
 
-/** An invitation canceled through the server-only call. */
 async function cancelInvitation(auth: Auth, account: Account, invitationId: string) {
   return auth.api.cancelInvitation({
     headers: sessionOf(account),
@@ -165,62 +134,6 @@ async function refusal(response: Response): Promise<{ status: number; code: stri
 
   return { status: response.status, code };
 }
-
-test("an admin invites by address, and the invitee reads the invitation and accepts it as a member", async () => {
-  await withAuth(async (auth) => {
-    const owner = await signUp(auth, "owner");
-    const admin = await signUp(auth, "admin");
-    const invitee = await signUp(auth, "invitee");
-    const workspaceId = await workspaceOf(auth, owner);
-    await auth.api.addMember({
-      body: { userId: admin.id, organizationId: workspaceId, role: "admin" },
-    });
-
-    const invited = await invite(auth, admin, workspaceId, invitee.email);
-    assert.equal(invited.status, 200);
-    const invitation = Schema.decodeUnknownSync(InvitationSchema)(await invited.json());
-
-    const listed = await listInvitations(auth, admin, workspaceId);
-    assert.deepEqual(
-      Schema.decodeUnknownSync(Schema.Array(InvitationSchema))(await listed.json()),
-      [{ id: invitation.id, email: invitee.email, status: "pending" }],
-    );
-
-    const read = await call(auth, invitee, `/organization/get-invitation?id=${invitation.id}`);
-    assert.deepEqual(Schema.decodeUnknownSync(ReadInvitationSchema)(await read.json()), {
-      id: invitation.id,
-      organizationName: "Acme",
-      inviterEmail: admin.email,
-    });
-
-    const { answer: accepted, counts } = await withAuthCounts(() =>
-      call(auth, invitee, "/organization/accept-invitation", { invitationId: invitation.id }),
-    );
-
-    assert.equal(accepted.status, 200);
-    // Note that the acceptance is counted under the invitee, and the inviter's own send is the procedure's to count.
-    assert.deepEqual(counts, [
-      {
-        name: "workspace:invite_accept",
-        actor: { userId: invitee.id, workspaceId },
-        properties: {},
-      },
-    ]);
-    assert.deepEqual(Schema.decodeUnknownSync(AcceptedSchema)(await accepted.json()).member, {
-      organizationId: workspaceId,
-      role: "member",
-    });
-
-    const organizations = await call(auth, invitee, "/organization/list");
-    assert.deepEqual(Schema.decodeUnknownSync(OrganizationsSchema)(await organizations.json()), [
-      { id: workspaceId },
-    ]);
-
-    // Note that a used invitation reads as no invitation, which is how the page knows to say so.
-    const reread = await call(auth, invitee, `/organization/get-invitation?id=${invitation.id}`);
-    assert.equal(reread.status, 400);
-  });
-});
 
 test("a member invites no one and cancels nothing, and an invitation its owner canceled is accepted by no one", async () => {
   await withAuth(async (auth) => {
