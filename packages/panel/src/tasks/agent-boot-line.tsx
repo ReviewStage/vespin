@@ -108,9 +108,9 @@ export function AgentBootLine({
     case BOOT_LINE.STARTING:
       return <WorkingLine startedAt={line.since} {...startingSaid(machine, host)} />;
     case BOOT_LINE.BUILDING:
-      return <WorkingLine startedAt={line.since} words={BOOT_WORDS.BUILDING} />;
+      return <WorkingLine startedAt={line.since} words={BOOT_WORDS.PREPARING} />;
     case BOOT_LINE.HANDING_OFF:
-      return <WorkingLine startedAt={undefined} words={BOOT_WORDS.HANDING_OFF} />;
+      return <WorkingLine startedAt={undefined} words={BOOT_WORDS.PREPARING} />;
     case BOOT_LINE.READY:
       return <ReadyLine byReader={line.byReader} />;
     case BOOT_LINE.FAILED:
