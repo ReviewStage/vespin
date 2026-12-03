@@ -24,27 +24,102 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 
-const WORDS = {
+/** What a new workspace's form says, as the desktop's onboarding says it. */
+export const NEW_WORKSPACE_WORDS = {
+  TITLE: WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE,
   WORKSPACE: "Workspace",
-  TEAM_NAME: "Team name",
+  NAME: "Workspace name",
   CREATE: "Create",
   CREATING: "Creating",
-  CANCEL: "Cancel",
 } as const;
+
+const CANCEL = "Cancel";
 
 const NAME_FIELD_ID = "new-workspace-name";
 
 type Said = { words?: string };
 
+/** A new workspace's form: the name typed, whether Create may be pressed, what it is labeled, why the service refused it, and Create, which hands the workspace made to `made`. */
+export interface NewWorkspaceForm {
+  readonly name: string;
+  readonly onName: (words: string) => void;
+  readonly creatable: boolean;
+  readonly createLabel: string;
+  readonly refusal: string | undefined;
+  readonly create: () => void;
+}
+
+/**
+ * The form a new workspace is made in, as the New workspace sheet and
+ * setup's team step both hold it: Create sends the name typed, and the
+ * workspace the service makes goes to `made`; a refusal stands under the
+ * field until the name is typed again.
+ */
+export function useNewWorkspaceForm(made: (workspaceId: string) => void): NewWorkspaceForm {
+  const acts = useHostActs();
+  const write = useWrite();
+  const [name, setName] = useState("");
+  const create = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const named = name.trim();
+
+  const make = () => {
+    void create.run(() => {
+      const said: Said = {};
+
+      return write(
+        () => acts[ACT_KIND.WORKSPACE_CREATE]({ name: named }).then((one) => made(one.id)),
+        {
+          inPlace: (words) => {
+            said.words = words;
+          },
+        },
+      ).then(() => said.words);
+    });
+  };
+
+  return {
+    name: named,
+    onName: (words) => {
+      setName(words);
+      create.clear();
+    },
+    creatable: named !== "" && !create.running,
+    createLabel: create.running ? NEW_WORKSPACE_WORDS.CREATING : NEW_WORKSPACE_WORDS.CREATE,
+    refusal: create.refusal,
+    create: make,
+  };
+}
+
+/** A new workspace's name field under Workspace, its refusal under it. */
+export function NewWorkspaceSection({
+  form,
+  autoFocus = false,
+}: {
+  readonly form: NewWorkspaceForm;
+  readonly autoFocus?: boolean | undefined;
+}) {
+  return (
+    <ListSection
+      title={NEW_WORKSPACE_WORDS.WORKSPACE}
+      footer={form.refusal}
+      footerTone={FOOTER_TONE.FAILURE}
+    >
+      <WordsField
+        look={WORDS_LOOK.LINE}
+        placeholder={NEW_WORKSPACE_WORDS.NAME}
+        onWords={form.onName}
+        autoFocus={autoFocus}
+        testId={NAME_FIELD_ID}
+      />
+    </ListSection>
+  );
+}
+
 export function NewWorkspaceScreen() {
   const colors = useColors();
   const leave = useCloseSheet();
-  const acts = useHostActs();
-  const write = useWrite();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { choose } = useChosenWorkspace(workspaces);
-  const [name, setName] = useState("");
-  const create = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const open = useRef(true);
   const [closing, setClosing] = useState(false);
 
@@ -63,32 +138,18 @@ export function NewWorkspaceScreen() {
     leave();
   };
 
-  const make = () => {
-    void create.run(() => {
-      const said: Said = {};
-
-      return write(
-        () =>
-          acts[ACT_KIND.WORKSPACE_CREATE]({ name: name.trim() }).then((workspace) => {
-            if (!open.current) return;
-            choose(workspace.id);
-            close();
-          }),
-        {
-          inPlace: (words) => {
-            said.words = words;
-          },
-        },
-      ).then(() => said.words);
-    });
-  };
+  const form = useNewWorkspaceForm((workspaceId) => {
+    if (!open.current) return;
+    choose(workspaceId);
+    close();
+  });
 
   return (
     <>
       <Stack.Screen
         options={{
           headerShown: true,
-          title: WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE,
+          title: NEW_WORKSPACE_WORDS.TITLE,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,
@@ -98,40 +159,25 @@ export function NewWorkspaceScreen() {
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.CLOSE)}
-          accessibilityLabel={WORDS.CANCEL}
+          accessibilityLabel={CANCEL}
           onPress={close}
         >
-          {WORDS.CANCEL}
+          {CANCEL}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           variant="prominent"
           tintColor={colors.ACCENT}
-          disabled={name.trim() === "" || create.running || closing}
-          onPress={make}
+          disabled={!form.creatable || closing}
+          onPress={form.create}
         >
-          {create.running ? WORDS.CREATING : WORDS.CREATE}
+          {form.createLabel}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen>
         <SettingsForm>
-          <ListSection
-            title={WORDS.WORKSPACE}
-            footer={create.refusal}
-            footerTone={FOOTER_TONE.FAILURE}
-          >
-            <WordsField
-              look={WORDS_LOOK.LINE}
-              placeholder={WORDS.TEAM_NAME}
-              onWords={(words) => {
-                setName(words);
-                create.clear();
-              }}
-              autoFocus
-              testId={NAME_FIELD_ID}
-            />
-          </ListSection>
+          <NewWorkspaceSection form={form} autoFocus />
         </SettingsForm>
       </Screen>
     </>

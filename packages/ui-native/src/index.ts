@@ -123,12 +123,15 @@ export {
 export {
   type AttachedPicture,
   AttachedPictures,
+  type ComposerHeadParts,
+  composerHead,
   EditingLine,
   HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
   MentionSuggestions,
+  type SkillOffered,
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
