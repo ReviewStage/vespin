@@ -2920,7 +2920,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
   );
 
   it.effect(
-    "an ask whose addressee leaves the workspace comes again to wait on another; and a member is told no key of an item it does not see, while a deleted one answers the read whole",
+    "an ask whose addressee leaves the workspace comes again to wait on another; and a member is told no key of an item it does not see or that no longer stands, which answers the read whole",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -2948,8 +2948,8 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
             itemsMoved([addressed, deleted]),
           ).items;
 
-        assert.deepEqual(yield* selectedIds(withheld(eli)), [addressed]);
-        assert.deepEqual(yield* selectedIds(withheld(dana)), []);
+        assert.deepEqual(yield* selectedIds(withheld(eli)), [addressed, deleted].toSorted());
+        assert.deepEqual(yield* selectedIds(withheld(dana)), [deleted]);
 
         assert.deepEqual(
           yield* selectedIds(

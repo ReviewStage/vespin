@@ -2030,19 +2030,20 @@ export function taskInboxDeltaStatements(userId: string, taskId: string, moved: 
  * told are gone, each selected as `id`: each that stands but that the
  * reader does not see, as every item of a task it no longer reaches, or an
  * item of an agent on another member's own GitHub token, so no key reaches
- * a reader who never held it or lost it. One that no longer stands is never
- * among them, since it answers the read whole (`taskInboxLost`).
+ * a reader who never held it or lost it; and each that no longer stands.
+ * Note that a deleted item answers the read whole (`taskInboxLost`), but
+ * one deleted after that look, as its agent is, would otherwise be missed
+ * here and named gone, so it is held back until the window its delete
+ * stands in answers whole.
  */
 export function taskInboxWithheld(userId: string, moved: SyncMoved) {
+  const keys = JSON.stringify(moved.keys(inboxItemSync, inboxItem.id));
+
   return queryBuilder
-    .select({ id: inboxItem.id })
-    .from(inboxItem)
-    .where(
-      and(
-        liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
-        not(itemVisibleTo(userId)),
-      ),
-    );
+    .select({ id: sql<string>`moved.id`.as("id") })
+    .from(sql`jsonb_array_elements_text(${keys}::jsonb) as moved(id)`)
+    .leftJoin(inboxItem, sql`${inboxItem.id} = moved.id::uuid`)
+    .where(or(isNull(inboxItem.id), not(itemVisibleTo(userId))));
 }
 
 /**
