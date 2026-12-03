@@ -65,7 +65,6 @@ function said(seq: number, count = 0, asked: readonly string[] = []): ManagerCha
   return count === 0 && asked.length === 0 ? message : { ...message, thread };
 }
 
-/** The chat's rows as the app draws them from `messages`, newest first, as its page holds them. */
 /** The reader's Manager threads read, answered live or kept from a launch, counting the Manager's thread on `seq`th message `count` replies. */
 function readerThreads(live: boolean, seq: number, count: number) {
   return {
@@ -83,6 +82,7 @@ function readerThreads(live: boolean, seq: number, count: number) {
   };
 }
 
+/** The chat's rows as the app draws them from `messages`, newest first, as its page holds them, beside the reader's threads read where handed. */
 function rowsOf(
   messages: readonly ManagerChatLiveMessage[],
   asks: readonly ChatThreadAsk<{ readonly id: string; readonly key: string }>[] = [],
