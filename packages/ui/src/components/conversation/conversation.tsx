@@ -96,6 +96,8 @@ interface ConversationScroll {
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
   readonly reader: ReaderMoves;
+  /** Whether older messages stand above the log, which the reader reaches by moving it (`onNearTop`). */
+  readonly older: boolean;
 }
 
 const ConversationContext = createContext<ConversationScroll | undefined>(undefined);
@@ -349,6 +351,7 @@ export function Conversation({
       hold,
       onScroll,
       reader,
+      older: onNearTop !== undefined,
     }),
     [
       stuck,
@@ -364,6 +367,7 @@ export function Conversation({
       hold,
       onScroll,
       reader,
+      onNearTop,
     ],
   );
 
@@ -408,7 +412,7 @@ export function ConversationContent({
   align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
-  const { list, log, onScroll, sayLogEnd } = useConversation();
+  const { list, log, onScroll, sayLogEnd, older } = useConversation();
   useLayoutEffect(() => {
     const element = log.current;
 
@@ -418,7 +422,14 @@ export function ConversationContent({
   }, [className, log, sayLogEnd]);
 
   return (
-    <ScrollArea ref={list} role="log" aria-live={streams ? "off" : undefined} onScroll={onScroll}>
+    // Note that the log takes a tab stop while older messages stand above it, so a reader on keys alone reaches them with Page Up even where it is too short to scroll, which a browser gives no stop of its own.
+    <ScrollArea
+      ref={list}
+      role="log"
+      aria-live={streams ? "off" : undefined}
+      tabIndex={older ? 0 : undefined}
+      onScroll={onScroll}
+    >
       <div
         ref={log}
         className={cn(
