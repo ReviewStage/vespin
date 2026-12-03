@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Predicate, Schema } from "effect";
-import { AGY_PIN } from "./pins.js";
+import { AGY_FOLDER, AGY_PIN } from "./pins.js";
 import { PERMISSION_MODE, type PermissionMode } from "./protocol.js";
 
 export const PERMISSION_ANSWER = {
@@ -43,13 +43,20 @@ const AGY_LOGIN = { FOLDER: ".gemini", FILE: AGY_PIN.LOGIN_FILES.TOKEN } as cons
 
 const HOME_SPELLINGS = ["~", "$HOME", "{HOME}"] as const;
 
+const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
+
+const LONGEST_PATH = 4096;
+
+/** ACP's `ToolCallUpdate`: every field but `toolCallId` may be absent or `null`. */
 export const AgyToolCallSchema = Schema.Struct({
   toolCallId: Schema.String,
   name: Schema.optionalKey(Schema.String),
-  kind: Schema.optionalKey(Schema.String),
-  title: Schema.optionalKey(Schema.String),
-  locations: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String }))),
-  rawInput: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+  kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  title: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  locations: Schema.optionalKey(
+    Schema.NullOr(Schema.Array(Schema.Struct({ path: Schema.String }))),
+  ),
+  rawInput: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Json))),
 });
 
 export type AgyToolCall = typeof AgyToolCallSchema.Type;
@@ -147,6 +154,50 @@ function namesAgyLogin(line: string, home: string): boolean {
   return [...folders, AGY_LOGIN.FILE].some((name) => line.includes(name));
 }
 
+function stringsOf(value: Schema.Json): string[] {
+  if (Predicate.isString(value)) return [value];
+
+  if (Array.isArray(value)) return value.flatMap(stringsOf);
+
+  // SAFETY: a JSON value that is an object and no array is a JSON object.
+  return Predicate.isObject(value)
+    ? Object.values(value as Schema.JsonObject).flatMap(stringsOf)
+    : [];
+}
+
+function expanded(path: string, home: string): string {
+  return path.replace(HOME_PREFIX, () => home);
+}
+
+/**
+ * Note that we read every one-line string of `rawInput` as a path, because agy's tools name
+ * their path under keys of their own; a file's words are never matched, so editing a file
+ * that mentions the token is not refused.
+ */
+function pathsOf(call: AgyToolCall, home: string): string[] {
+  const located = (call.locations ?? []).map((location) => location.path);
+
+  const named = stringsOf(call.rawInput ?? {}).filter(
+    (each) => each !== "" && each.length <= LONGEST_PATH && !/[\n\r]/u.test(each),
+  );
+
+  return [...located, ...named].map((path) => expanded(path, home));
+}
+
+function touchesAgyLogin(call: AgyToolCall, rules: PermissionRules): boolean {
+  const logins = new Set(
+    Object.values(AGY_PIN.LOGIN_FILES).map((file) =>
+      followed(join(rules.home, AGY_FOLDER.IN_HOME, file)),
+    ),
+  );
+
+  return pathsOf(call, rules.home).some((path) => {
+    const target = followed(resolve(rules.cwd, path));
+
+    return target !== undefined && logins.has(target);
+  });
+}
+
 function unasked(call: AgyToolCall, rules: PermissionRules): boolean {
   const kind = kindOf(call);
 
@@ -170,6 +221,8 @@ export function permissionAnswer(call: AgyToolCall, rules: PermissionRules): Per
   const line = commandLineOf(call);
 
   if (line !== undefined && namesAgyLogin(line, rules.home)) return PERMISSION_ANSWER.REFUSE;
+
+  if (touchesAgyLogin(call, rules)) return PERMISSION_ANSWER.REFUSE;
 
   if (rules.mode === PERMISSION_MODE.FULL_ACCESS) return PERMISSION_ANSWER.ALLOW;
 
