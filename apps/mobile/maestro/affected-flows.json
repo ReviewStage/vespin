@@ -565,7 +565,13 @@
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/Document"],
-      "flows": ["description-edit", "description-media", "description-blank", "description-scroll"]
+      "flows": [
+        "description-edit",
+        "description-media",
+        "description-blank",
+        "description-scroll",
+        "pill-field"
+      ]
     },
     {
       "paths": [
