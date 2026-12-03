@@ -1,14 +1,3 @@
-/**
- * agents.tsx -- the Agents screen: the coding agents' runs, failures, and list-price cost by the harness that ran them, Claude Code or Codex.
- *
- * It reads nothing of its own: the Cost and Reliability reads already
- * answer each split by harness, so the page joins the two answers by the
- * harness each names, over the one window both offer. A run is a coding
- * agent's turn, as Reliability counts it; a Start that never got a turn has
- * no harness yet, so it counts on Reliability alone. A worker's tokens count
- * toward its parent agent's harness, since the worker runs inside it.
- */
-
 import type { AdminHarnessReliability } from "@repo/features/admin-answer-wire";
 import type { AdminCost, AdminCostHarness } from "@repo/features/admin-cost-wire";
 import { ADMIN_RELIABILITY_WINDOWS } from "@repo/features/admin-wire";
@@ -45,11 +34,9 @@ import { reliabilityWindow, windowedReadQuery } from "../routing.js";
 
 const AGENTS_ERROR = readFailedWords("agents");
 
-/** What the page holds, said once over it. */
 const AGENTS_NOTE =
   "Coding agents' runs, failures, and list-price cost by the harness that ran them. A run is one turn of an agent's own; a worker's tokens count toward the agent it ran inside.";
 
-/** A harness by name; a conversation from before the column records none. */
 const RUNTIME_LABEL = {
   [AGENT_RUNTIME.CLAUDE_CODE]: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].name,
   [AGENT_RUNTIME.CODEX]: HARNESS_SPEC[AGENT_RUNTIME.CODEX].name,
@@ -60,20 +47,16 @@ const RUNTIME_LABEL = {
 
 const NO_RUNTIME_LABEL = "Not recorded";
 
-/** How many harnesses the table's skeleton stands a row for: the three live ones. */
 const HARNESS_SKELETON_ROWS = 3;
 
 const NO_FIGURE = "—";
 
-/** The two answers the page joins. */
 interface AgentsRead {
   cost: AdminCost;
   harnesses: readonly AdminHarnessReliability[];
-  /** Whether the database answered Reliability's probe; where it did not, no run was counted. */
   databaseReachable: boolean;
 }
 
-/** One harness's row: its runs and failures where Reliability counted any, and its spend where Cost priced any. */
 interface HarnessRow {
   runtime: AgentRuntime | null;
   reliability: AdminHarnessReliability | undefined;
@@ -84,7 +67,6 @@ function runtimeLabel(runtime: AgentRuntime | null): string {
   return runtime === null ? NO_RUNTIME_LABEL : RUNTIME_LABEL[runtime];
 }
 
-/** Every harness either answer names, the most runs first, then the most spent. */
 function harnessRows(read: AgentsRead): HarnessRow[] {
   const runtimes = new Set<AgentRuntime | null>([
     ...read.harnesses.map((harness) => harness.runtime),
@@ -143,7 +125,6 @@ const HARNESS_COLUMNS = column.columns([
     id: HARNESS_COLUMN.SPEND,
     header: "List-price cost",
     meta: { kind: DATA_TABLE_COLUMN_KIND.NUMERIC },
-    // Note that a harness whose runs recorded no tokens has no Cost entry, which is no usage rather than usage the catalog left unpriced.
     cell: ({ row: { original: row } }) => {
       if (row.cost === undefined) return <QuietWords>No tokens</QuietWords>;
 
@@ -177,7 +158,6 @@ const HARNESS_COLUMNS = column.columns([
 const sumRuns = (read: AgentsRead, part: "failed" | "total") =>
   read.harnesses.reduce((total, harness) => total + harness.runs[part], 0);
 
-/** The window's list-price cost over every harness; null where tokens ran and the catalog priced none of them. */
 function sumSpend(read: AgentsRead): number | null {
   const priced = read.cost.byHarness.flatMap((harness) =>
     harness.spendUsd === null ? [] : [harness.spendUsd],
@@ -191,7 +171,6 @@ function sumSpend(read: AgentsRead): number | null {
 const sumUnpriced = (read: AgentsRead) =>
   read.cost.byHarness.reduce((total, harness) => total + harness.unpricedTokens, 0);
 
-/** The cost card's hint: its cost per run, then the tokens the catalog did not price. */
 function spendHint(read: AgentsRead): string {
   const runs = sumRuns(read, "total");
   const spend = sumSpend(read);
@@ -203,7 +182,6 @@ function spendHint(read: AgentsRead): string {
   return unpriced === 0 ? perRun : `${perRun} · plus ${formatCompact(unpriced)} unpriced tokens`;
 }
 
-/** The headline cards, in the order they stand. */
 const AGENTS_STATS: readonly StatSpec<AgentsRead>[] = [
   {
     key: "runs",
@@ -233,11 +211,6 @@ const AGENTS_STATS: readonly StatSpec<AgentsRead>[] = [
   },
 ];
 
-/**
- * The page's sections, drawn from `read` once both answers are in and as
- * their skeletons until then, so the loading page is this page with bones
- * where the answer lands.
- */
 function AgentsSections({ read }: { read: AgentsRead | undefined }): React.JSX.Element {
   const rows = read === undefined ? [] : harnessRows(read);
 
@@ -320,7 +293,6 @@ export function AgentsScreen({
   frame,
 }: AdminScreenShell & AdminRosterChoice & AdminWindowChoice): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
-  // Note that the page reads both answers over Reliability's windows, the week or the month, so their figures cover the same days.
   const shownWindow = reliabilityWindow(windowDays);
   const query = windowedReadQuery(hideAdmins, shownWindow);
   const read = useQuery({ ...adminAgentsQuery(reads, query), enabled: !gate.heldAtGate() });
