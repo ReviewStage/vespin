@@ -1049,17 +1049,34 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     layComments()
   }
 
-  /// Lays each paragraph of `blocks` in its style again, which holds its words short of a count where one stands; only their looks, never their words or the caret.
+  /// Lays each paragraph of `blocks` in its style again, which holds its words short of a count where one stands; only their looks, never their words or the caret. Note that a paragraph's room for a count or the ⋯ may wrap its words anew, so those paragraphs are laid out again, the height the words ask for told, and the counts below them moved with them.
   private func restyle(_ blocks: Set<Int>) {
     let storage = textView.textStorage
+    var touched: NSRange?
     quiet = true
     storage.beginEditing()
     storage.enumerateAttribute(lineKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
       guard let facts = value as? LineFacts, let from = facts.from, blocks.contains(from) else { return }
       storage.addAttribute(.paragraphStyle, value: paragraphStyle(facts), range: range)
+      touched = touched.map { NSUnionRange($0, range) } ?? range
     }
     storage.endEditing()
     quiet = false
+    guard let touched else { return }
+    relay(touched)
+    tellHeight()
+    layComments()
+  }
+
+  /// Lays out again the words in `range` alone, never the words around them.
+  private func relay(_ range: NSRange) {
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
+      let start = content.location(content.documentRange.location, offsetBy: range.location),
+      let end = content.location(start, offsetBy: range.length),
+      let laid = NSTextRange(location: start, end: end)
+    else { return }
+    layout.invalidateLayout(for: laid)
+    layout.ensureLayout(for: laid)
   }
 
   /// Moves the ⋯ to the block the caret now stands in, once UIKit's own handling of the move is done, laying the words of the block it leaves and the one it comes to in their styles again, so only the caret's block keeps room for it.
@@ -1076,7 +1093,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       let left = self.caretBlock
       self.caretBlock = next
       self.restyle(Set([left, next].compactMap { $0 }))
-      self.layBlockMenu()
+      self.layComments()
     }
   }
 
