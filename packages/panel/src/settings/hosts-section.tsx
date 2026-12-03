@@ -235,7 +235,8 @@ function StandingLine({
 /** What This Mac's switch is called, and what it says while off. */
 const THIS_MAC_WORDS = {
   SWITCH: "Run agents on this Mac",
-  OFF: "Lets you pick this Mac in place of Cloud when you start an agent. Agents already started stay where they are.",
+  ON: "Agents run here only when you pick This Mac as you start them.",
+  OFF: "Turn on to run agents here when you pick This Mac as you start them. Agents already started stay where they are.",
   TURN_ON_FAILED: "Could not turn on this Mac. Try again.",
   NEEDS_APPROVAL: `macOS won't run agents on this Mac until you allow ${PRODUCT_NAME} in System Settings › General › Login Items.`,
   OPEN_LOGIN_ITEMS: "Open Login Items",
@@ -313,9 +314,11 @@ function HostRow({
 
 /**
  * This Mac's row in the desktop app: Run agents on this Mac, on while its
- * host stands, what its host says while on, setting up until the service
- * lists it, failed while the app cannot start its host, won't start while
- * its host dies each time launchd starts it, and what it does while off. Note that the row's words are This Mac,
+ * host stands. Its line says what the switch does in either state, that
+ * agents run here only where their start picks This Mac, and while on,
+ * what its host says under that: setting up until the service lists it,
+ * failed while the app cannot start its host, won't start while its host
+ * dies each time launchd starts it. Note that the row's words are This Mac,
  * as every list of machines calls it, and the switch's own name says what
  * it sets.
  */
@@ -359,22 +362,30 @@ function ThisMacRow({
           : "",
   );
 
-  const description = !on ? (
-    THIS_MAC_WORDS.OFF
-  ) : setupFailed ? (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
+  const standingLine = setupFailed ? (
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION} block>
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.FAILED]}
     </SettingsRowStateLine>
   ) : wontStart ? (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION}>
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.ATTENTION} block>
       {THIS_MAC_WORDS.WONT_START}
     </SettingsRowStateLine>
   ) : host === undefined ? (
-    <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN}>
+    <SettingsRowStateLine state={SETTINGS_ROW_STATE.PLAIN} block>
       {MACHINE_STANDING_WORDS[DEVICE_STANDING.SETTING_UP]}
     </SettingsRowStateLine>
   ) : (
     <StandingLine host={host} book={book} joined={true} facts={facts} />
+  );
+
+  // Note that the switch says what it does in either state, since its name is This Mac's own, and on, the host's standing follows on a line of its own.
+  const description = on ? (
+    <>
+      {THIS_MAC_WORDS.ON}
+      {standingLine}
+    </>
+  ) : (
+    THIS_MAC_WORDS.OFF
   );
 
   // Note that the dot on the glyph says online or offline only once the host stands; the line says setting up and failed.
