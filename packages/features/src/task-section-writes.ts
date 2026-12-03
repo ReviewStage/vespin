@@ -8,6 +8,7 @@
 
 import {
   type AgentSectionEntry,
+  sectionsAtCap,
   TASK_SECTION_WRITE,
   type TaskSection,
   type TaskSectionEntry,
@@ -81,8 +82,8 @@ function placedAgent(
  * The sections as the service will answer them once it has taken `write`,
  * made at `now`: a section made, edited, moved, or deleted with its
  * entries, or a task or an agent put in a section or in none. A write
- * naming a section the state does not hold changes nothing, as the service
- * refuses it.
+ * naming a section the state does not hold, or a create past the bound on
+ * sections, changes nothing, as the service refuses it.
  */
 export function applySectionWrite(
   state: TaskSections,
@@ -92,6 +93,7 @@ export function applySectionWrite(
   switch (write.kind) {
     case TASK_SECTION_WRITE.CREATE: {
       if (state.sections.some((section) => section.id === write.id)) return state;
+      if (sectionsAtCap(state.sections.length)) return state;
       const { id, workspaceId, title, icon } = write;
 
       const made: TaskSection = {
