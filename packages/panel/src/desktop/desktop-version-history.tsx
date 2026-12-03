@@ -10,7 +10,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { sectionAnchors } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DescriptionRevisionLine } from "@repo/features/task-wire";
+import { type DescriptionRevisionLine, HISTORY_READ } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -88,11 +88,10 @@ import {
 } from "../tasks/description-history-model.js";
 import type { MentionedTask } from "../tasks/task-mentions.js";
 import { useTaskAgents } from "../tasks/use-agents.js";
-import {
-  type DescriptionHistoryControl,
-  HISTORY_READ,
-  type OpenedSections,
-  type ViewedVersion,
+import type {
+  DescriptionHistoryControl,
+  OpenedSections,
+  ViewedVersion,
 } from "../tasks/use-description-history.js";
 import { useNumberedPlace } from "../tasks/use-link-standing.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
