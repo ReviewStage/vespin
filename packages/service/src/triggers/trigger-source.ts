@@ -105,7 +105,7 @@ const SUMMARY_CUT = "\n…";
  * of the body under it, and how far that instant may stand from our clock
  * either way.
  */
-export interface HmacTimestamp {
+interface HmacTimestamp {
   /** The timestamp as the request spells it; nothing where it carries none. */
   readonly read: (request: TriggerRequest) => string | undefined;
   /** The instant the timestamp names, in epoch milliseconds; nothing where it is malformed. */
@@ -160,7 +160,7 @@ function decodedDigest(encoded: string, encoding: HmacSignature["encoding"]): Bu
   return whole ? decoded : undefined;
 }
 
-/** What is signed ahead of the body: nothing for a signature with no timestamp, and no answer for a timestamp missing, malformed, or stale. */
+/** What is signed ahead of the body: nothing for a signature with no timestamp, and no answer for a timestamp missing, malformed, non-finite, or stale, or a clock reading missing or non-finite. */
 function signedAheadOf(
   timestamp: HmacTimestamp | undefined,
   request: TriggerRequest,
@@ -169,10 +169,14 @@ function signedAheadOf(
   if (timestamp === undefined) return "";
   const spelled = timestamp.read(request);
 
-  if (spelled === undefined || nowMillis === undefined) return undefined;
+  // Note that a NaN on either side would make every comparison false, so the window would never refuse.
+  if (spelled === undefined || nowMillis === undefined || !Number.isFinite(nowMillis)) {
+    return undefined;
+  }
+
   const instant = timestamp.instant(spelled);
 
-  if (instant === undefined) return undefined;
+  if (instant === undefined || !Number.isFinite(instant)) return undefined;
 
   if (Math.abs(nowMillis - instant) > Duration.toMillis(timestamp.tolerance)) return undefined;
 
@@ -184,8 +188,8 @@ function signedAheadOf(
  * timestamp ahead of them where the signature has one, under the secret
  * given, compared in constant time. It fails closed: a missing or malformed
  * header, a digest of the wrong length or not spelled whole, a blank
- * secret, and a timestamp missing, malformed, stale, or checked with no
- * clock reading are each refused rather than read leniently. A header of
+ * secret, and a timestamp missing, malformed, non-finite, stale, or checked
+ * with no finite clock reading are each refused rather than read leniently. A header of
  * several digests holds where any one of them does.
  */
 export function hmacVerifier(signature: HmacSignature) {

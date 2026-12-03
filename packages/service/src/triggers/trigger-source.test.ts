@@ -37,7 +37,7 @@ describe("an HMAC verifier", () => {
     assert.equal(verify({ headers: { "x-signature": `sha256=${digest}zz` } }, BODY, secret), false);
   });
 
-  it("holds a timestamped signature only within its tolerance of the clock it is given", () => {
+  it("holds a timestamped signature only within its tolerance of a finite clock, at a finite instant", () => {
     const signedAt = 1_800_000_000_000;
 
     const timed = hmacVerifier({
@@ -61,8 +61,20 @@ describe("an HMAC verifier", () => {
       },
     };
 
+    const unreadable = {
+      headers: {
+        "x-timestamp": "soon",
+        "x-signature": createHmac("sha256", "synthetic-secret")
+          .update("soon.")
+          .update(BODY)
+          .digest("hex"),
+      },
+    };
+
     assert.equal(timed(request, BODY, secret, signedAt + 60_000), true);
     assert.equal(timed(request, BODY, secret, signedAt + 6 * 60_000), false);
     assert.equal(timed(request, BODY, secret), false);
+    assert.equal(timed(request, BODY, secret, Number.NaN), false);
+    assert.equal(timed(unreadable, BODY, secret, signedAt), false);
   });
 });

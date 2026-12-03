@@ -84,9 +84,17 @@ const InvoiceSchema = Schema.Struct({ customer: Schema.NullOr(Schema.String) });
 
 const readInvoice = readEither(InvoiceSchema, { excess: EXCESS_KEYS.DROP });
 
-/** The header's parts, each a key and its value. */
-function signatureParts(header: string): readonly (readonly string[])[] {
-  return header.split(",").map((part) => part.split("=", 2));
+/**
+ * The header's parts, each a key and its whole value: a part split at its
+ * first `=` alone, so anything trailing a value is read as the value's and
+ * refused with it, never cut away.
+ */
+function signatureParts(header: string): readonly (readonly [string, string | undefined])[] {
+  return header.split(",").map((part) => {
+    const equals = part.indexOf("=");
+
+    return equals === -1 ? [part, undefined] : [part.slice(0, equals), part.slice(equals + 1)];
+  });
 }
 
 /**

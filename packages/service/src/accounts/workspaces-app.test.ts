@@ -507,10 +507,11 @@ it.effect(
 );
 
 it.effect(
-  "an installation id the one-time-authorized user cannot see, a declined or refused authorization, an expired intent, a role lost meanwhile, and a request link nothing",
+  "an installation id the one-time-authorized user cannot see, a declined or refused authorization, an expired intent, a role lost meanwhile, and a request link nothing, and only the initiator's own browser is told the role was lost",
   () =>
     Effect.gen(function* () {
-      const { api, seams, database } = yield* openWorkspacePlugin;
+      const plugin = yield* openWorkspacePlugin;
+      const { api, seams, database } = plugin;
       yield* Effect.gen(function* () {
         const ada = yield* openGithubAccount("Ada Lovelace");
         const grace = yield* openGithubAccount("Grace Hopper");
@@ -561,6 +562,7 @@ it.effect(
         });
 
         const begunByAdmin = yield* connectState(seams, github, grace, acme.id);
+        const begunByAdminAgain = yield* connectState(seams, github, grace, acme.id);
 
         yield* Database.use((db) =>
           db
@@ -569,11 +571,22 @@ it.effect(
             .where(and(eq(member.organizationId, acme.id), eq(member.userId, grace))),
         );
 
-        const demoted = yield* landedAt(seams, github, {
+        const demotedElsewhere = yield* landedAt(seams, github, {
           installation_id: String(ACME.id),
           setup_action: "install",
           state: begunByAdmin,
         });
+
+        const demotedSignedIn = yield* landedAt(
+          seams,
+          github,
+          { installation_id: String(ACME.id), setup_action: "install", state: begunByAdminAgain },
+          ONE_TIME_CODE,
+          {
+            cookie: yield* plugin.sessionCookieOf(grace),
+            session: { ...NO_SESSION, resolveSessionUserId: plugin.resolveSessionUserId },
+          },
+        );
 
         const requested = yield* landedAt(seams, github, {
           setup_action: "request",
@@ -584,7 +597,8 @@ it.effect(
         assert.equal(declined, GITHUB_INSTALL_STATUS.NOT_FOUND);
         assert.equal(refused, GITHUB_INSTALL_STATUS.NOT_FOUND);
         assert.equal(expired, GITHUB_INSTALL_STATUS.EXPIRED);
-        assert.equal(demoted, GITHUB_INSTALL_STATUS.NOT_PERMITTED);
+        assert.equal(demotedElsewhere, GITHUB_INSTALL_STATUS.EXPIRED);
+        assert.equal(demotedSignedIn, GITHUB_INSTALL_STATUS.NOT_PERMITTED);
         assert.equal(requested, GITHUB_INSTALL_STATUS.REQUESTED);
         assert.equal(githubOf(yield* workspacesOf(seams, github, ada), acme.id), null);
       }).pipe(Effect.provide(database));
