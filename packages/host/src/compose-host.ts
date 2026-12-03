@@ -38,7 +38,6 @@ import {
   experimentOn,
   NO_EXPERIMENTS,
   type WorkspaceExperiment,
-  workspaceExperimentChoicesFrom,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -47,6 +46,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
+import { experimentInAnyWorkspace } from "./app-state-reads.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -152,10 +152,11 @@ function workspaceExperimentOn(
   experiment: WorkspaceExperiment,
 ): ExperimentOn {
   return (workspaceId) =>
-    workspaces().some(
-      (workspace) =>
-        (workspaceId === undefined || workspace.id === workspaceId) &&
-        experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
+    experimentInAnyWorkspace(
+      workspaceId === undefined
+        ? workspaces()
+        : workspaces().filter((workspace) => workspace.id === workspaceId),
+      experiment,
     );
 }
 
