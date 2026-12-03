@@ -483,6 +483,7 @@ function usePastedSecret({
   // Note that the check stands its moment and then the steps close, the paste leaving with them; the owner is read through a ref, because a parent's new callback must not restart the stand.
   useEffect(() => {
     if (!accepted) return undefined;
+
     const stand = setTimeout(() => {
       setAccepted(false);
       setPasted("");
