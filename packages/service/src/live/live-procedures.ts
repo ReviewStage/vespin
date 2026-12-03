@@ -233,6 +233,7 @@
  * an open window within one coalesce window.
  */
 
+import type { ContractedRouter } from "@orpc/server";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readSyncWindow, SYNC_LOG, syncStanding } from "@repo/database/models/sync-log";
@@ -240,6 +241,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { presentedClient } from "@repo/features/client-identity";
+import type { HostedContract } from "@repo/features/contract";
 import {
   type AnyLiveRead,
   LIVE_PARAM,
@@ -269,7 +271,12 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { accountMiddleware, heldReadMiddleware, hosted } from "../orpc/base.js";
+import {
+  accountMiddleware,
+  type HostedProcedureContext,
+  heldReadMiddleware,
+  hosted,
+} from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
@@ -1193,7 +1200,9 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
 }
 
 /** The live reads, each to a signed-in caller who is the account it names. */
-export function liveProcedures(seams: LiveProcedureSeams) {
+export function liveProcedures(
+  seams: LiveProcedureSeams,
+): ContractedRouter<HostedContract["live"], HostedProcedureContext> {
   const signedIn = hosted.live.use(heldReadMiddleware).use(accountMiddleware(seams.resolveUserId));
   const answerWorkspaces = answerBoundRead(workspacesRead);
 
