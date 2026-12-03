@@ -796,6 +796,8 @@ export function usePageHtml(
   const again = useCallback(() => setAsked((was) => was + 1), []);
   // The page open now and whether it keeps what it drew, which a newest read asked before a version was named still lands on.
   const opened = useRef({ taskId, pageId, keeps });
+  // The version a newest read drew after a version was named, which no read of an older version the pages follow named before it draws over.
+  const newestDrawn = useRef<number | undefined>(undefined);
   useEffect(() => {
     opened.current = { taskId, pageId, keeps };
   }, [taskId, pageId, keeps]);
@@ -808,6 +810,7 @@ export function usePageHtml(
     if (!kept) {
       setRead({ reading: true });
       drawnPage.current = undefined;
+      newestDrawn.current = undefined;
     }
 
     standing.current = undefined;
@@ -849,6 +852,7 @@ export function usePageHtml(
       (answer) => {
         if (!current) {
           if (outlives() && "page" in answer && answer.page.version >= (standing.current ?? 0)) {
+            newestDrawn.current = answer.page.version;
             draw(answer.page);
           }
 
@@ -857,8 +861,17 @@ export function usePageHtml(
 
         landed = true;
 
-        if ("page" in answer) draw(answer.page);
-        else if (!keptDrawn) setRead({ failed: true });
+        if (!("page" in answer)) {
+          if (!keptDrawn) setRead({ failed: true });
+
+          return;
+        }
+
+        // Note that an older version than the newest already drawn stays undrawn, so the page never steps back while the pages follow catches up.
+        if (answer.page.version < (newestDrawn.current ?? 0)) return;
+
+        if (keeps && version === PAGE_NEWEST) newestDrawn.current = answer.page.version;
+        draw(answer.page);
       },
       (cause: unknown) => {
         refused("The page")(cause);
