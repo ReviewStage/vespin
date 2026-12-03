@@ -35,6 +35,7 @@ import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
 import {
+  agentAtWork,
   agentBooting,
   firstBootUnread,
   queuedMayGoNow,
@@ -84,7 +85,7 @@ import {
 import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
-import { agentStillWriting, controlsQueue } from "@repo/features/task-agents-model";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import {
@@ -2235,7 +2236,7 @@ function useReplySaid({
     // Note that a status a launch before kept is how the agent stood then, so a turn it says was running and the first page says ended may have ended long ago, and is not announced.
     if (status === undefined || statusKept) return;
     const was = writing.current;
-    writing.current = agentStillWriting(status);
+    writing.current = agentAtWork(status);
 
     if (was !== true || status !== AGENT_STATUS.COMPLETED) return;
     const reply = finishedReplyLead(messages);
@@ -3461,7 +3462,7 @@ function AgentTabBody({
     olderFailed: transcript.olderFailed,
     loadOlder: transcript.loadOlder,
     pages: transcript.pages,
-    settled: !agentStillWriting(agent.status),
+    settled: !agentAtWork(agent.status),
     drawn: (messageId) => messages.some((message) => message.id === messageId),
     bringIn: (messageId, then) => bringIn.current?.(messageId, then) === true,
     gone: () =>
@@ -3638,7 +3639,7 @@ export function AgentSubagentTab({
                 reading={transcript.reading}
                 failed={transcript.failed}
                 failedWith={transcript.failedWith}
-                working={agentStillWriting(status)}
+                working={agentAtWork(status)}
                 phase={workerWorkingPhase(status)}
                 startedAt={shown ? transcript.runStartedAt : undefined}
                 ended={

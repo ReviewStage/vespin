@@ -51,6 +51,7 @@ import {
   runtimeModels,
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_ARCHIVER,
@@ -2073,7 +2074,7 @@ const sourceLanding = (
 
     const { status } = (yield* standingsOf([source]))(source);
 
-    if (status === AGENT_STATUS.STARTING || status === AGENT_STATUS.RUNNING) {
+    if (agentAtWork(status)) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_RUNNING);
     }
 

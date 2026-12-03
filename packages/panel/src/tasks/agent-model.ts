@@ -2,7 +2,7 @@ import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
-import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
+import { agentAtWork, newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
@@ -54,7 +54,7 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-request-model";
-import { agentStillWriting, inPullRequestOrder } from "@repo/features/task-agents-model";
+import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { dueText } from "@repo/features/time-format";
 import { githubLineOf } from "@repo/features/transcript-lines";
@@ -579,7 +579,7 @@ export interface TabSends {
 
 export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: TabSends): TabTurn {
   const turn = newerTurn(agent.turn, sends.turn);
-  const open = turn === undefined ? agentStillWriting(agent.status) : turnOpen(turn);
+  const open = turn === undefined ? agentAtWork(agent.status) : turnOpen(turn);
 
   const status =
     turn === undefined

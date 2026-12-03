@@ -1,13 +1,9 @@
 import { taskFollowerSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
+import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
-import {
-  AGENT_STATUS,
-  type ListedAgent,
-  listedAgentSchema,
-  localAgentRefusalSchema,
-} from "./agent-wire.js";
+import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
 import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
 import { githubContract } from "./contract/github.js";
@@ -339,9 +335,7 @@ export function listedApart(listed: ListedTasksView): ListedApart {
  * then this counts none.
  */
 export function workingAgentCount(agents: readonly ListedAgent[] | undefined): number {
-  return (agents ?? []).filter(
-    (agent) => agent.status === AGENT_STATUS.STARTING || agent.status === AGENT_STATUS.RUNNING,
-  ).length;
+  return (agents ?? []).filter((agent) => agentAtWork(agent.status)).length;
 }
 
 /**

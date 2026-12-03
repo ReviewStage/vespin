@@ -1,6 +1,6 @@
 // menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
 
-import { offersStop } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
@@ -27,7 +27,6 @@ import {
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { READ_MARK } from "@repo/features/read-mark";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
@@ -282,8 +281,7 @@ function useWorkingAgents(taskId: string | undefined): number {
   );
 
   // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.
-  return onTask.filter((agent) => agent.taskId === taskId && agentStillWriting(agent.status))
-    .length;
+  return onTask.filter((agent) => agent.taskId === taskId && agentAtWork(agent.status)).length;
 }
 
 /** The question a command asks before it acts. */

@@ -1,3 +1,4 @@
+import { agentAtWork } from "@repo/features/agent-status";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
 import type { InboxRow } from "@repo/features/inbox-digest";
@@ -19,7 +20,6 @@ import { INBOX_STATUS, type InboxPerson, inboxWaitsOn } from "@repo/features/inb
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { cardTitle } from "@repo/features/plain-words";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import {
   cn,
@@ -180,7 +180,7 @@ export function InboxItemCard({
   const { needsYou, starter } = useInboxStanding(listed, readerId);
   const listedAgent = useTaskAgent(item.agentId);
   const subject = itemSubject(listedAgent, models, readerId);
-  const working = listedAgent !== undefined && agentStillWriting(listedAgent.status);
+  const working = listedAgent !== undefined && agentAtWork(listedAgent.status);
 
   return (
     <HoverCard data-inbox-item-card="">
