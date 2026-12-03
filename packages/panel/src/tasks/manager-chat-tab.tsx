@@ -179,7 +179,12 @@ import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
-import { ChiefSetupCards, chiefSendable, isOwnChiefOfStaff } from "./chief-setup.js";
+import {
+  ChiefModelsUnread,
+  ChiefSetupCards,
+  isOwnChiefOfStaff,
+  useChiefBox,
+} from "./chief-setup.js";
 import { AskAnswerMessage, AskResolvedMessage } from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import { LogGap } from "./log-gap.js";
@@ -1389,7 +1394,7 @@ function useManagerChatBox({
     /** The thread's words the box stands Reply over, quoting them in, once they are drawn; none for the chat's own box, or while the thread's log is not drawn yet, since Reply listens on the words as it mounts. */
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
-    /** Whether the round button may send at all, beside the words: the reader's Chief of Staff's holds it while no agent of theirs can run it, or the models' read stands failed (`chiefSendable`). */
+    /** Whether the round button may send at all, beside the words: the reader's Chief of Staff's holds it until the models are listed and while no agent of theirs can run it (`useChiefBox`). */
     readonly sendable?: boolean | undefined;
   }) => (
     <>
@@ -1524,13 +1529,7 @@ export function ManagerChatTab({
   // Note that the reader's own Chief of Staff's chat is headed by what setup is left, as its first item, which scrolls with it,
   // and its box takes the caret at ⌘N.
   const chief = isOwnChiefOfStaff(agent, control.me);
-  const { models, modelsFailed, readModels } = control;
-
-  const catalog = useMemo(
-    () => ({ models, failed: modelsFailed, read: readModels }),
-    [models, modelsFailed, readModels],
-  );
-
+  const chiefBox = useChiefBox(agent, control.models, control.modelsFailed);
   const boxRef = useRef<HTMLDivElement>(null);
   useChiefComposerAsks(boxRef, chief && shown);
   const phone = usePhoneRoom();
@@ -1736,7 +1735,8 @@ export function ManagerChatTab({
 
   /** One row of the log, as its kind draws it. */
   const drawRow = (row: ChatRow): ReactNode => {
-    if (row.kind === CHAT_ROW.SETUP) return <ChiefSetupCards agent={agent} catalog={catalog} />;
+    if (row.kind === CHAT_ROW.SETUP)
+      return <ChiefSetupCards agent={agent} models={control.models} />;
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
@@ -1814,6 +1814,8 @@ export function ManagerChatTab({
           {log}
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
+            {/* Note that the models' failed read is said over the box rather than atop the chat, because the chat's start is drawn only once every older page is read. */}
+            {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
             {/* Note that the box lays nothing out: it only holds the field ⌘N hands the caret (`chief-composer.ts`). */}
             <div className="manager-chat-box contents" ref={boxRef}>
               {chatBox.dock({
@@ -1821,7 +1823,7 @@ export function ManagerChatTab({
                 approvalsWaiting: approvals.waiting,
                 transcript,
                 queue: { controls: true, working: standing.working, editing: queueEditing },
-                sendable: !chief || chiefSendable(agent, catalog),
+                sendable: !chief || chiefBox.sendable,
                 // Note that on a phone the Chief of Staff's box leaves the caret alone as it mounts, because a field typed in puts its places bar away (`mobile-bar.tsx`).
                 takesFocus: !(chief && phone),
               })}

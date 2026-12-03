@@ -2,8 +2,10 @@ import { AGENT_MACHINE, type AgentSummary, MANAGER_ROLE } from "@repo/features/a
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ErrorState } from "@repo/ui";
+import { useState } from "react";
 import { unreadShown } from "../failure-report.js";
 import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
+import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { type ConnectFailure, unrunnableModel } from "./agent-model.js";
 import { ConnectAgentBanner, NOTICE_LOOK } from "./connect-agent-banner.js";
 import { NoRepositoriesBanner, useRepositoryMend } from "./no-repositories-banner.js";
@@ -11,23 +13,20 @@ import type { RepositoryChooser } from "./repository-chip.js";
 import { useRepositoryChooser } from "./task-repository-menus.js";
 
 /**
- * What the chat says where the models' read failed with none listed, with Retry, since nothing then tells whether an agent of the reader's can run it.
+ * What the chat says over its box where the models' read failed with none listed, with Retry, since nothing then tells whether an agent of the reader's can run it.
  * Note that it says Send waits, because that read is all that holds it, and a message sent past it would be refused with nothing to mend it here.
  */
 const MODELS_UNREAD =
   "The models your Chief of Staff runs on could not be read. Send waits until they are.";
 
-/** The models as the chat reads them: those listed, whether their read failed, and the press that reads them again. */
-interface ChiefModels {
-  readonly models: readonly CatalogModel[] | undefined;
-  readonly failed: boolean;
-  readonly read: () => void;
+/** What the reader's Chief of Staff's box stands on: whether Send may go, and whether the models' read failed, said over the box with Retry. */
+interface ChiefBox {
+  readonly sendable: boolean;
+  readonly unread: boolean;
 }
 
 interface SetupLeft {
   readonly agent: ConnectFailure | undefined;
-  /** Whether the models' read failed with none listed, for an agent they would pay for. */
-  readonly unread: boolean;
   readonly models: readonly CatalogModel[] | undefined;
   readonly repositories: RepositoryChooser;
   readonly repository: boolean;
@@ -54,63 +53,79 @@ function agentLeftOf(
 }
 
 /**
- * Whether the models' read failed before any listed them, for an agent off
- * the reader's devices, where nothing tells whether anything of theirs pays
- * for its model: the chat says so with Retry and holds Send, as it does for
- * an agent nothing of theirs can run (`agentLeftOf`).
+ * What the reader's Chief of Staff's box stands on. Off the reader's devices,
+ * Send waits until the models are listed, since nothing before tells whether
+ * anything of theirs pays for its model, and is held where nothing does
+ * (`agentLeftOf`). A read that failed with none listed is said over the box
+ * with Retry, wherever the chat stands scrolled, and keeps being said while
+ * its Retry is out, since the host clears the failure as it asks again.
  */
-function modelsUnread(
-  agent: Pick<AgentSummary, "machine">,
-  catalog: Pick<ChiefModels, "models" | "failed">,
-): boolean {
-  return catalog.models === undefined && catalog.failed && agent.machine !== AGENT_MACHINE.DEVICE;
+export function useChiefBox(
+  agent: Pick<AgentSummary, "model" | "machine">,
+  models: readonly CatalogModel[] | undefined,
+  failed: boolean,
+): ChiefBox {
+  const listed = models !== undefined;
+  const failedNow = !listed && failed;
+  const [failedBefore, setFailedBefore] = useState(false);
+
+  // Note that the failure is kept until a read lists the models, so a Retry still out says nothing new.
+  if (failedNow && !failedBefore) setFailedBefore(true);
+
+  if (listed && failedBefore) setFailedBefore(false);
+  const onDevice = agent.machine === AGENT_MACHINE.DEVICE;
+
+  return {
+    sendable: onDevice || (listed && agentLeftOf(agent, models) === undefined),
+    unread: !onDevice && (failedNow || failedBefore),
+  };
 }
 
-/** Whether the reader's Chief of Staff's Send may go: not while no agent of theirs can run it, nor while the models' read stands failed. */
-export function chiefSendable(
-  agent: Pick<AgentSummary, "model" | "machine">,
-  catalog: Pick<ChiefModels, "models" | "failed">,
-): boolean {
-  return agentLeftOf(agent, catalog.models) === undefined && !modelsUnread(agent, catalog);
+/** The models' failed read said over the reader's Chief of Staff's box, with Retry; nothing while it stands. */
+export function ChiefModelsUnread({
+  box,
+  read,
+}: {
+  box: ChiefBox;
+  read: () => void;
+}): React.JSX.Element | null {
+  if (!box.unread) return null;
+
+  // Note that the note stands in the box's own inset, as every row docked over the box does.
+  return (
+    <div className={`chief-models-unread ${COMPOSER_DOCK_CLASS}`}>
+      <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={read}>
+        {MODELS_UNREAD}
+      </ErrorState>
+    </div>
+  );
 }
 
 function useSetupLeft(
   agent: Pick<AgentSummary, "id" | "model" | "machine">,
-  catalog: ChiefModels,
+  models: readonly CatalogModel[] | undefined,
 ): SetupLeft {
-  const { models } = catalog;
   const collections = useTaskListCollections();
   const workspaceId = useTaskListRowAs(collections.agents, agent.id, (row) => row?.workspaceId);
   const repositories = useRepositoryChooser(workspaceId);
   const repository = useRepositoryMend(repositories) !== undefined;
 
-  return {
-    agent: agentLeftOf(agent, models),
-    unread: modelsUnread(agent, catalog),
-    models,
-    repositories,
-    repository,
-  };
+  return { agent: agentLeftOf(agent, models), models, repositories, repository };
 }
 
 export function ChiefSetupCards({
   agent,
-  catalog,
+  models,
 }: {
   agent: Pick<AgentSummary, "id" | "model" | "machine">;
-  catalog: ChiefModels;
+  models: readonly CatalogModel[] | undefined;
 }): React.JSX.Element | null {
-  const left = useSetupLeft(agent, catalog);
+  const left = useSetupLeft(agent, models);
 
-  if (left.agent === undefined && !left.unread && !left.repository) return null;
+  if (left.agent === undefined && !left.repository) return null;
 
   return (
     <div className="chief-setup flex min-w-0 flex-col gap-control-gap pb-page-section-gap">
-      {left.unread ? (
-        <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={catalog.read}>
-          {MODELS_UNREAD}
-        </ErrorState>
-      ) : null}
       {left.agent === undefined || left.models === undefined ? null : (
         <ConnectAgentBanner models={left.models} unpaid={left.agent} look={NOTICE_LOOK.CHAT} />
       )}

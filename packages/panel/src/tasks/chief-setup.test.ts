@@ -2,9 +2,10 @@
 
 /**
  * chief-setup.test.ts -- the reader's Chief of Staff's chat where the
- * models' read failed before any listed them: it says so with Retry and
- * holds Send, rather than sending a message the service refuses with
- * nothing here to mend it. Synthetic throughout.
+ * models' read failed before any listed them: it says so over its box with
+ * Retry, however much of the chat is read, and holds Send, rather than
+ * sending a message the service refuses with nothing here to mend it.
+ * Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -15,6 +16,7 @@ import {
   MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -75,6 +77,24 @@ const CHIEF: ListedAgent = {
   startedBy: READER,
 };
 
+/** The Chief of Staff's newest message, a page of older ones under it unread. */
+const SAID: ManagerChatLiveMessage = {
+  id: "00000002",
+  seq: 2,
+  clientKey: "key-00000002",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Chief of Staff",
+  text: "Here's your week.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 2_000,
+  editedAt: null,
+};
+
 const roots: Root[] = [];
 
 async function settle(): Promise<void> {
@@ -104,7 +124,8 @@ async function openChief() {
     {},
     {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [CHIEF] },
-      [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [], before: undefined } } },
+      // Note that the chat's newest page stands over older ones, so its start, and the setup heading it, are not drawn.
+      [LIVE_READ.MANAGER_CHAT]: { [CHIEF.id]: { rows: { messages: [SAID], before: 1 } } },
     },
   );
 
@@ -163,7 +184,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("the reader's Chief of Staff, where the models' read failed with none listed, says so with Retry and holds Send", async () => {
+test("the reader's Chief of Staff, where the models' read failed with none listed, says so with Retry over its box and holds Send, its older pages unread", async () => {
   const { container, sent } = await openChief();
 
   assert.match(container.textContent ?? "", /could not be read/u);
