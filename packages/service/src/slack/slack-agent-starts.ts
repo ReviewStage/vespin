@@ -290,8 +290,8 @@ const HEARD_EMOJI = "eyes";
 /** A Manager named at the head of a message, before a comma or a colon (`Pricing, …` or `Pricing: …`), no longer than Slack shows a sender's name. */
 const NAMED_MANAGER = /^([^,:\n]{1,80})[,:]/u;
 
-/** How many of the workspace's Managers whose name holds the head's words are read, of which those named exactly are kept. */
-const NAMED_MANAGERS_READ = 10;
+/** How many of the workspace's Managers whose name holds the head's words are read, of which those named exactly are kept: far more than a workspace keeps, so a partial match never crowds out an exact one. */
+const NAMED_MANAGERS_READ = 100;
 
 /** What the bot says in a thread where it starts nothing. */
 const SLACK_REPLY = {
