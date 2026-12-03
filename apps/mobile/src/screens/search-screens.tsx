@@ -131,11 +131,11 @@ import {
 
 const SEARCH_TITLE = "Search";
 
-const READING_TASKS = `${readingWords("your tasks")}…`;
+const READING_TASKS = readingWords("your tasks");
 
-const READING_PEOPLE = `${readingWords("the members")}…`;
+const READING_PEOPLE = readingWords("the members");
 
-const READING_AUTOMATIONS = `${readingWords("the automations")}…`;
+const READING_AUTOMATIONS = readingWords("the automations");
 
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",

@@ -226,6 +226,8 @@ export function taskListKinds(keeping: TaskListKeeping): TaskListKinds {
 export interface LiveTaskList {
   readonly list: TaskListAnswer;
   readonly taskAgents: readonly ListedAgent[];
+  /** Whether `taskAgents` holds every agent the list stands on, false while the agents the local database kept still fill in behind their tasks. */
+  readonly agentsListed: boolean;
   readonly taskPullRequests: readonly TaskPullRequests[];
   readonly agentPullRequests: readonly ListedPullRequest[];
   readonly taskAgentPins: readonly TaskAgentPin[];
@@ -664,10 +666,11 @@ export function taskListCollections(
     let keptCold: ReadonlySet<string> = new Set();
 
     /** The tasks read outside the list and their agents, by id, which the list's follow does not hold, the most recently read first. Note that they stand in memory, never in a kind kept on disk, which holds the account's live list alone, and only the newest are kept beside it (`keptCold`). */
+    // Note that the cold reads follow nothing, so they hand no wait: the list's follow never answers their rows, so its wait could only run out, and a write over one is taken into it once the service answers.
     const coldPlans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
-      confirmation,
+      confirmation: () => undefined,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -676,7 +679,7 @@ export function taskListCollections(
         keeps: (row) => row.taskId !== null && keptCold.has(row.taskId),
       },
       redraw: agentsRedraw,
-      confirmation,
+      confirmation: () => undefined,
     });
 
     /**
@@ -861,6 +864,8 @@ export function taskListCollections(
 
     /** The list as last drawn, one object for as long as its plans are. */
     let list: TaskListAnswer | undefined;
+    /** Whether the agents the list stands on are drawn, false only while the kept agents fill in behind their tasks. */
+    let agentsListed = true;
     /** The agents and their pull requests as last drawn, each one list for as long as both lists it merges are. */
     const taskAgents = merged(mergedByStart<ListedAgent>, (agent) => agent.id);
     const agentPullRequests = merged(concatenated<ListedPullRequest>, (listed) => listed.agentId);
@@ -876,6 +881,7 @@ export function taskListCollections(
       dependencies.draw({
         list,
         taskAgents: taskAgents(tasks.taskAgents(), archived.taskAgents()),
+        agentsListed,
         taskAgentPins: tasks.taskAgentPins(),
         taskPullRequests: tallies.taskPullRequests(),
         agentPullRequests: agentPullRequests(
@@ -910,9 +916,13 @@ export function taskListCollections(
         // Note that the list is drawn once, after the last chunk of both, so a window never shows a task whose agents are still to come; each chunk still yields as before, so the thread is held no longer at a stretch.
         yield* inChunks(planIds(), plansDrawn);
         yield* inChunks(agentIds(), agentsDrawn);
+        agentsListed = true;
         yield* ticks.drawn;
         yield* Deferred.succeed(keptDrawn, undefined);
       });
+
+      // Note that the kept agents are said undrawn until their last chunk is, so no drawing between, an answer's among them, says the list holds agents it has yet to draw.
+      agentsListed = false;
 
       yield* Effect.forkScoped(
         dependencies.keptTogether?.() === true
@@ -923,6 +933,7 @@ export function taskListCollections(
               yield* ticks.drawn;
               yield* Deferred.succeed(keptDrawn, undefined);
               yield* inChunks(agentIds(), agentsDrawn);
+              agentsListed = true;
               yield* ticks.drawn;
             }),
       );

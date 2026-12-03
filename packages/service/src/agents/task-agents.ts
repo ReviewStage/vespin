@@ -1,5 +1,5 @@
+import { agentBootsOf } from "@repo/database/models/agent-boot-store";
 import {
-  type AgentLatestTurn,
   type AgentStoreEffect,
   agentTaskId,
   lastSettledTurnsOfReached,
@@ -25,11 +25,11 @@ import {
 } from "@repo/features/task-wire";
 import { Clock, Effect } from "effect";
 import {
+  type AgentTurnStanding,
   agentActivityAt,
   agentFailureOf,
   agentRunStartedAt,
-  agentStatusOf,
-  startedBlank,
+  statusOfStanding,
 } from "./coder-host/status.js";
 
 const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
@@ -48,18 +48,18 @@ interface ReadAgent {
 
 function agentLine(
   held: PublishedAgentLine,
-  turn: AgentLatestTurn | undefined,
+  standing: Pick<AgentTurnStanding, "turn" | "boot">,
   lastSettledAt: Date | undefined,
   now: number,
   names: ReadonlyMap<string, string>,
 ): ReadAgent {
   const { agent } = held;
+  const { turn } = standing;
   const starter = names.get(agent.userId);
-  const standing = { createdAt: agent.createdAt, now, blank: startedBlank(agent) };
-  const status = agentStatusOf(turn, standing);
+  const status = statusOfStanding(agent, standing, now);
 
   const at = WORKING_STATUSES.has(status)
-    ? agentRunStartedAt(turn, standing)
+    ? agentRunStartedAt(turn, agent)
     : turn?.settledAt?.getTime();
 
   return {
@@ -154,6 +154,7 @@ export function withTaskAgents(
 
     const conversationIds = held.map(({ agent }) => agent.conversationId);
     const turns = yield* latestTurnsOfReached(conversationIds);
+    const boots = yield* agentBootsOf(held.map(({ agent }) => agent.id));
     const settled = yield* lastSettledTurnsOfReached(conversationIds);
     const names = yield* readAccountNames(held.map(({ agent }) => agent.userId));
     const now = yield* Clock.currentTimeMillis;
@@ -165,7 +166,7 @@ export function withTaskAgents(
 
       const line = agentLine(
         agent,
-        turns.get(conversationId),
+        { turn: turns.get(conversationId), boot: boots.get(agent.agent.id)?.phase },
         settled.get(conversationId),
         now,
         names,

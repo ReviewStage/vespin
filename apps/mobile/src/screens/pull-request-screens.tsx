@@ -85,7 +85,7 @@ import {
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
 import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
-import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
+import { SHOW_LESS_WORDS, SHOW_MORE_WORDS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   HELD_STANDING,
@@ -520,7 +520,7 @@ function pickerNote(options: ReviewOptions, offered: number, none: string): read
   if (options.read.standing === HELD_STANDING.NEVER_FAILED) {
     return [
       said(REVIEW_PICKER_WORDS.FAILED, GLYPH.FAILED),
-      { ...said(REVIEW_PICKER_WORDS.RETRY, GLYPH.RETRY), disabled: false, onPress: options.retry },
+      { ...said(VERB.TRY_AGAIN, GLYPH.RETRY), disabled: false, onPress: options.retry },
     ];
   }
 

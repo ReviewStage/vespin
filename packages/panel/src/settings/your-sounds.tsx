@@ -8,10 +8,12 @@ import {
   soundSaved,
 } from "@repo/features/sound-clip-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_DEFAULTS,
   APP_SETTING_SCHEMA,
   type AppSettingField,
+  EXPERIMENT,
   optionFromSetting,
   type SettingsRowsInput,
   settingFromOption,
@@ -24,6 +26,7 @@ import {
   DialogActions,
   IconButton,
   PlusIcon,
+  RenamableName,
   SettingsSection,
   STATUS_TONE,
   TEXT_FIELD_AUTO_COMPLETE,
@@ -36,19 +39,21 @@ import { playSoundClip } from "@repo/ui/completion-sound";
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH, PlayIcon, TrashIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import {
   COMPLETION_SOUND_GROUP_LABEL,
   COMPLETION_SOUND_GROUP_OF,
   type CompletionSoundGroup,
 } from "@repo/wire/app-settings";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
+import { renameWrite } from "../rename-write.js";
 import {
   CLIP_ACCEPT,
   CLIP_SOUND_OF_SLOT,
@@ -60,6 +65,7 @@ import {
   soundNameOfFile,
 } from "../sound-clip.js";
 import { showToast } from "../toast.js";
+import { appStateQuery } from "../use-app-state.js";
 import { MenuRow } from "./menu-row.js";
 import { useSettingRowWrite } from "./row-write.js";
 import type { ChoiceMenu } from "./schema-rows.js";
@@ -77,7 +83,9 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * start from, and the sound added is chosen for that row at once. Every
  * sound stands in Your sounds under the rows, where it plays, and its ⋯
  * renames it or removes it, which asks first and puts any row that played
- * it back to its default. A sound's name is the member's own words, so it
+ * it back to its default. Under Unified surfaces a rename is made in place,
+ * on the sound's row in Your sounds, as every other name is, rather than in
+ * a dialog. A sound's name is the member's own words, so it
  * is masked in session replay wherever it is drawn; only the clip and the
  * name travel, never the file's name itself.
  */
@@ -106,6 +114,18 @@ const SOUND_WORDS = {
   NOT_RENAMED: "Your sound could not be renamed.",
   NOT_CHOSEN: "Your sound could not be chosen.",
 } as const;
+
+/** Whether any of the account's workspaces has Unified surfaces on, which the account's own sounds follow, naming no workspace. */
+const SELECT_UNIFIED_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.UNIFIED_SURFACES);
+
+/** A rename that is never asked, for a row drawn while names are renamed in a dialog. */
+const NO_RENAMES: RenameWrite = {
+  run: () => undefined,
+  asked: undefined,
+  pending: false,
+  refused: false,
+  reset: () => undefined,
+};
 
 /** What a sound of the account's own offers from its ⋯ in a sound's menu. */
 const SOUND_ACT = {
@@ -394,44 +414,96 @@ function PlaySound({ sound }: { sound: Sound }): React.JSX.Element {
   );
 }
 
+/** A sound's name renamed in place, under Unified surfaces: the rename's write, and the sound whose field the ⋯ opened. */
+interface InlineSoundRename {
+  readonly renames: RenameWrite;
+  readonly opened: string | undefined;
+  readonly onEnded: () => void;
+}
+
+/** One of Your sounds' rows: its Play, its name, renamed in place under Unified surfaces, and its ⋯. */
+function SoundRow({
+  sound,
+  inline,
+  onRename,
+  onRemove,
+}: {
+  sound: Sound;
+  inline: InlineSoundRename | undefined;
+  onRename: (sound: Sound) => void;
+  onRemove: (sound: Sound) => void;
+}): React.JSX.Element {
+  const rename = useInlineRename(sound.id, inline?.renames ?? NO_RENAMES);
+  const saved = soundSaved(sound);
+
+  return (
+    <MenuRow
+      thing={sound.name}
+      // Note that a sound still being added stands under an id the host minted, so nothing that names it by its id is offered until the service has kept it.
+      actions={
+        saved
+          ? [
+              {
+                label: SOUND_WORDS.RENAME,
+                icon: <GLYPH.RENAME />,
+                onSelect: () => onRename(sound),
+              },
+              {
+                label: SOUND_WORDS.DELETE,
+                icon: <TrashIcon />,
+                danger: true,
+                onSelect: () => onRemove(sound),
+              },
+            ]
+          : []
+      }
+      row={{
+        leading: <PlaySound sound={sound} />,
+        label: (
+          <ReplayMask>
+            {inline === undefined ? (
+              sound.name
+            ) : (
+              <RenamableName
+                value={rename.asked ?? sound.name}
+                label={SOUND_WORDS.NAME_LABEL}
+                editing={rename.editing || inline.opened === sound.id}
+                onBegin={saved ? () => onRename(sound) : undefined}
+                maxLength={SOUND_CLIP_BOUNDS.MAX_NAME_CHARS}
+                onEnd={({ value }) => {
+                  inline.onEnded();
+                  rename.end(value);
+                }}
+              />
+            )}
+          </ReplayMask>
+        ),
+      }}
+    />
+  );
+}
+
 /** Your sounds: each of the account's own sounds, led by its Play, whose ⋯ renames or removes it. */
 function SoundList({
   sounds,
+  inline,
   onRename,
   onRemove,
 }: {
   sounds: readonly Sound[];
+  inline: InlineSoundRename | undefined;
   onRename: (sound: Sound) => void;
   onRemove: (sound: Sound) => void;
 }): React.JSX.Element {
   return (
     <SettingsSection {...settingsSectionHead(SECTION.YOUR_SOUNDS)}>
       {sounds.map((sound) => (
-        <MenuRow
+        <SoundRow
           key={sound.id}
-          thing={sound.name}
-          // Note that a sound still being added stands under an id the host minted, so nothing that names it by its id is offered until the service has kept it.
-          actions={
-            soundSaved(sound)
-              ? [
-                  {
-                    label: SOUND_WORDS.RENAME,
-                    icon: <GLYPH.RENAME />,
-                    onSelect: () => onRename(sound),
-                  },
-                  {
-                    label: SOUND_WORDS.DELETE,
-                    icon: <TrashIcon />,
-                    danger: true,
-                    onSelect: () => onRemove(sound),
-                  },
-                ]
-              : []
-          }
-          row={{
-            leading: <PlaySound sound={sound} />,
-            label: <ReplayMask>{sound.name}</ReplayMask>,
-          }}
+          sound={sound}
+          inline={inline}
+          onRename={onRename}
+          onRemove={onRemove}
         />
       ))}
     </SettingsSection>
@@ -485,11 +557,32 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     picker.open();
   };
 
+  // Note that under Unified surfaces a sound is renamed in place on its row in Your sounds, as every other name is, and a refusal reopens the field over the name asked.
+  const unified = useQuery({ ...appStateQuery, select: SELECT_UNIFIED_ANYWHERE }).data === true;
+  const renaming = useMutation(pressMutation(ACT_KIND.SOUND_RENAME));
+  const [opened, setOpened] = useState<string>();
+
+  const renames = renameWrite(renaming, {
+    ask: (id, name) => ({ id, name }),
+    asked: ({ id, name }) => ({ subjectId: id, name }),
+    refused: (answer) => "failure" in answer,
+    onRefused: (answer) => {
+      // Note that a call that failed outright is said by the press's own toast.
+      if (answer !== undefined) toastRefused(SOUND_WORDS.NOT_RENAMED, answer);
+    },
+  });
+
+  const inline: InlineSoundRename | undefined = unified
+    ? { renames, opened, onEnded: () => setOpened(undefined) }
+    : undefined;
+
   // Note that these are hoisted, since the remove's confirm is held below the rows that offer it.
   const manage: SoundManage = { rename: askRename, remove: askRemove };
 
   function askRename(sound: Sound) {
-    naming.ask({ sound }, sound.name);
+    if (!unified) return naming.ask({ sound }, sound.name);
+    renames.reset();
+    setOpened(sound.id);
   }
 
   function askRemove(sound: Sound) {
@@ -560,7 +653,7 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
     },
     list:
       list.length === 0 ? null : (
-        <SoundList sounds={list} onRename={askRename} onRemove={askRemove} />
+        <SoundList sounds={list} inline={inline} onRename={askRename} onRemove={askRemove} />
       ),
     drawn: (
       <>

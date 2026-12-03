@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { agentSandboxRelease, recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import {
   archiveAgent,
   createAgent,
@@ -20,7 +21,9 @@ import { readMessageByClientId, sentLineStands } from "@repo/database/models/mes
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { automation as automationTable } from "@repo/database/schemas/automation";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
 import type { AgentRunsOnRequest } from "@repo/features/agent-wire";
@@ -39,9 +42,11 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option } from "effect";
+import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import {
   type AgentSessions,
   SESSION_CANCEL_OUTCOME,
@@ -60,6 +65,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { openedOnBoot } from "../testing/native-harness-fake.js";
 import { executeAutomationRun } from "./automation-runs.js";
+import { reconsiderRunArchive } from "./run-archive.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -359,6 +365,59 @@ it.layer(SUITE)("an automation's runs", (it) => {
         );
 
         assert.equal(row?.enabled, false);
+      }),
+  );
+
+  it.effect(
+    "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, now } = yield* openAutomation({ archiveSuccessful: true });
+        const runAgentId = yield* startedNow(agentSessions, automation);
+        const runAgent = Option.getOrThrow(yield* readAgent(owner, runAgentId));
+        const repository = `${RELAY.owner}/${RELAY.name}`;
+        const task = yield* startTask(owner, { name: "Billing", repository });
+
+        const own = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: SOL,
+          effort: "low",
+          repository,
+          githubAccess: GITHUB_ACCESS.APP,
+          descriptionSnapshot: "# Billing\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const usedAt = new Date(now);
+        const use = { at: usedAt, writtenBefore: usedAt };
+        yield* recordAgentSandboxOpen(runAgentId, { ...use, sandboxName: "run-sandbox" });
+
+        yield* recordAgentSandboxOpen(Option.getOrThrow(own).agent.id, {
+          ...use,
+          sandboxName: "own-sandbox",
+        });
+
+        yield* Database.use((db) =>
+          db
+            .update(turns)
+            .set({ status: TURN_STATUS.SETTLED, settledAt: usedAt })
+            .where(eq(turns.conversationId, runAgent.conversationId)),
+        );
+
+        yield* reconsiderRunArchive(runAgentId);
+        assert.notEqual(Option.getOrThrow(yield* readAgent(owner, runAgentId)).archivedAt, null);
+        yield* releaseUnusedSandboxes(now);
+
+        const stateOf = (sandboxName: string) =>
+          Effect.map(agentSandboxRelease(sandboxName), (row) => Option.getOrThrow(row).state);
+
+        assert.deepEqual(
+          [yield* stateOf("run-sandbox"), yield* stateOf("own-sandbox")],
+          [AGENT_SANDBOX_STATE.RELEASED, AGENT_SANDBOX_STATE.LIVE],
+        );
       }),
   );
 });

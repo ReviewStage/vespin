@@ -1,4 +1,4 @@
-// queued-lines.tsx -- the messages queued behind an agent's turn, standing in a glass of their own over its composer, as the panel stands its queue over the box: each with Steer and Delete, a long press offering them with Edit, Move Up and Move Down, one being edited muted with Cancel, and Resume while the queue stands paused.
+// queued-lines.tsx -- the messages queued behind an agent's turn, standing in a glass of their own over its composer, as the panel stands its queue over the box: each with Steer and Delete, a long press offering them with Edit, Move up and Move down, one being edited muted with Cancel, and Resume while the queue stands paused.
 
 import { Button, HStack, Image, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -11,6 +11,7 @@ import {
   lineLimit,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
+import { QUEUE_WORDS } from "@repo/features/agent-queue-words";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
@@ -22,15 +23,10 @@ import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** The panel's words for a queued message's acts, and the long press's two for its place. */
-const WORDS = {
-  STEER: "Steer",
-  EDIT: "Edit",
-  DELETE: "Delete",
-  CANCEL: "Cancel",
-  RESUME: "Resume",
-  MOVE_UP: "Move Up",
-  MOVE_DOWN: "Move Down",
+/** The long press's words for a queued message's place, in the panel's sentence case for a row's moves. */
+const MOVE_WORDS = {
+  UP: "Move up",
+  DOWN: "Move down",
 } as const;
 
 /** How many lines a queued message keeps at an accessibility size before it is cut. */
@@ -60,7 +56,7 @@ type QueuedLinesProps = {
   readonly onSteer?: ((id: string) => void) | undefined;
   /** Asks to take a queued message out of the queue; Delete is not offered where none is given. */
   readonly onDelete?: ((id: string) => void) | undefined;
-  /** Puts the message at `from` at `to`, as the panel's drag drops it; no Move Up or Move Down where none is given. */
+  /** Puts the message at `from` at `to`, as the panel's drag drops it; no Move up or Move down where none is given. */
   readonly onMove?: ((from: number, to: number) => void) | undefined;
   /** Lets a paused queue hand its messages on again; Resume is not offered where none is given. */
   readonly onResume?: (() => void) | undefined;
@@ -125,21 +121,23 @@ function QueuedActs({
 
   if (line.editing === true) {
     return onCancelEdit === undefined ? null : (
-      <LineAct label={WORDS.CANCEL} onPress={() => onCancelEdit(id)} />
+      <LineAct label={QUEUE_WORDS.CANCEL} onPress={() => onCancelEdit(id)} />
     );
   }
 
   return (
     <>
-      {onSteer === undefined ? null : <LineAct label={WORDS.STEER} onPress={() => onSteer(id)} />}
+      {onSteer === undefined ? null : (
+        <LineAct label={QUEUE_WORDS.STEER} onPress={() => onSteer(id)} />
+      )}
       {onDelete === undefined ? null : (
-        <LineAct label={WORDS.DELETE} symbol={GLYPH.DELETE} onPress={() => onDelete(id)} />
+        <LineAct label={QUEUE_WORDS.DELETE} symbol={GLYPH.DELETE} onPress={() => onDelete(id)} />
       )}
     </>
   );
 }
 
-/** A queued line's long press: Steer, Edit, Move Up where a line stands above it, Move Down where one stands below, and Delete, each where it is offered; Cancel alone while it is edited. */
+/** A queued line's long press: Steer, Edit, Move up where a line stands above it, Move down where one stands below, and Delete, each where it is offered; Cancel alone while it is edited. */
 function heldActs(
   line: QueuedLine,
   place: number,
@@ -158,20 +156,20 @@ function heldActs(
   if (line.editing === true) {
     return onCancelEdit === undefined
       ? []
-      : [{ label: WORDS.CANCEL, symbol: GLYPH.REMOVE, onPress: () => onCancelEdit(id) }];
+      : [{ label: QUEUE_WORDS.CANCEL, symbol: GLYPH.REMOVE, onPress: () => onCancelEdit(id) }];
   }
 
   const up: HeldAct[] =
     onMove === undefined || place === 0
       ? []
-      : [{ label: WORDS.MOVE_UP, symbol: GLYPH.MOVE_UP, onPress: () => onMove(place, place - 1) }];
+      : [{ label: MOVE_WORDS.UP, symbol: GLYPH.MOVE_UP, onPress: () => onMove(place, place - 1) }];
 
   const down: HeldAct[] =
     onMove === undefined || place === count - 1
       ? []
       : [
           {
-            label: WORDS.MOVE_DOWN,
+            label: MOVE_WORDS.DOWN,
             symbol: GLYPH.MOVE_DOWN,
             onPress: () => onMove(place, place + 1),
           },
@@ -180,17 +178,17 @@ function heldActs(
   return [
     ...(onSteer === undefined
       ? []
-      : [{ label: WORDS.STEER, symbol: GLYPH.STEER, onPress: () => onSteer(id) }]),
+      : [{ label: QUEUE_WORDS.STEER, symbol: GLYPH.STEER, onPress: () => onSteer(id) }]),
     ...(onEdit === undefined || line.editable !== true
       ? []
-      : [{ label: WORDS.EDIT, symbol: GLYPH.RENAME, onPress: () => onEdit(id) }]),
+      : [{ label: QUEUE_WORDS.EDIT, symbol: GLYPH.RENAME, onPress: () => onEdit(id) }]),
     ...up,
     ...down,
     ...(onDelete === undefined
       ? []
       : [
           {
-            label: WORDS.DELETE,
+            label: QUEUE_WORDS.DELETE,
             symbol: GLYPH.DELETE,
             destructive: true,
             onPress: () => onDelete(id),
@@ -269,7 +267,7 @@ function QueuedRow({
  * its composer in a glass of their own, as the panel's queue dock stands
  * over its box: each on one line led by the panel's queued glyph, with
  * Steer, which sends it into the turn now, and Delete. A long press on a
- * line offers the same with Edit, Move Up and Move Down, each only where a
+ * line offers the same with Edit, Move up and Move down, each only where a
  * line stands to pass, and one being edited stands muted with Cancel. Why
  * the queue stands paused heads them, with Resume. Note
  * that the lines stand at the height their words take, and past three they
@@ -336,7 +334,7 @@ export function QueuedLines({
             {paused}
           </Text>
           {onResume === undefined ? null : (
-            <LineAct label={WORDS.RESUME} symbol={GLYPH.PLAY} onPress={onResume} />
+            <LineAct label={QUEUE_WORDS.RESUME} symbol={GLYPH.PLAY} onPress={onResume} />
           )}
         </HStack>
       )}

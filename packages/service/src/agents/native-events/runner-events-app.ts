@@ -192,7 +192,8 @@ const PLAN_ROW: Partial<
   },
 };
 
-const GEMINI_PLAN_LIMIT_RETRY = Duration.hours(1);
+/** How long a Google AI plan's limit Google named no reset for is passed over: Google's nearest documented reset, as a key's (`gemini-moments.ts`). */
+const GEMINI_PLAN_LIMIT_RETRY = Duration.minutes(10);
 
 function unnamedPlanReset(
   payer: AgentPayer | undefined,
@@ -516,11 +517,14 @@ function landWrite(
       if (row === undefined || subscriptionId === undefined) return Effect.void;
       const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
+      // Note that a key's limit is stored as out of credit, which pays again only once a turn finds it lifted, but for a Gemini key's limit with a reset, which pays again at its reset.
+      const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
+
       return setPlanStatus(
         target.userId,
         row.provider,
         row.kind,
-        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
+        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
           ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
           : write.status,
         resetsAt === undefined ? undefined : new Date(resetsAt),

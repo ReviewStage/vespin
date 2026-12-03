@@ -42,9 +42,6 @@ import {
   SidebarPlaces,
   SidebarRule,
   STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
   Tooltip,
   useMenu,
   useResizeEdge,
@@ -866,15 +863,8 @@ function SidebarColumn({
               />
             ) : null
           }
-          title={
-            <Text
-              as={TEXT_ELEMENT.H1}
-              variant={TEXT_VARIANT.TOOLBAR_TITLE}
-              className="ui-toolbar-title"
-            >
-              Agents
-            </Text>
-          }
+          title="Agents"
+          titleReplayUnmasked
           end={null}
         />
       ) : tasks.signedIn && tasks.workspace !== undefined ? (

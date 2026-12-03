@@ -1,6 +1,12 @@
-import { BRAND_PALETTE, MARK_ART } from "@repo/brand";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { agentIdOfTaskNumber } from "@repo/database/models/task-number-store";
+import { AGENT_PORTS_WORDS } from "@repo/features/agent-ports-model";
+import {
+  AUTH_PAGE_MARK,
+  AUTH_PAGE_TONE,
+  type AuthPageDocument,
+  authPageDocument,
+} from "@repo/features/auth-page-document";
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
@@ -69,32 +75,35 @@ const DROPPED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
 const NEVER_KEPT = { "Vercel-CDN-Cache-Control": "no-store" } as const;
 
 const NOT_SIGNED_IN = "Sign in to view this preview.";
-const NO_PREVIEW = "Nothing running here.";
+const NO_PREVIEW = `${AGENT_PORTS_WORDS.STOPPED}.`;
 const WAKING = "Waking up the preview. This page reloads when it's ready.";
 
 const WAKING_POLL_SECONDS = 2;
 
-const PAGE_STYLE = `:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:0 24px;font:15px/1.5 system-ui,sans-serif;background:${BRAND_PALETTE.LIGHT.GROUND};color:${BRAND_PALETTE.LIGHT.TEXT_MUTED};text-align:center}svg{color:${BRAND_PALETTE.LIGHT.ACCENT}}h1{font-size:17px;color:${BRAND_PALETTE.LIGHT.TEXT};margin:16px 0 6px}@media (prefers-color-scheme:dark){body{background:${BRAND_PALETTE.DARK.GROUND};color:${BRAND_PALETTE.DARK.TEXT_MUTED}}svg{color:${BRAND_PALETTE.DARK.ACCENT}}h1{color:${BRAND_PALETTE.DARK.TEXT}}}`;
-
-const PAGE_MARK = `<svg viewBox="${MARK_ART.VIEW_BOX}" width="40" height="40" role="img" aria-label="${PRODUCT_NAME}"><path d="${MARK_ART.PATH}" fill="currentColor"/></svg>`;
-
-function previewPage(page: {
-  readonly title: string;
-  readonly line: string;
-  readonly head?: string;
-  readonly end?: string;
-}): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${page.head ?? ""}<title>${page.title}</title><style>${PAGE_STYLE}</style></head><body><main>${PAGE_MARK}<h1>${page.title}</h1><p>${page.line}</p></main>${page.end ?? ""}</body></html>`;
+/**
+ * A page the preview's origin answers in its app's place, drawn as the
+ * site's other landings are: AuthPage's art, rendered ahead of time
+ * because this origin serves none of the site's bundle, with the app's
+ * mark and no badge.
+ */
+function previewPage(
+  page: Pick<AuthPageDocument, "title" | "description" | "action" | "head" | "end">,
+) {
+  return authPageDocument({
+    ...page,
+    mark: AUTH_PAGE_MARK.VESPIN,
+    tone: AUTH_PAGE_TONE.NONE,
+  });
 }
 
 const NO_PREVIEW_PAGE = previewPage({
-  title: "Nothing running here",
-  line: "The dev server may have been stopped, or the agent may have been archived.",
+  title: AGENT_PORTS_WORDS.STOPPED,
+  description: "The dev server may have been stopped, or the agent may have been archived.",
 });
 
 const WAKING_PAGE = previewPage({
   title: "Waking up the preview",
-  line: "This page reloads when it's ready.",
+  description: "This page reloads when it's ready.",
   head: '<noscript><meta http-equiv="refresh" content="5"></noscript>',
   end: `<script>(function poll(){fetch("${PREVIEW_LINK.STATUS_PATH}",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():{ready:false}}).catch(function(){return {ready:false}}).then(function(s){if(s.ready)location.reload();else setTimeout(poll,${WAKING_POLL_SECONDS * 1000})})})()</script>`,
 });
@@ -132,7 +141,8 @@ function shareCardPage(app: string | undefined, signIn: URL): string {
 
   return previewPage({
     title: SHARE_CARD.TITLE,
-    line: `<a href="${signIn.href.replaceAll("&", "&amp;")}">Sign in</a> to view this preview.`,
+    description: NOT_SIGNED_IN,
+    action: { label: "Sign in", href: signIn.href },
     head: tags
       .map(([kind, key, content]) => `<meta ${kind}="${key}" content="${content}">`)
       .join(""),

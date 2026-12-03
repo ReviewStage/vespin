@@ -14,6 +14,7 @@
  * runs an Effect only through a runtime edge.
  */
 
+import { TASK_REVISION_KEY_ROOT } from "@repo/features/task-wire";
 import type { QueryClient } from "@tanstack/react-query";
 
 /** The first element of every panel query key, one per read. */
@@ -93,7 +94,7 @@ export const QUERY_ROOT = {
   /** What this Mac spends on the app, read every few seconds while the Resources popover stands open (`desktop/mac-resources.tsx`). */
   MAC_RESOURCES: "mac-resources",
   /** One version of a plan, as its version history draws it (`tasks/use-description-history.ts`). */
-  TASK_REVISION: "task-revision",
+  TASK_REVISION: TASK_REVISION_KEY_ROOT,
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
   PICTURE: "picture",
   /** Slack's names for every emoji, loaded as a Manager chat message's reaction picker first picks one (`tasks/manager-chat-reactions.tsx`). */

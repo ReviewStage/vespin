@@ -691,7 +691,9 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptTranscripts(dependencies.held, (agentId) => transcriptInstant(dependencies, agentId)),
+          : keptTranscripts(dependencies.held, (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
       denied: transcriptDenied,
     });
 

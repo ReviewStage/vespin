@@ -655,6 +655,18 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
         yield* runOnce();
+        // A later run that took the first run's agent up again, as a same-agent automation's does: that agent's status is the newest run's to say, and the first run's reads completed.
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values({
+            automationId: ran.id,
+            userId: owner,
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.MANUAL },
+            status: AUTOMATION_RUN_STATUS.STARTED,
+            agentId: agent.id,
+            firedAt: new Date(Date.UTC(2100, 0, 1)),
+          }),
+        );
 
         const endedOn = (name: string, status: TurnStatus, failure: string | null) =>
           Effect.gen(function* () {
@@ -734,7 +746,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(runs, history.runs);
         assert.deepEqual(
           runs.map((each) => `${each.agent?.status}:${each.agent?.failureReason ?? ""}`).toSorted(),
-          [`${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`, `${AGENT_STATUS.RUNNING}:`],
+          [
+            `${AGENT_STATUS.COMPLETED}:`,
+            `${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`,
+            `${AGENT_STATUS.RUNNING}:`,
+          ],
         );
 
         for (const [automationId, said] of [

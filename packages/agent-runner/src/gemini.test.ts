@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
 import {
@@ -41,6 +41,7 @@ const homes: string[] = [];
 
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
 
 function sandboxEnv() {
@@ -96,17 +97,28 @@ const RECORDED_TURN: readonly Schema.Json[] = [
 
 /** Our server's tools as its `tools/list` answers them: one it marks to load always, one it does not. */
 const LISTED_TOOLS = [
-  { name: "send_to_user", _meta: { "anthropic/alwaysLoad": true } },
-  { name: "read_slack", _meta: {} },
+  {
+    name: "send_to_user",
+    inputSchema: { type: "object" },
+    _meta: { "anthropic/alwaysLoad": true },
+  },
+  { name: "read_slack", inputSchema: { type: "object" }, _meta: {} },
 ];
 
 function fakeService(watchFor?: string) {
-  return makeFakeService({
+  const service = makeFakeService({
     url: EVENTS_URL,
     firstSequence: FIRST_SEQUENCE,
     watchFor,
     mcp: { url: MCP_URL, tools: LISTED_TOOLS },
   });
+
+  // Note that the eager listing reaches our server through the MCP SDK, which calls fetch itself.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    service.respond(String(input), init ?? {}),
+  );
+
+  return service;
 }
 
 function launch(
@@ -391,6 +403,9 @@ it.effect(
     }),
 );
 
+/** What agy wrote in the agent's place when Google kept answering 503 for the model (production, Dec 3, 2026). */
+const NETWORK_ISSUE = "⚠ There was a network issue connecting to the server, please try again.";
+
 const QUOTA_REFUSAL =
   "⚠ agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED";
 
@@ -399,6 +414,11 @@ it.effect.each([
     name: "fails a turn whose only words are agy's own executor error, a Gemini quota refusal, naming it",
     said: `\n${QUOTA_REFUSAL}\n`,
     end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: QUOTA_REFUSAL },
+  },
+  {
+    name: "fails a turn whose only words are any other error agy writes in the agent's place, naming it",
+    said: `\n${NETWORK_ISSUE}\n`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: NETWORK_ISSUE },
   },
   {
     name: "ends a turn whose reply only quotes such an error as answered",

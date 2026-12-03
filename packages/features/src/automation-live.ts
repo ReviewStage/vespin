@@ -1,7 +1,14 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { agentStatusAt, type StatusTurn, statusClockEdge } from "./agent-status.js";
+import { BOOT_PHASE } from "./agent-boot.js";
 import {
+  agentStatusAt,
+  type StatusStanding,
+  type StatusTurn,
+  statusClockEdge,
+} from "./agent-status.js";
+import {
+  AGENT_BRIEF,
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentRunsOnRequest,
@@ -39,6 +46,14 @@ const runAgentFields = {
   agentId: EffectSchema.NullOr(EffectSchema.String),
   agentTitle: EffectSchema.NullOr(EffectSchema.String),
   agentCreatedAt: EffectSchema.NullOr(countedNumber),
+  /** What the agent was handed as its first message, which its status reads before its first turn; blank where the run started none, and absent from a statement before it was carried. */
+  agentBrief: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.PROMPT),
+  ),
+  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`); null for every other agent, and absent from a statement before it was carried. A phase this build does not know reads as starting, a boot still under way. */
+  agentBootPhase: EffectSchema.optionalKey(
+    EffectSchema.NullOr(literalsReadingUnknown(Object.values(BOOT_PHASE), BOOT_PHASE.STARTING)),
+  ),
   ownKey: EffectSchema.NullOr(EffectSchema.Boolean),
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
@@ -164,6 +179,16 @@ function turnOf(row: RunAgentRow): StatusTurn | undefined {
     : { status: row.turnStatus, cancelRequested: row.cancelRequested === true };
 }
 
+/** The agent's Start as the status rule reads it: when, whether it was started blank, and where its boot stands. */
+function standingOf(row: RunAgentRow, createdAt: number, now: number): StatusStanding {
+  return {
+    createdAt,
+    now,
+    blank: row.agentBrief === AGENT_BRIEF.BLANK,
+    boot: row.agentBootPhase,
+  };
+}
+
 function runAgentOf(
   row: RunAgentRow,
   now: number,
@@ -173,7 +198,7 @@ function runAgentOf(
 
   const status = handedOn
     ? AGENT_STATUS.COMPLETED
-    : agentStatusAt(turnOf(row), { createdAt: row.agentCreatedAt, now });
+    : agentStatusAt(turnOf(row), standingOf(row, row.agentCreatedAt, now));
 
   const failureReason =
     status === AGENT_STATUS.FAILED && row.failureWord !== null ? row.failureWord : undefined;
@@ -190,7 +215,7 @@ function runAgentOf(
 function clockEdgeOf(row: RunAgentRow, now: number): number | undefined {
   if (row.agentCreatedAt === null) return undefined;
 
-  return statusClockEdge(turnOf(row), { createdAt: row.agentCreatedAt, now });
+  return statusClockEdge(turnOf(row), standingOf(row, row.agentCreatedAt, now));
 }
 
 function earliest(edges: readonly (number | undefined)[]): number | undefined {
@@ -199,7 +224,11 @@ function earliest(edges: readonly (number | undefined)[]): number | undefined {
   return standing.length === 0 ? undefined : Math.min(...standing);
 }
 
-function handedOnRuns(
+/**
+ * The runs whose agent a later run took up again, newest first in, which
+ * read as completed: the agent's own status is the newest run's to say.
+ */
+export function handedOnRuns(
   rows: readonly { readonly id: string; readonly agentId: string | null }[],
 ): ReadonlySet<string> {
   const taken = new Set<string>();

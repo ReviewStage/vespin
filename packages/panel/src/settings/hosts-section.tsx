@@ -46,7 +46,6 @@ import {
   STATUS_TONE,
   STEP_STATE,
   Step,
-  Switch,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -85,6 +84,7 @@ import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./mach
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { SwitchRow } from "./switch-row.js";
 
 /**
  * hosts-section.tsx -- Settings › Hosts: the member's own machines that run their local agents, Linux servers and Macs alike, and Add a host, which shows the install command and names each host it adds as it joins.
@@ -383,25 +383,16 @@ function ThisMacRow({
 
   return (
     <>
-      <SettingsRow
+      <SwitchRow
         leading={<MachineMark platform={DEVICE_PLATFORM.DARWIN} standing={standing} />}
         label={THIS_MAC}
-        description={description}
-        labelsControl
-      >
-        {(control) => (
-          <>
-            {chevron}
-            <Switch
-              id={control.controlId}
-              checked={on}
-              label={THIS_MAC_WORDS.SWITCH}
-              describedBy={control["aria-describedby"]}
-              onChange={(next) => onChange(next)}
-            />
-          </>
-        )}
-      </SettingsRow>
+        switchLabel={THIS_MAC_WORDS.SWITCH}
+        labelReplayUnmasked
+        detail={description}
+        checked={on}
+        before={chevron}
+        onChange={onChange}
+      />
       {/* Note that a host that dies as it starts says nothing itself, so the row says why agents can't run here. */}
       <Reveal shown={on && wontStart && !setupFailed}>
         <SettingsRow

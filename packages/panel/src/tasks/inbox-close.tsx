@@ -6,7 +6,6 @@ import {
 } from "@repo/features/agent-view";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import type { InboxFields } from "@repo/features/inbox-digest";
-import { RETRY } from "@repo/features/inbox-list-model";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   closedNote,
@@ -20,6 +19,7 @@ import {
   untakenSaid,
 } from "@repo/features/inbox-write-words";
 import { FAILURE_SURFACE, type FailureSurface } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind } from "@repo/host/contract";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -90,7 +90,7 @@ export function untakenSettles(
       words: words.unreached,
       failure: { surface, cause: words.unreached },
       retry: {
-        label: RETRY,
+        label: VERB.TRY_AGAIN,
         change: { items: items.filter(missed), keys: keys.filter(missed) },
       },
     };

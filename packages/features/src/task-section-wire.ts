@@ -37,6 +37,11 @@ export const TASK_SECTION_BOUNDS = {
   MAX_SECTIONS: 100,
 } as const;
 
+/** Whether an account holding `held` sections may make no more; the service refuses a create at the cap, and the window must not draw one. */
+export function sectionsAtCap(held: number): boolean {
+  return held >= TASK_SECTION_BOUNDS.MAX_SECTIONS;
+}
+
 /** What a section's icon is: one emoji, or one Lucide glyph. */
 export const TASK_SECTION_ICON_KIND = {
   EMOJI: "emoji",

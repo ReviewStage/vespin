@@ -30,7 +30,7 @@ type ServerRowKind = (typeof SERVER_ROW)[keyof typeof SERVER_ROW];
 export const SERVER_ACTION = {
   CONNECT: "Connect",
   RECONNECT: VERB.RECONNECT,
-  RETRY: "Retry",
+  RETRY: VERB.TRY_AGAIN,
 } as const;
 
 export const SERVERS_LABEL = MCP_SERVER_LABEL.many;

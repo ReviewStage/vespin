@@ -17,6 +17,7 @@ import {
   loadSessionEntries,
   loadSessionEntryPage,
 } from "@repo/database/models/claude-session-entries";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
@@ -36,7 +37,9 @@ import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TRANSCRIPTS_PATH = "/api/agents/runner-transcripts";
 
-const MAX_BODY_BYTES = 4.5 * 1024 * 1024;
+// Note that this is the platform's limit, not 4.5 MiB, because the platform refuses a larger body with its own 413 before this check could answer.
+// The runner keeps each append well under it (`cursor-store.ts`'s `APPEND_BYTES`, 3 MiB).
+const MAX_BODY_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 const decodeCall = Schema.decodeUnknownOption(RunnerTranscriptCallSchema);
 

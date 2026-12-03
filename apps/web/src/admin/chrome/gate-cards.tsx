@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ADMIN_GATE_WORDS } from "@repo/panel/admin/gate-words";
 import { SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
 import {
   AuthPage,
@@ -82,12 +83,7 @@ export function ForbiddenCard({
   const card = (
     <Centered
       title="Not authorized"
-      description={
-        <>
-          {email ? `${email} does not` : "This account does not"} have the{" "}
-          <code className="font-mono">admin</code> role. It is set in the database.
-        </>
-      }
+      description={ADMIN_GATE_WORDS.forbidden(email)}
       action={{ label: "Sign out", onPress: onSignOut }}
     />
   );

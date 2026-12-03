@@ -1,5 +1,6 @@
 import { endLineContinues, settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
+import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
@@ -82,9 +83,7 @@ import { Predicate } from "effect";
 const LINE_SEPARATOR = " · ";
 
 const PAYER_WORDS = {
-  [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
-  [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
-  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: "Google AI plan",
+  ...PLAN_PAYER_WORDS,
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;

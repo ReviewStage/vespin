@@ -208,6 +208,7 @@ import {
   statusChoice,
   TaskHead,
   TaskRow,
+  TRY_AGAIN_WORDS,
   taskPreview,
   unassignedChoice,
   useColors,
@@ -373,8 +374,6 @@ const READING_TASKS = readingWords(TERM.TASK.many);
 
 const TASKS_UNREAD = readFailedWords(`your ${TERM.TASK.many}`);
 
-const TRY_AGAIN = "Try again";
-
 const SEARCH_TASKS = "Search tasks";
 
 const WORDS = {
@@ -383,7 +382,7 @@ const WORDS = {
   UNPIN: "Unpin",
   AGENTS: "Agents",
   NEW_AGENT: "New agent",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   PAGES: "Pages",
   DESCRIPTION: "Description",
   EDIT_DESCRIPTION: "Edit description",
@@ -1438,7 +1437,7 @@ function notRead(
         symbol={GLYPH.TASK}
         readFailed
         action={{
-          label: TRY_AGAIN,
+          label: TRY_AGAIN_WORDS,
           onPress: () => {
             void onRefresh();
           },
@@ -3643,7 +3642,7 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
+  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
@@ -3894,7 +3893,7 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task.id);
+  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
 
   return (
     <>

@@ -151,7 +151,7 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         assert.ok(!(html.match(/<meta[^>]*>/gu) ?? []).some((tag) => tag.includes("acme")));
 
         const signIn = new URL(
-          /<a href="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "",
+          /<a [^>]*href="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "",
         );
 
         assert.equal(

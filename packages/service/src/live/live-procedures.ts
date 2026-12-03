@@ -281,7 +281,12 @@ import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.j
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
 import { FirstPagesHealedAt, pageParents, pageTokenOf } from "./live-pages.js";
-import { type BoundLiveRead, type PartOf, WATCHED_LOOK } from "./live-read-binding.js";
+import {
+  type BoundLiveRead,
+  type PartOf,
+  WATCHED_LOOK,
+  WithheldHealedAt,
+} from "./live-read-binding.js";
 import { type LiveSealer, NO_ROWS_DIGEST, pollSealer } from "./poll-sealer.js";
 import { accountInboxRead } from "./reads/account-inbox.js";
 import { accountPreferencesRead } from "./reads/account-preferences.js";
@@ -701,6 +706,8 @@ function wholeBecause(standing: {
   readonly rows: number;
   readonly admissionMoved: boolean;
   readonly firstPageHeld: boolean;
+  /** The settled id a read that withholds keys heals its readers at (`WithheldHealedAt`); none for a read that withholds none. */
+  readonly withheldHealedAt: number | undefined;
 }): WholeReason | undefined {
   if (standing.from === undefined) return WHOLE_REASON.NO_SYNC;
 
@@ -712,7 +719,13 @@ function wholeBecause(standing: {
 
   if (standing.admissionMoved) return WHOLE_REASON.ADMISSION_MOVED;
 
-  return standing.firstPageHeld ? WHOLE_REASON.FIRST_PAGE_HELD : undefined;
+  if (standing.firstPageHeld) return WHOLE_REASON.FIRST_PAGE_HELD;
+  const healedAt = standing.withheldHealedAt;
+
+  // Note that a reader is healed only once the settled id passes the heal, so the id its whole answer names stands at or past it.
+  return healedAt !== undefined && standing.from < healedAt && healedAt <= standing.settled
+    ? WHOLE_REASON.WITHHELD_HELD
+    : undefined;
 }
 
 /** Each part as read, carrying where it stands for a reader that follows it by sync id, and, past one, the ids gone from it, the snapshot left out. */
@@ -842,7 +855,8 @@ const admissionLost = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends 
  * whose admission to the rows moved (a `whole` table's row naming its
  * account, or a row its `lost` statement finds), or that may hold the
  * first page of a read that binds pages for its whole answer
- * (`FirstPagesHealedAt`), in pages where it is `paged` and the read binds
+ * (`FirstPagesHealedAt`) or a row its read withholds from it since
+ * (`WithheldHealedAt`), in pages where it is `paged` and the read binds
  * them (`pagedParts`). Otherwise each part is its statement narrowed to what moved,
  * with the reader's id it was read past and the id to read past next, the
  * ids of its own rows a write the reader's topics reach moved that the
@@ -870,6 +884,8 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   // Note that a read a build took the first page of for its whole answer is answered whole once, so the parents past that page come back to it.
   const healedAt = yield* FirstPagesHealedAt;
   const firstPageHeld = past !== undefined && delta.page !== undefined && past < healedAt;
+  // Note that a read that withholds keys is answered whole once to a reader that may hold a row it withholds since.
+  const withheldHealedAt = delta.withheld === undefined ? undefined : yield* WithheldHealedAt;
   /** The id the log is read past: the reader's, then the settled id of each window held past. */
   let from = past;
   /** The txids of the windows held past, which the answer carries, since it is read past them too. */
@@ -908,6 +924,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         rows: window.rows.length,
         admissionMoved,
         firstPageHeld,
+        withheldHealedAt,
       });
 
       return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
