@@ -192,7 +192,7 @@ function namedForAgy(
 }
 
 /** What agy is handed of one server: the tools it declares upfront, and the only tools it lists where the server's are cut. */
-export interface AgyServerPlan {
+interface AgyServerPlan {
   readonly server: McpServer;
   readonly eager: readonly string[];
   readonly enabled: readonly string[] | undefined;
