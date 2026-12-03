@@ -64,6 +64,7 @@ import {
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
+  INBOX_THREAD_READ,
   TASK_INBOX_READ,
 } from "../inbox-live.js";
 import { INSTALLED_SKILLS_READ } from "../installed-skill-live.js";
@@ -107,6 +108,7 @@ export const liveContract = {
   [INBOX_ITEMS_READ.name]: liveProcedure(INBOX_ITEMS_READ),
   [INBOX_OLDER_READ.name]: liveProcedure(INBOX_OLDER_READ),
   [INBOX_SEARCH_READ.name]: liveProcedure(INBOX_SEARCH_READ),
+  [INBOX_THREAD_READ.name]: liveProcedure(INBOX_THREAD_READ),
   [TASK_RECORD_READ.name]: liveProcedure(TASK_RECORD_READ),
   [TASK_PAGES_READ.name]: liveProcedure(TASK_PAGES_READ),
   [AGENT_PAGES_READ.name]: liveProcedure(AGENT_PAGES_READ),

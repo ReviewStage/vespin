@@ -72,6 +72,7 @@ import {
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
+  INBOX_THREAD_READ,
   inboxOfLiveRows,
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
@@ -87,7 +88,7 @@ import {
 } from "@repo/features/inbox-writes";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
-import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
+import { INBOX_THREADS, LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
@@ -221,6 +222,7 @@ import {
   keptInboxOlder,
   type OlderPageRead,
 } from "./inbox-older-kept.js";
+import { threadPageOf } from "./inbox-threads-laid.js";
 import {
   AgentPictureKey,
   GitHubImageKey,
@@ -819,14 +821,22 @@ export function composeAgents(
     const followAccount = (userId: string) =>
       followAccountItems(
         {
-          seal: (account, sync) =>
+          seal: (account, sync, paged) =>
             asked(
               client.liveRead(
                 INBOX_ITEMS_READ,
-                { userId: account, ...(sync === undefined ? undefined : { sync }) },
+                {
+                  userId: account,
+                  ...(sync === undefined ? undefined : { sync }),
+                  ...(paged ? { [INBOX_THREADS.QUERY]: INBOX_THREADS.PAGED } : undefined),
+                },
                 {},
               ),
             ),
+          // Note that the threads are read paged only behind Instant surfaces, so with it off each moved item's thread comes whole as before.
+          pagesThreads: () => dependencies.instantSurfaces?.() === true,
+          thread: (account) => (itemId) =>
+            asked(client.liveRead(INBOX_THREAD_READ, { userId: account, id: itemId }, {})),
           pool: dependencies.pool,
           accountWide,
           dropped: (part, count) => countDropped(ACCOUNT_ITEMS_ROW_KIND[part], count),
@@ -1228,6 +1238,24 @@ function composed(
   const listed = dependencies.listed ?? (() => Effect.void);
 
   const olderUnanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+
+  /** The page of a thread's messages older than `before`, read behind Instant surfaces alone, as no window asks for one with it off. */
+  const threadOlder = (itemId: string, before: string) =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+
+      if (!gate() || userId === undefined || dependencies.instantSurfaces?.() !== true) {
+        return olderUnanswered;
+      }
+
+      const page = threadPageOf(
+        yield* asked(client.liveRead(INBOX_THREAD_READ, { userId, id: itemId, before }, {})),
+      );
+
+      return page === undefined
+        ? olderUnanswered
+        : { messages: page.item.thread ?? [], older: page.older === true };
+    });
 
   /** The page of older items below `before`, its holders drawn and each item placed on its plan; none where the service did not answer it. */
   const olderRead = (
@@ -2108,6 +2136,7 @@ function composed(
     AGENTS_INBOX_REMIND: inboxWrites.remind,
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
     AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
+    AGENTS_INBOX_THREAD_OLDER: ({ itemId, before }) => threadOlder(itemId, before),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
     AGENTS_INBOX_READ_ALL: inboxWrites.readAll,
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>

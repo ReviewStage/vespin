@@ -198,6 +198,13 @@ export const HOSTED_SERVICE_PATH = {
    * `inbox-live.ts` declares the answer.
    */
   LIVE_INBOX_OLDER: "/api/live/inbox-older",
+  /**
+   * One inbox thread's messages under `?id=`: the newest the items read
+   * carries of it, or, past `?before=`, the page of those older than that
+   * message, each with its files: none of an item the account may not
+   * read. `inbox-live.ts` declares the answer.
+   */
+  LIVE_INBOX_THREAD: "/api/live/inbox-thread",
   /** One task's pages and calls under `?id=`, each part's mark sealed for following over Neon Realtime (GET), or `not-found` or `unavailable`. */
   LIVE_TASK_RECORD: "/api/live/task-record",
   /** One task's pages under `?id=`, each at its newest version, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. */

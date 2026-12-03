@@ -55,6 +55,7 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import {
+  INBOX_THREADS,
   LIVE_POLL_URL,
   LIVE_READ,
   type LIVE_SIGNED_OUT,
@@ -241,6 +242,8 @@ type CommittedIn = { readonly txid?: string };
 function fakeService() {
   const asked: string[] = [];
   const itemsAsked: (string | undefined)[] = [];
+  /** Whether each read of the account's items asked its threads paged (`INBOX_THREADS`), in the order asked. */
+  const itemsPaged: boolean[] = [];
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
   /** How a plan's inbox read by sync id is answered past the id named; none answers it as one read whole. */
@@ -255,7 +258,7 @@ function fakeService() {
 
   let accountLive: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined;
   let itemsLive: typeof LIVE_ANSWERED | undefined;
-  const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map() };
+  const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map(), messages: new Map() };
   let itemsStalledAt: string | undefined;
   const markKeys: (string | undefined)[] = [];
   let marksAnswered = true;
@@ -392,9 +395,10 @@ function fakeService() {
       return poll === true ? live.account.poll(after) : Effect.succeed(live.account.first());
     });
 
-  const accountItemsLive = (userId: string | undefined, sync: string | undefined) =>
+  const accountItemsLive = (userId: string | undefined, sync: string | undefined, paged: boolean) =>
     Effect.suspend((): Effect.Effect<unknown> => {
       itemsAsked.push(sync);
+      itemsPaged.push(paged);
 
       if (sync === "") asked.push(`account-items-live:${userId}`);
 
@@ -417,14 +421,14 @@ function fakeService() {
         return Effect.succeed(
           "failure" in whole
             ? whole
-            : bySyncId(whole, undefined, settled(whole), itemsBySync, stalled()),
+            : bySyncId(whole, undefined, settled(whole), itemsBySync, stalled(), paged),
         );
       }
 
       return Effect.map(live.items.poll(sync), (answer) =>
         "failure" in answer
           ? answer
-          : bySyncId(answer, sync, settled(answer), itemsBySync, stalled()),
+          : bySyncId(answer, sync, settled(answer), itemsBySync, stalled(), paged),
       );
     });
 
@@ -463,6 +467,7 @@ function fakeService() {
         readonly sync?: string;
         readonly before?: string;
         readonly query?: string;
+        readonly [INBOX_THREADS.QUERY]?: string;
       },
       poll?: { readonly after?: string | undefined },
     ) =>
@@ -528,7 +533,11 @@ function fakeService() {
           case ACCOUNT_INBOX_READ.name:
             return accountInboxLive(params.userId, poll !== undefined, poll?.after);
           case INBOX_ITEMS_READ.name:
-            return accountItemsLive(params.userId, params.sync);
+            return accountItemsLive(
+              params.userId,
+              params.sync,
+              params[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED,
+            );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
             const page = olderPages.get(params.before ?? "");
@@ -1122,6 +1131,7 @@ function fakeService() {
     client,
     asked,
     itemsAsked,
+    itemsPaged,
     queueChanges,
     live,
     sealTranscript: (
@@ -1308,6 +1318,8 @@ function itemIdOf<Row>(row: Row): string | undefined {
 interface ItemsBySync {
   readonly rows: Map<string, unknown>;
   readonly at: Map<string, ReadonlyMap<string, string>>;
+  /** Each message answered at a sync id, as its JSON, so a reader paging threads is answered those that moved alone. */
+  readonly messages: Map<string, ReadonlySet<string>>;
 }
 
 function bySyncId(
@@ -1316,6 +1328,7 @@ function bySyncId(
   next: string,
   items: ItemsBySync,
   heldBack: boolean,
+  paged = false,
 ): ItemsAnswer {
   for (const row of answer.queries.items.rows ?? []) {
     const id = itemIdOf(row);
@@ -1348,8 +1361,15 @@ function bySyncId(
   const moved = [...current.keys()].filter((id) => !stood && before?.get(id) !== now.get(id));
   const gone = before === undefined || stood ? [] : [...before.keys()].filter((id) => !now.has(id));
 
-  const movedMessages = (answer.queries.messages.rows ?? []).filter((row) =>
-    moved.includes(itemIdOf(row) ?? ""),
+  const said = new Set((answer.queries.messages.rows ?? []).map((row) => JSON.stringify(row)));
+  const saidBefore = past === undefined ? undefined : items.messages.get(past);
+  items.messages.set(next, said);
+
+  // Note that a reader paging threads past a sync id is answered each moved item's messages that moved alone, as the service answers it (`INBOX_THREADS`).
+  const movedMessages = (answer.queries.messages.rows ?? []).filter(
+    (row) =>
+      moved.includes(itemIdOf(row) ?? "") &&
+      (!paged || saidBefore === undefined || !saidBefore.has(JSON.stringify(row))),
   );
 
   const messageIds = new Set(movedMessages.flatMap((row) => textOf(row, "id") ?? []));
@@ -1618,6 +1638,7 @@ export function subject(
         transcripts(transcript).map((each) => each.rows),
       asked: service.asked,
       itemsAsked: service.itemsAsked,
+      itemsPaged: service.itemsPaged,
       queueChanges: service.queueChanges,
       startCommits: service.startCommits,
       leaveStartsUnanswered: service.leaveStartsUnanswered,
