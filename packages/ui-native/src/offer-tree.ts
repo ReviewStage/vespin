@@ -141,7 +141,6 @@ export function useOfferTrees(
       scale,
       dark,
       pixelRatio: PixelRatio.get(),
-      now: Date.now(),
     }),
     [colors, scale, dark],
   );
