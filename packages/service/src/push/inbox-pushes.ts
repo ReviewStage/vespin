@@ -504,9 +504,6 @@ export const heldPushDueCheck: DueCheckHandler = {
   handle: (userId) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const present = yield* presentUntil(userId, now);
-
-      if (Option.isSome(present)) return dueCheckMoved(present.value);
 
       const taken = yield* takeAbsentHoldsOf(
         userId,
@@ -514,10 +511,18 @@ export const heldPushDueCheck: DueCheckHandler = {
         HELD_PUSH_SWEEP.BATCH,
       );
 
-      if (taken.length === 0) return DUE_CHECK_SETTLED;
+      // Note that presence is read after the take, because a stamp landing between them would keep the holds with no timer left.
+      if (taken.length === 0) {
+        return Option.match(yield* presentUntil(userId, now), {
+          onNone: () => DUE_CHECK_SETTLED,
+          onSome: dueCheckMoved,
+        });
+      }
+
       yield* releaseEach(taken);
 
-      return DUE_CHECK_ACTED;
+      // Note that a full batch may leave more, so the check comes again at once for the rest.
+      return taken.length === HELD_PUSH_SWEEP.BATCH ? dueCheckMoved(now + 1000) : DUE_CHECK_ACTED;
     }),
   overdue: (now, graceMs, limit) =>
     Effect.map(readOverdueHolders(new Date(now - graceMs), PRESENCE.WINDOW_MS, limit), (holders) =>
