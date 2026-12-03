@@ -28,7 +28,13 @@ import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL, storedToolName as journalNameOf } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { RUN_EVENT, RUN_STATUS, type RunEvent, TURN_FAILURE } from "@repo/features/turn-run";
+import {
+  RUN_EVENT,
+  RUN_STATUS,
+  type RunEvent,
+  TURN_FAILURE,
+  UI_PART_TYPE,
+} from "@repo/features/turn-run";
 import {
   isStoredToolPart,
   type StoredUIMessage,
@@ -66,12 +72,21 @@ function isInboxPost(part: StoredUIMessage["parts"][number]): boolean {
   );
 }
 
-/** The words the turn's last step ended in: every text after its last call, joined; none where it ended on a call or said nothing. */
+/**
+ * The words the turn ended in: the texts of its last step, joined; none
+ * where that step made a call or said nothing. Note that the step is read
+ * whole rather than past its call, because words a step formed before its
+ * call may be written after it, as the step's close tells them, while a
+ * call's answer closes its step, so words said after it stand in a step of
+ * their own.
+ */
 function finalWords(journal: StoredUIMessage): string | undefined {
-  const lastCall = journal.parts.findLastIndex((part) => isStoredToolPart(part));
+  const lastStart = journal.parts.findLastIndex((part) => part.type === UI_PART_TYPE.STEP_START);
+  const lastStep = journal.parts.slice(lastStart + 1);
 
-  const said = journal.parts
-    .slice(lastCall + 1)
+  if (lastStep.some((part) => isStoredToolPart(part))) return undefined;
+
+  const said = lastStep
     .flatMap((part) => (isTextUIPart(part) && part.text.trim() !== "" ? [part.text.trim()] : []))
     .join("\n\n");
 

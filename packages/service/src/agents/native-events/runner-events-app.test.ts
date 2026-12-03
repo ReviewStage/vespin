@@ -800,7 +800,19 @@ function chattingTurn(
 
   const closing = [
     ...(ending === ENDING.SILENT
-      ? called("toolu_Read", "Read", { file_path: "README.md" }, "# Relay")
+      ? [
+          // Note that words still forming as the call is made are told only as its answer closes the step.
+          {
+            type: "stream_event",
+            event: {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: "Let me check" },
+            },
+            ...envelope,
+          },
+          ...called("toolu_Read", "Read", { file_path: "README.md" }, "# Relay"),
+        ]
       : [
           {
             type: "assistant",
