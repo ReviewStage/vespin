@@ -139,6 +139,7 @@ import {
   accountInboxes,
   followAccountInbox,
   keptAccountInbox,
+  keptAnswers,
 } from "./account-inbox-follow.js";
 import { type AccountItemsPart, followAccountItems } from "./account-items-follow.js";
 import {
@@ -738,6 +739,7 @@ export function composeAgents(
       Effect.scoped(Effect.andThen(preferences.hold(userId), Effect.never));
 
     const accountFollow = yield* FiberHandle.make();
+    const accountLaid = yield* FiberHandle.make();
     const mainThreadsHold = yield* FiberHandle.make();
     const fetched = yield* fetchedReads(dependencies, asked);
 
@@ -788,7 +790,7 @@ export function composeAgents(
       http,
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
-      { accounts, followed: accountFollow, threadsHeld: mainThreadsHold },
+      { accounts, followed: accountFollow, laid: accountLaid, threadsHeld: mainThreadsHold },
       { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
       { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
       fetched,
@@ -812,6 +814,8 @@ interface ScopeFollows {
 interface AccountFollow {
   readonly accounts: AccountInboxes;
   readonly followed: FiberHandle.FiberHandle;
+  /** The kept answer laid while the account's follow has not yet answered (`layKept`). */
+  readonly laid: FiberHandle.FiberHandle;
   readonly threadsHeld: FiberHandle.FiberHandle;
 }
 
@@ -1011,7 +1015,12 @@ function composed(
   http: HttpClient.HttpClient,
   { transcripts, slice: transcriptSlice, queues }: Transcripts,
   { inboxes, holders, accountWide }: ScopeFollows,
-  { accounts, followed: accountFollow, threadsHeld: mainThreadsHold }: AccountFollow,
+  {
+    accounts,
+    followed: accountFollow,
+    laid: accountLaid,
+    threadsHeld: mainThreadsHold,
+  }: AccountFollow,
   {
     reads: sessionReads,
     followItems,
@@ -1874,39 +1883,74 @@ function composed(
       }),
   };
 
+  const tellAccountInbox = (answer: AgentAccountInboxAnswerView) =>
+    Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
+
+  /** The reader the account inbox is followed for, and whether the service has answered that follow yet. */
+  let accountReader: string | undefined;
+  let accountAnswered = false;
+
+  /**
+   * Lays the account's last answer held, marked kept, while its follow has
+   * not yet answered, aged as each failed run ages out (`keptAnswers`), so
+   * what waits draws before the service answers. Note that it is asked as
+   * the follow starts and again as the host opens, since a window may follow
+   * before the account's store and its workspaces' choices are laid, as an
+   * iPhone's relaunch does, and a kept answer read then would be none.
+   */
+  const layKept = Effect.gen(function* () {
+    const userId = accountReader;
+
+    if (userId === undefined || accountAnswered || dependencies.instantSurfaces?.() !== true) {
+      return;
+    }
+
+    if (Option.isSome(yield* FiberHandle.get(accountLaid))) return;
+    const held = yield* accounts.held(userId);
+
+    if (held === undefined || accountAnswered || accountReader !== userId) return;
+    const laid = Stream.runForEach(keptAnswers(held), (answer) =>
+      accountAnswered ? Effect.void : tellAccountInbox({ ...answer, kept: true }),
+    );
+    yield* FiberHandle.run(accountLaid, laid, { onlyIfMissing: true });
+  });
+
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW]: () =>
       Effect.gen(function* () {
-        const tell = (answer: AgentAccountInboxAnswerView) =>
-          Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
-
         const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
-          Effect.andThen(
-            dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void,
-            tell(answer),
-          );
-
-        // Note that with Instant surfaces the last answer held is told first, marked kept, so what waits draws before the service answers; the tasks it names are read once the service's answer names them.
-        const laid = (answer: AccountInboxAnswer) => tell({ ...answer, kept: true });
+          Effect.gen(function* () {
+            accountAnswered = true;
+            yield* FiberHandle.clear(accountLaid);
+            yield* dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void;
+            yield* tellAccountInbox(answer);
+          });
 
         const userId = dependencies.accountId();
+        const following = gate() && userId !== undefined;
+        accountReader = following ? userId : undefined;
+        accountAnswered = false;
+        yield* FiberHandle.clear(accountLaid);
+        yield* layKept;
 
-        const follow =
-          gate() && userId !== undefined
-            ? followAccountInbox(
-                accounts,
-                userId,
-                told,
-                dependencies.instantSurfaces?.() === true ? laid : undefined,
-              )
-            : tell(gateKept());
+        const follow = following
+          ? followAccountInbox(accounts, userId, told)
+          : tellAccountInbox(gateKept());
 
         yield* FiberHandle.run(accountFollow, follow);
 
         return {};
       }),
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW]: () =>
-      Effect.as(FiberHandle.clear(accountFollow), {}),
+      Effect.gen(function* () {
+        accountReader = undefined;
+        yield* FiberHandle.clear(accountLaid);
+        accountReader = undefined;
+        yield* FiberHandle.clear(accountLaid);
+        yield* FiberHandle.clear(accountFollow);
+
+        return {};
+      }),
     [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD]: () =>
       Effect.as(
         FiberHandle.run(
@@ -1968,6 +2012,7 @@ function composed(
     yield* replyButtons.open;
     yield* parts.open;
     yield* repositoryParts.open;
+    yield* layKept;
   });
 
   return {

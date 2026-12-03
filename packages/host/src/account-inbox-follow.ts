@@ -7,6 +7,7 @@ import {
   ACCOUNT_INBOX_READ,
   type AccountInboxLiveAnswer,
   type AccountInboxLiveRows,
+  accountInboxAt,
   accountInboxOfLiveRows,
   nextFailedRunExpiry,
 } from "@repo/features/inbox-live";
@@ -130,6 +131,29 @@ function answersOf(rows: AccountInboxLiveRows): Stream.Stream<AccountInboxAnswer
       return Stream.concat(
         now,
         Stream.flatMap(later, () => answersOf(rows)),
+      );
+    }),
+  );
+}
+
+/**
+ * A kept answer as it stands now and as each of its failed runs ages past
+ * the window, so one kept on an earlier day never draws a failure the
+ * service would no longer answer, however long the service stays silent.
+ */
+export function keptAnswers(kept: AccountInboxAnswer): Stream.Stream<AccountInboxAnswer> {
+  return Stream.unwrap(
+    Effect.map(Clock.currentTimeMillis, (at) => {
+      const answer = accountInboxAt(kept, at);
+      const now = Stream.succeed(answer);
+      const expiry = nextFailedRunExpiry(answer.failedRuns ?? [], at);
+
+      if (expiry === undefined) return now;
+      const later = Stream.fromEffect(Effect.sleep(Duration.millis(expiry - at + 1)));
+
+      return Stream.concat(
+        now,
+        Stream.flatMap(later, () => keptAnswers(answer)),
       );
     }),
   );
@@ -385,26 +409,11 @@ function standingInboxes(
   });
 }
 
-/**
- * Follows `userId`'s account inbox, telling each answer as it stands. Where
- * `laid` is given, the last answer held for the reader (`held`), this
- * process's or the one its disk kept, is laid through it first, before the
- * service is asked, so what waits draws at once and a follow let go for
- * idling draws again from where it stood.
- */
 export function followAccountInbox(
   inboxes: AccountInboxes,
   userId: string,
   tell: (answer: AccountInboxAnswer, carried: TaskListLiveRows | undefined) => Effect.Effect<void>,
-  laid?: (answer: AccountInboxAnswer) => Effect.Effect<void>,
 ): Effect.Effect<void> {
-  const layHeld =
-    laid === undefined
-      ? Effect.void
-      : Effect.flatMap(inboxes.held(userId), (held) =>
-          held === undefined ? Effect.void : laid(held),
-        );
-
   const attempt = Effect.scoped(
     Effect.gen(function* () {
       const standing = yield* RcMap.get(inboxes.standings, userId);
@@ -418,10 +427,7 @@ export function followAccountInbox(
     }),
   );
 
-  return Effect.andThen(
-    layHeld,
-    restarting(
-      attempt.pipe(Effect.andThen(RcMap.invalidate(inboxes.standings, userId)), Effect.as(true)),
-    ),
+  return restarting(
+    attempt.pipe(Effect.andThen(RcMap.invalidate(inboxes.standings, userId)), Effect.as(true)),
   );
 }

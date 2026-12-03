@@ -768,6 +768,8 @@ export function taskListCollections(
     // Note that the rows the local database held are the list's own as it stands, so its follow's next answer settles them as any it held.
     const shownAtStand = plans.rows().length + agents.rows().length > 0;
     const keptDrawn = yield* Deferred.make<void>();
+    // Note that a list let go before its kept rows are drawn says them drawn, so nothing waiting on it waits for good.
+    yield* Effect.addFinalizer(() => Deferred.succeed(keptDrawn, undefined));
 
     if (!(plans.loaded || agents.loaded || shownAtStand))
       yield* Deferred.succeed(keptDrawn, undefined);

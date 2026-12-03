@@ -206,6 +206,18 @@ export function accountInboxOfLiveRows(
   return { ...answer, cursor: liveCursorOf(answer), readAt: now };
 }
 
+/** `answer` as it stands at `now`: its failed runs past the window let go, and its cursor taken again where any were, as an answer kept on an earlier day is drawn. */
+export function accountInboxAt(answer: AccountInboxAnswer, now: number): AccountInboxAnswer {
+  const failedRuns = answer.failedRuns?.filter(
+    (run) => run.failedAt >= now - FAILED_RUN_WINDOW_MILLIS,
+  );
+
+  if (failedRuns === undefined || failedRuns.length === answer.failedRuns?.length) return answer;
+  const aged = { ...answer, failedRuns };
+
+  return { ...aged, cursor: liveCursorOf(aged) };
+}
+
 export function nextFailedRunExpiry(
   failedRuns: readonly AccountFailedRun[],
   now: number,

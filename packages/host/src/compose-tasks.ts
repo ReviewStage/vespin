@@ -1530,6 +1530,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
+          // Note that a list still drawing its kept rows together finishes first, so the service's first answer never stands a task with only some of its agents drawn.
+          if (view.listKept === true) yield* taskList.collections.keptDrawn;
           const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {
             ...held,
