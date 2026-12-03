@@ -63,13 +63,17 @@
  * agents, in kept lists of their own (`KEPT_LIST.COLD_PLANS`,
  * `KEPT_LIST.COLD_AGENTS`), so a pinned tab, a mention chip, or a task
  * opened by link draws its name at once on the next launch. What a launch
- * before kept is drawn as the list's own kept rows are, and stands
+ * before kept is drawn as the list's own kept rows are, where Instant
+ * surfaces is on in its workspace as the list stands, and stands
  * unverified until a read of it answers: the list is said not to hold it
- * (`holds`), so the window's next open reads it again, and its answer
- * replaces it, or, where it reads no row, as of a task the reader can no
- * longer reach, lets it go (`coldGone`). The list's own row always draws
- * over a cold one, and a task the follow comes to answer is the follow's
- * alone, kept or not.
+ * (`holds`), and the host reads each again itself as the list stands
+ * (`unverified`), since a window already drawing one asks nothing. Its
+ * answer replaces it, or, where it reads no row, as of a task the reader
+ * can no longer reach, lets it go (`coldGone`). The list's own row always
+ * draws over a cold one, and a task the follow comes to answer is the
+ * follow's alone, kept or not; the follow's answers and the cold reads'
+ * commit one at a time (`answering`), each cold row checked against the
+ * list's as it commits.
  *
  * The follow answers a task deleted and one that only left its set alike,
  * as gone, so a cold read that answers a task the follow let go while it
@@ -116,7 +120,7 @@ import {
   localOnlyCollectionOptions,
   lt,
 } from "@tanstack/db";
-import { Deferred, Effect, FiberSet, Hash, Option, Schema, type Scope } from "effect";
+import { Deferred, Effect, FiberSet, Hash, Option, Schema, type Scope, Semaphore } from "effect";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
@@ -287,8 +291,10 @@ export interface TaskListCollections {
    * is drawn back by a read asked before.
    */
   readonly coldGone: (ids: readonly string[]) => Effect.Effect<void>;
-  /** Lets go of the cold tasks a launch before kept that no read has answered since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says. */
+  /** Lets go of the cold tasks a launch before kept that no read has answered since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says, and keeps no other cold task of it. */
   readonly instantMoved: Effect.Effect<void>;
+  /** The cold tasks a launch before kept that no read has answered since, to be read again as the list stands, since a window that draws one asks nothing of it. */
+  readonly unverified: () => readonly string[];
 }
 
 /**
@@ -646,7 +652,7 @@ export function taskListCollections(
       ...owns,
     });
 
-    /** The cold tasks the reads keep across a launch now (`keptColdNow`), by id. */
+    /** The cold tasks the reads keep across a launch now (`keptNow`), by id. */
     let keptCold: ReadonlySet<string> = new Set();
 
     /** The tasks read outside the list and their agents, by id, which the list's follow does not hold, the most recently read first. Note that they stand in memory, never in a kind kept on disk, which holds the account's live list alone, and only the newest are kept beside it (`keptCold`). */
@@ -665,11 +671,13 @@ export function taskListCollections(
       confirmation,
     });
 
-    let coldPlanKeys: readonly string[] = coldPlans.synced().map((row) => row.id);
-    let coldAgentKeys: readonly string[] = coldAgents.synced().map((row) => row.id);
-    /** The cold tasks a launch before kept that no read has answered since, which stand kept whatever Instant surfaces says until it is drawn (`instantMoved`). */
-    const unverified = new Set(coldPlanKeys);
-    keptCold = new Set(unverified);
+    /**
+     * Serializes what the list's follow and the cold reads commit to the
+     * pool. Note that a kept answer waits on its store before it commits, so
+     * a cold row checked against the list's before that wait could land
+     * over a row the list took during it, as a reopened task's agent.
+     */
+    const answering = (yield* Semaphore.make(1)).withPermits(1);
 
     /** Whether Instant surfaces is on in the workspace of the cold task `id`, as `answered` names it, or its row where it does not. */
     const instantFor = (id: string, answered?: ReadonlyMap<string, PlanRow>): boolean => {
@@ -678,25 +686,54 @@ export function taskListCollections(
       return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
     };
 
-    /** Takes the cold tasks as `coldPlanKeys` and `coldAgentKeys` now hold them, with `planRows` and `agentRows` answered, keeping the newest of them in workspaces Instant surfaces is on in, and those still unverified. */
-    const coldAnswered = (
+    /** The cold tasks to keep across a launch: the newest read, in workspaces Instant surfaces is on in. */
+    const keptNow = (answered?: ReadonlyMap<string, PlanRow>): ReadonlySet<string> => {
+      const keep = new Set<string>();
+
+      for (const id of coldPlanKeys) {
+        if (keep.size === KEPT_COLD_TASKS) break;
+
+        if (instantFor(id, answered)) keep.add(id);
+      }
+
+      return keep;
+    };
+
+    /** Takes the cold tasks as `coldPlanKeys` and `coldAgentKeys` now hold them, with `planRows` and `agentRows` answered, each the list holds left to the list; under `answering`, held by its caller. */
+    const coldTaken = (
       planRows: readonly PlanRow[],
       agentRows: readonly AgentRow[],
     ): Effect.Effect<void> =>
       Effect.gen(function* () {
-        const keep = new Set<string>();
-        const answered = new Map(planRows.map((row) => [row.id, row]));
-
-        for (const id of coldPlanKeys) {
-          if (keep.size === KEPT_COLD_TASKS) break;
-
-          if (unverified.has(id) || instantFor(id, answered)) keep.add(id);
-        }
-
-        keptCold = keep;
-        yield* coldPlans.answer(planRows, { held: coldPlanKeys });
-        yield* coldAgents.answer(agentRows, { held: coldAgentKeys });
+        keptCold = keptNow(new Map(planRows.map((row) => [row.id, row])));
+        // Note that each row is checked against the list's as it commits, since the plans' commit may wait on its store, during which the list may take an agent.
+        const plansLeft = planRows.filter((row) => !plans.holds(row.id));
+        yield* coldPlans.answer(plansLeft, { held: coldPlanKeys });
+        const agentsLeft = agentRows.filter((row) => !agents.holds(row.id));
+        yield* coldAgents.answer(agentsLeft, { held: coldAgentKeys });
       });
+
+    /** `coldTaken` under `answering`. */
+    const coldAnswered = (planRows: readonly PlanRow[], agentRows: readonly AgentRow[]) =>
+      answering(coldTaken(planRows, agentRows));
+
+    let coldPlanKeys: readonly string[] = coldPlans.synced().map((row) => row.id);
+    let coldAgentKeys: readonly string[] = coldAgents.synced().map((row) => row.id);
+
+    // Note that a cold task a launch before kept stands only where Instant surfaces is on in its workspace as the list stands, the workspaces kept being drawn before it; each other is let go, on disk too.
+    const restoredOff = new Set(coldPlanKeys.filter((id) => !instantFor(id)));
+
+    if (restoredOff.size > 0) {
+      coldPlanKeys = coldPlanKeys.filter((id) => !restoredOff.has(id));
+      const standing = new Set(coldPlanKeys);
+
+      coldAgentKeys = coldAgentKeys.filter((id) => standing.has(coldAgents.row(id)?.taskId ?? ""));
+
+      yield* coldAnswered([], []);
+    }
+
+    /** The cold tasks a launch before kept that no read has answered since, each read again as the list stands (`unverified`). */
+    const unverified = new Set(coldPlanKeys);
 
     /** The cold keys the list's follow holds no more of, standing on the cold reads alone. */
     const settleCold = Effect.suspend(() => {
@@ -712,7 +749,7 @@ export function taskListCollections(
       coldPlanKeys = planKeys;
       coldAgentKeys = agentKeys;
 
-      return coldAnswered([], []);
+      return coldTaken([], []);
     });
 
     const pastGrace = yield* scopedCollection(() =>
@@ -1078,7 +1115,7 @@ export function taskListCollections(
             });
           });
 
-          if (still) return Effect.as(keptAgedOut, false);
+          if (still) return Effect.as(answering(keptAgedOut), false);
           answers += 1;
           // Note that the session's first answer is drawn at once, read past a sync id or not, since it is what makes the list the service's word (`listAnswered`), which no window may be told before the rows that make it so.
           const first = answers === 1;
@@ -1109,14 +1146,21 @@ export function taskListCollections(
           const agentsAnswered = answered(agentKeys, [...gone, ...leftAgents]);
 
           return Effect.gen(function* () {
-            const plansMoved = yield* plans.answer(rows.plans, plansAnswered);
-            const agentsMoved = yield* agents.answer(rows.agents, agentsAnswered);
+            const [plansMoved, agentsMoved] = yield* answering(
+              Effect.gen(function* () {
+                const plansTaken = yield* plans.answer(rows.plans, plansAnswered);
+                const agentsTaken = yield* agents.answer(rows.agents, agentsAnswered);
 
-            // Note that a kept task that only aged out is let go where it is kept, whether or not this launch loaded it, since the follow holds in memory only what it answered.
-            yield* keptAgedOut;
+                // Note that a kept task that only aged out is let go where it is kept, whether or not this launch loaded it, since the follow holds in memory only what it answered.
+                yield* keptAgedOut;
 
-            // Note that a cold task the follow now answers is the follow's alone, so one it later lets go is gone from the list too.
-            yield* settleCold;
+                // Note that a cold task the follow now answers is the follow's alone, so one it later lets go is gone from the list too.
+                yield* settleCold;
+
+                return [plansTaken, agentsTaken] as const;
+              }),
+            );
+
             yield* inChunks(plansMoved, plansDrawn);
             yield* inChunks(agentsMoved, agentsDrawn);
             // Note that a whole answer, the list's first or one read again, draws at once, and one past a sync id rides the tick, since a busy account's agents answer many a second.
@@ -1141,7 +1185,18 @@ export function taskListCollections(
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
       coldGone,
-      instantMoved: Effect.suspend(() => coldGone([...unverified].filter((id) => !instantFor(id)))),
+      // Note that what is kept is taken again too, so a task read this launch in a workspace now off leaves the disk, though it stays drawn as it would without the experiment.
+      instantMoved: Effect.suspend(() => {
+        const off = [...unverified].filter((id) => !instantFor(id));
+        const kept = keptNow();
+        const moved = kept.size !== keptCold.size || [...kept].some((id) => !keptCold.has(id));
+
+        return Effect.andThen(
+          coldGone(off),
+          off.length === 0 && moved ? coldAnswered([], []) : Effect.void,
+        );
+      }),
+      unverified: () => [...unverified],
     };
   });
 }

@@ -1213,8 +1213,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const instantSurfaces = (): boolean => dependencies.instant?.() === true;
 
+  /** Whether the list opened since its follow last answered, so the cold tasks a launch before kept are still to be read again (`readKeptAgain`). */
+  let keptUnread = false;
+
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
+    keptUnread = true;
 
     const collections = yield* Scope.provide(scope)(
       taskListCollections({
@@ -1554,6 +1558,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const inboxAsked = new Set<string>();
   const inboxReads = yield* FiberHandle.make<void>();
 
+  /** Waits on the cold read of `id` out now, where one is. */
+  const coldReadDone = (id: string): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const pending = yield* FiberMap.get(coldReads, id);
+
+      if (Option.isSome(pending)) yield* Fiber.await(pending.value);
+    });
+
   const readForInbox = (id: string, pass: ColdPass): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (!coldPending.has(id) && !taskList.collections.holds(id) && !coldNone.has(id)) {
@@ -1561,10 +1573,24 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       yield* readOutside(id, pass);
-      const pending = yield* FiberMap.get(coldReads, id);
-
-      if (Option.isSome(pending)) yield* Fiber.await(pending.value);
+      yield* coldReadDone(id);
     });
+
+  const keptReads = yield* FiberHandle.make<void>();
+
+  /**
+   * Reads again each cold task a launch before kept, a few at once, so one
+   * deleted or out of reach since is let go and every other replaced. Note
+   * that the host reads them itself rather than waiting on a window, since
+   * a pinned tab or a chip that already draws one asks nothing of it.
+   */
+  const readKeptAgain = Effect.suspend(() =>
+    Effect.forEach(
+      taskList.collections.unverified(),
+      (id) => Effect.andThen(readOutside(id), coldReadDone(id)),
+      { concurrency: INBOX_READS_AT_ONCE, discard: true },
+    ),
+  );
 
   const takenCarried = (id: string, pass: ColdPass): boolean => {
     const rows = inboxCarried?.byTask.get(id);
@@ -1739,6 +1765,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           });
 
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
+
+          if (keptUnread) {
+            keptUnread = false;
+            yield* FiberHandle.run(keptReads, readKeptAgain);
+          }
+
           publish();
 
           // Note that a person's page held before the list stood read nothing, so it is read now.
@@ -3135,6 +3167,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       for (const id of [...coldRead, ...coldPending]) if (!inboxAsked.has(id)) coldWaiting.add(id);
 
       yield* FiberHandle.clear(inboxReads);
+      yield* FiberHandle.clear(keptReads);
       inboxTaskIds = [];
       inboxCarried = undefined;
       inboxWaiting = false;

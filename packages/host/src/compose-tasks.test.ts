@@ -15,7 +15,7 @@ import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/ta
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
-import { Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
@@ -680,7 +680,7 @@ function coldLaunch(directory: string, service: FakeService, instant: boolean) {
 }
 
 it.effect(
-  "behind Instant surfaces, a settled task opened outside the list draws its name at once after a relaunch, before its read answers, and is let go once a read finds the reader can no longer reach it",
+  "behind Instant surfaces, a settled task opened outside the list draws its name at once after a relaunch, before its read answers, and the host reads it again itself, letting it go once the reader can no longer reach it",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
@@ -692,15 +692,14 @@ it.effect(
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
       yield* before.quit;
 
-      service.taskRowsFail = true;
+      // Note that the reader lost the billing task since, so its read answers no row; it is read again though no window asks, since one drawing it asks nothing.
+      service.tasks = [OPEN_TASK];
+      const answers = yield* Deferred.make<void>();
+      service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
       const after = yield* coldLaunch(directory, service, true);
-      yield* after.settled;
       assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
 
-      // Note that the reader lost the billing task since, so its read answers no row.
-      service.taskRowsFail = false;
-      service.tasks = [OPEN_TASK];
-      yield* after.call("TASKS_LOAD", { taskId: BILLING });
+      yield* Deferred.succeed(answers, undefined);
       yield* after.settled;
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
@@ -713,13 +712,13 @@ it.effect(
 );
 
 it.effect(
-  "with Instant surfaces off, a settled task opened outside the list is not kept, so a relaunch draws it only once its read answers",
+  "a settled task kept behind Instant surfaces is not drawn at a relaunch once Instant surfaces is off in its workspace",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
 
-      const before = yield* coldLaunch(directory, service, false);
+      const before = yield* coldLaunch(directory, service, true);
       yield* before.call("TASKS_LOAD", { taskId: BILLING });
       yield* before.settled;
       yield* before.quit;
