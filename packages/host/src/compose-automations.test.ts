@@ -29,11 +29,12 @@ import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
 import type { HeldKeptStore } from "./held-kept.js";
+import { memoryKept } from "./testing/memory-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 
@@ -124,9 +125,14 @@ type Replies = {
   create: Effect.Success<ReturnType<AutomationsClient["create"]>>;
   createAnswered: Effect.Effect<void>;
   run: Effect.Success<ReturnType<AutomationsClient["runNow"]>>;
+  /** What happens while a Run now is out, before it answers. */
+  runAnswered: Effect.Effect<void>;
   runs: Effect.Success<ReturnType<AutomationsClient["runs"]>>;
   /** What happens while an older page of runs is out, before it answers. */
   runsAnswered: Effect.Effect<void>;
+  workspaceRuns: Effect.Success<ReturnType<AutomationsClient["workspaceRuns"]>>;
+  /** What happens while a page of a workspace's runs is out, before it answers. */
+  workspaceRunsAnswered: Effect.Effect<void>;
 };
 
 type Live = {
@@ -155,8 +161,11 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
     create: { automation: SUMMARY },
     createAnswered: Effect.void,
     run: { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND },
+    runAnswered: Effect.void,
     runs: { runs: [] },
     runsAnswered: Effect.void,
+    workspaceRuns: { runs: [] },
+    workspaceRunsAnswered: Effect.void,
   };
 
   const answer =
@@ -176,11 +185,20 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
       ),
     change: answer("change", () => replies.change),
     remove: answer("remove", () => ({ deleted: true }) as const),
-    runNow: answer("run", () => replies.run),
+    runNow: (params) =>
+      Effect.andThen(
+        Effect.suspend(() => replies.runAnswered),
+        answer("run", () => replies.run)(params),
+      ),
     runs: (params) =>
       Effect.andThen(
         Effect.suspend(() => replies.runsAnswered),
         answer("runs", () => replies.runs)(params),
+      ),
+    workspaceRuns: (params) =>
+      Effect.andThen(
+        Effect.suspend(() => replies.workspaceRunsAnswered),
+        answer("workspaceRuns", () => replies.workspaceRuns)(params),
       ),
     replaceWebhookSecret: answer("replace", () =>
       options.replaceRefused === true
@@ -498,5 +516,251 @@ it.effect(
       assert.deepEqual(yield* off.acts.AUTOMATIONS_RUNS_OLDER(older), { more: false });
       assert.deepEqual(drawn(off), firedAts(59, 10));
       assert.deepEqual(runsAsked(off), []);
+    }),
+);
+
+it.effect(
+  "with Instant surfaces on, Run now draws a queued run under the press's key at once on the automation's row and atop its runs, the run the service made standing in its place, and a refusal takes it back from both; off, nothing is drawn before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const KEY = "7d2c1b0a-9e8f-4a6b-8c5d-3e2f1a0b9c8d";
+      const runs = { kind: AUTOMATION_FOLLOW.RUNS, id: AUTOMATION_ID } as const;
+      const press = { automationId: AUTOMATION_ID, idempotencyKey: KEY };
+      const instant = yield* subject({ instant: true });
+      const off = yield* subject();
+
+      const lastRun = (each: typeof instant) =>
+        each.toldOf(LIVE_READ.AUTOMATIONS).at(-1)?.[WORKSPACE_ID]?.rows?.[0]?.lastRun;
+
+      const drawn = (each: typeof instant) =>
+        each
+          .toldOf(LIVE_READ.AUTOMATION_RUNS)
+          .at(-1)
+          ?.[AUTOMATION_ID]?.rows?.map((run) => run.id);
+
+      for (const each of [instant, off]) {
+        each.live.list.set({ automations: [ROW] });
+        each.live.runsLive = polledLive<"runs">(["runs"]);
+        each.live.runsLive.set({ runs: [runAt(5).row] });
+        yield* each.hold(WORKSPACE);
+        yield* each.hold(runs);
+      }
+
+      yield* settled;
+
+      // The press waits on the service, which is refused.
+      instant.replies.runAnswered = settled;
+      off.replies.runAnswered = settled;
+      const refused = yield* Effect.forkChild(instant.acts.AUTOMATIONS_RUN(press));
+      const offRefused = yield* Effect.forkChild(off.acts.AUTOMATIONS_RUN(press));
+      yield* settled;
+
+      assert.equal(lastRun(instant)?.id, KEY);
+      assert.equal(lastRun(instant)?.status, AUTOMATION_RUN_STATUS.QUEUED);
+      assert.deepEqual(drawn(instant), [KEY, runAt(5).summary.id]);
+      assert.equal(
+        instant.toldOf(LIVE_READ.AUTOMATION_RUNS).at(-1)?.[AUTOMATION_ID]?.rows?.[0]?.pending,
+        true,
+        "the queued run is marked pending, so nothing links to the press's key",
+      );
+      assert.equal(lastRun(off), null);
+      assert.deepEqual(drawn(off), [runAt(5).summary.id]);
+
+      yield* Fiber.joinAll([refused, offRefused]);
+      yield* settled;
+
+      assert.equal(lastRun(instant), null, "the refusal takes the run off the row");
+      assert.deepEqual(drawn(instant), [runAt(5).summary.id], "and off the runs");
+
+      // The service takes the next press, and the run it made stands in the queued one's place.
+      const made = runAt(6).summary;
+      instant.replies.run = { run: made };
+      yield* instant.acts.AUTOMATIONS_RUN({ ...press, idempotencyKey: KEY.replace("7d", "8e") });
+      yield* settled;
+
+      assert.equal(lastRun(instant)?.id, made.id);
+      assert.deepEqual(drawn(instant), [made.id, runAt(5).summary.id]);
+    }),
+);
+
+/** `runs` as runs across a workspace, each of the automation `of` names, the one automation where none, as the workspace's live read answers them (`row`) and a page of them does (`summary`). */
+const acrossWorkspace = (
+  runs: ReturnType<typeof firedDown>,
+  of: (firedAt: number) => string = () => AUTOMATION_ID,
+) =>
+  runs.map(({ row, summary }) => ({
+    row: { ...row, automationId: of(summary.firedAt), automationName: "Triage" },
+    summary: { ...summary, automation: { id: of(summary.firedAt), name: "Triage" } },
+  }));
+
+it.effect(
+  "with Instant surfaces on in a workspace, its runs' live answers are joined on by id, so a run a newer one pushes off the service's page stays drawn, an older page is read below them and kept across a launch, the next answer joined above it; off, each answer stands whole and nothing older is asked",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const paging = yield* subject({ instant: true, held: store });
+      const off = yield* subject();
+      const workspaceRuns = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
+      const older = { workspaceId: WORKSPACE_ID };
+
+      const firedAts = (newest: number, oldest: number) =>
+        firedDown(newest, oldest).map((run) => run.summary.firedAt);
+
+      const drawn = (each: typeof paging) =>
+        each
+          .toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS)
+          .at(-1)
+          ?.[WORKSPACE_ID]?.rows?.map((run) => run.firedAt);
+
+      const pagesAsked = (each: typeof paging) =>
+        each.asked.filter((asked) => Array.isArray(asked) && asked[0] === "workspaceRuns");
+
+      const answering = (each: typeof paging, newest: number, oldest: number) =>
+        each.live.workspaceRuns.set({
+          runs: acrossWorkspace(firedDown(newest, oldest)).map((run) => run.row),
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          for (const each of [paging, off]) {
+            answering(each, 119, 20);
+            each.replies.workspaceRuns = {
+              runs: acrossWorkspace(firedDown(19, 0)).map((run) => run.summary),
+            };
+            yield* each.hold(workspaceRuns);
+          }
+
+          yield* settled;
+
+          for (const each of [paging, off]) answering(each, 120, 21);
+          yield* polledAgain;
+          assert.deepEqual(drawn(paging), firedAts(120, 20), "the run pushed off stays drawn");
+          assert.deepEqual(drawn(off), firedAts(120, 21));
+
+          assert.deepEqual(yield* paging.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older), {
+            more: false,
+          });
+          assert.deepEqual(pagesAsked(paging), [
+            ["workspaceRuns", { workspaceId: WORKSPACE_ID, before: runAt(20).id }],
+          ]);
+          assert.deepEqual(drawn(paging), firedAts(120, 0));
+
+          assert.deepEqual(yield* off.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older), {
+            more: false,
+          });
+          assert.deepEqual(pagesAsked(off), []);
+        }),
+      );
+
+      const relaunched = yield* subject({ instant: true, held: store });
+      answering(relaunched, 121, 22);
+      yield* relaunched.hold(workspaceRuns);
+      yield* settled;
+
+      assert.deepEqual(
+        drawn(relaunched),
+        firedAts(121, 0),
+        "a launch draws the older page kept, the newest answer joined above it",
+      );
+    }),
+);
+
+it.effect(
+  "with Instant surfaces on, the runs held past the workspace's live page are let go once its list changes which older automations the account reads, made personal or shared again, and paged again below the live page as the account reads them now, a page out as either happened laying nothing",
+  () =>
+    Effect.gen(function* () {
+      const subjected = yield* subject({ instant: true });
+      const shared = "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f";
+      const sharedRow = { ...ROW, id: shared, createdAt: 0 };
+      const workspaceRuns = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
+      const older = { workspaceId: WORKSPACE_ID };
+      // Note that the first page's oldest run is the shared automation's, the one later made personal.
+      const of = (firedAt: number) => (firedAt === 20 ? shared : AUTOMATION_ID);
+
+      const pageOf = (newest: number, oldest: number) =>
+        acrossWorkspace(firedDown(newest, oldest), of);
+
+      const firedAts = (newest: number, oldest: number) =>
+        firedDown(newest, oldest).map((run) => run.summary.firedAt);
+
+      const answering = (newest: number, oldest: number) =>
+        subjected.live.workspaceRuns.set({ runs: pageOf(newest, oldest).map((run) => run.row) });
+
+      const listing = (...automations: (typeof ROW)[]) => subjected.live.list.set({ automations });
+
+      const olderPage = (newest: number, oldest: number) => {
+        subjected.replies.workspaceRuns = {
+          runs: pageOf(newest, oldest).map((run) => run.summary),
+        };
+      };
+
+      const drawn = () =>
+        subjected
+          .toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS)
+          .at(-1)
+          ?.[WORKSPACE_ID]?.rows?.map((run) => run.firedAt);
+
+      const pagesAsked = () =>
+        subjected.asked.filter((asked) => Array.isArray(asked) && asked[0] === "workspaceRuns");
+
+      listing(ROW, sharedRow);
+      answering(119, 20);
+      yield* subjected.hold(WORKSPACE);
+      yield* subjected.hold(workspaceRuns);
+      yield* settled;
+
+      answering(120, 21);
+      yield* polledAgain;
+      olderPage(19, 0);
+      yield* subjected.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older);
+      assert.deepEqual(drawn(), firedAts(120, 0));
+
+      listing(ROW);
+      yield* polledAgain;
+      assert.deepEqual(drawn(), firedAts(120, 21), "made personal, the runs past the page go");
+
+      olderPage(19, 0);
+      yield* subjected.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older);
+      assert.deepEqual(drawn(), [...firedAts(120, 21), ...firedAts(19, 0)]);
+
+      listing(ROW, sharedRow);
+      yield* polledAgain;
+      assert.deepEqual(drawn(), firedAts(120, 21), "shared again, the runs past the page go");
+      olderPage(20, 0);
+      assert.deepEqual(yield* subjected.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older), {
+        more: false,
+      });
+      assert.deepEqual(drawn(), firedAts(120, 0), "shared again, they are paged again");
+
+      listing(ROW);
+      yield* polledAgain;
+      listing(ROW, sharedRow);
+      yield* polledAgain;
+      subjected.replies.workspaceRunsAnswered = Effect.andThen(
+        Effect.sync(() => listing(ROW)),
+        polledAgain,
+      );
+      assert.deepEqual(yield* subjected.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older), {
+        more: true,
+      });
+      assert.deepEqual(drawn(), firedAts(120, 21), "made personal while its page was out");
+
+      // Note that a page read before an older automation was shared again carries none of its runs, so it lays nothing.
+      olderPage(19, 0);
+      subjected.replies.workspaceRunsAnswered = Effect.andThen(
+        Effect.sync(() => listing(ROW, sharedRow)),
+        polledAgain,
+      );
+      assert.deepEqual(yield* subjected.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older), {
+        more: true,
+      });
+      assert.deepEqual(drawn(), firedAts(120, 21), "shared again while its page was out");
+      assert.deepEqual(pagesAsked(), [
+        ["workspaceRuns", { workspaceId: WORKSPACE_ID, before: runAt(20).id }],
+        ["workspaceRuns", { workspaceId: WORKSPACE_ID, before: runAt(21).id }],
+        ["workspaceRuns", { workspaceId: WORKSPACE_ID, before: runAt(21).id }],
+        ["workspaceRuns", { workspaceId: WORKSPACE_ID, before: runAt(21).id }],
+        ["workspaceRuns", { workspaceId: WORKSPACE_ID, before: runAt(21).id }],
+      ]);
     }),
 );

@@ -219,7 +219,7 @@ export function RunsSkeleton(): React.JSX.Element {
  * keyed by it, so each page laid under it places a foot anew, and a foot
  * still near once a page lands asks for the next.
  */
-function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
+export function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
   const [place, { near }] = useNearView();
 
   useEffect(() => {
@@ -237,6 +237,9 @@ interface RunsShown {
   runs: RunsRead;
   /** Reads the runs older than those drawn, none where the history is not paged. */
   onOlder?: (() => void) | undefined;
+  /** Whether the last read of the older runs failed, and the retry that reads them again. */
+  olderFailed?: boolean | undefined;
+  onRetryOlder?: (() => void) | undefined;
   onRetry: () => void;
   onOpenAgent: (agentId: string) => void;
   onOpenSetup: () => void;
@@ -250,6 +253,8 @@ function RunsBody({
   linkedRun,
   runs,
   onOlder,
+  olderFailed = false,
+  onRetryOlder,
   onRetry,
   onOpenAgent,
   onOpenSetup,
@@ -308,6 +313,15 @@ function RunsBody({
             {onOlder === undefined ? null : (
               <OlderRunsFoot key={runs.runs.at(-1)?.id} onNear={onOlder} />
             )}
+            {olderFailed && onRetryOlder !== undefined ? (
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ, { automationId })}
+                onRetry={onRetryOlder}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                Older runs could not be read.
+              </ErrorState>
+            ) : null}
           </>
         )}
       </div>

@@ -126,7 +126,7 @@ function namedOf(rows: readonly MentionCandidate[]): ReadonlyMap<string, LinkDes
   );
 }
 
-/** The workspace's rows built from what the source read: its agents not archived, its tasks, people, threads newest changed first, automations and machines. */
+/** The workspace's rows built from what the source read: its agents not archived, its tasks, people, threads, automations and machines. */
 function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
   const { workspaceId, step, workspaceName } = reads;
   const marks = new Map<string, ChipMark>();
@@ -162,7 +162,6 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
 
       return holder === undefined ? [] : items.map((item) => ({ item, holder, holderTaskId }));
     })
-    .sort((one, other) => other.item.updatedAt - one.item.updatedAt)
     .map(({ item, holder, holderTaskId }): SharedThreadMention => {
       const row = threadCandidate(item, holder, step);
       // Note that a thread wears what its last line asks, as its Inbox row does, and a plain message keeps the thread's glyph.
@@ -172,7 +171,7 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
         marks.set(row.target, { kind: CHIP_MARK.GLYPH, glyph: look.symbol, tone: look.tone });
       }
 
-      return { ...row, holderTaskId };
+      return { ...row, holderTaskId, updatedAt: item.updatedAt };
     });
 
   const people = reads.members.map((member) => personCandidate(member, member.you, step));

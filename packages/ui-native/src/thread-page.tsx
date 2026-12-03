@@ -75,6 +75,7 @@ import {
   useLandedBelow,
   useOfferLatest,
 } from "./dock-latest.js";
+import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -155,8 +156,6 @@ const THREAD_MORE = "thread-more";
 const THREAD_OLDER = "thread-older";
 
 /** The press that asks the earlier messages again once their read failed, the panel's words. */
-const OLDER_RETRY = "Try again";
-
 const styles = StyleSheet.create({
   body: { gap: SPACE.ROW },
   excerpt: { paddingHorizontal: SPACE.EDGE },
@@ -402,7 +401,7 @@ function OlderLine({
                 foregroundStyle(colors.TEXT),
               ]}
             >
-              {OLDER_RETRY}
+              {TRY_AGAIN_WORDS}
             </Text>
           </Button>
           <Spacer />

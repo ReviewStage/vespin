@@ -280,7 +280,8 @@ export interface InboxViewControl {
 interface AgentViewControl {
   /** The agent whose page stands, none while none does. */
   readonly agentId: string | undefined;
-  readonly onOpen: (agentId: string) => void;
+  /** Opens the agent's page, under the workspace `home` names where given (its slug or id), else where it stands. */
+  readonly onOpen: (agentId: string, home?: string) => void;
 }
 
 /** The places that are an agent's own, which open on its task where it has one, else on its page. */
@@ -3568,7 +3569,7 @@ export function useTasksTab(input: {
     agentView: {
       agentId: agentView?.agentId,
       // An agent's page is only the router's move there, which asks as it goes while a page holds unsaved work.
-      onOpen: (agentId: string) => openAgentPage(agentId),
+      onOpen: (agentId: string, home?: string) => openAgentPage(agentId, home),
     },
     // A person's page is the router's, which draws it in the plan's place (`workspace-routes.ts`); a version history there gives way.
     onOpenPerson: (userId: string, name?: string, workspaceId?: string) => {

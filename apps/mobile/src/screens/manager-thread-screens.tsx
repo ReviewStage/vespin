@@ -1,14 +1,15 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { askSeededChat } from "@repo/features/manager-chat-ask";
+import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { AppManagerChat } from "@repo/host/app-state";
-import { selectInboxReader } from "@repo/host/app-state-reads";
+import { selectInboxReader, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   AgentTranscript,
   ArchivedNote,
@@ -28,6 +29,7 @@ import {
   shownFiles,
   shownMediaIds,
   shownPictureIds,
+  TRY_AGAIN_WORDS,
   type TranscriptItem,
   type TranscriptReveal,
   type TranscriptToggles,
@@ -50,7 +52,10 @@ import {
   useHeldTranscript,
   useManagerChat,
   useManagerChatRetry,
+  useManagerChatThread,
+  useManagerChatThreadRetry,
   useOlderChatPages,
+  useOlderThreadPages,
   useSentFiles,
   useShownAgent,
   useUnarchive,
@@ -93,7 +98,7 @@ const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 const READ_WORDS = {
   READING: "Reading the thread",
   FAILED: "The thread could not be read.",
-  RETRY: "Try again",
+  RETRY: TRY_AGAIN_WORDS,
 } as const;
 
 function ThreadComposer({
@@ -222,22 +227,58 @@ export function ManagerThread({
   const askRow = useManagerAskRows(id).get(askId);
   const live = chatHeld.standing === HELD_STANDING.LIVE;
 
+  const instantSelect = useMemo(
+    () => selectWorkspaceExperiment(shown?.workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    [shown?.workspaceId],
+  );
+
+  const instant = useQuery({ ...appStateQuery, select: instantSelect }).data === true;
+  // Note that behind Instant surfaces, in the Manager's workspace, a thread whose root the chat as read does not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root. The chat as read decides, never the thread laid on it, so the read is not let go once it lands, and never an ask's line seeded over it, which may stand in for a root the chat does not hold.
+  const heldNamed = kept?.messages.find((each) => each.id === named);
+  const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
+
+  const apart =
+    instant &&
+    (heldRoot === undefined || kept?.messages.some((each) => each.id === heldRoot) !== true);
+
+  const threadHeld = useManagerChatThread(id, apart ? named : undefined);
+  const threadRead = apart ? heldValue(threadHeld) : undefined;
+  const retryThread = useManagerChatThreadRetry(id, named);
+
+  // Note that the replies under a gap the thread holds stand only once its page is read, so none are skipped between those drawn (`threadAboveGaps`).
+  const thread = useMemo(
+    () =>
+      threadRead === undefined
+        ? undefined
+        : { ...threadAboveGaps(threadRead), root: threadRead.root },
+    [threadRead],
+  );
+
+  const read = useMemo(
+    () => (thread === undefined ? kept : threadSeededChat(kept ?? NO_CHAT, thread)),
+    [kept, thread],
+  );
+
+  // Note that an ask opened from the Inbox stands over the thread read apart however live the chat is, since a live chat says nothing of a thread it holds none of, until the thread's read holds its message; it stands under the root that read found, since the route may name the ask's own reply in the root's place.
   const seeded = useMemo(
     () =>
-      live || askRow === undefined
+      (live && !apart) || askRow === undefined
         ? undefined
-        : askSeededChat(kept ?? NO_CHAT, named, {
+        : askSeededChat(read ?? NO_CHAT, thread?.root?.id ?? named, {
             id: askId,
             digest: askRow.digest,
             authorName: managerName,
           }),
-    [live, askRow, kept, named, askId, managerName],
+    [live, apart, askRow, read, thread?.root?.id, named, askId, managerName],
   );
 
-  const chatPage = seeded === undefined || seeded.page === NO_CHAT ? kept : seeded.page;
+  const chatPage = seeded === undefined || seeded.page === NO_CHAT ? read : seeded.page;
 
   const root =
-    seeded?.root ?? chatPage?.messages.find((each) => each.id === named)?.threadRoot ?? named;
+    thread?.root?.id ??
+    seeded?.root ??
+    chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
+    named;
 
   useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
@@ -253,7 +294,9 @@ export function ManagerThread({
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const retry = useManagerChatRetry(id);
   const reacting = useChatReact(id);
-  const older = useOlderChatPages(id, chatPage?.before);
+  const chatOlder = useOlderChatPages(id, apart ? undefined : chatPage?.before);
+  const threadOlder = useOlderThreadPages(id, named, thread?.before);
+  const older = apart ? threadOlder : chatOlder;
   const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
 
   const chatView = useMemo(
@@ -346,8 +389,10 @@ export function ManagerThread({
     ],
   );
 
-  const lacksRoot = live && chatPage !== undefined && items === undefined && older !== undefined;
-  const readOlder = older?.onRead;
+  const lacksRoot =
+    live && chatPage !== undefined && items === undefined && chatOlder !== undefined;
+
+  const readOlder = chatOlder?.onRead;
   useEffect(() => {
     if (lacksRoot) readOlder?.();
   }, [lacksRoot, readOlder]);
@@ -452,8 +497,15 @@ export function ManagerThread({
     CHAT_STANDS,
   );
 
-  const failed = chatHeld.standing === HELD_STANDING.NEVER_FAILED;
-  const gone = live && chatPage !== undefined && items === undefined && older === undefined;
+  const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
+
+  const failed = apart
+    ? threadHeld.standing === HELD_STANDING.NEVER_FAILED
+    : chatHeld.standing === HELD_STANDING.NEVER_FAILED;
+
+  const gone = apart
+    ? threadLive && items === undefined
+    : live && chatPage !== undefined && items === undefined && chatOlder === undefined;
 
   const empty = gone
     ? { title: CHAT_THREAD_WORDS.GONE, symbol: GLYPH.THREAD }
@@ -463,7 +515,11 @@ export function ManagerThread({
         loading: !failed,
         readFailed: failed,
         action: failed
-          ? { label: READ_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+          ? {
+              label: READ_WORDS.RETRY,
+              look: BUTTON_LOOK.BORDERED,
+              onPress: apart ? retryThread : retry,
+            }
           : undefined,
       };
 
@@ -483,7 +539,9 @@ export function ManagerThread({
           head={null}
           empty={empty}
           reveal={reveal}
-          older={lacksRoot ? older : undefined}
+          older={
+            apart ? (items === undefined ? undefined : older) : lacksRoot ? chatOlder : undefined
+          }
           sending={ownSending}
           repository={agent?.repository}
           onOpenLink={openLink}

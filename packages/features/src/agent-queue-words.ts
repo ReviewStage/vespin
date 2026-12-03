@@ -9,7 +9,7 @@ export const QUEUE_WORDS = {
   DELETE: "Delete",
   CANCEL: "Cancel",
   RESUME: "Resume",
-  STOPPED: "Queue paused because you interrupted",
+  STOPPED: "Queue paused because you stopped the agent",
   TURN_FAILED: "Queue paused because the turn failed",
   REFUSED: "Queue paused: the next message could not be sent",
   BOOT_FAILED: "Queue paused until the machine starts",
@@ -31,13 +31,17 @@ export const QUEUE_REFUSED_WORDS: Readonly<Partial<Record<AgentQueueChange["chan
   [QUEUE_CHANGE.RESUME]: "Could not resume the queue.",
 };
 
+/** Why a member other than an agent's starter may not queue to it, as the service refuses one (`controlsQueue`), in a clause every client's refusal ends with. */
+export const STARTER_ONLY_WORDS =
+  "only the member who started an agent can message it where it runs on their own Mac or GitHub token, or on a plan only they write to";
+
 export const QUEUE_LEFT_WORDS = "It already left the queue.";
 
 const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   ["agent-plan-limit-reached", "your plan's usage limit was reached"],
   ["agent-credential-missing", "the agent's credential is missing"],
   ["agent-retired", "the agent's session has ended"],
-  ["not-permitted", "only the agent's starter can message it"],
+  ["not-permitted", STARTER_ONLY_WORDS],
   ["unavailable", "Could not reach the agent"],
 ]);
 

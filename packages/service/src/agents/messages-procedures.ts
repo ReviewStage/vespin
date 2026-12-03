@@ -61,7 +61,6 @@ import { spokenLineMetadata } from "./coder-host/spoken-line.js";
 import { startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
 import { summaryOf } from "./coder-host/stop.js";
-import { agentOnItsHarness } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   cursorOfWire,
@@ -364,13 +363,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
-        const reached = yield* reachedAgent(context.userId, input.params.id);
-
-        // An agent whose model runs off its conversation's harness is moved onto it first, since nothing launches it.
-        const agent = yield* hostedStoreOrUnavailable(
-          agentOnItsHarness(context.userId, reached.agent),
-        );
-
+        const { agent } = yield* reachedAgent(context.userId, input.params.id);
         const { retry, channel, delegationId, lines, comment, ...words } = input.body;
 
         const metadata =
@@ -407,13 +400,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
-        const reached = yield* reachedAgent(context.userId, input.params.id);
-
-        // An agent whose model runs off its conversation's harness is moved onto it first, since nothing launches it.
-        const agent = yield* hostedStoreOrUnavailable(
-          agentOnItsHarness(context.userId, reached.agent),
-        );
-
+        const { agent } = yield* reachedAgent(context.userId, input.params.id);
         const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);

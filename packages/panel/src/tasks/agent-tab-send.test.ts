@@ -266,7 +266,7 @@ function statusOf(line: HTMLElement | undefined): string | null | undefined {
   return line?.querySelector('.ui-message-line [role="alert"]')?.textContent;
 }
 
-test("a message refused stays where it went, marked Not delivered, the box empty, and its alert's Retry sends it again under its key as the newest line", async () => {
+test("a message refused stays where it went, marked Not delivered, the box empty, and its alert's Try again sends it again under its key as the newest line", async () => {
   const tab = await drawnTab([]);
   await tab.send("Rebase on main");
   await tab.send("Then fix CI");
@@ -285,7 +285,7 @@ test("a message refused stays where it went, marked Not delivered, the box empty
   );
   await tab.answer(1, TAKEN);
 
-  await tab.pick("Rebase on main", "Retry");
+  await tab.pick("Rebase on main", "Try again");
   assert.deepEqual(
     tab.sent.map((each) => each.text),
     ["Rebase on main", "Then fix CI", "Rebase on main"],

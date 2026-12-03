@@ -27,6 +27,7 @@ import {
   ChangedFileRow,
   Composer,
   changesSubtitle,
+  DIFF_SPLIT_WIDTH,
   DiffView,
   diffLineText,
   EmptyState,
@@ -50,6 +51,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
+import { useWindowDimensions } from "react-native";
 import { openInSafari } from "../open-link.js";
 import { type PullRequestKey, usePullRequestWrites } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes.js";
@@ -73,6 +75,7 @@ const FILES_WORDS = {
 const FILE_WORDS = {
   MORE: "More",
   VIEWED: "Viewed",
+  SPLIT: "Split view",
   PREVIOUS: "Previous file",
   NEXT: "Next file",
   WRAP: "Wrap lines",
@@ -240,6 +243,9 @@ export function PullRequestFileScreen() {
   const live = usePullRequestThreads(key);
   const onOwnTab = useOnOwnTab();
   const [wrap, setWrap] = useState(true);
+  const [split, setSplit] = useState(true);
+  const { width } = useWindowDimensions();
+  const splittable = regular && width >= DIFF_SPLIT_WIDTH;
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const ordered = changes.files === undefined ? [] : treeOrder(changes.files);
   const at = ordered.findIndex((file) => file.path === path);
@@ -284,6 +290,11 @@ export function PullRequestFileScreen() {
           >
             {FILE_WORDS.VIEWED}
           </Stack.Toolbar.MenuAction>
+          {splittable ? (
+            <Stack.Toolbar.MenuAction isOn={split} onPress={() => setSplit(!split)}>
+              {FILE_WORDS.SPLIT}
+            </Stack.Toolbar.MenuAction>
+          ) : null}
           <Stack.Toolbar.MenuAction isOn={wrap} onPress={() => setWrap(!wrap)}>
             {FILE_WORDS.WRAP}
           </Stack.Toolbar.MenuAction>
@@ -336,6 +347,7 @@ export function PullRequestFileScreen() {
               />
             </Screen>
           }
+          split={splittable && split}
           threads={threads}
           onThreadPress={(thread) => {
             const first = thread.comments[0]?.url;

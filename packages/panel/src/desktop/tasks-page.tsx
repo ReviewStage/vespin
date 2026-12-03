@@ -5,15 +5,7 @@ import {
   type TasksDisplay,
   type TasksPageView,
 } from "@repo/features/tasks-page-model";
-import {
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
-  Toolbar,
-} from "@repo/ui";
+import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar, Toolbar } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { KanbanIcon, ListFilterIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
@@ -104,7 +96,7 @@ export function TasksPage({
   const choose = choices.onView;
 
   // Note that settled tasks past those the list holds are read from the service a page at a time while the view shows them in full, once the list they stand beside is read.
-  const settledPages = useSettledPages(
+  const settled = useSettledPages(
     workspaceId,
     tasks.shown && tasks.listRead && showsSettledInFull(filter, display),
   );
@@ -133,15 +125,8 @@ export function TasksPage({
       <PhoneHead
         place="tasks"
         start={null}
-        title={
-          <Text
-            as={TEXT_ELEMENT.H1}
-            variant={TEXT_VARIANT.TOOLBAR_TITLE}
-            className="ui-toolbar-title"
-          >
-            {TASKS}
-          </Text>
-        }
+        title={TASKS}
+        titleReplayUnmasked
         end={
           <PlaceMore
             thing="Task list"
@@ -236,7 +221,8 @@ export function TasksPage({
     filter,
     display,
     onDisplay,
-    settledPages,
+    settledPages: settled.pages,
+    onRetrySettled: settled.onRetry,
     staged,
     chosen: held?.chosenIn(view),
     measured: held?.measuredIn(view),

@@ -2384,7 +2384,13 @@ account's personal automation, or one in a workspace the account left, is
   key made before, starting nothing again.
 - `GET /api/automations/{id}/runs` answers its runs newest first, fifty at
   most, each with its agent's title and status as the agent's tab reads
-  them.
+  them; with `?before=` naming one of them, the page fired before it.
+- `GET /api/automation-workspace-runs?workspaceId=&before=` answers the page
+  of a workspace's runs, of every automation the account reads there, fired
+  before the run `before` names, a hundred at most, newest first, each with
+  its automation's id and name: the page below the newest the live read
+  follows, which a Runs tab reads as it scrolls. A cursor naming no run the
+  account reads in the workspace answers none.
 
 A webhook trigger's address is `POST /api/automations/{id}/webhook`
 (`src/automations/automation-webhook-app.ts`), called by whatever the

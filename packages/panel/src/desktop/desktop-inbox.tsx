@@ -27,6 +27,8 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  NOT_FOUND_THING,
+  NotFound,
   TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   Toolbar,
@@ -51,7 +53,6 @@ import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { besideItem } from "../inbox-item-links.js";
 import { useInboxView } from "../inbox-route.js";
 import { MemberDirectory } from "../member-directory.js";
-import { NOT_FOUND_THING, NotFound } from "../not-found.js";
 import { HERE, placeAddress, ROUTE, THING } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -769,6 +770,7 @@ function ListInbox({
                       failed={failed}
                       reading={reading}
                       readingOlder={olderPages?.reading}
+                      onRetryOlder={olderPages?.onRetry}
                       empty={listedRows.length === 0}
                       alone={columns.shown === INBOX_COLUMNS.LIST}
                       filteredOut={filteredOut ? choices : undefined}
@@ -799,6 +801,7 @@ function ListInbox({
                     <Toolbar />
                     {missing ? (
                       <NotFound
+                        replayUnmasked
                         thing={NOT_FOUND_THING.INBOX_ITEM}
                         action={
                           columns.onBack === undefined
@@ -867,6 +870,9 @@ export function startedThreads(
         text: begun.text,
         ...(begun.attachments.length === 0 ? undefined : { attachments: begun.attachments }),
         clientKey: begun.clientKey,
+        ...(begun.instantIn === undefined
+          ? undefined
+          : { from: { itemId: item.id, ...begun.instantIn } }),
       })
         .catch(
           (): AgentInboxMessagedView => ({

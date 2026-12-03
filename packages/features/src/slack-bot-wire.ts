@@ -72,19 +72,23 @@ export const workspaceSlackBotChannelRequestSchema = EffectSchema.Struct({
   repository: EffectSchema.optionalKey(EffectSchema.NullOr(githubRepositoryFullNameSchema)),
 });
 
-/** One channel of the team as Settings lists it: its name, whether it is private, whether the bot is in it, and its default repository where one is named. */
-const slackBotChannelSchema = EffectSchema.Struct({
+/** One channel of the team as the host holds Slack's list of them for Settings: its name, whether it is private, and whether the bot is in it; its repository is the workspace's held read's (`workspace-integrations-live.ts`), so it carries none. */
+export const slackListedChannelSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   name: EffectSchema.String,
   private: EffectSchema.Boolean,
   member: EffectSchema.Boolean,
+});
+
+export type SlackListedChannel = typeof slackListedChannelSchema.Type;
+
+/** One channel of the team as Settings lists it: as listed, with its default repository where one is named. */
+const slackBotChannelSchema = EffectSchema.Struct({
+  ...slackListedChannelSchema.fields,
   repository: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type SlackBotChannel = typeof slackBotChannelSchema.Type;
-
-/** One channel of the team as the host holds Slack's list of them for Settings: its repository is the workspace's held read's (`workspace-integrations-live.ts`), so it carries none. */
-export type SlackListedChannel = Omit<SlackBotChannel, "repository">;
 
 /**
  * A workspace's Slack bot as it stands: whether this deployment holds the

@@ -1,5 +1,6 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
+import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
   automationAgentBrief,
   CREATE_WITH_AGENT_WORDS,
@@ -51,6 +52,7 @@ import {
   StartPage,
   sectionChoice,
   sectionGlyph,
+  TRY_AGAIN_WORDS,
   taskChoice,
   useColors,
   useWindowSizeClass,
@@ -120,7 +122,7 @@ const WORDS = {
   SECTION: "Section",
   NO_SECTION: "No section",
   NO_REPOSITORIES: "The workspace's GitHub reaches no repository yet.",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   FORK_OF: (agent: string | undefined, fork: AgentFork) => {
     const named = agent ?? AGENT_WORD;
 
@@ -718,6 +720,7 @@ export function NewAgentScreen({
     { words: prompt, onWords: setPrompt, pictures },
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
     skills === undefined,
+    PRODUCT_KEY_SURFACE.NEW_AGENT,
   );
 
   const startSuggested = async (
@@ -1196,6 +1199,7 @@ export function NewTaskScreen({
     { words: prompt, onWords: setPrompt, pictures },
     { workspaceId, taskId: undefined, repository: skillsRepository },
     skills === undefined,
+    PRODUCT_KEY_SURFACE.NEW_TASK,
   );
 
   const unreached =

@@ -130,8 +130,21 @@ const GITHUB_REPOSITORY_BOUNDS = {
   MAX_NAME_CHARS: 100,
 } as const;
 
-export const GITHUB_REPOSITORY_PATTERN =
-  /^[A-Za-z0-9](?:-?[A-Za-z0-9])*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/u;
+/**
+ * A repository's full name, `owner/name`, as GitHub allows it, but for a
+ * name of `.` or `..`, which `isGithubRepositoryName` refuses beside it.
+ * Note that it holds no lookaround, because a tool's input schema carries
+ * it to every harness, and Gemini's (agy) checks each pattern as RE2, which
+ * has none, refusing every tool of the turn over one such pattern.
+ */
+const GITHUB_REPOSITORY_GRAMMAR = /^[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9_.-]+$/u;
+
+const DOT_NAME = /\/\.{1,2}$/u;
+
+/** Whether the words name a GitHub repository as `owner/name`. */
+export function isGithubRepositoryName(words: string): boolean {
+  return GITHUB_REPOSITORY_GRAMMAR.test(words) && !DOT_NAME.test(words);
+}
 
 export const commitShaSchema = EffectSchema.String.check(
   EffectSchema.isMinLength(40),
@@ -143,7 +156,8 @@ export const githubRepositoryFullNameSchema = EffectSchema.Trim.check(
   EffectSchema.isMaxLength(
     GITHUB_REPOSITORY_BOUNDS.MAX_OWNER_CHARS + 1 + GITHUB_REPOSITORY_BOUNDS.MAX_NAME_CHARS,
   ),
-  EffectSchema.isPattern(GITHUB_REPOSITORY_PATTERN),
+  EffectSchema.isPattern(GITHUB_REPOSITORY_GRAMMAR),
+  EffectSchema.makeFilter((words: string) => !DOT_NAME.test(words)),
 );
 
 export const GITHUB_PAGE = {
@@ -823,9 +837,7 @@ export type GitHubPage =
 function isGitHubRepository(words: string): boolean {
   const { MAX_OWNER_CHARS, MAX_NAME_CHARS } = GITHUB_REPOSITORY_BOUNDS;
 
-  return (
-    words.length <= MAX_OWNER_CHARS + 1 + MAX_NAME_CHARS && GITHUB_REPOSITORY_PATTERN.test(words)
-  );
+  return words.length <= MAX_OWNER_CHARS + 1 + MAX_NAME_CHARS && isGithubRepositoryName(words);
 }
 
 function repositoryPath(encoded: readonly string[]): string | undefined {

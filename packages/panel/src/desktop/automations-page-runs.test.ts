@@ -2,7 +2,11 @@
 
 import assert from "node:assert/strict";
 import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
-import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
+import {
+  AUTOMATION_FIRING,
+  AUTOMATION_RUN_STATUS,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { act } from "react";
 import { test } from "vitest";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -22,10 +26,6 @@ import {
 } from "../testing/automations-page.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { appStateIn } from "../use-app-state.js";
-
-function runRows(page: HTMLElement): Element[] {
-  return [...(page.querySelector("aside[aria-label='Runs']")?.querySelectorAll("li") ?? [])];
-}
 
 function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
   let at: Element | null | undefined = [...page.querySelectorAll("button")].find(
@@ -104,12 +104,12 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: hooked.id });
   await settle();
 
-  assert.equal(copyFieldValue(page, "address")?.textContent, hooked.webhookUrl);
+  assert.equal(copyFieldValue(page, "URL")?.textContent, hooked.webhookUrl);
   assert.equal(copyFieldValue(page, "secret"), undefined, "no secret is shown unasked");
-  act(() => button("Copy address").click());
+  act(() => button("Copy URL").click());
   await settle();
   assert.deepEqual(world.copied, [hooked.webhookUrl]);
-  assert.ok(copiedShown(button("Copy address")));
+  assert.ok(copiedShown(button("Copy URL")));
   act(() => button("New secret").click());
   await settle();
   assert.deepEqual(world.secretsAsked, [], "nothing is replaced before the developer says so");
@@ -136,7 +136,8 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
-test("with Instant surfaces on, a Run now stands at once as a run, and a refusal takes it back and says why", async () => {
+// Note that the queued run a Run now stands as is the host's to draw, and to take back on a refusal (`compose-automations.test.ts`); the window says why.
+test("with Instant surfaces on, a refused Run now says why", async () => {
   world.instant = true;
   world.runHeld = true;
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
@@ -144,20 +145,45 @@ test("with Instant surfaces on, a Run now stands at once as a run, and a refusal
 
   act(() => button("Run now").click());
   await settle();
-  const drawn = runRows(page).length;
   act(() => world.answerRun?.(AUTOMATION_CALL_FAILURE.NOT_PERMITTED));
+  await settle();
+
+  assert.equal(
+    page.querySelector("[role='alert']")?.textContent,
+    "Only its creator, or the workspace's owners and admins, can run it.",
+  );
+});
+
+test("with Instant surfaces on, a workspace's earlier runs that could not be read say so under the runs with Try again, which asks for them again", async () => {
+  world.instant = true;
+  world.workspaceRuns = [
+    {
+      id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+      firing: { kind: AUTOMATION_FIRING.MANUAL },
+      status: AUTOMATION_RUN_STATUS.SKIPPED,
+      reason: null,
+      agent: null,
+      firedAt: 1,
+      settledAt: 2,
+      automation: { id: SWEEP.id, name: SWEEP.name },
+    },
+  ];
+  world.olderRunsAnswers = [{ failure: AUTOMATION_CALL_FAILURE.UNANSWERED }];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.RUNS });
+  await settle();
+  const said = page.textContent?.includes("The earlier runs could not be read.");
+  const asked = world.olderRunsAsked;
+
+  act(() => button("Try again").click());
   await settle();
 
   assert.deepEqual(
     {
-      drawn,
-      after: runRows(page).length,
-      said: page.querySelector("[role='alert']")?.textContent,
+      said,
+      asked,
+      askedAgain: world.olderRunsAsked,
+      after: page.textContent?.includes("The earlier runs could not be read."),
     },
-    {
-      drawn: 1,
-      after: 0,
-      said: "Only its creator, or the workspace's owners and admins, can run it.",
-    },
+    { said: true, asked: 1, askedAgain: 2, after: false },
   );
 });

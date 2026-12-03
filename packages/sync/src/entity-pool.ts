@@ -88,10 +88,10 @@
  * A read may be kept (`PoolRead.kept`), where the pool has a store
  * (`PoolOptions.store`): each time it answers, the store is handed, in one
  * call, the synced rows of it that moved since its last answer, the keys it
- * holds, and its cursor (`KeptAnswer`), cut to its bound where it names one.
- * Past a whole answer, an unbounded read hands it only the keys whose row
- * or holding moved since (`unreported`), in work as large as the change
- * rather than the read. Only the service's rows reach the store, never a
+ * holds, and its cursor (`KeptAnswer`), cut to the rows it keeps and its
+ * bound where it names them. Past a whole answer, a read that names neither
+ * hands it only the keys whose row or holding moved since (`unreported`),
+ * in work as large as the change rather than the read. Only the service's rows reach the store, never a
  * write drawn over them, and a kept read's scope closing tells it nothing,
  * so quitting never empties it. As a kept read first stands, it answers
  * from what the store holds of it (`RowsStore.loaded`), before the service
@@ -239,6 +239,8 @@ export interface KeptRead<Row> {
   readonly name: string;
   readonly kind: string;
   readonly workspace?: string | undefined;
+  /** Keeps only the rows it passes, read as the read answers, before any bound cuts them; none keeps every row. */
+  readonly keeps?: (row: Row) => boolean;
   /** Keeps only the first rows, in the read's order, whose `size`s sum within `within`; none keeps every row. */
   readonly bound?: {
     readonly size: (row: Row) => number;
@@ -884,12 +886,18 @@ function unreported<Row extends object, Change>(
   }
 }
 
-/** Each read that adopts a row made of `keys`, and does not show it yet, shown it while a write stands over it. */
+/**
+ * Each read that adopts a row made of `keys`, and does not show it yet,
+ * shown it while a write stands over it. Note that a row another read
+ * answered is no row made, so none adopts it: a read that adopts would then
+ * wait on a write to a row its own follow never answers, as the task list
+ * would on a mark of an old task read outside it.
+ */
 function adopted<Row extends object, Change>(rows: KindRows<Row, Change>, keys: readonly string[]) {
   for (const key of keys) {
     const row = drawnRow(rows, key);
 
-    if (row === undefined) continue;
+    if (row === undefined || answeredAnywhere(rows, key)) continue;
 
     for (const holding of rows.reads) {
       if (shows(holding, key) || holding.read.adopts?.(row) !== true) continue;
@@ -1195,9 +1203,10 @@ function loadedFrom<Row extends object, Change>(
   );
 }
 
-/** The first of `rows`, in order, whose sizes sum within the bound; every row where `kept` names none. */
-function cut<Row>(kept: KeptRead<Row>, rows: readonly Row[]): readonly Row[] {
-  const { bound } = kept;
+/** The first of `rows` `kept` keeps, in order, whose sizes sum within the bound; every row it keeps where it names none. */
+function cut<Row>(kept: KeptRead<Row>, all: readonly Row[]): readonly Row[] {
+  const { bound, keeps } = kept;
+  const rows = keeps === undefined ? all : all.filter(keeps);
 
   if (bound === undefined) return rows;
   let used = 0;
@@ -1216,8 +1225,9 @@ function cut<Row>(kept: KeptRead<Row>, rows: readonly Row[]): readonly Row[] {
  * is taken: the synced rows of its cut that moved since it last answered, the
  * keys the cut holds, and its cursor, which the read keeps whole even where
  * the cut leaves rows out, since the read alone knows whether it can follow
- * on past it from what was kept. An unbounded read past a whole answer
- * (`reportsWhole`) reads only its keys that moved since (`unreportedOf`).
+ * on past it from what was kept. An unbounded read that keeps every row,
+ * past a whole answer (`reportsWhole`), reads only its keys that moved since
+ * (`unreportedOf`).
  */
 function reported<Row extends object, Change>(
   rows: KindRows<Row, Change>,
@@ -1227,7 +1237,7 @@ function reported<Row extends object, Change>(
 ): KeptAnswer {
   const named = { read: kept.name, kind: kept.kind, workspace: kept.workspace, cursor };
 
-  if (kept.bound === undefined && !holding.reportsWhole) {
+  if (kept.bound === undefined && kept.keeps === undefined && !holding.reportsWhole) {
     return { ...named, ...unreportedOf(rows, holding) };
   }
 
@@ -1459,10 +1469,68 @@ function takenInPlace<Row extends object, Change>(
   });
 }
 
+/** Whether any read answered `key`'s row, or keeps it beside the pool. */
+function answeredAnywhere<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  key: string,
+): boolean {
+  return [...rows.reads].some(
+    (holding) => holding.held.has(key) || holding.read.beside?.shows(key) === true,
+  );
+}
+
+/** `key`'s row as the read's own answers and the writes standing before `write` draw it, `write` left out. */
+function drawnBefore<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  key: string,
+  write: Standing<Change>,
+): Row | undefined {
+  let row = rows.synced.row(key);
+
+  for (const earlier of rows.standing) {
+    if (earlier === write) break;
+
+    if (!earlier.keys.includes(key)) continue;
+    const drawn = rows.kind.drawn(earlier.change, row);
+
+    if (drawn === ROW_GONE) row = undefined;
+    else if (drawn !== undefined) row = drawn;
+  }
+
+  return row;
+}
+
+/**
+ * Whether `write` moves a row `holding` shows: one the pool holds no row of,
+ * as one kept beside it or on disk alone, may move; one it holds moves where
+ * the write's change leaves it otherwise than the read's answers show it, or
+ * than the writes before it draw it. Note that a read never shows a write
+ * that moves none of its rows, so it waits on none: a value written as it
+ * stood logs nothing and wakes no read.
+ */
+function movesShown<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  write: Standing<Change>,
+): boolean {
+  return write.keys.some((key) => {
+    if (!shows(holding, key)) return false;
+    const synced = rows.synced.row(key);
+
+    if (synced === undefined) return true;
+
+    return (
+      rows.kind.drawn(write.change, synced) !== undefined ||
+      rows.kind.drawn(write.change, drawnBefore(rows, key, write)) !== undefined
+    );
+  });
+}
+
 /**
  * A kept write confirmed on one read showing its keys by the read's own
- * wait, or, where it hands none or the write committed no transaction, what
- * the service answered taken in its place. A write with its own wait for its
+ * wait, or, where it hands none, the write committed no transaction, or it
+ * moves none of the rows the read shows (`movesShown`), what the service
+ * answered taken in its place. A write with its own wait for its
  * reads (`Written.carried`) is taken once that settles and every write to
  * its keys asked before it (`earlier`) has stood down, so an answer taken
  * late, as where the wait gave up, never lands over a newer write's.
@@ -1476,7 +1544,10 @@ function confirmedOn<Row extends object, Change, Answer>(
 ): Effect.Effect<void> {
   const wait = holding.read.confirmation();
 
-  if (wait !== undefined && written.txid !== undefined) return wait(written.txid);
+  if (wait !== undefined && written.txid !== undefined && movesShown(rows, holding, write)) {
+    return wait(written.txid);
+  }
+
   const taken = takenInPlace(rows, [holding], write.keys, written.taken ?? write.change);
 
   if (written.carried === undefined) return taken;

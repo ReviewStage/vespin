@@ -94,7 +94,7 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
 const WORDS = {
   TABS: "How agents reach your repositories",
   APP: "GitHub App",
-  TOKEN: "Token",
+  TOKEN: "Personal access token",
   INSTALL: "Install on GitHub",
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
@@ -222,8 +222,10 @@ function useHeldToken(): boolean {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useQuery(githubTokenQuery(accountId));
 
-  // Note that a token read that failed is taken for none, so the tab offers a paste rather than waiting.
-  return !held.isError && held.data?.token != null;
+  // Note that a token read that failed is taken for none, so the tab offers a paste rather than waiting, and one drawn while GitHub checks it is not held yet, so the paste stays to say why one is refused.
+  const token = held.data?.token;
+
+  return !held.isError && token != null && token.sending !== true;
 }
 
 /** Whether the member may change what the App reaches: the workspace's owners and admins, or anyone where the workspace is not listed yet, whom the service still refuses. */

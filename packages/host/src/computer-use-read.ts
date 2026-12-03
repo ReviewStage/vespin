@@ -64,6 +64,7 @@ export function computerUseRead(
             keptOf: (status: ComputerUseStatus) => status,
             rowsOf: (status): ComputerUseStatus => status,
           }),
+      // Note that this Mac's computer use belongs to the account, not to any one workspace, so it is kept behind Instant surfaces on in any of the account's workspaces.
       () => dependencies.instant?.() === true,
     ),
     empty: NO_KEYS_HELD,

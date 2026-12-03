@@ -56,8 +56,12 @@ const MAX_WORDS_CHARS = 80;
 
 const RANGE_JOIN = / (?:to|until|-|–|→) | ?→ ?/u;
 
+const CLOCK_WORDS = /^(?:(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?(?:m\.?)?)?|(noon|midnight))$/iu;
+
+// Note that a bare hour is left out here, because at the end of a date's words
+// it is the day of the month ("Dec 9"), never a time.
 const TRAILING_TIME =
-  /(?:^| )(?:at )?(?:(\d{1,2})(?::(\d{2}))? ?(am|pm|a|p)|(\d{1,2}):(\d{2})|(noon|midnight))$/u;
+  /(?:^| )(?:at )?(\d{1,2}(?::\d{2})? ?[ap]\.?(?:m\.?)?|\d{1,2}:\d{2}|noon|midnight)$/u;
 
 const RANGE_ARROW = " → ";
 
@@ -276,21 +280,29 @@ function clockOf(hour: number, minute: number, half: string | undefined): Clock 
   return { hour: (hour % 12) + (pm ? 12 : 0), minute };
 }
 
+/**
+ * The time of day a person typed: `9`, `21:30`, `9am`, `9:30 p.m.`, `9 PM`,
+ * `noon` or `midnight`. The one reading of a typed clock, for a date's words
+ * and the automation editor's Time field alike.
+ */
+export function clockOfWords(text: string): Clock | undefined {
+  const typed = CLOCK_WORDS.exec(text.trim());
+
+  if (typed === null) return undefined;
+  const [, hour = "", minute = "0", half, named] = typed;
+
+  if (named !== undefined) return { hour: named.toLowerCase() === "noon" ? 12 : 0, minute: 0 };
+
+  return clockOf(Number(hour), Number(minute), half?.toLowerCase());
+}
+
 function splitTime(words: string): { readonly rest: string; readonly clock: Clock } | undefined {
   const match = TRAILING_TIME.exec(words);
+  const clock = match === null ? undefined : clockOfWords(match[1] ?? "");
 
-  if (match === null) return undefined;
-  const [, hour12, minute12, half, hour24, minute24, named] = match;
-  const rest = words.slice(0, match.index);
-
-  const clock =
-    named !== undefined
-      ? { hour: named === "noon" ? 12 : 0, minute: 0 }
-      : hour12 !== undefined
-        ? clockOf(Number(hour12), Number(minute12 ?? "0"), half)
-        : clockOf(Number(hour24), Number(minute24), undefined);
-
-  return clock === undefined ? undefined : { rest: rest.trim(), clock };
+  return match === null || clock === undefined
+    ? undefined
+    : { rest: words.slice(0, match.index).trim(), clock };
 }
 
 function dayAfter(words: string, start: Day): Day | undefined {

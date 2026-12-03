@@ -106,7 +106,7 @@ export function fakeAppBridgeCalls(): Partial<AppBridge> {
   return answering;
 }
 
-/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, a task's description, and a repository's files, folders, and paths. */
+/** The holds a window keeps on a read the host lays on app state: a task's inbox, its pages and cloud Browser tabs, an agent's or a worker's transcript, a Manager's chat, the account's Manager threads, an Inbox thread's earlier pages, a pull request's chapters and parts, the account's beats, hosts, machines, models, integrations, provider keys, and GitHub token, an agent's or a server's tools, the outside MCP clients, a workspace's memories, skills, and repositories, a link's standing, the automations' lists and histories, a description's or a page's comments, a task's description history, the run that started an agent, a workspace's people, token repositories, invitations, own integrations, and Slack channels, a task's description, and a repository's files, folders, and paths. */
 type HoldKind =
   | typeof AGENT_ACT_KIND.AGENTS_ORIGIN_FOLLOW
   | typeof AGENT_ACT_KIND.AGENTS_TRANSCRIPT
@@ -114,6 +114,7 @@ type HoldKind =
   | typeof AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
   | typeof AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW
   | typeof AGENT_INBOX_ACT_KIND.AGENTS_INBOX_FOLLOW
+  | typeof AGENT_INBOX_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW
   | typeof INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_PAGES_FOLLOW
   | typeof TASKS_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW
@@ -156,6 +157,7 @@ const QUIET_HOLDS: ReadonlySet<PortActKind> = new Set<HoldKind>([
   AGENT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
   AGENT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW,
   AGENT_INBOX_ACT_KIND.AGENTS_INBOX_FOLLOW,
+  AGENT_INBOX_ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW,
   INTEGRATION_ACT_KIND.INTEGRATIONS_FOLLOW,
   TASKS_ACT_KIND.TASKS_PAGES_FOLLOW,
   TASKS_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW,

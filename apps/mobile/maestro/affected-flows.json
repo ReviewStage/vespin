@@ -319,6 +319,14 @@
     },
     {
       "paths": [
+        "apps/mobile/src/screens/inbox-screens.tsx",
+        "packages/ui-native/src/activity-row.tsx",
+        "packages/features/src/inbox-list-model.ts"
+      ],
+      "flows": ["activity", "inbox", "thread-latest", "select"]
+    },
+    {
+      "paths": [
         "apps/mobile/src/inbox/use-inbox-feed.ts",
         "apps/mobile/src/inbox/use-feed-view-reads.ts",
         "apps/mobile/src/screens/inbox-feed.tsx",
@@ -745,6 +753,10 @@
         "settings-memory",
         "inbox-feed"
       ]
+    },
+    {
+      "paths": ["apps/mobile/modules/text-storage-observers/"],
+      "flows": ["portrait-detail", "tasks-search-open", "sender", "navigation"]
     },
     {
       "paths": [

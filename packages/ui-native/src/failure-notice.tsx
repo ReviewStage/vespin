@@ -39,6 +39,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
+import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import {
   NO_NOTICE,
   NOTICE_KIND,
@@ -60,7 +61,6 @@ import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** What the banner's one button says, as the panel's refusals and its Undo toast offer it. */
-const TRY_AGAIN = "Try again";
 const UNDO = "Undo";
 
 /** How long a notice stands before it goes on its own, in milliseconds: long enough to read a sentence, longer where it offers a press, and longest while VoiceOver reads it, so its Try again or Undo can still be reached. */
@@ -161,7 +161,7 @@ function noticePress(
   notice: ShownNotice,
 ): { readonly label: string; readonly identifier: string; readonly act: () => void } | undefined {
   if (notice.retry !== undefined) {
-    return { label: TRY_AGAIN, identifier: "failure-notice-retry", act: notice.retry };
+    return { label: TRY_AGAIN_WORDS, identifier: "failure-notice-retry", act: notice.retry };
   }
 
   return notice.undo === undefined

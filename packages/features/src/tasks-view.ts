@@ -196,10 +196,12 @@ export const tasksViewSchema = EffectSchema.Struct({
    */
   listFailure: EffectSchema.optionalKey(failureFactsSchema),
   /**
-   * Whether the task list's lists have been drawn, as they are from the
-   * list's first drawing, from disk or followed live: what a reader waiting
-   * on the list's agents or pull requests reads, since the lists themselves
-   * reach a window on their own channel. Absent before the first drawing.
+   * Whether the task list's lists have been drawn, its agents among them,
+   * from disk or followed live: what a reader waiting on the list's agents
+   * or pull requests reads, since the lists themselves reach a window on
+   * their own channel. Absent before the first drawing that holds every
+   * agent, as while the tasks a launch kept are drawn and their agents
+   * still fill in behind them.
    */
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   /**
@@ -1057,11 +1059,17 @@ export const tasksPageParamsSchema = EffectSchema.Struct({
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 
-/** One page of a task as a client drawing it whole asks for it: at the version it names, or at the newest where it names none, as a link opens a page. */
+/**
+ * One page of a task as a client drawing it whole asks for it: at the
+ * version it names, or at the newest where it names none, as a link opens a
+ * page. `kept` asks for the version the host keeps of it alone, never the
+ * service, so a page draws at once from the disk while its newest is read.
+ */
 export const tasksPageHtmlParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   pageId: EffectSchema.NonEmptyString,
   version: EffectSchema.optionalKey(pageVersionNumberSchema),
+  kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** A page frame's read of one version, as the window's process hears it: the version with its HTML, or that the service did not answer. */

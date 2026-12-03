@@ -114,6 +114,7 @@ import {
 } from "./tasks/use-description-editing.js";
 import { NewTaskShownContext } from "./tasks/use-new-task.js";
 import { ListedPullRequests, OpenLinkProvider } from "./tasks/use-open-link.js";
+import { useRefusedStartsKept } from "./tasks/use-task-inbox.js";
 import { useOpenWorkspaceGitHub } from "./tasks/use-task-relation-writes.js";
 import { useTasksTab } from "./tasks/use-tasks-tab.js";
 import { useTerminalsOwner } from "./tasks/use-terminal-session.js";
@@ -361,6 +362,8 @@ function AppWindow(): React.JSX.Element {
   useTerminalsOwner(accountKey);
   // So are the toasts: another account signing in empties the stack.
   useToastsOwner(accountKey);
+  // A thread start a launch before left waiting that the service refused is kept as Not delivered whatever page stands.
+  useRefusedStartsKept();
   // A draft is its account's: the window reads the unsent words of the one signed in alone.
   useDraftsOwner(account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined);
   // So are the description words a task was left with: another account signing in lets go of them.

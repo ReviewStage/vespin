@@ -23,7 +23,6 @@ export const UNDELIVERED_FILES_LOST =
 
 export const UNDELIVERED_WORDS = {
   NOT_DELIVERED: "Not delivered",
-  RETRY: "Retry",
   EDIT: "Edit",
   DELETE: "Delete",
   NEW_THREAD: "New thread",

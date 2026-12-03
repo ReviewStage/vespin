@@ -25,7 +25,7 @@ export function acknowledgedNote(landed: number, refused: number): string {
 
 export const REMIND_REFUSED = {
   SET: "Could not set the reminder",
-  CLEAR: "Could not clear the reminder",
+  CLEAR: "Could not remove the reminder",
 } as const;
 
 export const ACKNOWLEDGED_ONE = "Got it";

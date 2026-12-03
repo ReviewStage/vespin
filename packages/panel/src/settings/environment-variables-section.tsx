@@ -191,8 +191,7 @@ const WORDS = {
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
   MASKED: "••••••••",
-  /** Under a variable a save drew at once, until the service takes it. */
-  SAVING: "Saving…",
+  SAVING: VARIABLE_WORDS.SAVING,
 } as const;
 
 /** The one toast saves stand under, so saves one after another take its place rather than stack. */
@@ -524,26 +523,23 @@ function VariableRow({
           },
         ];
 
-  // Note that a variable a save drew at once offers no change until the service takes it, so a second write never lands over the first, nor does a config whose value has not come.
+  const removal: MenuAction = {
+    label: "Delete",
+    icon: <TrashIcon />,
+    danger: true,
+    onSelect: () => {
+      asked.asked();
+      deletion.ask();
+    },
+  };
+
+  // Note that a variable a save drew at once offers no change until the service takes it, so a second write never lands over the first, and a config whose value has not come offers only its delete, which writes no value and the host draws at once over the kept rows.
   const actions: readonly (readonly MenuAction[])[] =
-    variable.sending === true || awaitingValue
+    variable.sending === true || !manages
       ? [copies]
-      : manages
-        ? [
-            [...changes, ...copies],
-            [
-              {
-                label: "Delete",
-                icon: <TrashIcon />,
-                danger: true,
-                onSelect: () => {
-                  asked.asked();
-                  deletion.ask();
-                },
-              },
-            ],
-          ]
-        : [copies];
+      : awaitingValue
+        ? [copies, [removal]]
+        : [[...changes, ...copies], [removal]];
 
   const note = setByVespinNote(name);
 

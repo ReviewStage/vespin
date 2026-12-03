@@ -35,6 +35,8 @@ export const SETTINGS_SEARCH_ROW = {
   EXPERIMENTS_WORKSPACE: "experiments-workspace",
   EXPERIMENTS_ACCOUNT: "experiments-account",
   BILLING_USAGE: "billing-usage",
+  BILLING_MEMBERS: "billing-members",
+  BILLING_OWN: "billing-own",
   BILLING_STATUS: "billing-status",
   ENVIRONMENT_SANDBOX: "environment-sandbox",
   ENVIRONMENT_VARIABLES: "environment-variables",
@@ -53,4 +55,5 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.HARNESS_SWITCH]: "experiment-harness-switch",
   [EXPERIMENT.GEMINI]: "experiment-gemini",
   [EXPERIMENT.INSTANT_SURFACES]: "experiment-instant-surfaces",
+  [EXPERIMENT.UNIFIED_SURFACES]: "experiment-unified-surfaces",
 } as const satisfies Record<Experiment, string>;

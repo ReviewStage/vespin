@@ -1,3 +1,4 @@
+import { VERB } from "@repo/features/words";
 import { type ReactNode, useState } from "react";
 import { AlertIcon, CheckIcon, RemoveIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import { isReported, type ReportedFailure, type Unreported } from "../../reported-failure.js";
@@ -13,10 +14,6 @@ import {
   UploadCover,
 } from "../upload-cover/upload-cover.js";
 import { UPLOAD_METER_PLACE, UploadMeter } from "../upload-cover/upload-meter.js";
-
-const WORDS = {
-  RETRY: "Retry",
-} as const;
 
 export const ATTACHMENT_CHIP_STATE = {
   READY: "ready",
@@ -126,7 +123,7 @@ function ChipFace({
         ) : (
           <span className="ui-attachment-chip-retry inline-flex flex-none items-center gap-icon-gap-compact font-emphasis text-foreground [&>svg]:size-ui-12">
             <RetryIcon />
-            {WORDS.RETRY}
+            {VERB.TRY_AGAIN}
           </span>
         )}
       </>
@@ -252,7 +249,7 @@ export function AttachmentChip({
         <button
           type="button"
           className={`${FACE} ${FACE_PRESS}`}
-          aria-label={`Retry ${name}`}
+          aria-label={`${VERB.TRY_AGAIN}: ${name}`}
           onClick={onRetry}
         >
           {face}

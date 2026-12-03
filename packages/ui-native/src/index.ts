@@ -142,7 +142,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DiffLineTarget, DiffView } from "./diff-view.js";
+export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
 
 export { diffLineText } from "./diff-view-model.js";
 
@@ -272,7 +272,7 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
-export { KeyHeardContext } from "./key-heard.js";
+export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 

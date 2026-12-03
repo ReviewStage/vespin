@@ -17,6 +17,7 @@ import {
 } from "../agents/agent-change.js";
 import { agentStatusOf } from "../agents/coder-host/status.js";
 import { discardedOrLogged } from "../agents/device-discard.js";
+import { releasedAtNextSweep } from "../agents/session-sandboxes.js";
 
 const ENDED_UNWELL: ReadonlySet<AgentStatus> = new Set([
   AGENT_STATUS.FAILED,
@@ -53,6 +54,7 @@ function archiveAsRead<A extends FinishedAgentRead>(
   agents: readonly A[],
   statuses: ReadonlyMap<string, AgentStatus>,
   reason: AutomaticArchiveReason,
+  now: number,
 ) {
   return Effect.forEach(agents, (agent) =>
     Effect.gen(function* () {
@@ -63,6 +65,9 @@ function archiveAsRead<A extends FinishedAgentRead>(
       const written = finishedWell
         ? yield* archivedUnmovedAgent(read, agent.conversationSeq, reason)
         : { archived: false, discarded: true };
+
+      // Note that only the run's own archive releases early; an agent archived by hand keeps the bound.
+      if (written.archived) yield* releasedAtNextSweep(agent.agentId, now);
 
       const discarded =
         !written.archived && agent.archivedAt !== null
@@ -88,7 +93,7 @@ const archiveRunAsRead = Effect.fnUntraced(function* (
 
   if (!run.every((agent) => doneWith(agent, statuses.get(agent.agentId) ?? AGENT_STATUS.RUNNING)))
     return;
-  const outcomes = yield* archiveAsRead(run, statuses, AUTOMATIC_ARCHIVE_REASON.RUN_FINISHED);
+  const outcomes = yield* archiveAsRead(run, statuses, AUTOMATIC_ARCHIVE_REASON.RUN_FINISHED, now);
 
   const settled = outcomes.every(
     ({ agent, status, archived, discarded }) =>

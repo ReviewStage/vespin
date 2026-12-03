@@ -45,7 +45,7 @@ export function useWorkspaceManagers(
 ): WorkspaceManagers {
   const collections = useTaskListCollections();
 
-  const { data: held } = useLiveQuery((q) =>
+  const { data: held, isReady } = useLiveQuery((q) =>
     !listed || !carried || workspaceId === undefined
       ? undefined
       : q
@@ -62,10 +62,10 @@ export function useWorkspaceManagers(
 
   const managers = useMemo(
     () =>
-      held === undefined || workspaceId === undefined
+      held === undefined || !isReady || workspaceId === undefined
         ? undefined
         : workspaceManagersOf(held, workspaceId),
-    [held, workspaceId],
+    [held, isReady, workspaceId],
   );
 
   return { managers };
@@ -75,8 +75,6 @@ export function useWorkspaceManagers(
 export interface ChiefOfStaff {
   /** The Manager that serves the reader in the workspace; none while the live list carries no agents yet, or carries none that serves them. */
   readonly agent: ListedAgent | undefined;
-  /** Whether the live list carries the workspace's agents, so a Chief of Staff it holds none of is not there rather than unread. */
-  readonly read: boolean;
 }
 
 /**
@@ -96,7 +94,7 @@ export function useChiefOfStaff(
   const collections = useTaskListCollections();
   const reads = listed && carried && workspaceId !== undefined && readerId !== undefined;
 
-  const { data: held } = useLiveQuery((q) =>
+  const { data: held, isReady } = useLiveQuery((q) =>
     !reads
       ? undefined
       : q
@@ -111,15 +109,17 @@ export function useChiefOfStaff(
           ),
   );
 
+  // Note that the Chief of Staff is read only once the live list carries every agent (`carried`) and the query over it is ready, so a list still filling reads as unread, never as none.
+  const read = reads && isReady && held !== undefined;
+
   return useMemo(
     () => ({
       agent:
-        held === undefined || workspaceId === undefined || readerId === undefined
+        !read || held === undefined || workspaceId === undefined || readerId === undefined
           ? undefined
           : chiefOfStaffOf(held, workspaceId, readerId),
-      read: reads && held !== undefined,
     }),
-    [held, workspaceId, readerId, reads],
+    [held, read, workspaceId, readerId],
   );
 }
 

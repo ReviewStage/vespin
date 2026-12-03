@@ -81,6 +81,12 @@ export interface AgentStanding {
   readonly boot?: BootPhase | undefined;
 }
 
+/** The agent its status is read for: a full read or a list line, or a read that already says when it started and whether blank. */
+type StatusAgent =
+  | Agent
+  | Pick<AgentLine, "createdAt" | "brief">
+  | { readonly createdAt: Date; readonly blank: boolean };
+
 /** Whether an agent was started blank, as a full read or a list line says it. */
 export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
   const brief = "brief" in agent ? agent.brief : agentBriefOf(agent);
@@ -116,6 +122,26 @@ export function agentStatusOf(
   standing: AgentStanding,
 ): AgentStatus {
   return agentStatusAt(statusTurnOf(turn), statusStandingOf(standing));
+}
+
+/**
+ * Where the agent stands now, read whole: its newest turn, where its first
+ * launch stands, and whether it was started blank. Note that every service
+ * reader holding the agent reads its status through here, so a task's
+ * summary, an automation's run, and a tool's answer each say what the
+ * agent's own summary says.
+ */
+export function statusOfStanding(
+  agent: StatusAgent,
+  standing: Pick<AgentTurnStanding, "turn" | "boot">,
+  now: number,
+): AgentStatus {
+  return agentStatusOf(standing.turn, {
+    createdAt: agent.createdAt,
+    now,
+    blank: "blank" in agent ? agent.blank : startedBlank(agent),
+    boot: standing.boot,
+  });
 }
 
 /**
@@ -218,9 +244,10 @@ export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]]
 /**
  * The failures the service settles a turn with itself, each read as the
  * wire's word for it whatever the turn's detail says: the sweep's
- * (`reconcile.ts`), a runner a newer launch replaced, and a session that
- * ended for good. A turn past its cap reads as one that ran out of time,
- * as an abandoned one does. Every failure word neither here nor the
+ * (`reconcile.ts`), a runner a newer launch replaced, a session that
+ * ended for good, and a Manager's turn that said nothing to the person
+ * whose message opened it (`manager-turn-end.ts`). A turn past its cap
+ * reads as one that ran out of time, as an abandoned one does. Every failure word neither here nor the
  * model's reads as `other`.
  */
 export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
@@ -232,6 +259,7 @@ export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[]
   [TURN_FAILURE.LINE_UNTAKEN, AGENT_FAILURE.LINE_UNTAKEN],
   [TURN_FAILURE.PLAN_LIMIT, AGENT_FAILURE.PLAN_LIMIT],
   [TURN_FAILURE.REFUSAL, AGENT_FAILURE.REFUSAL],
+  [TURN_FAILURE.NO_REPLY, AGENT_FAILURE.NO_REPLY],
 ];
 
 /** The host that lost a failed turn's run, by the name its turn records; nothing for any other turn. */
@@ -467,12 +495,7 @@ function summaryFields(
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     createdAt: agent.createdAt.getTime(),
-    status: agentStatusOf(standing.turn, {
-      createdAt: agent.createdAt,
-      now,
-      blank: startedBlank(agent),
-      boot: standing.boot,
-    }),
+    status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,
     ...(turn === undefined ? undefined : { turn }),
     brief: agent.brief,

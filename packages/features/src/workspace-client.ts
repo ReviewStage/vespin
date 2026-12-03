@@ -9,7 +9,7 @@ import {
   callAnswered,
   jsonOf,
 } from "./account-call.js";
-import type { BillingStatusAnswer } from "./billing-wire.js";
+import type { BillingMemberUsageAnswer, BillingStatusAnswer } from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import type {
   GitHubRepositoriesAnswer,
@@ -668,6 +668,13 @@ export class HostedWorkspaceClient {
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<BillingStatusAnswer>, never, HttpClient.HttpClient> {
     return resultOf(hostedCall(this.#hosted.billing.status, { workspaceId }), (answer) => answer);
+  }
+
+  /** This month's usage by member: every member's to an owner or admin, the reader's own to a member. */
+  billingMembers(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<BillingMemberUsageAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(hostedCall(this.#hosted.billing.members, { workspaceId }), (answer) => answer);
   }
 
   /** The address of Stripe's Checkout page where the workspace's billing is set up. */

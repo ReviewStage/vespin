@@ -41,13 +41,17 @@ import {
   ChoiceBar,
   ChoiceList,
   DIALOG_SIZE,
+  DIALOG_TONE,
   Dialog,
+  DialogActions,
   ErrorState,
   type FieldControl,
   FormField,
   GAP,
   Inline,
   LabeledRule,
+  SETTINGS_ROW_STATE,
+  SettingsRowStateLine,
   SpinnerRegion,
   Stack,
   TEXT_FIELD_FONT,
@@ -62,12 +66,18 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { askAct } from "../act.js";
+import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { failureShown, refusedShown, unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import {
+  DRAWN_AT_ONCE,
+  rejectedWith,
+  useInstantWorkspaceWrites,
+  useRefusalToast,
+} from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
 /**
@@ -83,7 +93,9 @@ import { replayMaskedError } from "./marks.js";
  * says so where it left a skill's scripts out. Pasting a `SKILL.md` into
  * the empty Instructions fills every field at once. Instructions read as written or drawn, Edit and
  * Preview. Create or Save waits for a name by the rule and some
- * instructions, and a refusal is said under the instructions in words.
+ * instructions, and a refusal is said under the instructions in words;
+ * under Instant surfaces in the workspace Save puts the card away at once,
+ * the host drawing the skill's new fields, and a refusal is said in a toast.
  */
 
 /** Whether the instructions are being written or read as drawn. */
@@ -153,9 +165,12 @@ function FormLine({ text, attention }: { text: string; attention: boolean }): Re
   useAnnounceShown(attention ? ANNOUNCE.ALERT : ANNOUNCE.POLITE, text);
 
   return (
-    <span className="settings-state" data-state={attention ? "attention" : "plain"}>
+    <SettingsRowStateLine
+      block
+      state={attention ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
+    >
       <ReplayMask>{text}</ReplayMask>
-    </span>
+    </SettingsRowStateLine>
   );
 }
 
@@ -295,6 +310,9 @@ export function SkillFormDialog({
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
   );
 
+  const instant = useInstantWorkspaceWrites(workspace.id);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_ADD);
+
   const nameField = useRef<HTMLInputElement | null>(null);
   const scopes = installScopes(workspace);
 
@@ -368,6 +386,24 @@ export function SkillFormDialog({
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
 
+    // Note that under Instant surfaces the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's; a create waits, since the service mints the skill's id.
+    if (instant && editing !== undefined) {
+      onClose();
+      void sendUpdate({ skillId: editing.id, form: sent })
+        .then(
+          (answer) => {
+            if ("failure" in answer) return rejectedWith(failureLine({ failure: answer.failure }));
+            onWritten(answer.skill);
+
+            return DRAWN_AT_ONCE;
+          },
+          (cause: unknown) => rejectedWith(actFailureWords(cause)),
+        )
+        .then(refusalToast);
+
+      return;
+    }
+
     void writing.run(() =>
       (editing === undefined
         ? sendCreate({ workspaceId: workspace.id, scope, form: sent })
@@ -415,22 +451,17 @@ export function SkillFormDialog({
         ) : undefined
       }
       actions={
-        <>
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
-            <ReplayUnmask>Cancel</ReplayUnmask>
-          </Button>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            disabled={!sendable}
-            busy={busy}
-            busyLabel={editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING}
-            onClick={send}
-          >
-            <ReplayUnmask>
-              {editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE}
-            </ReplayUnmask>
-          </Button>
-        </>
+        <DialogActions
+          onCancel={onClose}
+          act={{
+            verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
+            tone: DIALOG_TONE.PRIMARY,
+            running: editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING,
+            busy,
+            disabled: !sendable,
+            onPress: send,
+          }}
+        />
       }
     >
       {unread ? (

@@ -12,13 +12,18 @@ import {
 } from "@repo/features/link-grammar";
 import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { DESCRIPTION_ACTOR, type DescriptionLastEdit } from "@repo/features/task-wire";
+import {
+  DESCRIPTION_ACTOR,
+  type DescriptionLastEdit,
+  HISTORY_READ,
+} from "@repo/features/task-wire";
 import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
+import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUZZ,
@@ -27,6 +32,8 @@ import {
   LIST_LOOK,
   LinkRow,
   ListSection,
+  LOADING_ROW_LOOK,
+  LoadingRow,
   type LongPressGroup,
   NOTICE_KIND,
   ROW_ACTION_TONE,
@@ -54,12 +61,7 @@ import {
   type DescriptionPictures,
   useDescriptionPictures,
 } from "../tasks/use-description-pictures.js";
-import {
-  HISTORY_READ,
-  useNewestVersion,
-  useTaskHistory,
-  useTaskVersion,
-} from "../tasks/use-history.js";
+import { useNewestVersion, useTaskHistory, useTaskVersion } from "../tasks/use-history.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
@@ -176,6 +178,12 @@ function History({ taskId: id }: { readonly taskId: string }) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const linkStep = task === undefined ? undefined : linkWorkspaceStep(task.workspaceId, workspaces);
 
+  // Note that behind Instant surfaces the older versions are read as the last one drawn comes on screen, below it, so nothing the reader sees moves; with it off they are read from the row that offers them.
+  const { data: pagesOnScroll = false } = useQuery({
+    ...appStateQuery,
+    select: selectWorkspaceExperiment(task?.workspaceId, EXPERIMENT.INSTANT_SURFACES),
+  });
+
   const versionMenu = (seq: number, current: boolean): readonly LongPressGroup[] => {
     const link =
       task === undefined || linkStep === undefined
@@ -239,7 +247,11 @@ function History({ taskId: id }: { readonly taskId: string }) {
             history.older === HISTORY_READ.FAILED ? VERSION_HISTORY_WORDS.OLDER_UNREAD : undefined
           }
         >
-          <RowForEach data={revisions} keyOf={(line) => `${line.seq}`}>
+          <RowForEach
+            data={revisions}
+            keyOf={(line) => `${line.seq}`}
+            onAtEnd={pagesOnScroll ? history.onAtEnd : undefined}
+          >
             {(line) => (
               <VersionRow
                 writer={versionWriter(line.lastEdit, pictureOf, harnessOf(line.agentId))}
@@ -263,7 +275,11 @@ function History({ taskId: id }: { readonly taskId: string }) {
               />
             )}
           </RowForEach>
-          {earlier === undefined ? null : (
+          {earlier === undefined ? null : pagesOnScroll ? (
+            history.older === HISTORY_READ.READING ? (
+              <LoadingRow words={readingWords("older versions")} look={LOADING_ROW_LOOK.LIST_END} />
+            ) : null
+          ) : (
             <LinkRow
               symbol={GLYPH.MORE}
               label={
@@ -366,7 +382,15 @@ function Version({
   const navigation = useNavigation();
   const openLink = useOpenLink(useTaskOverview(taskId)?.task.workspaceId);
   const restoreVersion = useRestoreVersion(taskId);
-  const version = useTaskVersion(taskId, seq);
+  const overview = useTaskOverview(taskId);
+
+  const version = useTaskVersion(
+    taskId,
+    seq,
+    overview?.document?.lastEdit?.at,
+    overview?.task.name,
+  );
+
   const [restoring, setRestoring] = useState(false);
   const standing = useNewestVersion(taskId);
   const current = (standing.seq ?? newest) === seq;

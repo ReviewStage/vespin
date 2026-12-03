@@ -4,14 +4,19 @@ import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agen
 import { type ReactElement, useMemo } from "react";
 import { StyleSheet, useColorScheme } from "react-native";
 import { useScaledSize } from "./accessibility.js";
-import { DRAWN_ROW, drawnDiff } from "./diff-view-model.js";
+import { drawnDiff } from "./diff-view-model.js";
 import { type NativeDiffLook, NativeDiffView } from "./diff-view-native.js";
 import { useColors } from "./tokens/colors.js";
 import { SYNTAX_COLORS } from "./tokens/syntax-colors.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
-/** What a code row's long press menu says, in the panel's words. */
-const LINE_MENU_WORDS = { comment: "Comment on line", copy: "Copy line" } as const;
+/** What a code row says, in the panel's words: its long press menu's acts, and what an added or a removed row is heard as before its number. */
+const LINE_WORDS = {
+  comment: "Comment on line",
+  copy: "Copy line",
+  added: "Added",
+  removed: "Removed",
+} as const;
 
 /** A line of the file a comment is asked on: its number, and the side it counts on. */
 export interface DiffLineTarget {
@@ -21,6 +26,9 @@ export interface DiffLineTarget {
 
 /** No threads, the same array every draw, so the diff is not read again for want of them. */
 const NO_THREADS: readonly ReviewThread[] = [];
+
+/** The narrowest a diff stands split at, in points: two halves of about forty columns of code each beside their numbers, as the desktop's `SPLIT_MIN_WIDTH`; a screen offers Split view only on a window this wide. */
+export const DIFF_SPLIT_WIDTH = 640;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -39,13 +47,16 @@ const styles = StyleSheet.create({
  * review thread on the file stands as a card under the line it is on, as
  * GitHub's diff stands it, saying who started it, their first line, and
  * how many replies follow; a press on it opens the thread. A long press on
- * a line of code offers Comment on line and Copy line, the system's own menu. A patch that does not read as a unified
+ * a line of code offers Comment on line and Copy line, the system's own menu.
+ * Where `split` asks and the view is wide enough, the old side stands beside
+ * the new, each run of removed lines beside the added lines after it. A patch that does not read as a unified
  * diff stands `unreadable` in its place, its screen's words for it.
  */
 export function DiffView({
   patch,
   path,
   wrap = true,
+  split = false,
   threads = NO_THREADS,
   onThreadPress,
   onLineComment,
@@ -56,6 +67,8 @@ export function DiffView({
   /** The file's path, whose extension names the language its code is colored in. */
   readonly path: string;
   readonly wrap?: boolean | undefined;
+  /** Whether the old side stands beside the new, as a regular window offers it; the view draws unified where it is too narrow for two halves of code, whatever this says. */
+  readonly split?: boolean | undefined;
   /** The pull request's review threads, those on `path` drawn as cards under the lines they are on. */
   readonly threads?: readonly ReviewThread[] | undefined;
   /** Opens a review thread whose card was pressed. */
@@ -73,6 +86,8 @@ export function DiffView({
   const look: NativeDiffLook = {
     fontSize,
     wrap,
+    split,
+    splitWidth: DIFF_SPLIT_WIDTH,
     text: colors.TEXT_BODY,
     muted: colors.TEXT_MUTED,
     ground: colors.GROUND,
@@ -97,15 +112,13 @@ export function DiffView({
         if (thread !== undefined) onThreadPress?.(thread);
       }}
       onLineComment={({ nativeEvent }) => {
-        const { kinds, oldLines, newLines } = drawn.columns;
-        const removed = kinds[nativeEvent.row] === DRAWN_ROW.REMOVED;
-        const line = (removed ? oldLines : newLines)[nativeEvent.row];
+        const { oldLines, newLines } = drawn.columns;
+        const { row, side } = nativeEvent;
+        const line = (side === DIFF_SIDE.LEFT ? oldLines : newLines)[row];
 
-        if (line !== undefined && line > 0) {
-          onLineComment?.({ line, side: removed ? DIFF_SIDE.LEFT : DIFF_SIDE.RIGHT });
-        }
+        if (line !== undefined && line > 0) onLineComment?.({ line, side });
       }}
-      words={LINE_MENU_WORDS}
+      words={LINE_WORDS}
       style={styles.fill}
       testID={testID}
     />

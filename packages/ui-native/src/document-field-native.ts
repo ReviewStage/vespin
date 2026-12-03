@@ -248,7 +248,7 @@ interface NativeDocumentFieldProps {
     | undefined;
   /** A link asked for on the selected words, with the address they hold, empty where none. */
   readonly onLinkAsk: (event: NativeSyntheticEvent<{ readonly address: string }>) => void;
-  /** A recording the system's player cannot play was pressed, by its address, to open where it plays, as the read rows' Open in Safari does. */
+  /** A recording the system's player cannot play was pressed, by its address, to open where it plays, as the read rows' Open in browser does. */
   readonly onMediaElsewhere?:
     | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
     | undefined;

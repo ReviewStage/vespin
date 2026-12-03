@@ -817,7 +817,7 @@ function AgentLog({ step }: { step: number }): React.JSX.Element {
           <CallRow
             icon={<GLYPH.FILE />}
             verb="Read"
-            to={<span className="ui-landing-call-subject">plan.md</span>}
+            to={<span className="ui-landing-call-subject">description.md</span>}
           />
           {step >= 1 ? (
             <CallRow

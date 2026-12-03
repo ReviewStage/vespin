@@ -175,7 +175,11 @@ import { RunsSkeleton, STANDING_GLYPH } from "./automation-runs-panel.js";
 import { runningRuns, runsCount, runsShownChoices, WorkspaceRuns } from "./automation-runs-tab.js";
 import { automationDeleteQuestion } from "./automation-words.js";
 import { PhoneHead, PlaceMore, phoneBar, phoneFindGroups, useMenuAsk } from "./phone-head.js";
-import { useWorkspaceRuns, type WorkspaceRunsRead } from "./use-automation-runs.js";
+import {
+  useWorkspaceOlderRuns,
+  useWorkspaceRuns,
+  type WorkspaceRunsRead,
+} from "./use-automation-runs.js";
 import {
   type AutomationWriteAnswer,
   useAutomationDeletion,
@@ -771,6 +775,7 @@ function listState(
 
 function useRowDeletion(
   listed: readonly AutomationSummary[],
+  workspaceId: string | undefined,
   onDeleted: (automationId: string) => void,
 ) {
   const [asking, setAsking] = useState<AutomationSummary | undefined>(undefined);
@@ -778,7 +783,7 @@ function useRowDeletion(
   const asked =
     asking !== undefined && listed.some((each) => each.id === asking.id) ? asking : undefined;
 
-  const confirm = useAutomationDeletion(asked?.id, onDeleted);
+  const confirm = useAutomationDeletion(asked?.id, workspaceId, onDeleted);
   const { ask: askConfirm } = confirm;
 
   const ask = useCallback(
@@ -1038,7 +1043,7 @@ export function AutomationRows({
 }): React.JSX.Element {
   const now = useMinute();
   const { toggle, change } = automations;
-  const deletion = useRowDeletion(listed, onDeleted);
+  const deletion = useRowDeletion(listed, workspace?.id, onDeleted);
 
   return (
     <>
@@ -1225,6 +1230,7 @@ function RunsPage({
   const now = useMinute();
   const workspace = tasks.workspace;
   const { read, reload } = useWorkspaceRuns(workspace?.id);
+  const older = useWorkspaceOlderRuns(workspace?.id, read);
   const workspacesRead = useWorkspacesRead();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
 
@@ -1288,6 +1294,7 @@ function RunsPage({
         {read !== undefined && "runs" in read ? (
           <WorkspaceRuns
             runs={read.runs}
+            older={older}
             shown={shown}
             mine={mine}
             now={now}

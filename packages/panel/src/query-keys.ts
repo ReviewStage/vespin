@@ -14,6 +14,7 @@
  * runs an Effect only through a runtime edge.
  */
 
+import { TASK_REVISION_KEY_ROOT } from "@repo/features/task-wire";
 import type { QueryClient } from "@tanstack/react-query";
 
 /** The first element of every panel query key, one per read. */
@@ -33,6 +34,8 @@ export const QUERY_ROOT = {
   WORKSPACE_SANDBOX_SIZE: "workspace-sandbox-size",
   /** A workspace's billing as its owners and admins read it (`billing.ts`). */
   WORKSPACE_BILLING: "workspace-billing",
+  /** A workspace's usage this month by member: every member's to its owners and admins, the reader's own to a member (`billing.ts`). */
+  WORKSPACE_BILLING_MEMBERS: "workspace-billing-members",
   /** The machines of a workspace's members, as the `@` list offers them and a machine's chip names its owner (`tasks/workspace-machines.tsx`). */
   WORKSPACE_MACHINES: "workspace-machines",
   /** Settings › This Mac's computer use: the Mac's grants and the apps agents use without asking, as the host reads them through the helper. */
@@ -41,6 +44,8 @@ export const QUERY_ROOT = {
   COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
   /** Under Instant surfaces, the schedule that asks the host's held billing again while setup is awaited, by the workspace; it answers nothing drawn (`settings/billing-page.tsx`). */
   WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
+  /** The workspace's agents the composer's `@` list offers for the word typed, by the reader that reads them, where the word stands, and the words (`tasks/mention-picker.tsx`); held only while the list is drawn. */
+  MENTION_AGENTS: "mention-agents",
   /** The apps on this Mac the composer's `@` list offers (`tasks/mac-apps.ts`). */
   COMPUTER_USE_APPS: "computer-use-apps",
   /** One app's icon on this Mac, by its bundle id or its name (`tasks/mac-apps.ts`). */
@@ -89,7 +94,7 @@ export const QUERY_ROOT = {
   /** What this Mac spends on the app, read every few seconds while the Resources popover stands open (`desktop/mac-resources.tsx`). */
   MAC_RESOURCES: "mac-resources",
   /** One version of a plan, as its version history draws it (`tasks/use-description-history.ts`). */
-  TASK_REVISION: "task-revision",
+  TASK_REVISION: TASK_REVISION_KEY_ROOT,
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
   PICTURE: "picture",
   /** Slack's names for every emoji, loaded as a Manager chat message's reaction picker first picks one (`tasks/manager-chat-reactions.tsx`). */
@@ -120,6 +125,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.WORKSPACE_SANDBOX_SETUP,
   QUERY_ROOT.WORKSPACE_SANDBOX_SIZE,
   QUERY_ROOT.WORKSPACE_BILLING,
+  QUERY_ROOT.WORKSPACE_BILLING_MEMBERS,
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,

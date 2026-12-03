@@ -429,7 +429,7 @@ function heldMedia(
 
     if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label };
 
-    // Note that one the system's player cannot play, such as a WebM, opens where it plays, as the read rows' Open in Safari does.
+    // Note that one the system's player cannot play, such as a WebM, opens where it plays, as the read rows' Open in browser does.
     return {
       address,
       kind,

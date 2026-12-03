@@ -128,6 +128,7 @@ import {
 import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
+import type { AgentRow } from "../task-list-rows.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 
@@ -176,6 +177,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   /** Whether a page of settled tasks goes unanswered, as one asked offline does. */
   settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
+  /** The agents a read of one task answers, each with its task or named by its own id. */
+  taskRowAgents: AgentRow[];
   deleteAnswered: Effect.Effect<void>;
   relationFails: boolean;
   relationAnswered: Effect.Effect<void>;
@@ -281,6 +284,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   integrationsGate: Effect.Effect<void>;
   /** Each config's value the environment read answers beside its rows, by its name. */
   environmentConfigs: readonly { readonly name: string; readonly value: string }[];
+  /** What the environment read's first answer waits on, as a launch before the service answers does. */
+  environmentGate: Effect.Effect<void>;
   /** What a save of variables answers, once `variablesAnswered` lets it, as a delete's does too. */
   variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   variablesAnswered: Effect.Effect<void>;
@@ -601,6 +606,7 @@ export function fakeService(tasks: Task[]): FakeService {
     taskRowsFail: false,
     settledPageFails: false,
     taskRowsAnswered: new Map(),
+    taskRowAgents: [],
     deleteAnswered: Effect.void,
     relationFails: false,
     relationAnswered: Effect.void,
@@ -745,6 +751,7 @@ export function fakeService(tasks: Task[]): FakeService {
     slackBotAnswer: UNANSWERED_WORKSPACE,
     integrationsGate: Effect.void,
     environmentConfigs: [],
+    environmentGate: Effect.void,
     variablesSaved: UNANSWERED_WORKSPACE,
     variablesAnswered: Effect.void,
     variableDeleted: UNANSWERED_WORKSPACE,
@@ -835,6 +842,7 @@ export function fakeService(tasks: Task[]): FakeService {
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.billing } as const),
         ),
+      billingMembers: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.
@@ -894,10 +902,16 @@ export function fakeService(tasks: Task[]): FakeService {
               // Note that no script follows a workspace's sandbox moves, so its follow ends as one the account does not reach does.
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             case WORKSPACE_ENVIRONMENT_READ.name:
-              return Effect.map(asked(live.environment, polled, after), (answer) => ({
-                ...answer,
-                configs: service.environmentConfigs,
-              }));
+              return Effect.map(
+                Effect.andThen(
+                  polled ? Effect.void : service.environmentGate,
+                  Effect.suspend(() => asked(live.environment, polled, after)),
+                ),
+                (answer) => ({
+                  ...answer,
+                  configs: service.environmentConfigs,
+                }),
+              );
             default:
               return assert.fail(`no script answers the live read ${read.name}`);
           }
@@ -1261,9 +1275,19 @@ export function fakeService(tasks: Task[]): FakeService {
 
           if (service.taskRowsFail) return Effect.succeed(UNANSWERED_LIVE);
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
+          const ofAgent = service.taskRowAgents.find((each) => each.id === params.id)?.taskId;
+
+          const tasks = service.tasks.filter(
+            (each) => each.id === params.id || each.id === ofAgent,
+          );
+
+          const taskIds = new Set(tasks.map((each) => each.id));
+
           rows.set({
-            tasks: service.tasks.filter((each) => each.id === params.id).map(rowOfTask),
-            agents: [],
+            tasks: tasks.map(rowOfTask),
+            agents: service.taskRowAgents.filter(
+              (each) => each.id === params.id || (each.taskId !== null && taskIds.has(each.taskId)),
+            ),
           });
 
           return Effect.as(
@@ -1930,5 +1954,14 @@ function rowOfTask(each: Task) {
     parentTaskId: each.parentTaskId ?? null,
     blockedBy: each.blockedBy ?? [],
     blocks: each.blocks ?? [],
+    assigneeId: each.assignee?.userId ?? null,
+    assigneeName: each.assignee?.name ?? null,
+    ...(each.manager === undefined
+      ? undefined
+      : {
+          managerAgentId: each.manager.agentId,
+          managerName: each.manager.name,
+          managerFace: each.manager.face,
+        }),
   };
 }

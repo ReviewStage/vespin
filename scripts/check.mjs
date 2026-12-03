@@ -20,8 +20,10 @@ import { ROOT_TASKS, TEST_TASK, turboInvocation, WORKSPACE_TASKS } from "./lib/t
 // beside another, as the whole suite in one process did at its tail. Each
 // run's output is held and printed whole when it ends, so no two interleave.
 //
-// CI runs the tests in its own jobs beside this one, so it asks for
-// everything but them with `--without test`. `--affected` runs a workspace's
+// CI runs the tests in jobs of their own, and splits the rest across three
+// more so no check waits on another's cores: the lint, knip, and repository
+// checks; the typecheck and smoke; and the iOS bundle, each asking here for
+// its own with `--without` the others. `--affected` runs a workspace's
 // tasks only where that workspace, or one it depends on, changed since the
 // merge base with origin/main; the root checks always run (`lib/turbo.mjs`).
 const CHECKS = [...ROOT_TASKS, ...WORKSPACE_TASKS, "test"];

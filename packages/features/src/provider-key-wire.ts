@@ -101,46 +101,94 @@ export const PROVIDER_KEY_STATUS = {
 
 export type ProviderKeyStatus = (typeof PROVIDER_KEY_STATUS)[keyof typeof PROVIDER_KEY_STATUS];
 
-/** A plan's status as it was written, with the reset its reached limit named, as a row (a `Date`) or a summary (epoch milliseconds) holds it. */
+/** One usage window of a plan as its provider last reported it. */
+interface PlanWindowReading {
+  readonly usedPercent: number;
+  readonly resetsAt?: number | undefined;
+}
+
+/**
+ * A plan's status as it was written, with the reset its reached limit named
+ * and its usage as last read, as a row (a `Date`) or a summary (epoch
+ * milliseconds) holds them.
+ */
 export interface WrittenPlanStatus {
   readonly status: ProviderKeyStatus;
+  readonly statusAt?: Date | number | undefined;
   readonly limitResetsAt?: Date | number | null | undefined;
+  readonly usageWindows?: readonly PlanWindowReading[] | null | undefined;
+  readonly usageHeardAt?: Date | number | null | undefined;
 }
 
-/** A named reset in epoch milliseconds, or none. */
-function resetMillis(resetsAt: Date | number | null | undefined): number | undefined {
-  if (resetsAt === null || resetsAt === undefined) return undefined;
+/** The share of a usage window at which the provider refuses the plan's next turn. */
+const WINDOW_FULL_PERCENT = 100;
 
-  return Predicate.isNumber(resetsAt) ? resetsAt : resetsAt.getTime();
+/** The statuses a usage limit stands over: a credential the provider took, or no provider has answered yet. */
+const LIMITABLE: ReadonlySet<ProviderKeyStatus> = new Set([
+  PROVIDER_KEY_STATUS.VERIFIED,
+  PROVIDER_KEY_STATUS.UNVERIFIED,
+  PROVIDER_KEY_STATUS.LIMIT_REACHED,
+]);
+
+/** A moment in epoch milliseconds, or none. */
+function millisOf(at: Date | number | null | undefined): number | undefined {
+  if (at === null || at === undefined) return undefined;
+
+  return Predicate.isNumber(at) ? at : at.getTime();
 }
 
 /**
- * Where a plan stands at `now`, the one rule its harnesses, the service's
- * answer, and the label read alike: its written status, but for a reached
- * limit whose named reset has passed, which pays again, and reads as
- * verified, because the provider that answered the limit took the
- * credential. A limit with no reset named stands until a turn finds it
- * lifted.
+ * Until when a plan is at its usage limit at `now`, in epoch milliseconds;
+ * none where it has room. Its usage as last read decides: a window used up
+ * whose reset is still ahead. A limit a turn wrote stands beside it, to its
+ * named reset, only until a reading heard after it says otherwise.
+ * Note that a limit with no reset named never stands, because nothing would
+ * lift it: the plan's next reading, or its next turn, finds it.
+ */
+function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
+  const ends = (plan.usageWindows ?? []).flatMap((window) =>
+    window.usedPercent >= WINDOW_FULL_PERCENT && window.resetsAt !== undefined
+      ? [window.resetsAt]
+      : [],
+  );
+
+  const heardAt = millisOf(plan.usageHeardAt);
+  const writtenAt = millisOf(plan.statusAt);
+  const readSince = heardAt !== undefined && writtenAt !== undefined && heardAt > writtenAt;
+  const written = millisOf(plan.limitResetsAt);
+
+  if (plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && written !== undefined && !readSince) {
+    ends.push(written);
+  }
+
+  const until = Math.max(...ends);
+
+  return until > now ? until : undefined;
+}
+
+/**
+ * Where a plan stands at `now`, the one rule payer choice, its harnesses,
+ * the service's answer, and the label read alike: its written status, but
+ * at its usage limit where `limitedUntil` says so, and verified where a
+ * written limit no longer stands, because the provider that answered the
+ * limit took the credential.
  */
 export function planStanding(plan: WrittenPlanStatus, now: number): ProviderKeyStatus {
-  if (plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return plan.status;
-  const resetsAt = resetMillis(plan.limitResetsAt);
+  if (!LIMITABLE.has(plan.status)) return plan.status;
 
-  return resetsAt !== undefined && resetsAt <= now
+  if (limitedUntil(plan, now) !== undefined) return PROVIDER_KEY_STATUS.LIMIT_REACHED;
+
+  return plan.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
     ? PROVIDER_KEY_STATUS.VERIFIED
-    : PROVIDER_KEY_STATUS.LIMIT_REACHED;
+    : plan.status;
 }
 
 /**
- * The named reset of a plan's limit that still stands at `now`, in epoch
- * milliseconds: what a launch on the plan is refused until. Note that a
- * limit with no reset named refuses nothing, because only a turn can find
- * it lifted, and a turn needs a launch.
+ * When a plan at its usage limit at `now` has room again, in epoch
+ * milliseconds (`limitedUntil`): what a launch on the plan is refused until.
  */
 export function planLimitResetsAt(plan: WrittenPlanStatus, now: number): number | undefined {
-  if (planStanding(plan, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED) return undefined;
-
-  return resetMillis(plan.limitResetsAt);
+  return LIMITABLE.has(plan.status) ? limitedUntil(plan, now) : undefined;
 }
 
 /**
@@ -168,6 +216,16 @@ export const PROVIDER_KEY_REJECTION = {
   UNREACHABLE: "unreachable",
   /** The account saved too many keys in too short a time; nothing was sent to the provider. */
   TOO_MANY_TRIES: "too_many_tries",
+  /** Google refused to run a paid model on the key: its project is on the free tier, or wants billing set up. */
+  NEEDS_BILLING: "needs_billing",
+  /** Google refused the key's paid project for its billing account's Prepay credit running out. */
+  OUT_OF_CREDIT: "out_of_credit",
+  /** Google refuses the key as an unrestricted standard key, which it runs once it is restricted to the Gemini API. */
+  UNRESTRICTED_KEY: "unrestricted_key",
+  /** Google blocked the key as leaked; only a new key runs. */
+  LEAKED_KEY: "leaked_key",
+  /** Google wants the key's project verified, or its billing account's balance paid. */
+  NEEDS_VERIFICATION: "needs_verification",
 } as const;
 
 export type ProviderKeyRejection =
@@ -182,7 +240,7 @@ export const SUBSCRIPTION_LABEL_MAX_CHARS = 60;
 /** No account holds more subscriptions of a kind than an order names. */
 const SUBSCRIPTION_ORDER_MAX = 50;
 
-const PROVIDER_KEY_BOUNDS = {
+export const PROVIDER_KEY_BOUNDS = {
   /** No provider key is shorter; a paste this short is no key. */
   MIN_KEY_CHARS: 20,
   /** No provider key is longer; a paste past it is no key. */

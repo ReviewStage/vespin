@@ -16,15 +16,16 @@ import {
 import { type BillingStatusAnswer, billingStatusAnswerSchema } from "@repo/features/billing-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import {
-  type WorkspaceTokenRepository,
   type GitHubRepositoriesAnswer,
+  type WorkspaceTokenRepository,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type {
-  SlackBotChannel,
-  SlackListedChannel,
-  WorkspaceSlackBot,
+import {
+  type SlackBotChannel,
+  type SlackListedChannel,
+  slackListedChannelSchema,
+  type WorkspaceSlackBot,
 } from "@repo/features/slack-bot-wire";
 import {
   GITHUB_DISCONNECT_FAILURE,
@@ -58,6 +59,7 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import {
   type WorkspaceSandboxSetupAnswer,
@@ -81,7 +83,7 @@ import {
   experimentScope,
   isExperiment,
 } from "@repo/settings";
-import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { declaredWrite, type EntityPool, keptOf } from "@repo/sync";
 import {
   Clock,
   Duration,
@@ -104,7 +106,12 @@ import {
   WORKSPACE_SLUG_REFUSAL,
 } from "./acts.js";
 import type { AppRepositoryWrites } from "./app-repository-writes.js";
-import { type AppTokenRepositories, type AppWorkspacePhotos, NO_KEYS_HELD } from "./app-state.js";
+import {
+  type AppTokenRepositories,
+  type AppWorkspacePhoto,
+  type AppWorkspacePhotos,
+  NO_KEYS_HELD,
+} from "./app-state.js";
 import { workspaceExperimentChoices } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
@@ -220,6 +227,7 @@ export interface WorkspacesClient {
     | "sandboxSize"
     | "putSandboxSize"
     | "billingStatus"
+    | "billingMembers"
     | "billingSetup"
     | "billingPortal"
     | "changeRole"
@@ -339,6 +347,31 @@ function listedChannel({
   return channel;
 }
 
+/** The refusals that say the reader may no longer read a workspace's Slack channels: no longer its owner or admin, or the workspace gone. */
+const SLACK_DENIED: ReadonlySet<string> = new Set([
+  WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+  WORKSPACE_CALL_FAILURE.NOT_FOUND,
+]);
+
+/**
+ * What failed beneath a read of a workspace's Slack channels, the refusal
+ * named, so the page says why in words rather than drawing no channels, and
+ * a denial (`SLACK_DENIED`) lets the kept copy go at once.
+ */
+function slackRefused(
+  failure: WorkspaceCallFailure,
+  cause: FailureFacts | undefined,
+): FailureFacts {
+  return { ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }), refusal: failure };
+}
+
+/** Whether the account's list holds `workspaceId` with the reader neither its owner nor an admin. */
+function notManaged(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
+  const workspace = dependencies.tasks.view().workspaces.find((each) => each.id === workspaceId);
+
+  return workspace !== undefined && !managesWorkspace(workspace);
+}
+
 /** The workspaces whose Settings reads a device keeps, the most recently read first. */
 const KEPT_WORKSPACES = 16;
 
@@ -419,9 +452,31 @@ function workspaceSeal<Answer>(
       : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 }
 
+/** A workspace photo as a device keeps it: its version and its data address. */
+const keptPhotoSchema = Schema.Struct({ version: Schema.String, url: Schema.String });
+
+/**
+ * Each listed workspace's photo, fetched as its version moves and told on
+ * its slice. Where Instant surfaces is on in the workspace, the photo last
+ * fetched is kept on the account's disk by the workspace (`keptWorkspaceRead`),
+ * and one kept at the version the list names is laid at once on a launch in
+ * place of the fetch, since a version names one photo; any other version is
+ * fetched as before.
+ */
 function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
   return Effect.gen(function* () {
     const { kernel, client, tasks } = dependencies;
+
+    const kept = keptOf(
+      keptWorkspaceRead(
+        dependencies,
+        "workspace-photo",
+        keptPhotoSchema,
+        (photo: AppWorkspacePhoto) => photo,
+        (photo): AppWorkspacePhoto => photo,
+      ),
+    );
+
     let photos: AppWorkspacePhotos = NO_KEYS_HELD;
     const photoFetches = yield* FiberMap.make<string>();
     const photosAsked = new Map<string, string>();
@@ -440,6 +495,17 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
         if (!photo.ok) return;
         const url = `data:${photo.answer.contentType};base64,${photo.answer.base64}`;
         tellPhotos({ ...photos, [workspaceId]: { rows: { version, url } } });
+        yield* kept?.keep(workspaceId, { version, url }) ?? Effect.void;
+      });
+
+    const photoShown = (workspaceId: string, version: string) =>
+      Effect.gen(function* () {
+        const stood = yield* kept?.loaded(workspaceId) ?? Effect.undefined;
+
+        if (stood?.version !== version) return yield* photoFetched(workspaceId, version);
+
+        if (photosAsked.get(workspaceId) === version) photosAsked.delete(workspaceId);
+        tellPhotos({ ...photos, [workspaceId]: { rows: stood } });
       });
 
     const photosListed = Effect.suspend(() => {
@@ -468,7 +534,7 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
 
           if (photosAsked.get(workspaceId) === version) continue;
           photosAsked.set(workspaceId, version);
-          yield* FiberMap.run(photoFetches, workspaceId, photoFetched(workspaceId, version));
+          yield* FiberMap.run(photoFetches, workspaceId, photoShown(workspaceId, version));
         }
       });
     });
@@ -787,24 +853,46 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
     const { kernel, client } = dependencies;
 
     const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
-      // Note that the team's channels, private ones among them, are answered only to an owner or admin, a role a launch cannot confirm before the service answers, so none is kept.
-      kept: ephemeral(NOT_KEPT.PRIVATE),
+      // Note that the team's channels, private ones among them, are answered only to an owner or admin, so a copy is let go the moment the service refuses the reader (`refuses`), as billing's is.
+      kept: keptWorkspaceRead(
+        dependencies,
+        "slack-channels",
+        Schema.Array(slackListedChannelSchema),
+        (channels: readonly SlackListedChannel[]) => channels,
+        (kept): readonly SlackListedChannel[] => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
       focus: dependencies.focus,
       fetch: (workspaceId) =>
         gate()
-          ? Effect.map(served(client.workspaces.slackBot(workspaceId)), (read) => {
-              if (!read.ok) return Option.none();
+          ? Effect.flatMap(served(client.workspaces.slackBot(workspaceId)), (read) => {
+              if (!read.ok) {
+                return dependencies.instant?.(workspaceId) === true
+                  ? Effect.fail(slackRefused(read.failure, read.cause))
+                  : Effect.succeed(Option.none());
+              }
 
-              if (read.answer.team === undefined) return Option.some([]);
+              if (read.answer.team === undefined) return Effect.succeed(Option.some([]));
 
-              return Option.fromNullishOr(read.answer.channels).pipe(
-                Option.map((channels) => channels.map(listedChannel)),
+              // Note that the service answers the team without its channels to a member no longer its owner or admin, which under Instant surfaces lets the kept copy go as a refusal does, rather than standing as a Slack outage would.
+              if (
+                read.answer.channels === undefined &&
+                dependencies.instant?.(workspaceId) === true &&
+                notManaged(dependencies, workspaceId)
+              ) {
+                return Effect.fail(slackRefused(WORKSPACE_CALL_FAILURE.NOT_PERMITTED, undefined));
+              }
+
+              return Effect.succeed(
+                Option.fromNullishOr(read.answer.channels).pipe(
+                  Option.map((channels) => channels.map(listedChannel)),
+                ),
               );
             })
           : Effect.succeed(Option.none()),
+      refuses: (cause) => cause.refusal !== undefined && SLACK_DENIED.has(cause.refusal),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_SLACK_CHANNELS_FOLLOW),
     });
 
@@ -1778,13 +1866,18 @@ function workspaceBillingActs(
   reach: WorkspacesReach,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  "WORKSPACE_BILLING_STATUS" | "WORKSPACE_BILLING_SETUP" | "WORKSPACE_BILLING_PORTAL"
+  | "WORKSPACE_BILLING_STATUS"
+  | "WORKSPACE_BILLING_MEMBERS"
+  | "WORKSPACE_BILLING_SETUP"
+  | "WORKSPACE_BILLING_PORTAL"
 > {
   const { client } = reach.dependencies;
 
   return {
     WORKSPACE_BILLING_STATUS: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingStatus(workspaceId)),
+    WORKSPACE_BILLING_MEMBERS: ({ workspaceId }) =>
+      workspaceAsked(reach, client.workspaces.billingMembers(workspaceId)),
     WORKSPACE_BILLING_SETUP: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingSetup(workspaceId)),
     WORKSPACE_BILLING_PORTAL: ({ workspaceId }) =>

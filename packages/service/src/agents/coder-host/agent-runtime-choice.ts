@@ -39,7 +39,8 @@
  * runner among them (`turnPayerOf`): the first credential of the
  * provider's, in the one order the account keeps its subscriptions of the
  * harness's plan and its API keys in, with room, a subscription having room
- * where it is signed in and at no limit whose named reset is still ahead,
+ * where it is signed in and its usage, read afresh where its last reading
+ * is stale (`refreshStalePlanUsage`), says it is at no limit,
  * and a key unless its provider refused it or last refused it for quota or credit, so an
  * agent goes back to the top subscription as soon as its limit resets;
  * where none has room, its first key, which a turn finds topped up or not;
@@ -104,7 +105,9 @@ import {
 } from "@repo/features/provider-key-wire";
 import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { previewKeysOf } from "../../accounts/own-api-key.js";
+import { refreshStalePlanUsage } from "../../accounts/plan-usage-refresh.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
 import type { NativeRuntime } from "./native-runtime.js";
@@ -229,15 +232,16 @@ function keptPlans(
 /**
  * Whether a credential has room for a turn at `now`: one its provider did
  * not refuse and the deployment can open, as `UNUSABLE_SIGN_IN` says of a
- * sign-in and a key alike; a subscription at no limit that still stands, and
- * a key its provider did not last refuse for quota. Note that a launch falls
- * back to the first key where no key has room (`turnPayerOf`), as before.
+ * sign-in and a key alike; a subscription its usage as last read says is
+ * at no limit (`planStanding`), and a key its provider did not last refuse
+ * for quota, nor at a limit whose named reset is still to come (a Gemini
+ * key's, `gemini-moments.ts`). Note that a launch falls back to the first
+ * key where no key has room (`turnPayerOf`), as before.
  */
 const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
   !UNUSABLE_SIGN_IN.has(row.status) &&
-  (row.kind === PROVIDER_KEY_KIND.API_KEY
-    ? row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
-    : planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED);
+  planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+  (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
 /**
  * The subscription a turn is refused on where none has room and no key
@@ -561,7 +565,9 @@ function firstPayerRow(
 export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
+  // Note that a plan's room is read from its usage, so a stale reading is asked afresh before the choice reads it.
+  yield* refreshStalePlanUsage(userId, (yield* payersOf(userId, provider)).plans);
   const { rows, plans, ordered, environment, now } = yield* payersOf(userId, provider);
   const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
 
@@ -584,7 +590,7 @@ const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   const chosen = yield* nextTurnPayerOf(userId, provider);
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
 
@@ -600,7 +606,7 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Pick<Agent, "id" | "machine">,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   if (agent.machine !== AGENT_MACHINE.DEVICE) return yield* turnPayerOf(userId, agent.id, provider);
   yield* recordAgentPayer(userId, agent.id, AGENT_PAYER.MAC_SIGN_IN, null);
 

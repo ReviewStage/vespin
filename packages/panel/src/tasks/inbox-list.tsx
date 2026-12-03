@@ -32,6 +32,7 @@ import {
   MINE,
   NEEDS_YOU,
   narrowedByWhose,
+  OLDER_INBOX_NOT_READ,
   READING_INBOX,
   READING_OLDER_INBOX,
   SEARCH_INBOX,
@@ -90,7 +91,6 @@ import {
   SkeletonRegion,
   Stack,
   selectionMenu,
-  TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
   TOOLBAR_INSET,
@@ -781,15 +781,8 @@ function ListHead({
         <PhoneHead
           place="inbox"
           start={head.phone.start}
-          title={
-            <Text
-              as={TEXT_ELEMENT.H1}
-              variant={TEXT_VARIANT.TOOLBAR_TITLE}
-              className="ui-toolbar-title"
-            >
-              <ReplayUnmask>{title}</ReplayUnmask>
-            </Text>
-          }
+          title={title}
+          titleReplayUnmasked
           end={
             <PlaceMore
               thing="Inbox"
@@ -992,6 +985,7 @@ export function InboxListNote({
   failed,
   reading,
   readingOlder = false,
+  onRetryOlder,
   empty,
   alone,
   filteredOut,
@@ -1005,6 +999,8 @@ export function InboxListNote({
   failed: boolean;
   reading: boolean;
   readingOlder?: boolean | undefined;
+  /** Reads the page of older items again where the last failed, and draws that failure; none while it did not. */
+  onRetryOlder?: (() => void) | undefined;
   empty: boolean;
   alone: boolean;
   filteredOut: InboxScopeChoices | undefined;
@@ -1024,6 +1020,21 @@ export function InboxListNote({
           placement={ERROR_STATE_PLACEMENT.ROWS}
         >
           {INBOX_NOT_READ}
+        </ErrorState>
+      </ReplayUnmask>
+    );
+  }
+
+  // Note that an active search says its own state first, since it is a read of its own and the pages' failure says nothing of what it finds.
+  if (onRetryOlder !== undefined && searched === undefined) {
+    return (
+      <ReplayUnmask>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+          onRetry={onRetryOlder}
+          placement={ERROR_STATE_PLACEMENT.ROWS}
+        >
+          {OLDER_INBOX_NOT_READ}
         </ErrorState>
       </ReplayUnmask>
     );

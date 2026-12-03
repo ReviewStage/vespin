@@ -14,6 +14,7 @@ import {
   type IntegrationStatus,
   integrationConnectionOf,
 } from "./integration-wire.js";
+import { VERB } from "./words.js";
 
 export const SIGN_IN = {
   WAITING: "waiting",
@@ -45,7 +46,7 @@ const SIGN_IN_WAIT = Duration.minutes(3);
 export const SIGN_IN_ACTION = {
   CANCEL: "Cancel",
   REOPEN: "Reopen",
-  TRY_AGAIN: "Retry",
+  TRY_AGAIN: VERB.TRY_AGAIN,
 } as const;
 
 interface SignInRead {

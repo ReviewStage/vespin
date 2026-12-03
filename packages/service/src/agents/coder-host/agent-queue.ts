@@ -13,7 +13,7 @@
  *
  * The agent is at work while it starts, while a turn runs, and while a
  * message sent to it awaits its turn, as its status reads
- * (`agentStatusOf`), and then nothing is handed on: the turn's end
+ * (`statusOfStanding`), and then nothing is handed on: the turn's end
  * hands on the next, whichever path settled the turn (`queueAfterSettle`,
  * which the store writer's settled-turn listener runs), and so does a
  * change a member makes while the agent stands idle, so a queue never waits
@@ -59,7 +59,7 @@ import { handedForOf } from "../agent-reach.js";
 import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
-import { agentStatusOf, startedBlank } from "./status.js";
+import { statusOfStanding } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -137,12 +137,7 @@ const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
   const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
   const boot = Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase;
 
-  const status = agentStatusOf(turn, {
-    createdAt: agent.createdAt,
-    now: yield* Clock.currentTimeMillis,
-    blank: startedBlank(agent),
-    boot,
-  });
+  const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
 
   return status === AGENT_STATUS.RUNNING || (status === AGENT_STATUS.STARTING && !bootHolds(boot));
 });

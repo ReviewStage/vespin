@@ -9,7 +9,6 @@ export const BOOT_WORDS = {
   READY: "Ready",
   EDITED_ELSEWHERE: "The first message is being edited.",
   FAILED: "Couldn't start the machine",
-  RETRY: "Retry",
 } as const;
 
 const FAILURE_WORDS = {

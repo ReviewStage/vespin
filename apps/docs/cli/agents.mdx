@@ -155,7 +155,7 @@ vespin agent send [flags] <agent>
 | --- | --- |
 | `agent string` | The agent's id |
 | `--file, -F string` | The message, from a file or - for stdin |
-| `--queue` | Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; only the agent's starter queues, and a paused queue sends nothing until `vespin agent queue resume` |
+| `--queue` | Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it, though only the member who started an agent can message it where it runs on their own Mac or GitHub token, or on a plan only they write to; a paused queue sends nothing until `vespin agent queue resume` |
 | `--message-id string` | With `--queue`, the queued message's id, a UUID you mint, so a script addresses it with `vespin agent queue` even where this send's answer was lost; sent again under the same id while that message still waits, it queues nothing more, though once it went or was deleted it queues again |
 
 ```sh
