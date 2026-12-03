@@ -35,8 +35,8 @@ import type { HeldComposer } from "./use-agent-composer.js";
  * A Manager's chat is drawn as a team channel, so a line of its that did
  * not go is marked as a channel marks one rather than as a bubble is
  * (`NotSentLine`): its words faded and, under them, a red alert and "Not
- * sent" with Retry and Delete in words beside it, why it did not go on
- * Retry's hint, so nothing has to be opened to see it or mend it.
+ * sent", why it did not go, and Retry and Delete in words beside it, so
+ * nothing has to be opened to see it or mend it.
  */
 
 /** What a line that did not go says, on its time line and as its alert's name. */
@@ -271,9 +271,10 @@ export function UndeliveredMark({ messageId }: { messageId: string }): ReactNode
 
 /**
  * The line under a channel's message that did not go, its words faded
- * beside it (`ChannelMessage`'s `faded`): "Not sent", or the plan's limit's
- * own words, with Retry and Delete in words, Delete alone while the agent is
- * archived; refused for good, "Not sent" and why, with nothing to press.
+ * beside it (`ChannelMessage`'s `faded`): "Not sent" and why, or the plan's
+ * limit's own words, with Retry and Delete in words, Delete alone while the
+ * agent is archived; refused for good, "Not sent" and why, with nothing to
+ * press.
  */
 export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
   const marks = useContext(MarksContext);
