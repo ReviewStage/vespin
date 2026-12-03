@@ -35,6 +35,7 @@ export interface PlannedStep {
 export interface StepOutcome {
   readonly step: string;
   readonly model: string;
+  readonly runtime: string | undefined;
   readonly changeMs: number | undefined;
   readonly change: string;
   readonly send: string;
@@ -64,7 +65,18 @@ const PROVIDER_WORDS = {
   [MODEL_PROVIDER.CURSOR]: "Cursor",
 } as const satisfies Record<ModelProvider, string>;
 
-const COLUMNS = ["step", "model", "change ms", "change", "send", "reply ms", "result"] as const;
+const COLUMNS = [
+  "step",
+  "model",
+  "runtime",
+  "change ms",
+  "change",
+  "send",
+  "reply ms",
+  "result",
+] as const;
+
+export const OK = "ok";
 
 const NONE = "-";
 
@@ -100,11 +112,12 @@ function rowOf(outcome: StepOutcome): readonly string[] {
   return [
     outcome.step,
     outcome.model,
+    cell(outcome.runtime),
     cell(outcome.changeMs),
     outcome.change,
     outcome.send,
     cell(outcome.replyMs),
-    outcome.failure === undefined ? "ok" : `FAILED: ${outcome.failure}`,
+    outcome.failure === undefined ? OK : `FAILED: ${outcome.failure}`,
   ];
 }
 
@@ -118,13 +131,16 @@ export function modelPicks(models: readonly CatalogModel[]): ModelPicks {
   };
 }
 
-/** The providers the steps need that the catalog offers no usable model of, by name. */
-export function missingProviders(picks: ModelPicks): readonly string[] {
+/** The providers the steps need that the catalog offers no usable model of. */
+export function missingProviders(picks: ModelPicks): readonly ModelProvider[] {
   const needed = new Set(STEPS.map((step) => step.provider));
 
-  return [...needed].flatMap((provider) =>
-    picks[provider] === undefined ? [PROVIDER_WORDS[provider]] : [],
-  );
+  return [...needed].filter((provider) => picks[provider] === undefined);
+}
+
+/** A provider as the check's words name it. */
+export function providerWords(provider: ModelProvider): string {
+  return PROVIDER_WORDS[provider];
 }
 
 /** The outcomes as a table of fixed-width columns. */

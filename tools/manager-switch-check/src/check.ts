@@ -1,77 +1,79 @@
 /**
  * check.ts -- switches a throwaway Manager between harnesses on a Preview, as a client does, and checks each switch answers.
  *
- * Run it against a Vercel Preview, never production (it refuses Vespin's own
- * hosts):
+ * Run it against a Vercel Preview, never production (`preview.ts` refuses
+ * production's hosts and plain HTTP beyond this machine):
  *
  *   VESPIN_URL=https://<preview>.vercel.app VESPIN_E2E_TOKEN=<cli token> \
  *     pnpm --filter @repo/manager-switch-check check
  *
- * VESPIN_E2E_TOKEN is a test account's CLI token (`vespin login` against the
- * Preview, or `vespin token`), sent as its bearer and never printed.
- * VERCEL_AUTOMATION_BYPASS_SECRET, where set, is sent as Vercel's
- * `x-vercel-protection-bypass` header. VESPIN_E2E_WORKSPACE names the
- * workspace by id or slug where the account has several. VESPIN_E2E_MANAGER
- * names an existing Manager to switch instead of a throwaway one, which is
- * then left unarchived.
+ * On a Mac from a checkout, with the vespin CLI signed in to the Preview
+ * (`vespin login --url <preview>`), leave VESPIN_E2E_TOKEN unset: every call
+ * then goes through `vespin api` on the CLI's own sign-in (`cli-transport.ts`),
+ * the binary VESPIN_E2E_CLI names, `vespin` by default. VESPIN_E2E_TOKEN, a
+ * CLI access token, which lives an hour, is sent directly as the bearer
+ * instead, never printed, with VERCEL_AUTOMATION_BYPASS_SECRET, where set,
+ * as Vercel's bypass header. E2E_ANTHROPIC_KEY, E2E_OPENAI_KEY, and
+ * E2E_GEMINI_KEY are saved as the account's API keys, as
+ * Settings › Providers saves one, for a provider it has no model of.
+ * VESPIN_E2E_WORKSPACE names the workspace by id or slug where the account
+ * has several. VESPIN_E2E_MANAGER names an existing Manager to switch instead
+ * of a throwaway one, set back to its model at the end and never archived.
  *
  * It creates a Manager on Claude, then for each step (`plan.ts`) changes its
- * model (`agents.change`), sends a chat message (`messages.chatSend`), and
- * polls the chat until the Manager replies with the step's nonce, about
- * three minutes at most. The last step sends while a cross-harness change is
- * still under way, which must be held, never refused. It prints a table and
- * exits non-zero on any failure, archiving the Manager it made either way.
+ * model (`agents.change`), sends a chat message (`messages.chatSend`), polls
+ * the chat until the Manager replies with the step's nonce, three minutes at
+ * most, and reads the Manager to see it on the step's model. The last step
+ * sends while a cross-harness change is still under way, which must be held,
+ * never refused. It prints a table and exits non-zero on any failure or a
+ * Manager left unarchived, archiving the Manager it made either way.
  */
 
 import { randomUUID } from "node:crypto";
 import { NodeRuntime } from "@effect/platform-node";
-import { cliIdentity } from "@repo/credentials/cli";
-import { fixedBearer, HostedAgentClient } from "@repo/features";
+import { HostedAgentClient } from "@repo/features";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { resolveCliWorkspace } from "@repo/features/cli-workspace";
-import { CLIENT_PLATFORM, clientNamedOnService } from "@repo/features/client-identity";
 import { askLiveRead, hostedCall } from "@repo/features/hosted-call";
 import { type HostedClient, hostedClient } from "@repo/features/hosted-link";
-import { LINK_HOME, LINK_HOST_ALIASES } from "@repo/features/link-home";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { MODEL_PROVIDER, type ModelChoice, type ModelProvider } from "@repo/features/models-wire";
 import {
   Clock,
   Config,
   Console,
-  Data,
   Duration,
   Effect,
   Fiber,
-  Layer,
   Option,
   Redacted,
+  Ref,
   Schema,
 } from "effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
   missingProviders,
   modelPicks,
+  OK,
   outcomeTable,
   type PlannedStep,
+  providerWords,
   STEP_MODE,
   STEPS,
   type StepOutcome,
 } from "./plan.js";
-
-const ENVIRONMENT = {
-  URL: "VESPIN_URL",
-  TOKEN: "VESPIN_E2E_TOKEN",
-  BYPASS: "VERCEL_AUTOMATION_BYPASS_SECRET",
-  WORKSPACE: "VESPIN_E2E_WORKSPACE",
-  MANAGER: "VESPIN_E2E_MANAGER",
-} as const;
-
-const BYPASS_HEADER = "x-vercel-protection-bypass";
-
-const ACCOUNT_PATH = "/api/auth";
+import {
+  ACCESS,
+  type Access,
+  accountId,
+  CheckFailed,
+  callCredential,
+  credentialHeld,
+  ENVIRONMENT,
+  type Preview,
+  previewHttp,
+  previewOrigin,
+} from "./preview.js";
 
 const REPLY_TIMEOUT = Duration.minutes(3);
 
@@ -80,27 +82,37 @@ const CHAT_POLL = Duration.seconds(3);
 /** How long the overlapped step waits after starting the change before it sends, so the change is the service's first. */
 const OVERLAP_LEAD = Duration.millis(300);
 
-const OUTCOME_WORDS = {
-  OK: "ok",
+const SEND_WORDS = {
   ACCEPTED: "accepted",
-  ACCEPTED_MID_CHANGE: "accepted mid-change",
-  ACCEPTED_AFTER_CHANGE: "accepted after change",
-  NO_REPLY: "no reply within 3 min",
+  MID_CHANGE: "accepted mid-change",
+  AFTER_CHANGE: "accepted after change",
 } as const;
 
-const PRODUCTION_HOSTS: readonly string[] = [LINK_HOME.HOST, ...LINK_HOST_ALIASES];
+const NO_REPLY = `no reply within ${Duration.format(REPLY_TIMEOUT)}`;
+
+const KEY_VARIABLES: Readonly<Partial<Record<ModelProvider, string>>> = {
+  [MODEL_PROVIDER.ANTHROPIC]: ENVIRONMENT.ANTHROPIC_KEY,
+  [MODEL_PROVIDER.OPENAI]: ENVIRONMENT.OPENAI_KEY,
+  [MODEL_PROVIDER.GOOGLE]: ENVIRONMENT.GEMINI_KEY,
+};
 
 const settingsConfig = Config.all({
   url: Config.String(ENVIRONMENT.URL),
-  token: Config.Redacted(ENVIRONMENT.TOKEN),
+  token: Config.option(Config.Redacted(ENVIRONMENT.TOKEN)),
+  cli: Config.String(ENVIRONMENT.CLI).pipe(Config.withDefault("vespin")),
   bypass: Config.option(Config.Redacted(ENVIRONMENT.BYPASS)),
   workspace: Config.option(Config.String(ENVIRONMENT.WORKSPACE)),
   manager: Config.option(Config.String(ENVIRONMENT.MANAGER)),
+  keys: Config.all({
+    [MODEL_PROVIDER.ANTHROPIC]: Config.option(Config.Redacted(ENVIRONMENT.ANTHROPIC_KEY)),
+    [MODEL_PROVIDER.OPENAI]: Config.option(Config.Redacted(ENVIRONMENT.OPENAI_KEY)),
+    [MODEL_PROVIDER.GOOGLE]: Config.option(Config.Redacted(ENVIRONMENT.GEMINI_KEY)),
+  }),
 });
 
-class CheckFailed extends Data.TaggedError("CheckFailed")<{ readonly message: string }> {}
-
 type Settings = Config.Success<typeof settingsConfig>;
+
+type Keys = Settings["keys"];
 
 interface Failed {
   readonly failure: string;
@@ -108,6 +120,7 @@ interface Failed {
 }
 
 interface Check {
+  readonly preview: Preview;
   readonly client: HostedAgentClient;
   readonly hosted: HostedClient;
   readonly userId: string;
@@ -121,44 +134,15 @@ function failureWords(failed: Failed): string {
   return detail.length === 0 ? failed.failure : `${failed.failure} (${detail.join(", ")})`;
 }
 
-function previewOrigin(url: string): Effect.Effect<string, CheckFailed> {
-  if (!URL.canParse(url)) {
-    return Effect.fail(new CheckFailed({ message: `${ENVIRONMENT.URL} is no address.` }));
-  }
-
-  const { origin, hostname } = new URL(url);
-
-  const production = PRODUCTION_HOSTS.some(
-    (host) => hostname === host || hostname.endsWith(`.${host}`),
-  );
-
-  return production
-    ? Effect.fail(new CheckFailed({ message: `${origin} is production; name a Preview.` }))
-    : Effect.succeed(origin);
+function accessOf(settings: Settings): Access {
+  return Option.match(settings.token, {
+    onNone: (): Access => ({ kind: ACCESS.CLI, binary: settings.cli }),
+    onSome: (secret): Access => ({ kind: ACCESS.TOKEN, secret }),
+  });
 }
 
-/** Fetch, named as the CLI on the Preview, with Vercel's bypass header on its requests where one is set. */
-function previewHttp(origin: string, bypass: Option.Option<Redacted.Redacted>) {
-  return Layer.effect(
-    HttpClient.HttpClient,
-    Effect.map(HttpClient.HttpClient, (http) => {
-      const named = clientNamedOnService(
-        http,
-        { platform: CLIENT_PLATFORM.CLI, version: "" },
-        origin,
-      );
-
-      return Option.match(bypass, {
-        onNone: () => named,
-        onSome: (secret) =>
-          HttpClient.mapRequest(named, (request) =>
-            request.url.startsWith(`${origin}/`)
-              ? HttpClientRequest.setHeader(request, BYPASS_HEADER, Redacted.value(secret))
-              : request,
-          ),
-      });
-    }),
-  ).pipe(Layer.provide(FetchHttpClient.layer));
+function keyOf(keys: Keys, provider: ModelProvider): Option.Option<Redacted.Redacted> {
+  return provider === MODEL_PROVIDER.CURSOR ? Option.none() : keys[provider];
 }
 
 function nonceText(step: PlannedStep, choice: ModelChoice, nonce: string): string {
@@ -168,6 +152,13 @@ function nonceText(step: PlannedStep, choice: ModelChoice, nonce: string): strin
   ].join(" ");
 }
 
+function sendWords(step: PlannedStep, midChange: boolean): string {
+  if (step.mode !== STEP_MODE.OVERLAPPED) return SEND_WORDS.ACCEPTED;
+
+  return midChange ? SEND_WORDS.MID_CHANGE : SEND_WORDS.AFTER_CHANGE;
+}
+
+/** Whether the chat holds the Manager's reply naming `nonce`, or why it could not be read. */
 const replied = Effect.fnUntraced(function* (check: Check, nonce: string) {
   const answer = yield* askLiveRead(
     check.hosted.live,
@@ -176,39 +167,40 @@ const replied = Effect.fnUntraced(function* (check: Check, nonce: string) {
     {},
   );
 
-  if ("failure" in answer) return false;
+  if ("failure" in answer) return { unread: `chat unread: ${failureWords(answer)}` };
   const rows = answer.queries.messages.rows ?? [];
   const page = Schema.decodeUnknownOption(MANAGER_CHAT_READ.rows)({ messages: rows });
 
-  return Option.match(page, {
-    onNone: () => false,
-    onSome: ({ messages }) =>
-      messages.some(
-        (message) =>
-          message.authorKind === MANAGER_CHAT_AUTHOR.AGENT &&
-          message.text.toLowerCase().includes(nonce),
-      ),
-  });
+  if (Option.isNone(page)) return { unread: "chat unread: a row this build cannot read" };
+
+  const found = page.value.messages.some(
+    (message) =>
+      message.authorKind === MANAGER_CHAT_AUTHOR.AGENT &&
+      message.text.toLowerCase().includes(nonce),
+  );
+
+  return { found };
 });
 
-/** The milliseconds from `sentAt` until the Manager's reply names `nonce`, or none past the timeout. */
+/** The milliseconds from `sentAt` until the Manager's reply names `nonce`, or why none came by the timeout. */
 const replyAfter = Effect.fnUntraced(function* (check: Check, nonce: string, sentAt: number) {
   const deadline = sentAt + Duration.toMillis(REPLY_TIMEOUT);
+  let unread: string | undefined;
 
   for (;;) {
-    if (yield* replied(check, nonce)) return (yield* Clock.currentTimeMillis) - sentAt;
+    const read = yield* replied(check, nonce);
+    yield* credentialHeld(check.preview);
 
-    if ((yield* Clock.currentTimeMillis) > deadline) return undefined;
+    if ("found" in read && read.found) {
+      return { replyMs: (yield* Clock.currentTimeMillis) - sentAt };
+    }
+
+    unread = "unread" in read ? read.unread : undefined;
+
+    if ((yield* Clock.currentTimeMillis) > deadline) return { failure: unread ?? NO_REPLY };
     yield* Effect.sleep(CHAT_POLL);
   }
 });
-
-/** How an accepted send reads; the overlapped step's says whether its change was still open when the send was answered, as the case means it to be. */
-function acceptedWords(step: PlannedStep, midChange: boolean): string {
-  if (step.mode !== STEP_MODE.OVERLAPPED) return OUTCOME_WORDS.ACCEPTED;
-
-  return midChange ? OUTCOME_WORDS.ACCEPTED_MID_CHANGE : OUTCOME_WORDS.ACCEPTED_AFTER_CHANGE;
-}
 
 const timedChange = Effect.fnUntraced(function* (check: Check, choice: ModelChoice) {
   const [took, answer] = yield* Effect.timed(check.client.choose(check.agentId, choice));
@@ -216,9 +208,18 @@ const timedChange = Effect.fnUntraced(function* (check: Check, choice: ModelChoi
   return {
     endedAt: yield* Clock.currentTimeMillis,
     changeMs: Math.round(Duration.toMillis(took)),
-    change: "failure" in answer ? failureWords(answer) : OUTCOME_WORDS.OK,
+    change: "failure" in answer ? failureWords(answer) : OK,
     changed: !("failure" in answer),
   };
+});
+
+/** The model and runtime the Manager stands on, as its own page reads. */
+const standing = Effect.fnUntraced(function* (check: Check) {
+  const answer = yield* hostedCall(check.hosted.agents.read, { id: check.agentId });
+
+  return "failure" in answer
+    ? { model: undefined, runtime: undefined }
+    : { model: answer.agent.model, runtime: answer.agent.runtime };
 });
 
 const runStep = Effect.fnUntraced(function* (check: Check, step: PlannedStep, choice: ModelChoice) {
@@ -236,42 +237,33 @@ const runStep = Effect.fnUntraced(function* (check: Check, step: PlannedStep, ch
   });
 
   const answeredAt = yield* Clock.currentTimeMillis;
-  const accepted = !("failure" in sent);
-  const replyMs = accepted ? yield* replyAfter(check, nonce, sentAt) : undefined;
+  const reply = "failure" in sent ? undefined : yield* replyAfter(check, nonce, sentAt);
   const { endedAt, changeMs, change, changed } = yield* Fiber.join(changing);
+  const stood = yield* standing(check);
+  yield* credentialHeld(check.preview);
 
   const failure = !changed
     ? `change refused: ${change}`
-    : !accepted
+    : "failure" in sent
       ? "send refused"
-      : replyMs === undefined
-        ? OUTCOME_WORDS.NO_REPLY
-        : undefined;
+      : reply === undefined || "failure" in reply
+        ? (reply?.failure ?? NO_REPLY)
+        : stood.model !== choice.model
+          ? `replied on ${stood.model ?? "an unread model"}`
+          : undefined;
 
-  const outcome: StepOutcome = {
+  yield* Console.log(`${step.name}: ${failure ?? OK}`);
+
+  return {
     step: step.name,
     model: choice.model,
+    runtime: stood.runtime,
     changeMs,
     change,
-    send: "failure" in sent ? failureWords(sent) : acceptedWords(step, endedAt > answeredAt),
-    replyMs,
+    send: "failure" in sent ? failureWords(sent) : sendWords(step, endedAt > answeredAt),
+    replyMs: reply !== undefined && "replyMs" in reply ? reply.replyMs : undefined,
     failure,
-  };
-
-  yield* Console.log(`${step.name}: ${failure ?? OUTCOME_WORDS.OK}`);
-
-  return outcome;
-});
-
-const accountId = Effect.fnUntraced(function* (origin: string, token: Redacted.Redacted) {
-  const identity = yield* Effect.mapError(
-    cliIdentity(`${origin}${ACCOUNT_PATH}`, fixedBearer(Redacted.value(token))),
-    (failed) => new CheckFailed({ message: failed.message }),
-  );
-
-  if (identity.id !== undefined) return identity.id;
-
-  return yield* new CheckFailed({ message: "The Preview did not say which account the token is." });
+  } satisfies StepOutcome;
 });
 
 const workspaceId = Effect.fnUntraced(function* (
@@ -289,25 +281,89 @@ const workspaceId = Effect.fnUntraced(function* (
 
   if ("workspace" in resolved) return resolved.workspace.id;
 
+  const why =
+    environment === undefined
+      ? `Name the workspace with ${ENVIRONMENT.WORKSPACE}`
+      : `${ENVIRONMENT.WORKSPACE} names none of the account's workspaces`;
+
   return yield* new CheckFailed({
-    message: `Name the workspace with ${ENVIRONMENT.WORKSPACE}; the account has ${answer.workspaces.length}.`,
+    message: `${why}; the account has ${answer.workspaces.length}.`,
   });
 });
 
-/** A Manager made for the check on `choice`, archived as the check ends however it ends. */
+/** The catalog's model of each provider, saving the account's API key from the environment for a provider it has none of. */
+const usableModels = Effect.fnUntraced(function* (client: HostedAgentClient, keys: Keys) {
+  const read = Effect.flatMap(client.models(), (catalog) =>
+    "failure" in catalog
+      ? Effect.fail(new CheckFailed({ message: `Models unread: ${failureWords(catalog)}` }))
+      : Effect.succeed(modelPicks(catalog.models)),
+  );
+
+  const first = yield* read;
+  const missing = missingProviders(first);
+
+  const keyed = missing.flatMap((provider) =>
+    Option.match(keyOf(keys, provider), {
+      onNone: () => [],
+      onSome: (key) => [{ provider, key }],
+    }),
+  );
+
+  if (keyed.length === 0 && missing.length === 0) return first;
+
+  yield* Effect.forEach(keyed, ({ provider, key }) =>
+    Effect.flatMap(client.saveProviderKey({ provider, key: Redacted.value(key) }), (saved) =>
+      "failure" in saved || saved.rejected !== undefined
+        ? Effect.fail(
+            new CheckFailed({
+              message: `The ${providerWords(provider)} key was refused: ${"failure" in saved ? failureWords(saved) : saved.rejected}`,
+            }),
+          )
+        : Console.log(`Saved the account's ${providerWords(provider)} key.`),
+    ),
+  );
+
+  const picks = keyed.length === 0 ? first : yield* read;
+  const still = missingProviders(picks);
+
+  if (still.length === 0) return picks;
+
+  const named = still.map((provider) => {
+    const variable = KEY_VARIABLES[provider];
+
+    return variable === undefined
+      ? providerWords(provider)
+      : `${providerWords(provider)} (or set ${variable})`;
+  });
+
+  return yield* new CheckFailed({
+    message: `The account has no usable model of ${named.join(", ")}: connect its key or plan.`,
+  });
+});
+
+/** A Manager made for the check on `choice`, archived as the check ends however it ends; a refused archive is marked in `leftOver`. */
 const throwawayManager = Effect.fnUntraced(function* (
   client: HostedAgentClient,
   workspace: string,
   choice: ModelChoice,
+  leftOver: Ref.Ref<boolean>,
 ) {
-  const created = yield* client.createManager({
+  const request = {
     idempotencyKey: randomUUID(),
     workspaceId: workspace,
     name: "Manager switch check",
     runsOn: { machine: AGENT_MACHINE.VERCEL },
     model: choice.model,
     effort: choice.effort,
-  });
+  };
+
+  // Note that a create whose answer was lost is asked once more under the same key, which answers the Manager it made, so none is left behind unarchived.
+  const first = yield* client.createManager(request);
+
+  const created =
+    "failure" in first && first.failure === AGENT_CALL_FAILURE.UNANSWERED
+      ? yield* client.createManager(request)
+      : first;
 
   if ("failure" in created) {
     return yield* new CheckFailed({
@@ -320,10 +376,38 @@ const throwawayManager = Effect.fnUntraced(function* (
 
   yield* Effect.addFinalizer(() =>
     Effect.flatMap(client.archive(id, { archived: true }), (archived) =>
+      "failure" in archived
+        ? Effect.andThen(
+            Ref.set(leftOver, true),
+            Console.error(`Manager ${id} was not archived: ${failureWords(archived)}`),
+          )
+        : Console.log(`Archived Manager ${id}.`),
+    ),
+  );
+
+  return id;
+});
+
+/** The member's own Manager, set back to the model it stood on as the check ends. */
+const namedManager = Effect.fnUntraced(function* (
+  client: HostedAgentClient,
+  hosted: HostedClient,
+  id: string,
+) {
+  const answer = yield* hostedCall(hosted.agents.read, { id });
+
+  if ("failure" in answer) {
+    return yield* new CheckFailed({ message: `Manager ${id} unread: ${failureWords(answer)}` });
+  }
+
+  const { model, effort } = answer.agent;
+
+  yield* Effect.addFinalizer(() =>
+    Effect.flatMap(client.choose(id, { model, effort }), (restored) =>
       Console.log(
-        "failure" in archived
-          ? `Manager ${id} was not archived: ${failureWords(archived)}`
-          : `Archived Manager ${id}.`,
+        "failure" in restored
+          ? `Manager ${id} was not set back to ${model}: ${failureWords(restored)}`
+          : `Set Manager ${id} back to ${model}.`,
       ),
     ),
   );
@@ -331,40 +415,29 @@ const throwawayManager = Effect.fnUntraced(function* (
   return id;
 });
 
-const check = Effect.fnUntraced(function* (settings: Settings, origin: string) {
-  const credential = fixedBearer(Redacted.value(settings.token));
-  const client = new HostedAgentClient({ serviceBaseUrl: origin, credential });
-  const hosted = hostedClient({ baseUrl: origin, credential });
-
-  const catalog = yield* client.models();
-
-  if ("failure" in catalog) {
-    return yield* new CheckFailed({ message: `Models unread: ${failureWords(catalog)}` });
-  }
-
-  const picks = modelPicks(catalog.models);
-  const missing = missingProviders(picks);
-
-  if (missing.length > 0) {
-    return yield* new CheckFailed({
-      message: `The account has no usable model of ${missing.join(", ")}: connect its key or plan.`,
-    });
-  }
-
-  const userId = yield* accountId(origin, settings.token);
+const check = Effect.fnUntraced(function* (
+  settings: Settings,
+  preview: Preview,
+  leftOver: Ref.Ref<boolean>,
+) {
+  const credential = callCredential(preview.access);
+  const client = new HostedAgentClient({ serviceBaseUrl: preview.origin, credential });
+  const hosted = hostedClient({ baseUrl: preview.origin, credential });
+  const userId = yield* accountId(preview);
+  const picks = yield* usableModels(client, settings.keys);
   const start = STEPS[0] === undefined ? undefined : picks[STEPS[0].provider];
 
   if (start === undefined) return yield* new CheckFailed({ message: "No first step." });
 
   const agentId = yield* Option.match(settings.manager, {
-    onSome: Effect.succeed,
+    onSome: (id) => namedManager(client, hosted, id),
     onNone: () =>
       Effect.flatMap(workspaceId(hosted, settings.workspace), (workspace) =>
-        throwawayManager(client, workspace, start),
+        throwawayManager(client, workspace, start, leftOver),
       ),
   });
 
-  const run: Check = { client, hosted, userId, agentId };
+  const run: Check = { preview, client, hosted, userId, agentId };
 
   const outcomes = yield* Effect.forEach(STEPS, (step) => {
     const choice = picks[step.provider];
@@ -387,10 +460,17 @@ const check = Effect.fnUntraced(function* (settings: Settings, origin: string) {
 const main = Effect.gen(function* () {
   const settings = yield* settingsConfig;
   const origin = yield* previewOrigin(settings.url);
+  const access = accessOf(settings);
+  const preview: Preview = { origin, access, refused: yield* Ref.make(false) };
+  const leftOver = yield* Ref.make(false);
 
-  return yield* Effect.scoped(check(settings, origin)).pipe(
-    Effect.provide(previewHttp(origin, settings.bypass)),
+  yield* Effect.scoped(check(settings, preview, leftOver)).pipe(
+    Effect.provide(previewHttp(preview, settings.bypass)),
   );
+
+  if (yield* Ref.get(leftOver)) {
+    return yield* new CheckFailed({ message: "The check's Manager was left unarchived." });
+  }
 });
 
 NodeRuntime.runMain(main);
