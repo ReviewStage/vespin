@@ -35,6 +35,7 @@ import {
   PRESS_GUARD_RULE,
 } from "./shared/press-guard.ts";
 import { PRESS_LISTENER_GUARD_RULE } from "./shared/press-listener-guard.ts";
+import { QUERY_STATUS_GUARD_RULE, watchesQueryStatus } from "./shared/query-status-guard.ts";
 import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
@@ -287,6 +288,14 @@ const GUARDS = [
       KEPT_STORAGE.test(readFileSync(absolute, "utf8")),
     remedy:
       "Keep the choice through `useKept` (`packages/panel/src/use-kept.ts`) instead, or name storage that is no view choice in tools/oxlint/vespin/kept-storage-allowed.json with its reason",
+  },
+  {
+    rule: QUERY_STATUS_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) =>
+      watchesQueryStatus(path.relative(REPOSITORY_ROOT, absolute).split(path.sep).join("/")),
+    remedy:
+      "Read the live read through `useHeld` (packages/panel/src/live-reads.ts), or name the file in tools/oxlint/vespin/query-status-exceptions.json with its task and reason",
   },
   {
     rule: HOST_READ_GUARD_RULE,

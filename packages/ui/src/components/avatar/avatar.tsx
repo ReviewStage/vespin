@@ -7,7 +7,6 @@ import {
 } from "@repo/brand/task-status-marks";
 import { identityHue, identityLetter } from "@repo/features/workspace-tile";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
-import { cn } from "../../cn.js";
 import { UserIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayMask } from "../../session-replay-marks.js";
 import {
@@ -15,7 +14,6 @@ import {
   AvatarFallback as ShadcnAvatarFallback,
   AvatarImage as ShadcnAvatarImage,
 } from "../../shadcn/avatar.js";
-import { SkeletonBlock } from "../../shadcn/skeleton.js";
 
 export const AVATAR_SIZE = {
   MARK: "mark",
@@ -302,20 +300,5 @@ export function UnassignedAvatar({
         </g>
       </svg>
     </ShadcnAvatar>
-  );
-}
-
-export function AvatarSkeleton({
-  size = AVATAR_SIZE.ROW,
-  outline = AVATAR_OUTLINE.CIRCLE,
-}: {
-  size?: AvatarSize | undefined;
-  outline?: AvatarOutline | undefined;
-}): React.JSX.Element {
-  return (
-    <SkeletonBlock
-      className={cn("ui-skeleton flex-none", BOX_CLASS[size], OUTLINE_CLASS[outline])}
-      aria-hidden="true"
-    />
   );
 }
