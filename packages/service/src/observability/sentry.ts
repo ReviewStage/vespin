@@ -691,16 +691,6 @@ export function sentryReportedFetch(
 }
 
 /**
- * The same reporting for a process whose Sentry another start already set
- * up, without a second start: a second `init` would replace the client
- * that start made.
- */
-export const sentryReportingLayer: Layer.Layer<never> = Layer.merge(
-  sentryReporting,
-  sentryTelemetry,
-);
-
-/**
  * A service a promise edge stands for its instance's life, with no request
  * whose answer could carry its failure, so nothing it ends on is discarded.
  * Once the runner runs it, what ends it is reported through the runtime's

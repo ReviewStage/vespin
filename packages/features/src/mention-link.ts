@@ -762,7 +762,7 @@ function readableLink(href: string): string {
   return name.length <= bound ? name : `…${name.slice(-(bound - 1))}`;
 }
 
-export function isMentionLabel(label: string): boolean {
+function isMentionLabel(label: string): boolean {
   return label.startsWith(MENTION_SIGIL) && label.length > MENTION_SIGIL.length;
 }
 

@@ -120,7 +120,7 @@ import { CODER_TOOL_SET } from "./tool-set.js";
  */
 
 /** How a Start stands to the agent it starts from: none, a continue of its whole work, or a fork at one of its messages. */
-export const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
+const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
 
 type Takeover = (typeof TAKEOVER)[keyof typeof TAKEOVER];
 

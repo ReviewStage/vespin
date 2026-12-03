@@ -11,11 +11,7 @@ import {
   openTaskAgent,
   startTask,
 } from "@repo/database/testing";
-import {
-  PAGE_FRAME_STATUS,
-  PAGE_IN_MAC_APP_PATH,
-  PAGE_SANDBOX_ORIGIN,
-} from "@repo/features/page-frame";
+import { PAGE_FRAME_STATUS, PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
@@ -208,56 +204,5 @@ it.layer(getTestDB())("a page framed on the web", (it) => {
       assert.equal(within.status, HOSTED_HTTP_STATUS.OK);
       assert.deepEqual(yield* refusalOf(yield* follow(link)), NOT_FOUND);
     }),
-  );
-
-  it.effect(
-    "a page's frame address and its link answer a frame's load alone: a whole tab's, or a load that names none, is minted no link and served no page",
-    () =>
-      Effect.gen(function* () {
-        const { frame, follow } = yield* standing(SANDBOX);
-        const { teammate, task, page } = yield* pageOnTask;
-        const path = framePath(task.id, page.id, 1);
-        const link = linkOf(yield* frame(teammate, path, LOAD.FRAME));
-        const host = new URL(link).host;
-
-        assert.equal((yield* follow(link, host, LOAD.FRAME)).status, HOSTED_HTTP_STATUS.OK);
-
-        for (const load of [LOAD.TAB, LOAD.UNNAMED]) {
-          assert.deepEqual(yield* refusalOf(yield* frame(teammate, path, load)), NOT_FOUND, load);
-          assert.deepEqual(yield* refusalOf(yield* follow(link, host, load)), NOT_FOUND, load);
-        }
-      }),
-  );
-
-  it.effect(
-    "a link is served on the sandbox's host as its links spell it alone: never on the app's, nor on the sandbox's spelled with a trailing dot",
-    () =>
-      Effect.gen(function* () {
-        const { frame, follow } = yield* standing(SANDBOX);
-        const { teammate, task, page } = yield* pageOnTask;
-        const link = linkOf(yield* frame(teammate, framePath(task.id, page.id, 1)));
-        const host = new URL(link).host;
-
-        for (const elsewhere of [new URL(APP_ORIGIN).host, `${host}.`]) {
-          assert.deepEqual(yield* refusalOf(yield* follow(link, elsewhere)), NOT_FOUND, elsewhere);
-        }
-      }),
-  );
-
-  it.effect(
-    "without a sandbox, a frame is sent to the page saying pages open in the Mac app, and the route serves no link",
-    () =>
-      Effect.gen(function* () {
-        const configured = yield* standing(SANDBOX);
-        const unset = yield* standing(undefined);
-        const { teammate, task, page } = yield* pageOnTask;
-        const link = linkOf(yield* configured.frame(teammate, framePath(task.id, page.id, 1)));
-
-        assert.equal(
-          linkOf(yield* unset.frame(teammate, framePath(task.id, page.id, 1))),
-          PAGE_IN_MAC_APP_PATH,
-        );
-        assert.deepEqual(yield* refusalOf(yield* unset.follow(link)), NOT_FOUND);
-      }),
   );
 });

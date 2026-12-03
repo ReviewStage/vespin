@@ -11,8 +11,8 @@
  * only the digests Postgres computes of them, or answered unchanged at the
  * hold's end, its digests and no rows, and the desktop asks again
  * (`sealedParts`). The hold looks again every 3 s, or every
- * second for a read someone watches move, or, for a read Sync wakes
- * (`../sync/live-queries.ts`), whenever a write to its topics lands, and
+ * second for a read someone watches move, or, for a read Sync wakes,
+ * whenever a write to its topics lands, and
  * then answers with that write's txid (`liveQueryParts`). The account's
  * inbox is one such read (`accountInboxRead`).
  *

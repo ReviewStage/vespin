@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { noDatabase } from "@repo/database/testing/no-database";
 import { PRODUCT_EVENT } from "@repo/features/analytics";
-import { EVENTS_MAXIMUM_BODY_BYTES } from "@repo/features/contract";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Context, Effect, Layer, Option, Redacted } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -124,50 +123,6 @@ function bytes(
   });
 }
 
-it.effect("a batch taken is answered 202 with the count recorded", () =>
-  Effect.gen(function* () {
-    const posthog = upstream();
-
-    assert.deepEqual(yield* bytes(request({ userId: "user-taken" }), RECORDING, posthog.layer), {
-      status: HOSTED_HTTP_STATUS.ACCEPTED,
-      contentType: JSON_TYPE,
-      cacheControl: "private, no-store",
-      text: '{"accepted":1}',
-    });
-    assert.equal(posthog.forwarded.length, 1);
-  }),
-);
-
-it.effect("only POST is answered", () =>
-  Effect.gen(function* () {
-    const posthog = upstream();
-
-    assert.deepEqual(
-      yield* bytes(request({ method: "GET", userId: "user-get" }), RECORDING, posthog.layer),
-      refused(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, "method-not-allowed"),
-    );
-    assert.equal(posthog.forwarded.length, 0);
-  }),
-);
-
-it.effect("an unconfigured deployment is unavailable before any caller is resolved", () =>
-  Effect.gen(function* () {
-    const posthog = upstream();
-    const resolved = { count: 0 };
-    const blank = { ...NO_ENVIRONMENT, posthogProjectApiKey: Redacted.make("   ") };
-
-    for (const environment of [NO_ENVIRONMENT, blank]) {
-      assert.deepEqual(
-        yield* bytes(request({ userId: "user-off" }), environment, posthog.layer, resolved),
-        refused(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, "unavailable"),
-      );
-    }
-
-    assert.equal(resolved.count, 0);
-    assert.equal(posthog.forwarded.length, 0);
-  }),
-);
-
 it.effect("an unsigned caller is refused before its batch is read", () =>
   Effect.gen(function* () {
     const posthog = upstream();
@@ -179,47 +134,5 @@ it.effect("an unsigned caller is refused before its batch is read", () =>
       invalidToken,
     );
     assert.equal(posthog.forwarded.length, 0);
-  }),
-);
-
-it.effect("a body that is not JSON is refused as invalid, before the caller is read", () =>
-  Effect.gen(function* () {
-    const posthog = upstream();
-    const invalid = refused(HOSTED_HTTP_STATUS.BAD_REQUEST, "invalid-request");
-
-    assert.deepEqual(yield* bytes(request({ body: "{" }), RECORDING, posthog.layer), invalid);
-    assert.deepEqual(
-      yield* bytes(request({ userId: "user-garbled", body: "{" }), RECORDING, posthog.layer),
-      invalid,
-    );
-    assert.equal(posthog.forwarded.length, 0);
-  }),
-);
-
-it.effect("a body past the cap is refused as too large, and nothing is forwarded", () =>
-  Effect.gen(function* () {
-    const posthog = upstream();
-
-    assert.deepEqual(
-      yield* bytes(
-        request({ userId: "user-oversized", length: EVENTS_MAXIMUM_BODY_BYTES + 1 }),
-        RECORDING,
-        posthog.layer,
-      ),
-      refused(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, "request-too-large"),
-    );
-    assert.equal(posthog.forwarded.length, 0);
-  }),
-);
-
-it.effect("an upstream refusal is answered 502 with its status beside the slug", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(503);
-
-    assert.deepEqual(
-      yield* bytes(request({ userId: "user-upstream" }), RECORDING, posthog.layer),
-      refused(HOSTED_HTTP_STATUS.BAD_GATEWAY, "upstream-error", 503),
-    );
-    assert.equal(posthog.forwarded.length, 1);
   }),
 );

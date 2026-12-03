@@ -107,7 +107,7 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   }
 }
 
-export class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
+class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
 }> {
   override get message(): string {

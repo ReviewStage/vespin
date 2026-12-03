@@ -597,7 +597,7 @@ const readMeaningfulRetention = /* @__PURE__ */ Effect.fn("web/readMeaningfulRet
   return cohortRetention(sizeRows, activeRows);
 });
 
-export function readAdminOverviewSource(input: {
+function readAdminOverviewSource(input: {
   now: number;
   scope: AdminMetricsScope;
   windowDays: AdminMetricsWindow;

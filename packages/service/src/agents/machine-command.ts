@@ -234,14 +234,6 @@ function awaitedResult(
   );
 }
 
-export function askMac(
-  userId: string,
-  ask: MachineCommandAsk,
-  deviceId?: string,
-): Effect.Effect<MachineCommandAnswer, never, DatabaseServices> {
-  return Effect.map(askMacHeard(userId, ask, deviceId), ({ answer }) => answer);
-}
-
 export function askMacWithin(
   userId: string,
   command: MachineCommand,

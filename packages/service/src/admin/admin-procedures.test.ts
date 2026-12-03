@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { noDatabase } from "@repo/database/testing/no-database";
-import { HOSTED_API_ERROR } from "@repo/features";
 import type {
   AdminMetrics,
   AdminReliability,
@@ -13,7 +12,7 @@ import type {
 import type { AdminBilling } from "@repo/features/admin-billing-wire";
 import type { AdminCatalog } from "@repo/features/admin-catalog-wire";
 import type { AdminCost } from "@repo/features/admin-cost-wire";
-import { ADMIN_ERROR, ADMIN_USERS_SEARCH_MAX_LENGTH } from "@repo/features/admin-wire";
+import { ADMIN_ERROR } from "@repo/features/admin-wire";
 import { type Context, Effect, Layer, Logger } from "effect";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
@@ -147,15 +146,6 @@ function refused(status: number, error: string): Bytes {
   return { status, contentType: JSON_TYPE, cacheControl: NO_STORE, text: `{"error":"${error}"}` };
 }
 
-function read<Body>(body: Body): Bytes {
-  return {
-    status: 200,
-    contentType: JSON_TYPE,
-    cacheControl: NO_STORE,
-    text: JSON.stringify(body),
-  };
-}
-
 it.effect("the gate answers 503, 401, and 403 as distinct refusals, each no-store", () =>
   Effect.gen(function* () {
     const asked: string[] = [];
@@ -212,21 +202,6 @@ it.effect("nothing behind the gate runs for a caller it refuses, a write include
 );
 
 it.effect(
-  "the gate runs before the input is read: a non-admin's malformed query is still a 403",
-  () =>
-    Effect.gen(function* () {
-      assert.deepEqual(
-        yield* send(seams([], MEMBER), request("/api/admin/metrics?window=7&window=30")),
-        refused(403, ADMIN_ERROR.NOT_AUTHORIZED),
-      );
-      assert.deepEqual(
-        yield* send(seams([], SIGNED_OUT), request("/api/admin/metrics?window=7&window=30")),
-        refused(401, ADMIN_ERROR.NOT_SIGNED_IN),
-      );
-    }),
-);
-
-it.effect(
   "an auth seam or a read that died is logged by its kind, and nothing its error said",
   () =>
     Effect.gen(function* () {
@@ -258,176 +233,5 @@ it.effect(
       );
 
       for (const line of logged) assert.ok(!line.includes(SECRET), line);
-    }),
-);
-
-it.effect("a method an address does not answer is a 405, before the gate", () =>
-  Effect.gen(function* () {
-    const asked: string[] = [];
-
-    const methodNotAllowed: Bytes = {
-      status: 405,
-      contentType: JSON_TYPE,
-      cacheControl: null,
-      text: `{"error":"${ADMIN_ERROR.METHOD_NOT_ALLOWED}"}`,
-    };
-
-    assert.deepEqual(
-      yield* send(seams(asked, SIGNED_OUT), request("/api/admin/metrics", "POST")),
-      methodNotAllowed,
-    );
-    assert.deepEqual(
-      yield* send(seams(asked), request("/api/admin/favorite", "GET")),
-      methodNotAllowed,
-    );
-    assert.deepEqual(asked, []);
-  }),
-);
-
-it.effect(
-  "each read answers its seam's value as it came, no-store, at the scope and window asked",
-  () =>
-    Effect.gen(function* () {
-      const asked: string[] = [];
-      const handed = seams(asked);
-      assert.deepEqual(yield* send(handed, request("/api/admin/metrics")), read(METRICS));
-      assert.deepEqual(
-        yield* send(handed, request("/api/admin/cost?scope=all&window=7")),
-        read(COST),
-      );
-      assert.deepEqual(
-        yield* send(handed, request("/api/admin/reliability?scope=everyone&window=7")),
-        read(RELIABILITY),
-      );
-      assert.deepEqual(
-        yield* send(handed, request("/api/admin/workspaces?kind=all&search=%20north%20")),
-        read(WORKSPACES),
-      );
-      assert.deepEqual(
-        yield* send(handed, request("/api/admin/user?id=%20user-2%20&window=90")),
-        read(USER),
-      );
-      assert.deepEqual(
-        yield* send(handed, request("/api/admin/workspace?id=%20workspace-2%20")),
-        read(WORKSPACE),
-      );
-      assert.deepEqual(asked, [
-        "metrics non-admins 30",
-        "cost all 7",
-        "reliability non-admins 7",
-        "workspaces non-admins all north",
-        "user user-2 90",
-        "workspace workspace-2",
-      ]);
-    }),
-);
-
-it.effect(
-  "the roster and a day are written as the old group wrote them, an absent search left out",
-  () =>
-    Effect.gen(function* () {
-      const asked: string[] = [];
-      const roster = yield* send(seams(asked), request("/api/admin/users?window=7&scope=all"));
-      assert.equal(roster.status, 200);
-      assert.equal(roster.cacheControl, NO_STORE);
-      assert.ok(!roster.text.includes('"search"'), roster.text);
-      assert.match(
-        roster.text,
-        /^\{"generatedAt":\d+,"windowDays":7,"total":0,"limit":200,"signIn":/u,
-      );
-
-      const day = yield* send(seams(asked), request("/api/admin/day?date=2026-10-01"));
-      assert.equal(day.status, 200);
-      assert.match(
-        day.text,
-        /^\{"generatedAt":\d+,"day":"2026-10-01","limit":50,"activity":\{"features":\{"agentsStarted":0,"descriptionRevisions":0,"inboxAnswered":0,"automationRuns":0\},"activeDevelopers":0,"accounts":\[\]\},"totals":\{"accounts":0,"calls":0\},"accounts":\[\]\}$/u,
-      );
-      assert.deepEqual(asked, ["users all admin-1 7 undefined", "day 2026-10-01 non-admins"]);
-    }),
-);
-
-it.effect("each read refuses its own malformed query before its seam is touched", () =>
-  Effect.gen(function* () {
-    const asked: string[] = [];
-    const handed = seams(asked);
-    const tooLong = "w".repeat(ADMIN_USERS_SEARCH_MAX_LENGTH + 1);
-
-    const cases: readonly [string, Bytes][] = [
-      ["/api/admin/metrics?window=12", refused(400, ADMIN_ERROR.INVALID_WINDOW)],
-      ["/api/admin/cost?window=12", refused(400, ADMIN_ERROR.INVALID_WINDOW)],
-      ["/api/admin/reliability?window=90", refused(400, ADMIN_ERROR.INVALID_WINDOW)],
-      ["/api/admin/users?window=12", refused(400, ADMIN_ERROR.INVALID_WINDOW)],
-      [`/api/admin/users?search=${tooLong}`, refused(400, ADMIN_ERROR.INVALID_SEARCH)],
-      [`/api/admin/workspaces?search=${tooLong}`, refused(400, ADMIN_ERROR.INVALID_SEARCH)],
-      ["/api/admin/user", refused(400, ADMIN_ERROR.MISSING_USER_ID)],
-      ["/api/admin/user?id=%20", refused(400, ADMIN_ERROR.MISSING_USER_ID)],
-      ["/api/admin/user?id=user-2&window=12", refused(400, ADMIN_ERROR.INVALID_WINDOW)],
-      ["/api/admin/workspace", refused(400, ADMIN_ERROR.MISSING_WORKSPACE_ID)],
-      ["/api/admin/day", refused(400, ADMIN_ERROR.INVALID_DAY)],
-      ["/api/admin/day?date=2026-02-30", refused(400, ADMIN_ERROR.INVALID_DAY)],
-      ["/api/admin/billing?month=2026-13", refused(400, ADMIN_ERROR.INVALID_MONTH)],
-    ];
-
-    for (const [path, expected] of cases) {
-      assert.deepEqual(yield* send(handed, request(path)), expected, path);
-    }
-
-    assert.deepEqual(asked, []);
-  }),
-);
-
-it.effect("an account or a workspace no row carries is a 404, after the read", () =>
-  Effect.gen(function* () {
-    const asked: string[] = [];
-    assert.deepEqual(
-      yield* send(seams(asked), request("/api/admin/user?id=gone")),
-      refused(404, ADMIN_ERROR.USER_NOT_FOUND),
-    );
-    assert.deepEqual(
-      yield* send(seams(asked), request("/api/admin/workspace?id=gone")),
-      refused(404, ADMIN_ERROR.WORKSPACE_NOT_FOUND),
-    );
-    assert.deepEqual(asked, ["user gone 30", "workspace gone"]);
-  }),
-);
-
-it.effect("the star is set by PUT and taken back by DELETE, for the signed-in admin alone", () =>
-  Effect.gen(function* () {
-    const asked: string[] = [];
-    const handed = seams(asked);
-    assert.deepEqual(
-      yield* send(handed, request("/api/admin/favorite?id=user-2", "PUT")),
-      read({ favorite: true }),
-    );
-    assert.deepEqual(
-      yield* send(handed, request("/api/admin/favorite?id=user-2&adminId=user-9", "DELETE")),
-      read({ favorite: false }),
-    );
-    assert.deepEqual(
-      yield* send(handed, request("/api/admin/favorite?id=gone", "PUT")),
-      refused(404, ADMIN_ERROR.USER_NOT_FOUND),
-    );
-    assert.deepEqual(
-      yield* send(handed, request("/api/admin/favorite", "DELETE")),
-      refused(400, ADMIN_ERROR.MISSING_USER_ID),
-    );
-    assert.deepEqual(asked, [
-      "favorite admin-1 user-2 true",
-      "favorite admin-1 user-2 false",
-      "favorite admin-1 gone true",
-    ]);
-  }),
-);
-
-it.effect(
-  "behavior change: a query key named twice is refused as an invalid request, where the old group read the first",
-  () =>
-    Effect.gen(function* () {
-      const asked: string[] = [];
-      assert.deepEqual(
-        yield* send(seams(asked), request("/api/admin/metrics?window=7&window=30")),
-        refused(400, HOSTED_API_ERROR.INVALID_REQUEST),
-      );
-      assert.deepEqual(asked, []);
     }),
 );

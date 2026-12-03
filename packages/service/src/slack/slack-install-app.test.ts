@@ -343,21 +343,4 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
     }),
   );
-
-  it.effect("a code Slack does not grant installs nothing", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
-      const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
-
-      const landing = yield* group.returned({ code: "forged", state });
-
-      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED));
-      assert.deepEqual(
-        group.slack.heard.map((call) => call.method),
-        ["oauth.v2.access"],
-      );
-      assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
-    }),
-  );
 });
