@@ -33,7 +33,10 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
+import { COMPOSER_CALL } from "./call.js";
 import {
+  COMPOSER_LOOK,
+  Composer,
   type ComposerDictation,
   type ComposerMenu,
   ComposerPageField,
@@ -368,9 +371,8 @@ type StartSkills = {
 
 /**
  * How a start page stands its capsules: `DOCKED` on the keyboard under a
- * page that fills its window or sheet, as on an iPhone and New agent's
- * whole window; or `FITTED`, right under the words at the sheet's top, as
- * an iPad's form sheet stands New task.
+ * page that fills its sheet, as on an iPhone; or `FITTED`, right under the
+ * words at the sheet's top, as an iPad's form sheet stands New task.
  */
 export const START_LAYOUT = {
   DOCKED: "docked",
@@ -483,7 +485,7 @@ function StartSheetPage(props: StartPageProps) {
 }
 
 /** What a `/` being typed offers, its skills; none while none is being typed. Note that what an `@` offers stands in the field's own native list over its words (`ComposerPills`' `offer`), so it stands nowhere here. */
-function startOffer({ skills }: StartPageProps): ReactNode {
+function startOffer({ skills }: Pick<StartPageProps, "skills">): ReactNode {
   if (skills === undefined) return undefined;
 
   return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
@@ -618,6 +620,103 @@ export function StartPage(props: StartPageProps & { readonly layout?: StartLayou
       }
     >
       <StartSheetPage {...page} />
+    </GlassDock>
+  );
+}
+
+type ConversationStartPageProps = Pick<
+  StartPageProps,
+  | "words"
+  | "skills"
+  | "onDropPictures"
+  | "notes"
+  | "add"
+  | "dictation"
+  | "onTalk"
+  | "testIds"
+  | "pills"
+  | "onStart"
+> & {
+  /** The line at the page's head, such as the agent a fork is of or who suggested the words; none for a draft of the member's own. */
+  readonly title?: string | undefined;
+  /** What stands at the pill's end before Dictate, such as the model chip, as an agent's own page stands it. */
+  readonly trailing?: ReactNode;
+  /** Whether Send may be pressed now: there is something to start on, and no start is out. */
+  readonly ready: boolean;
+};
+
+/** The page over the pill: empty, as a new conversation's is, but for the line naming what the start is of, such as the agent a fork is of; a drag on it lowers the keyboard. */
+function ConversationStartHead({ title }: { readonly title: string | undefined }) {
+  const colors = useColors();
+  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
+
+  return (
+    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
+        <VStack
+          alignment="leading"
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW }),
+          ]}
+        >
+          {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
+        </VStack>
+      </Scroll>
+    </Host>
+  );
+}
+
+/**
+ * A page that starts a conversation with a new agent, as the desktop's New
+ * agent tab does inside its task (the developer, Dec 3, 2026): an empty page
+ * pushed over the task, headed only by what the start is of, such as a
+ * fork's agent, and at its foot the agent page's own composer, the one glass
+ * pill (`COMPOSER_LOOK.PILL`), so the new agent's page reads as the agent it
+ * becomes: the + (Photos, and the menus such as the Machine it runs on), the
+ * field, the model chip (`trailing`), Dictate, and Send, or Talk while the
+ * field holds nothing. Its bar holds no Start: Send starts. The skills a `/`
+ * offers and what a start said stand in the pill's head.
+ */
+export function ConversationStartPage(props: ConversationStartPageProps) {
+  const { words, notes, add, ready, onStart, onTalk } = props;
+  const offer = startOffer(props);
+
+  const head =
+    offer === undefined && notes.length === 0 ? undefined : (
+      <>
+        {offer ?? null}
+        {notes.map((note) => (
+          <StartNote key={note} words={note} />
+        ))}
+      </>
+    );
+
+  return (
+    <GlassDock
+      bar={
+        <Composer
+          look={COMPOSER_LOOK.PILL}
+          placeholder={words.placeholder}
+          words={words.words}
+          onWords={words.onWords}
+          onLongPaste={words.onLongPaste}
+          sendable={ready}
+          onSend={ready ? onStart : undefined}
+          addMenu={add.menu}
+          onAdd={add.onAdd}
+          call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
+          head={head}
+          trailing={props.trailing}
+          dictation={props.dictation}
+          autoFocus
+          onDropPictures={props.onDropPictures}
+          testIds={props.testIds}
+          pills={props.pills}
+        />
+      }
+    >
+      <ConversationStartHead title={props.title} />
     </GlassDock>
   );
 }

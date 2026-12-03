@@ -51,7 +51,6 @@ const SHEET_ROUTE = {
   SETTINGS: "settings",
   START_TASK: "start-task",
   SHARE: "share",
-  START_AGENT: "start-agent",
   AGENT_PORTS: "agent-ports",
   TASK_RELATION: "task-relation",
   MOVE_TASK: "move-task",
@@ -77,9 +76,6 @@ const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set([
   "formSheet",
   "fullScreenModal",
 ]);
-
-/** The pages that start work over the whole window as a new conversation does, rather than as a sheet: New agent. */
-const START_PAGE: ReadonlySet<string> = new Set([SHEET_ROUTE.START_AGENT]);
 
 /** A sheet's place for the failure notice, which holds the notice only while the sheet is in front, so a page opened over it, as a notification opens one, shows its own refusals. Note that a screen's layout draws inside its screen's navigation, so `useIsFocused` reads the sheet's own focus. */
 function SheetNoticeLayer({ children }: { readonly children: ReactNode }) {
@@ -114,10 +110,7 @@ function screenLayout({
     children
   );
 
-  const lifted =
-    LIFTED_SHEETS.has(route.name) &&
-    !START_PAGE.has(route.name) &&
-    options.sheetAllowedDetents === undefined;
+  const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
   return lifted ? <ElevatedGround>{placed}</ElevatedGround> : placed;
 }
@@ -244,7 +237,7 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}
           />
-          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; in a regular window its form sheet stands the words and the capsules together at its top (`START_LAYOUT.FITTED`), as Mail's compose stands its fields. New agent opens over the whole window in every window, as Messages, ChatGPT and Claude open a new conversation, on the page's plain ground, its composer docked on the keyboard. */}
+          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; in a regular window its form sheet stands the words and the capsules together at its top (`START_LAYOUT.FITTED`), as Mail's compose stands its fields. New agent is no sheet: it is a draft page pushed over its task on the tab's own stack (`tasks/new-agent`), as the desktop opens a New agent tab inside its task. */}
           <Stack.Screen
             name={SHEET_ROUTE.START_TASK}
             options={{ presentation: sheetPresentation, title: "New task" }}
@@ -253,10 +246,6 @@ export default function GuardedScreens() {
           <Stack.Screen
             name={SHEET_ROUTE.SHARE}
             options={{ presentation: sheetPresentation, title: "Send to" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.START_AGENT}
-            options={{ presentation: "fullScreenModal", title: "New agent" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AGENT_PORTS}

@@ -1,14 +1,17 @@
-// index.tsx -- New agent on the task the route's `task` names, as a sheet over its page, filled in from a suggestion where `suggestedBy` and `button` name one, a fork of the agent `forkOf` names at its message `at`, whose opening words `opening` quotes, or a continue of the agent `continueOf` names on its whole transcript.
+// new-agent.tsx -- New agent on the task the route's `task` names, a draft page pushed over that task on the tab's own stack, filled in from a suggestion where `suggestedBy` and `button` name one, a fork of the agent `forkOf` names at its message `at`, whose opening words `opening` quotes, or a continue of the agent `continueOf` names on its whole transcript.
 
 import { type AgentFork, continueFork } from "@repo/features/agent-fork-model";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { useShownAgent } from "../../../agents/use-agent.js";
-import { type OpenedSuggestion, useOpenedSuggestion } from "../../../agents/use-suggestions.js";
-import { NewAgentScreen } from "../../../screens/start-screens.js";
+import { useShownAgent } from "../../../../../agents/use-agent.js";
+import {
+  type OpenedSuggestion,
+  useOpenedSuggestion,
+} from "../../../../../agents/use-suggestions.js";
+import { NewAgentScreen } from "../../../../../screens/start-screens.js";
 
-export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
+export { ScreenBoundary as ErrorBoundary } from "../../../../../screen-boundary.js";
 
 export default function StartAgentRoute() {
   const {

@@ -60,6 +60,7 @@ const IOS_ROUTE = {
   INBOX: "/inbox",
   TASKS: "/tasks",
   AGENT: "/tasks/agent",
+  NEW_AGENT: "/tasks/new-agent",
   PAGE: "/tasks/page",
   AGENT_PAGE: "page",
   PULL_REQUEST: "pull",
@@ -190,6 +191,9 @@ function iosAutomationRoute(
     ? route
     : `${route}?${new URLSearchParams({ [IOS_AUTOMATION_WORKSPACE_PARAM]: workspace })}`;
 }
+
+/** New agent's draft page, pushed over its task on the tab's own stack, as the desktop opens a New agent tab inside its task; its task and what it starts from ride as the route's params. */
+export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
 
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENT}/${encodeURIComponent(agentId)}`;
@@ -389,6 +393,8 @@ export function iosRouteHidesTabs(pathname: string): boolean {
   if (route === IOS_ROUTE.INBOX) return first !== undefined;
 
   if (`${route}/${first ?? ""}` === IOS_ROUTE.REPOSITORY_PULL_REQUEST) return second !== undefined;
+
+  if (`${route}/${first ?? ""}` === IOS_ROUTE.NEW_AGENT) return true;
 
   if (`${route}/${first ?? ""}` !== IOS_ROUTE.AGENT || second === undefined) return false;
 
