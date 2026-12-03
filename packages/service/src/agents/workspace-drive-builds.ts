@@ -46,7 +46,7 @@ export type WorkspaceDriveBuildServices =
   | GitHubApp
   | Sandbox;
 
-const WORKSPACE_DRIVE_MESSAGE = { BUILD: "build", CLEANUP: "cleanup" } as const;
+const WORKSPACE_DRIVE_MESSAGE = { BUILD: "build", FILL: "fill", CLEANUP: "cleanup" } as const;
 
 const buildMessageSchema = Schema.Struct({
   workspaceId: Schema.String,
@@ -90,17 +90,25 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
     );
   });
 
+/**
+ * A workspace's drive build: the repositories its building boots wait for,
+ * and, for a fill (`everyRepository`), every repository the workspace
+ * connects, cloned where the drive misses them; then each building boot
+ * booted. Note that a boot in no repository waits for no repository, so it
+ * is booted as soon as the other boots' repositories are filled.
+ */
 const consumeWorkspaceDriveBuild = (
   workspaceId: string,
+  everyRepository: boolean,
   sessionsFor: QueueSessions = routedSessions,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
   Effect.gen(function* () {
     const boots = yield* buildingAgentBootsOf(workspaceId);
 
-    if (boots.length === 0) return QUEUE_ACKNOWLEDGED;
+    if (boots.length === 0 && !everyRepository) return QUEUE_ACKNOWLEDGED;
     const held = new Set(yield* workspaceDriveRepositories(workspaceId));
 
-    const wanted = boots.some(({ repository }) => repository === null)
+    const wanted = everyRepository
       ? yield* workspaceDriveWanted(workspaceId).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
@@ -180,7 +188,10 @@ const consumeWorkspaceDriveCleanup = (
 const consumeWorkspaceDriveMessage = (message: WorkspaceDriveMessage) =>
   message.kind === WORKSPACE_DRIVE_MESSAGE.CLEANUP
     ? consumeWorkspaceDriveCleanup(message.workspaceId)
-    : consumeWorkspaceDriveBuild(message.workspaceId);
+    : consumeWorkspaceDriveBuild(
+        message.workspaceId,
+        message.kind === WORKSPACE_DRIVE_MESSAGE.FILL,
+      );
 
 const vercelPublish = (message: WorkspaceDriveMessage) =>
   Effect.tryPromise(() =>
@@ -260,8 +271,19 @@ export const workspaceDriveBuildsFromEnvironment = Layer.effect(
   ),
 );
 
-export const workspaceDriveBuildPublished = (workspaceId: string) =>
-  Effect.flatMap(WorkspaceDriveBuilds, (builds) => builds.publish({ workspaceId }));
+/**
+ * A workspace's drive build published: for its building boots, and with
+ * `everyRepository`, a fill of every repository the workspace connects.
+ */
+export const workspaceDriveBuildPublished = (
+  workspaceId: string,
+  { everyRepository }: { readonly everyRepository: boolean } = { everyRepository: false },
+) =>
+  Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
+    builds.publish(
+      everyRepository ? { workspaceId, kind: WORKSPACE_DRIVE_MESSAGE.FILL } : { workspaceId },
+    ),
+  );
 
 export const workspaceDriveCleanupPublished = (workspaceId: string) =>
   Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
