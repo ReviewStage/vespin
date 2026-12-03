@@ -15,6 +15,7 @@ appId: dev.vespin.ios
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 - repeat:
     while:

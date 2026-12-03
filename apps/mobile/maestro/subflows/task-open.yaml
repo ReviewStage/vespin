@@ -1,0 +1,57 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    file: tab.yaml
+    env:
+      TAB: Home
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Search tasks"
+          commands:
+            - runFlow:
+                file: list-search.yaml
+      - tapOn: "Search tasks"
+      - eraseText
+      - inputText: "${WORDS}"
+      - assertVisible: "${TASK}"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: show-sidebar.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible:
+        id: "task-row"
+        text: "${TASK}"
+    commands:
+      - runFlow:
+          file: tab.yaml
+          env:
+            TAB: Search
+      - tapOn: "Search Vespin"
+      - eraseText
+      - inputText: "${WORDS}"
+      - extendedWaitUntil:
+          visible:
+            id: "task-row"
+            text: "${TASK}"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "${TASK}"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          id: "task-row"
+          text: "${TASK}"

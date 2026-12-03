@@ -57,6 +57,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 - runFlow:
     file: subflows/scroll-in.yaml

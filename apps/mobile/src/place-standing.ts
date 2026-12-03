@@ -16,6 +16,10 @@ export function usePlaceStanding(): IosTab {
   return here ?? kept ?? landing;
 }
 
-export function useFeedStandsAlone(): boolean {
-  return usePlaceStanding() === IOS_TAB.INBOX;
+export function listStandsAside(place: IosTab | undefined): boolean {
+  return place === IOS_TAB.TASKS || place === IOS_TAB.INBOX;
+}
+
+export function useListStandsAside(): boolean {
+  return listStandsAside(usePlaceStanding());
 }

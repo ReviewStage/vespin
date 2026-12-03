@@ -11,14 +11,16 @@ env:
     env:
       TAB: Home
 - extendedWaitUntil:
-    visible: "View options"
+    visible: "Pinned"
     timeout: 30000
-- assertVisible: "Pinned"
 - runFlow:
     file: subflows/to-row.yaml
     env:
       ROW: "ledger"
-- tapOn: "View options"
+      ROW_ID: none
+      SIDEBAR: "true"
+- runFlow:
+    file: subflows/view-options.yaml
 - assertVisible: "Group by"
 - assertVisible: "Show completed sub-tasks"
 - waitForAnimationToEnd
@@ -29,14 +31,17 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible: "ledger"
 - takeScreenshot: tasks-view-none
-- tapOn: "View options"
+- runFlow:
+    file: subflows/view-options.yaml
 - tapOn: "Show completed sub-tasks"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-view-completed-sub-tasks
-- tapOn: "View options"
+- runFlow:
+    file: subflows/view-options.yaml
 - tapOn: "Show completed sub-tasks"
 - waitForAnimationToEnd
-- tapOn: "View options"
+- runFlow:
+    file: subflows/view-options.yaml
 - tapOn: "Group by"
 - waitForAnimationToEnd
 - tapOn: "Repository"
@@ -45,6 +50,8 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "ledger"
+      ROW_ID: none
+      SIDEBAR: "true"
 - takeScreenshot: tasks-view-repository
 - runFlow:
     file: subflows/switcher-shown.yaml

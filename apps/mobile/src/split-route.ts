@@ -41,8 +41,41 @@ function told(): void {
   for (const listener of listeners) listener();
 }
 
+const landings = new Map<SplitTab, string>();
+
+function letLandingGo(tab: SplitTab): void {
+  if (landings.delete(tab)) told();
+}
+
+function chosen(tab: SplitTab, id: string): void {
+  if (landings.get(tab) === id) letLandingGo(tab);
+}
+
+const handings = new Map<SplitTab, number>();
+
+export function useHandings(tab: SplitTab): number {
+  return useSyncExternalStore(subscribe, () => handings.get(tab) ?? 0);
+}
+
+export function landOn(tab: SplitTab, id: string): void {
+  landings.set(tab, id);
+  told();
+}
+
+export function useLanded(tab: SplitTab): string | undefined {
+  return useSyncExternalStore(subscribe, () => landings.get(tab));
+}
+
 function keepPick(tab: SplitTab, id: string | undefined): void {
-  if (picked.get(tab) === id) return;
+  const landing = landings.get(tab);
+
+  if (landing !== undefined && landing !== id) landings.delete(tab);
+
+  if (picked.get(tab) === id) {
+    if (landing !== landings.get(tab)) told();
+
+    return;
+  }
 
   if (id === undefined) picked.delete(tab);
   else picked.set(tab, id);
@@ -60,6 +93,7 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
       const pick = rootPicks.get(tab);
 
       lowerKeyboard();
+      chosen(tab, id);
 
       if (pick !== undefined) return pick(id);
 
@@ -106,10 +140,13 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
       const shown = selected ?? picked.get(tab);
 
       if (shown === undefined) return;
+
+      const landed = landings.get(tab) === shown;
       keepPick(tab, undefined);
 
       if (selected !== undefined) router.setParams({ selected: undefined });
-      router.push(itemRoute(tab, shown));
+
+      if (!landed) router.push(itemRoute(tab, shown));
     }, [beside, selected, router, tab]),
   );
 
@@ -159,6 +196,9 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
     useCallback(() => {
       if (!handing || id === undefined) return;
 
+      chosen(tab, id);
+      handings.set(tab, (handings.get(tab) ?? 0) + 1);
+      told();
       router.dismissTo({ pathname: tab, params: { selected: id } });
       showPickedPage();
     }, [handing, router, tab, id]),
