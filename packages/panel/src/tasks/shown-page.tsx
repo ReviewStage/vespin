@@ -24,38 +24,10 @@ import { PAGE_SANDBOX, useFrameLinks } from "./page-pane.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { pressPlace, ReplyPress, roomAround, useReplyDoor } from "./reply-to-selection.js";
 
-/**
- * shown-page.tsx -- a page an agent showed, drawn where it is told of: under the transcript row of the call that showed it, and under an Inbox thread's line naming it.
- *
- * The page is drawn live, at the version named, in the frame its tab draws
- * it in (`page-pane.tsx`): from the same address, under the same sandbox,
- * its links out opened outside it as the tab opens them. The frame stands as
- * tall as the page reports it is, or at a screenful where the page only ever
- * fills its frame (`@repo/features/page-size`), heard from that frame alone
- * and only in that message's shape, and loads only as it nears the screen.
- * The row drawn above it opens it in its own tab. A line naming a page draws its newest version, read with its
- * row (`lone-link-card.tsx`).
- *
- * Words selected in the page offer Reply over them, as words selected in
- * the transcript around it do (`reply-to-selection.tsx`), and a press lays
- * them into the message box as a quote, the agent's or the Inbox item's,
- * wherever a box stands to take them (`useReplyDoor`). No selection in the frame reaches this window, so the
- * frame says the words and where they stand (`@repo/features/page-pick`),
- * heard from that frame alone; Reply goes as they go, as a press lands
- * anywhere else in the window, in another frame included, or as another
- * frame says words of its own, each telling its frame to let its words go,
- * and as the frame loads again, whose new document holds none. Note that the words are the
- * page's own word, since its scripts share the frame with ours: the worst a
- * page that lies does is offer a quote of itself, which the box shows before
- * anything is sent.
- */
-
 const readSize = Schema.decodeUnknownOption(pageSizeSchema);
 
-/** How many page versions' fits the window keeps across launches, the newest fitted kept. */
 const KEPT_FITS = 500;
 
-/** A page version's fit as the window keeps it: never pending, since only a fit heard is kept. */
 const keptFitSchema = Schema.Struct({
   page: Schema.String,
   version: Schema.Number,
@@ -65,27 +37,13 @@ const keptFitSchema = Schema.Struct({
   ]),
 });
 
-/** The fits kept, oldest fitted first, under one key (`kept-storage.ts`). */
 const KEPT = {
   name: "app.shownPageFits",
   schema: Schema.fromJsonString(Schema.Array(keptFitSchema)),
 } as const;
 
-/**
- * How each page's versions were last fitted, by page then version, oldest
- * fitted first, so a frame drawn again stands at the height it last stood at;
- * read from the window's storage as it is first asked, so a page fitted
- * before the app last closed opens at its height too. Note that a transcript
- * draws only the rows near the view, so a row holding a page is let go and
- * drawn again as the reader scrolls past it: started at the stand-in's
- * height, the page grows once its frame loads, and TanStack Virtual, which
- * leaves the scroll where it stands as a row at the view's top resizes while
- * the reader scrolls up, as it chooses to, draws that growth as a jump. A row
- * drawn at its real height gives it nothing to move.
- */
 let fitted: Map<string, Map<number, PageFit>> | undefined;
 
-/** The fits known, read from storage the first time they are asked for. */
 function fittedNow(): Map<string, Map<number, PageFit>> {
   if (fitted !== undefined) return fitted;
   const known = new Map<string, Map<number, PageFit>>();
@@ -101,7 +59,6 @@ function fittedNow(): Map<string, Map<number, PageFit>> {
   return known;
 }
 
-/** Notes a page version's fit, newest last, and keeps the newest `KEPT_FITS` of them; one already noted as it is keeps nothing. */
 function noteFit(
   pageId: string,
   version: number,
@@ -116,7 +73,6 @@ function noteFit(
     (was.kind !== PAGE_FIT.CONTENT || fit.kind !== PAGE_FIT.CONTENT || was.height === fit.height)
   )
     return;
-  // Note that a page fitted again moves to the end, so the oldest fitted is the first let go.
   const versions = known.get(pageId) ?? new Map<number, PageFit>();
   versions.delete(version);
   versions.set(version, fit);
@@ -132,10 +88,8 @@ function noteFit(
   writeKept(KEPT.name, KEPT.schema, entries.slice(-KEPT_FITS));
 }
 
-/** Reads a message a frame posted as the words selected in it, nothing for anything else a page posts. */
 const readPick = Schema.decodeUnknownOption(pagePickAnswerSchema);
 
-/** The height the frame stands at for how the page is fitted. */
 function embedHeight(fit: PageFit): PageEmbedHeight {
   if (fit.kind === PAGE_FIT.CONTENT) return { kind: PAGE_EMBED_HEIGHT.CONTENT, height: fit.height };
 
@@ -144,7 +98,6 @@ function embedHeight(fit: PageFit): PageEmbedHeight {
   return { kind: PAGE_EMBED_HEIGHT.STAND_IN };
 }
 
-/** How the page in `frame` is fitted, from the heights it reports against the frame's own; as it was last fitted, or pending, until it has. */
 function useFrameFit(
   frame: RefObject<HTMLIFrameElement | null>,
   pageId: string,
@@ -178,22 +131,16 @@ function useFrameFit(
   return fit;
 }
 
-/** Words selected in a frame that Reply quotes: the words, and where they stand in the frame's viewport. */
 interface FrameSelected {
   readonly quote: string;
   readonly box: FrameBox;
 }
 
-/** Tells the page in `frame` to let its words selected go. */
 function unselect(frame: RefObject<HTMLIFrameElement | null>): void {
   const ask: PagePickAsk = { type: PAGE_PICK_TYPE, act: PAGE_PICK_ACT.UNSELECT };
   frame.current?.contentWindow?.postMessage(ask, "*");
 }
 
-/**
- * Reply over words selected in the page in `frame`, which `onReply` lays
- * into the message box; nothing while none are.
- */
 function FrameReply({
   frame,
   onReply,
@@ -211,7 +158,6 @@ function FrameReply({
     unselect(frame);
   };
 
-  // The frame says its words as they are selected, and that none are once they go; another frame's words, or a press in it, take Reply from this one's.
   useEffect(() => {
     const element = frame.current;
 
@@ -232,7 +178,6 @@ function FrameReply({
       }
     };
 
-    // Note that a frame loading again, a reload or another version, holds a new document, whose words selected are none.
     const loaded = () => setSelected(undefined);
     window.addEventListener("message", hear);
     element?.addEventListener("load", loaded);
@@ -243,10 +188,8 @@ function FrameReply({
     };
   }, [frame]);
 
-  // Once offered, Reply follows the frame as the window scrolls, and hides with its pane.
   useEffect(() => {
     if (!shown) return undefined;
-    // Note that hiding a pane moves nothing, so its `hidden` attribute is watched for itself.
     const hiding = new MutationObserver(redraw);
     hiding.observe(document.body, { attributes: true, attributeFilter: ["hidden"], subtree: true });
     document.addEventListener("scroll", redraw, true);
@@ -259,7 +202,6 @@ function FrameReply({
     };
   }, [shown]);
 
-  // A press anywhere else in the window lets the words go, as it lets go words selected in the window itself.
   usePressAway(layer, () => undefined, { onPressAway: shown ? letGo : undefined });
 
   const framed = frame.current;
@@ -288,7 +230,6 @@ function FrameReply({
   );
 }
 
-/** One version of a page, drawn live in the words that tell of it, in a frame of its own. */
 function PageVersionFrame({
   pageId,
   version,
@@ -318,12 +259,6 @@ function PageVersionFrame({
   );
 }
 
-/**
- * One version of a page, drawn live in the words that tell of it. Note that
- * each page and version is drawn in a frame of its own, keyed by its
- * address, because a frame navigated to another one may still hear the last
- * document's height after it changed, and its fit would be taken for the new.
- */
 export function ShownPage({
   place,
   pageId,

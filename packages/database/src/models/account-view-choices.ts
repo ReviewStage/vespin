@@ -1,16 +1,3 @@
-/**
- * account-view-choices.ts -- the view choices an account keeps (`../schemas/account-view-choice.ts`): one kept, chosen again, or forgotten, each by the account alone.
- *
- * Every statement is keyed by the caller's own account, so no account
- * writes over or forgets another's choice. A choice of a workspace's is
- * kept only in a workspace the account is a member of. Whether the value is
- * one its key holds is the caller's to check (`@repo/features/view-choice-wire`'s
- * `viewChoiceStored`), since the key's Schema is wire vocabulary. A write
- * answers the transaction it committed in, so a client following the
- * account's live read of its choices draws its own until that read carries
- * it; one that changed no row answers none.
- */
-
 import {
   VIEW_CHOICE_KEY,
   type ViewChoiceKey,
@@ -27,12 +14,6 @@ import { isWorkspaceMember } from "./workspace-store.js";
 
 type ViewChoiceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/**
- * A view choice to keep: the id its row takes where it is first made in
- * its place, the client's own so it draws the row before the service
- * answers; its key; the workspace it is kept for, or none for the
- * account's own; and its value as JSON, or null to forget it.
- */
 export interface ViewChoiceToKeep {
   readonly id: string;
   readonly key: ViewChoiceKey;
@@ -40,14 +21,12 @@ export interface ViewChoiceToKeep {
   readonly value: WireValue;
 }
 
-/** One key of one account, in one workspace or in none. */
 const PlaceSchema = Schema.Struct({
   userId: Schema.String,
   key: Schema.Literals(Object.values(VIEW_CHOICE_KEY)),
   organizationId: Schema.NullOr(Schema.String),
 });
 
-/** The row one account's one key stands in, in its place. */
 function placed({ userId, key, organizationId }: typeof PlaceSchema.Type): SQL | undefined {
   return and(
     eq(accountViewChoice.userId, userId),
@@ -98,14 +77,6 @@ const deleteChoice = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * Keeps one of the account's view choices, writing over the one it kept
- * in the same place, which keeps its own id, or forgets it where `value`
- * is null. Answers the transaction it committed in, with none where
- * forgetting found nothing; none at all where the choice names a workspace
- * the account is not a member of, or where it is first made under an id
- * another row holds, which keeps nothing.
- */
 export function writeViewChoice(
   userId: string,
   choice: ViewChoiceToKeep,
@@ -131,7 +102,6 @@ export function writeViewChoice(
         const now = yield* DateTime.nowAsDate;
         const written = { ...place, value, now };
 
-        // Note that the place is written over before a row is made in it, and again where a row made meanwhile beat this one, so its id stands as first made.
         const kept = yield* updateChoice(written);
 
         if (Option.isSome(kept)) return kept;

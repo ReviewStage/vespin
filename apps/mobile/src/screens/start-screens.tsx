@@ -220,14 +220,6 @@ function SheetBar({
   );
 }
 
-/**
- * New agent's bar as a page pushed over its task, as the desktop opens a New
- * agent tab inside its task (the developer, Dec 3, 2026): the stack's own
- * back chevron, and the path naming the task it starts on, "Task › New
- * agent", small and muted as a pushed page's path stands, so no capsule on
- * the page repeats the task. It holds no Start: the composer's Send starts.
- * A back with words drafted asks first (`useKeptWords`).
- */
 function NewAgentBar({
   task,
   kept,
@@ -240,7 +232,6 @@ function NewAgentBar({
   const colors = useColors();
   const title = task === undefined ? WORDS.NEW_AGENT : [task.name, WORDS.NEW_AGENT].join(PATH_PART);
 
-  // Note that the options are made once for their title and colors, because the stack sets a screen's options again whenever a new object comes, which a key typed would make.
   const options = useMemo(
     () => ({ title, headerTitleStyle: { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED } }),
     [title, colors],
@@ -379,7 +370,6 @@ function runsOnChoices(pick: ModelPick, runsOn: string, onRunsOn: (place: string
   }));
 }
 
-/** Where a new agent runs, as the + menu's Machine › of its composer, as an agent's page holds its Machine there; none while the account has no Mac to offer beside the cloud. */
 function runsOnMenu(
   pick: ModelPick,
   runsOn: string,
@@ -877,7 +867,6 @@ export function NewAgentScreen({
     !pictures.reading &&
     dictationIdle(dictated.dictation);
 
-  // Note that a suggestion's agent and a fork run where their source's do, as the panel's draft hides its Runs on for them, so their + offers no Machine.
   const machine =
     opened === undefined && fork === undefined ? runsOnMenu(pick, runsOn, setRunsOn) : undefined;
 
@@ -931,7 +920,6 @@ export function NewAgentScreen({
         }
         testIds={{ field: TEST_IDS.NEW_AGENT.WORDS, add: TEST_IDS.NEW_AGENT.ATTACH }}
         pills={pills}
-        // Note that a fork goes with the field empty, as the panel's forks alone.
         ready={ready}
         onStart={start}
         trailing={
