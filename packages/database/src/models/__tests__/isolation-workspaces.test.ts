@@ -30,6 +30,7 @@ import {
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
@@ -214,7 +215,8 @@ it.layer(getTestDB())(
             Effect.gen(function* () {
               const db = yield* Database;
 
-              const [ada, grace, alan] = [
+              const [ada, grace, alan, linus] = [
+                yield* openAccount,
                 yield* openAccount,
                 yield* openAccount,
                 yield* openAccount,
@@ -229,6 +231,14 @@ it.layer(getTestDB())(
               const left = yield* openWorkspace(ada);
               yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
               yield* leaveWorkspace(left, ada);
+              // Grace leaves a workspace Ada invited her to and rejoins on Linus's invitation; then Linus leaves.
+              const rejoined = yield* openWorkspace(ada);
+              yield* joinWorkspace(rejoined, linus);
+              yield* acceptInvitation(rejoined, { inviterId: ada, inviteeId: grace });
+              yield* leaveWorkspace(rejoined, grace);
+              yield* TestClock.adjust("1 minute");
+              yield* acceptInvitation(rejoined, { inviterId: linus, inviteeId: grace });
+              yield* leaveWorkspace(rejoined, linus);
 
               const invitedBy = (userId: string) =>
                 Effect.map(listWorkspaces(userId), (workspaces) =>
@@ -243,10 +253,17 @@ it.layer(getTestDB())(
                   { id: acme, invitedBy: { name: "Ada" } },
                   { id: own, invitedBy: undefined },
                   { id: left, invitedBy: undefined },
+                  { id: rejoined, invitedBy: undefined },
                 ].toSorted((a, b) => a.id.localeCompare(b.id)),
               );
               assert.deepEqual(yield* invitedBy(alan), [{ id: acme, invitedBy: undefined }]);
-              assert.deepEqual(yield* invitedBy(ada), [{ id: acme, invitedBy: undefined }]);
+              assert.deepEqual(
+                yield* invitedBy(ada),
+                [
+                  { id: acme, invitedBy: undefined },
+                  { id: rejoined, invitedBy: undefined },
+                ].toSorted((a, b) => a.id.localeCompare(b.id)),
+              );
             }),
         );
       });

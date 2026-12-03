@@ -76,12 +76,13 @@ export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."sl
  * the latest invitation to that workspace accepted at the member's address,
  * under the name they go by now, and only while they are still a member of
  * it, as the accept page names one; null for a workspace the member made or
- * joined uninvited, and once the inviter has left. Note that an address is
+ * joined uninvited, and once that inviter has left, even where an earlier
+ * one, from before the member left and rejoined, is still in it. Note that an address is
  * compared lowercased, as the plugin compares it on accept.
  */
 export const INVITED_BY_NAME = sql<
   string | null
->`(select "inviter"."name" from ${invitation} as "accepted" inner join ${user} as "invitee" on "invitee"."id" = ${member.userId} inner join ${user} as "inviter" on "inviter"."id" = "accepted"."inviter_id" where "accepted"."organization_id" = ${member.organizationId} and "accepted"."status" = ${INVITATION_STATUS.ACCEPTED} and lower("accepted"."email") = lower("invitee"."email") and exists(select 1 from ${member} as "inviter_member" where "inviter_member"."organization_id" = ${member.organizationId} and "inviter_member"."user_id" = "accepted"."inviter_id") order by "accepted"."created_at" desc limit 1)`;
+>`(select case when exists(select 1 from ${member} as "inviter_member" where "inviter_member"."organization_id" = ${member.organizationId} and "inviter_member"."user_id" = "accepted"."inviter_id") then "inviter"."name" end from ${invitation} as "accepted" inner join ${user} as "invitee" on "invitee"."id" = ${member.userId} inner join ${user} as "inviter" on "inviter"."id" = "accepted"."inviter_id" where "accepted"."organization_id" = ${member.organizationId} and "accepted"."status" = ${INVITATION_STATUS.ACCEPTED} and lower("accepted"."email") = lower("invitee"."email") order by "accepted"."created_at" desc limit 1)`;
 
 export type WorkspaceStoreEffect<A, E = never> = Effect.Effect<
   A,
