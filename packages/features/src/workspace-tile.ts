@@ -11,6 +11,8 @@
  * one table.
  */
 
+import { NEW_WORKSPACE_WORDS } from "./workspace-settings-words.js";
+
 /** How many hues an identity's letter is drawn on. */
 const IDENTITY_HUE_COUNT = 6;
 
@@ -25,9 +27,9 @@ export const WORKSPACE_SWITCHER_WORDS = {
   HEAD_MENU: "Workspace",
   /** What the sidebar's head is heard as while the account's workspaces are not read. */
   UNREAD: "Your workspace",
-  NEW_WORKSPACE: "New workspace",
+  NEW_WORKSPACE: NEW_WORKSPACE_WORDS.TITLE,
   WORKSPACE_SETTINGS: "Workspace settings",
-  INVITE_PEOPLE: "Invite people",
+  INVITE_PEOPLE: NEW_WORKSPACE_WORDS.INVITE,
   ADMIN: "Admin",
   /** What the account's own first workspace says in place of a count, while no one else is in it. */
   PERSONAL: "Personal workspace",

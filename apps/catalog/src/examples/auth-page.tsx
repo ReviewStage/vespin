@@ -89,10 +89,10 @@ function TeamFields(): React.JSX.Element {
 
   return (
     <>
-      <FormField label="Name">
+      <FormField label="Workspace name">
         {(control) => <TextField field={control} value={name} onChange={setName} />}
       </FormField>
-      <FormField label="Add teammates by email" optional>
+      <FormField label="Invite people" optional>
         {(control) => (
           <EmailChipsField
             field={control}
@@ -282,7 +282,7 @@ function AuthPages(): React.JSX.Element {
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
               mark={<Mark />}
-              title="Create a team workspace"
+              title="New workspace"
               foot={
                 <AuthStepFoot
                   at={2}
