@@ -4,7 +4,13 @@ import { it } from "@effect/vitest";
 import { claimQueueHead, type QueuedMessageRow } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, leaveWorkspace, openTaskAgent } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  madeChiefOfStaffInPlace,
+  openTaskAgent,
+} from "@repo/database/testing";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_PAYER,
@@ -230,8 +236,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
           "Owner's own words",
         );
 
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`update agent set manager_role = ${MANAGER_ROLE.CHIEF_OF_STAFF}, serves_user_id = user_id where id = ${stored.id}`;
+        yield* madeChiefOfStaffInPlace(stored.id);
         const chief = { ...stored, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
         yield* joinWorkspace(stored.organizationId, other);
         const sending = yield* openTaskAgent(other, stored.organizationId, stored.taskId ?? "");
