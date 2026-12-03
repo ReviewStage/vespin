@@ -399,11 +399,11 @@ function CloudEnvironmentPage({
             footer={({ variables }) =>
               [
                 addRefusal,
-                variables.length === 0 ? `${VARIABLE_WORDS.NONE}.` : undefined,
+                variables.length === 0 ? VARIABLE_WORDS.NONE : undefined,
                 VARIABLE_WORDS.CAPTION,
               ]
                 .filter((words) => words !== undefined)
-                .join(" ")
+                .join("\n")
             }
             add={
               adds && saved !== undefined
