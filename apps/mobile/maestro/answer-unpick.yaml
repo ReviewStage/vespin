@@ -120,7 +120,22 @@ env:
 # lets it, since a tree read while the page still pushes in places a hosted
 # row's words where they never draw, which aimed the press at the note field.
 - assertVisible: "Decline"
-- tapOn: "Approve"
+# Note that an iPad's list beside the thread stands the picked row's own
+# Approve and Decline, which send at once, and they come first in the tree,
+# so the press there went to the row's Approve and sent the answer (run
+# 47092366571, both themes): the dock's Approve, the page's last, is pressed.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Approve"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          text: "Approve"
+          index: -1
 - assertVisible:
     text: "Approve(, Recommended)?"
     selected: true
@@ -129,7 +144,18 @@ env:
     enabled: true
 - waitForAnimationToEnd
 - takeScreenshot: unpick-approval-pressed
-- tapOn: "Approve"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Approve"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          text: "Approve"
+          index: -1
 - assertNotVisible:
     text: "Approve(, Recommended)?"
     selected: true
