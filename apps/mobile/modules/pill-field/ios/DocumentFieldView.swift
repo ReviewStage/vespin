@@ -721,7 +721,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// The height the field was last laid out at, so a change of it is seen.
   private var laidHeight: CGFloat = 0
 
-  /// A focus asked for before the field stood in a window, as a page's list builds its rows only once they come in sight, laid once it does.
+  /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, laid once it does.
   private var focusWhenShown: (() -> Void)?
 
   /// The opening last taken, so each is laid once.
@@ -827,6 +827,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
     tellHeight()
     media.reckonNear()
+    takeWaitingFocus()
     let line = ceil(bodyFont().lineHeight)
     placeholderLabel.frame = CGRect(
       x: textView.textContainerInset.left,
@@ -1022,7 +1023,12 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     // Note that a height told before the field stood in a window may not have reached the page, so it is told again.
     toldHeight = nil
     setNeedsLayout()
-    guard let focus = focusWhenShown else { return }
+    takeWaitingFocus()
+  }
+
+  /// Lays a focus asked for before the field could take it, once the field stands in a window at its width.
+  private func takeWaitingFocus() {
+    guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
     focusWhenShown = nil
     DispatchQueue.main.async(execute: focus)
   }
@@ -1040,7 +1046,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Takes the keyboard with the caret where a press on the words as read landed: on the line at `index`, `x` and `y` points in from its first line's start, as near as the words drawn here allow, else at the line's start.
   func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
-    guard window != nil else {
+    // Note that the press is measured only once the field has its width, because a field that has none yet lays each paragraph on one line, so a press below a paragraph's first line fell into the block after it.
+    guard window != nil, bounds.width > 0 else {
       focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
       return
     }
@@ -1061,41 +1068,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     let top = textView.caretRect(for: start).minY
     let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
     let landed = textView.closestPosition(to: point) ?? start
-    // DIAGNOSTIC (STAG-9944), removed before merge: what the press handed and what was measured, before and after the words are laid out whole.
-    let paragraph = string.paragraphRange(for: NSRange(location: min(location, string.length), length: 0))
-    let endPosition = textView.position(from: textView.beginningOfDocument, offset: max(location, NSMaxRange(paragraph) - 1)) ?? start
-    let bottom = textView.caretRect(for: endPosition).maxY
-    let landedAt = textView.offset(from: textView.beginningOfDocument, to: landed)
-    var after = "none"
-    if let layout = textView.textLayoutManager {
-      layout.ensureLayout(for: layout.documentRange)
-      let top2 = textView.caretRect(for: start).minY
-      let bottom2 = textView.caretRect(for: endPosition).maxY
-      let landed2 = textView.closestPosition(to: CGPoint(x: point.x, y: top2 + y)).map { textView.offset(from: textView.beginningOfDocument, to: $0) } ?? -1
-      after = "top2=\(Int(top2)) bottom2=\(Int(bottom2)) landed2=\(landed2)"
-    }
-    let near = string.substring(with: NSRange(location: max(0, landedAt - 12), length: min(12, landedAt)))
-    showDiagnostic(
-      "line=\(index) x=\(Int(x)) y=\(Int(y)) loc=\(location) para=\(paragraph.location)+\(paragraph.length)\n"
-        + "top=\(Int(top)) bottom=\(Int(bottom)) landed=\(landedAt) before=\"\(near)\"\n"
-        + "\(after) w=\(Int(bounds.width)) h=\(Int(bounds.height)) tv=\(Int(textView.frame.height)) laidWhole=\(laidWhole)"
-    )
     textView.becomeFirstResponder()
     textView.selectedRange = NSRange(location: textView.offset(from: textView.beginningOfDocument, to: landed), length: 0)
     revealCaret()
-  }
-
-  // DIAGNOSTIC (STAG-9944), removed before merge.
-  private func showDiagnostic(_ words: String) {
-    guard let window else { return }
-    let label = UILabel()
-    label.numberOfLines = 0
-    label.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
-    label.backgroundColor = .yellow
-    label.textColor = .black
-    label.text = words
-    label.frame = CGRect(x: 0, y: 50, width: window.bounds.width, height: 60)
-    window.addSubview(label)
   }
 
   func blur() {
