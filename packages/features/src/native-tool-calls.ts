@@ -66,8 +66,6 @@ function inputString(input: WireValue | undefined, key: string): string | undefi
   return isRecord(input) && isWireString(input[key]) ? input[key] : undefined;
 }
 
-/** The makers a native subagent's model is named under, as the catalog's ids begin. */
-
 /**
  * A subagent call's input with its model named as the catalog names it
  * (`anthropic/sonnet`), so its row wears its maker's mark; a model already
