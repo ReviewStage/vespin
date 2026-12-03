@@ -22,6 +22,7 @@ import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
  */
 
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ASSIGNED_TO_WORDS, CHANGE_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_PARENT } from "@repo/features/task-relation-model";
 import { MOVE_TO_SECTION } from "@repo/features/task-sections-model";
@@ -158,7 +159,7 @@ export const PANEL_COMMAND = {
   REMOVE_PARENT: unkeyed(REMOVE_PARENT, <UnlinkIcon />),
   OPEN_ON_GITHUB: keyed(APP_COMMAND.OPEN_ON_GITHUB, <GLYPH.OPEN_ON_GITHUB />),
   /** A pull request in its Pull request tab, offered where a press opens its page on GitHub instead (`pull-request-opens.ts`). */
-  OPEN_IN_APP: unkeyed("Open in Pull request tab", <GLYPH.PULL_REQUEST />),
+  OPEN_IN_APP: unkeyed(`Open in ${PRODUCT_NAME}`, <GLYPH.PULL_REQUEST />),
   COPY_GITHUB_LINK: unkeyed("Copy GitHub link", <GLYPH.LINK />),
 } as const satisfies Record<string, PanelCommand>;
 
