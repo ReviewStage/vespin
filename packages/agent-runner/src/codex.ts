@@ -1585,9 +1585,14 @@ function onApiKey(context: LaunchContext<CodexConfig>): boolean {
   return key !== undefined && key !== "";
 }
 
+// Note that an API key a host's launch was handed pays ahead of the machine's own login, which stood aside for it at its limit.
 const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
   context: LaunchContext<CodexConfig>,
 ) {
+  if (onApiKey(context)) {
+    return { kind: CODEX_AUTH.API_KEY, catalog: yield* catalogFile(ultrafastCatalog()) } as const;
+  }
+
   if (runsOnHost(context.env)) {
     const baseUrl = context.env[GATEWAY_ENV.OPENAI_BASE_URL];
 
@@ -1596,10 +1601,6 @@ const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
       ...(baseUrl === undefined || baseUrl === "" ? undefined : { baseUrl }),
       catalog: yield* catalogFile(planCatalog()),
     } as const;
-  }
-
-  if (onApiKey(context)) {
-    return { kind: CODEX_AUTH.API_KEY, catalog: yield* catalogFile(ultrafastCatalog()) } as const;
   }
 
   return {

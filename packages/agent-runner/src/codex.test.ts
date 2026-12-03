@@ -11,6 +11,7 @@ import { CODEX_BUNDLED_MODELS_JSON } from "./codex-protocol/bundled-models.js";
 import {
   CODEX_EFFORT,
   type CodexConfig,
+  GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
   RUNNER_END,
@@ -39,15 +40,22 @@ const EVENTS_URL = "https://app.test/runner/events";
 const FIRST_SEQUENCE = 11;
 const THREAD = "00000000-0000-4000-8000-000000000002";
 
-it.effect(
-  "on an OpenAI API key, app-server reads it through the provider's env_key, no command inherits it, no event carries it, and a model line moving to an Ultrafast version runs the next turn on the ultrafast tier its own catalog lists",
-  () =>
+// Note that a host's launch handed a key runs on it at OpenAI, past the machine's own login and the gateway its shell names.
+it.effect.each([
+  { place: "in a sandbox", env: () => SANDBOX_ENV },
+  {
+    place: "on a host past its gateway",
+    env: () => ({ ...ENV, [GATEWAY_ENV.OPENAI_BASE_URL]: "http://gateway.test/v1" }),
+  },
+])(
+  "on an OpenAI API key, app-server reads it through the provider's env_key, no command inherits it, no event carries it, and a model line moving to an Ultrafast version runs the next turn on the ultrafast tier its own catalog lists: $place",
+  ({ env }) =>
     Effect.gen(function* () {
       const apiKey = "openai-api-key-for-tests";
       const service = fakeService("sleep 600");
 
       const { spawned, write, run } = yield* launch([STOPPED], service, {
-        ...SANDBOX_ENV,
+        ...env(),
         [RUNNER_ENV.OPENAI_API_KEY]: apiKey,
       });
 
@@ -87,6 +95,8 @@ it.effect(
           'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "OPENAI_API_KEY"]',
         ),
       );
+      assert.ok(overrides.every((each) => !each.startsWith("openai_base_url")));
+      assert.equal(process?.env[GATEWAY_ENV.OPENAI_BASE_URL], undefined);
       assert.ok(overrides.includes("features.fast_mode=true"));
       assert.ok(overrides.includes("features.ultrafast_mode=true"));
       assert.equal(received(process, "turn/start")[0]?.serviceTier, "ultrafast");
