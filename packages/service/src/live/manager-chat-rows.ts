@@ -157,8 +157,8 @@ const REPLIER_LIST = {
 
 /**
  * One list of the repliers in the message's thread, a replier's `field` at
- * each place: the kind they wrote as, their account, or the name they wrote
- * under, the Manager once whatever it was titled and each person once, the
+ * each place: the kind they wrote as, their account, or the name they last
+ * wrote under, the Manager once whatever it was titled and each person once, the
  * first `MANAGER_CHAT_THREAD_REPLIERS` in the order they first replied, so
  * the three lists line up. It reads the `(agent_id, thread_root)` index.
  */
@@ -169,7 +169,7 @@ function replierListOf<Value>(field: (typeof REPLIER_LIST)[keyof typeof REPLIER_
       select
         min(${reply.authorKind}) as kind,
         min(${reply.authorUserId}) as user_id,
-        min(${reply.authorName}) as name,
+        (array_agg(${reply.authorName} order by ${reply.seq} desc))[1] as name,
         min(${reply.seq}) as first
       from ${REPLIES}
       where ${reply.agentId} = ${managerChatMessage.agentId}
