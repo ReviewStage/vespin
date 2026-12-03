@@ -1,4 +1,4 @@
-# manager-chat-gap.yaml -- a Manager's chat held with a gap, as a launch after the Manager wrote more than a page leaves it: its newest messages, then "Earlier messages" where those before them were not read, which reads them as the reader scrolls up to it, saying so as they are read, and fills with them, the row gone.
+# manager-chat-gap.yaml -- a Manager's chat held with a gap, as a launch after the Manager wrote more than a page leaves it: its newest messages, then "Earlier messages" where those before them were not read, which reads them as the reader scrolls up to it on a phone, or presses it where it stands on an iPad's screen as the chat opens, saying so as they are read, and fills with them, the row gone.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -19,10 +19,20 @@ env:
 - extendedWaitUntil:
     visible: ".*turn 50 of the rollout.*"
     timeout: 30000
-# Nothing is read as the chat opens, even where the gap stands on screen, as
-# an iPad's tall column stands it; the reader's own drag reaches the gap,
-# which is read as it stands near the screen. Note that the drag stands
-# inside the chat's column on an iPad (`BESIDE`), as `agent.yaml`'s do.
+# Nothing is read as the chat opens. On an iPad, whose tall column stands
+# the gap on screen as the chat opens, the reader presses it, which reads
+# it; on a phone the reader's own drag reaches the gap, which is read as it
+# stands near the screen.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Earlier messages"
+          timeout: 10000
+      - takeScreenshot: manager-chat-gap
+      - tapOn: "Earlier messages"
+      - assertVisible: "Reading earlier messages"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -31,21 +41,12 @@ env:
           start: "50%, 40%"
           end: "50%, 55%"
           duration: 1200
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - swipe:
-          start: "85%, 40%"
-          end: "85%, 55%"
-          duration: 1200
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "(Reading e|E)arlier messages"
-      DIRECTION: UP
-      BESIDE: ${FLOATING_TABS}
-- takeScreenshot: manager-chat-gap
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "(Reading e|E)arlier messages"
+            DIRECTION: UP
+      - takeScreenshot: manager-chat-gap
 # Its page lands inside it, and the gap goes, its messages standing where it stood.
 - extendedWaitUntil:
     notVisible: "(Reading e|E)arlier messages"

@@ -2930,21 +2930,21 @@ function GapRow({ before }: { readonly before: GapCursor }) {
     );
   }
 
+  const words = standing === GAP_STANDING.READING ? GAP_WORDS.READING : GAP_WORDS.WAITING;
+
   // Note that a press on the gap reads it too, as any touch of the reader's in the panel's log does, so a gap standing on screen as the log opens, as an iPad's tall column stands it, never waits on a drag the reader has no need to make.
   return (
     <Press
       onPress={() => reads?.onRead(before)}
       disabled={standing === GAP_STANDING.READING}
       accessibilityRole="button"
-      accessibilityLabel={GAP_WORDS.WAITING}
+      accessibilityLabel={words}
       accessibilityHint={GAP_WORDS.HINT}
       accessibilityState={{ busy: standing === GAP_STANDING.READING }}
       hitSlop={LINE_REACH}
       style={styles.older}
     >
-      <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
-        {standing === GAP_STANDING.READING ? GAP_WORDS.READING : GAP_WORDS.WAITING}
-      </Text>
+      <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>{words}</Text>
     </Press>
   );
 }
