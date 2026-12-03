@@ -63,13 +63,15 @@
  * agents, in kept lists of their own (`KEPT_LIST.COLD_PLANS`,
  * `KEPT_LIST.COLD_AGENTS`), so a pinned tab, a mention chip, or a task
  * opened by link draws its name at once on the next launch. What a launch
- * before kept is drawn as the list's own kept rows are, where Instant
- * surfaces is on in its workspace as the list stands, and stands
- * unverified until a read of it answers: the list is said not to hold it
- * (`holds`), and the host reads each again itself as the list stands
- * (`unverified`), since a window already drawing one asks nothing. Its
- * answer replaces it, or, where it reads no row, as of a task the reader
- * can no longer reach, lets it go (`coldGone`). The list's own row always
+ * before stands in the pool, where Instant surfaces is on in its workspace
+ * as the list stands, but is drawn only once a window holds it, as a
+ * pinned tab, a chip, or an open page asks for a task the list draws not:
+ * the ask draws it at once from what was kept (`restore`) and reads it
+ * again, so only the tasks a window holds cost a read, and a kept task no
+ * one draws costs nothing. It stands unverified until that read answers,
+ * the list said not to hold it (`holds`); the answer replaces it, or, where
+ * it reads no row, as of a task the reader can no longer reach, lets it go
+ * (`coldGone`). The list's own row always
  * draws over a cold one, and a task the follow comes to answer is the
  * follow's alone, kept or not; the follow's answers and the cold reads'
  * commit one at a time (`answering`), each cold row checked against the
@@ -293,8 +295,14 @@ export interface TaskListCollections {
   readonly coldGone: (ids: readonly string[]) => Effect.Effect<void>;
   /** Lets go of the cold tasks a launch before kept that no read has answered since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says, and keeps no other cold task of it. */
   readonly instantMoved: Effect.Effect<void>;
-  /** The cold tasks a launch before kept that no read has answered since, to be read again as the list stands, since a window that draws one asks nothing of it. */
-  readonly unverified: () => readonly string[];
+  /**
+   * Draws the cold task a launch before kept that `id` names, a task or an
+   * agent of it, as a window first holds it, answering whether it is such a
+   * task no read has answered since, so one to read again; none for any
+   * other. Note that a kept task is drawn only once held, since a window
+   * drawing one would ask nothing of it.
+   */
+  readonly restore: (id: string) => Effect.Effect<boolean>;
 }
 
 /**
@@ -570,7 +578,7 @@ export function taskListCollections(
       }
 
       // Note that a plan stands in the live queries only while one of its agents does, and is held apart from them otherwise, since they would tally it from nothing.
-      const rowOf = (key: string) => plans.row(key) ?? coldPlans.row(key);
+      const rowOf = (key: string) => plans.row(key) ?? coldPlanDrawn(key);
       drawnPlans.drawn(keys, (key) => (tallies.holds(key) ? rowOf(key) : undefined));
       apart.drawn(keys, (key) => (tallies.holds(key) ? undefined : rowOf(key)));
     };
@@ -597,7 +605,7 @@ export function taskListCollections(
 
     // Note that an agent the follow does not hold is drawn as its cold read left it, where one did.
     const agentsDrawn = (keys: readonly string[]) => {
-      const rows = new Map(keys.map((key) => [key, agents.row(key) ?? coldAgents.row(key)]));
+      const rows = new Map(keys.map((key) => [key, agents.row(key) ?? coldAgentDrawn(key)]));
 
       for (const key of keys) {
         const taskId = agents.row(key)?.taskId ?? undefined;
@@ -732,8 +740,26 @@ export function taskListCollections(
       yield* coldAnswered([], []);
     }
 
-    /** The cold tasks a launch before kept that no read has answered since, each read again as the list stands (`unverified`). */
+    /** The cold tasks a launch before kept that no read has answered since, and those of them no window has held yet, which the list draws not (`restore`). */
     const unverified = new Set(coldPlanKeys);
+    const undrawn = new Set(coldPlanKeys);
+
+    /** The task's own row or the cold row where one is drawn, by task id; none for a kept cold task no window holds yet. */
+    const coldPlanDrawn = (key: string) => (undrawn.has(key) ? undefined : coldPlans.row(key));
+
+    const coldAgentDrawn = (key: string) => {
+      const row = coldAgents.row(key);
+
+      return row?.taskId != null && undrawn.has(row.taskId) ? undefined : row;
+    };
+
+    /** Lets `ids` be drawn no more as kept and unread, as a read answered them, the follow took them, or they were let go. */
+    const verified = (ids: Iterable<string>): void => {
+      for (const id of ids) {
+        unverified.delete(id);
+        undrawn.delete(id);
+      }
+    };
 
     /** The cold keys the list's follow holds no more of, standing on the cold reads alone. */
     const settleCold = Effect.suspend(() => {
@@ -745,7 +771,7 @@ export function taskListCollections(
       }
 
       // Note that a task the follow now answers is the follow's alone, so its kept cold copy is never drawn over its row again.
-      for (const id of coldPlanKeys) if (plans.holds(id)) unverified.delete(id);
+      verified(coldPlanKeys.filter((id) => plans.holds(id)));
       coldPlanKeys = planKeys;
       coldAgentKeys = agentKeys;
 
@@ -866,23 +892,18 @@ export function taskListCollections(
 
     // Note that the rows the local database held are the list's own as it stands, so its follow's next answer settles them as any it held.
     const shownAtStand = plans.rows().length + agents.rows().length > 0;
-    // Note that the cold tasks a launch before kept are drawn with the list's own, each the list holds drawn as the list's.
-    const coldAtStand = coldPlanKeys.length + coldAgentKeys.length > 0;
     const keptDrawn = yield* Deferred.make<void>();
     // Note that a list let go before its kept rows are drawn says them drawn, so nothing waiting on it waits for good.
     yield* Effect.addFinalizer(() => Deferred.succeed(keptDrawn, undefined));
 
-    if (!(plans.loaded || agents.loaded || shownAtStand || coldAtStand))
+    if (!(plans.loaded || agents.loaded || shownAtStand))
       yield* Deferred.succeed(keptDrawn, undefined);
     else {
       planKeys = new Set(plans.synced().map((row) => row.id));
       agentKeys = new Set(agents.synced().map((row) => row.id));
 
-      const planIds = () => [...new Set([...plans.rows().map((row) => row.id), ...coldPlanKeys])];
-
-      const agentIds = () => [
-        ...new Set([...agents.rows().map((row) => row.id), ...coldAgentKeys]),
-      ];
+      const planIds = () => plans.rows().map((row) => row.id);
+      const agentIds = () => agents.rows().map((row) => row.id);
 
       // Note that they are drawn after the list stands, a chunk at a time, rather than before, because drawing an account of thousands through the live queries held the host's start for seconds on a phone, and the first document waited on it. Each row is read as it stands when its chunk is drawn, so an answer landing between chunks is never drawn over.
       const together = Effect.gen(function* () {
@@ -982,7 +1003,7 @@ export function taskListCollections(
 
         const gone = new Set(omitted);
 
-        for (const id of tasksDrawn) unverified.delete(id);
+        verified(tasksDrawn);
         // Note that the tasks read now stand first, so the newest read are those kept (`KEPT_COLD_TASKS`).
         coldPlanKeys = [...new Set([...tasksDrawn, ...coldPlanKeys])];
         coldAgentKeys = [...new Set([...answered, ...coldAgentKeys])].filter((id) => !gone.has(id));
@@ -1007,7 +1028,7 @@ export function taskListCollections(
 
         for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
 
-        for (const id of gone) unverified.delete(id);
+        verified(gone);
         const agentsLeft = new Set(agentsGone);
         coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
         coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
@@ -1196,7 +1217,21 @@ export function taskListCollections(
           off.length === 0 && moved ? coldAnswered([], []) : Effect.void,
         );
       }),
-      unverified: () => [...unverified],
+      restore: (id) =>
+        Effect.suspend(() => {
+          const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);
+
+          if (taskId === undefined || !unverified.has(taskId) || plans.holds(taskId)) {
+            return Effect.succeed(false);
+          }
+
+          if (!undrawn.has(taskId)) return Effect.succeed(true);
+          undrawn.delete(taskId);
+          plansDrawn([taskId]);
+          agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
+
+          return Effect.as(redraw(), true);
+        }),
     };
   });
 }

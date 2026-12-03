@@ -680,7 +680,7 @@ function coldLaunch(directory: string, service: FakeService, instant: boolean) {
 }
 
 it.effect(
-  "behind Instant surfaces, a settled task opened outside the list draws its name at once after a relaunch, before its read answers, and the host reads it again itself, letting it go once the reader can no longer reach it",
+  "behind Instant surfaces, a settled task opened outside the list draws its name at once as a pinned tab holds it after a relaunch, before its read answers, and is let go once that read finds the reader can no longer reach it",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
@@ -692,15 +692,22 @@ it.effect(
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
       yield* before.quit;
 
-      // Note that the reader lost the billing task since, so its read answers no row; it is read again though no window asks, since one drawing it asks nothing.
+      // Note that the reader lost the billing task since, so its read answers no row.
       service.tasks = [OPEN_TASK];
       const answers = yield* Deferred.make<void>();
       service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
+      const reads = () => service.reads.filter((read) => read === `task-rows:${BILLING}`).length;
+      const readBefore = reads();
       const after = yield* coldLaunch(directory, service, true);
+      assert.deepEqual(after.names(), ["Teammate invitations"], "no window holds it yet");
+      assert.equal(reads(), readBefore, "a kept task no window holds is not read");
+
+      yield* after.call("TASKS_LOAD", { taskId: BILLING });
       assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
 
       yield* Deferred.succeed(answers, undefined);
       yield* after.settled;
+      assert.equal(reads(), readBefore + 1);
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
 
@@ -712,7 +719,7 @@ it.effect(
 );
 
 it.effect(
-  "a settled task kept behind Instant surfaces is not drawn at a relaunch once Instant surfaces is off in its workspace",
+  "a settled task kept behind Instant surfaces is not drawn from what was kept, even as a pinned tab holds it, at a relaunch once Instant surfaces is off in its workspace",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
@@ -725,6 +732,7 @@ it.effect(
 
       service.taskRowsFail = true;
       const after = yield* coldLaunch(directory, service, false);
+      yield* after.call("TASKS_LOAD", { taskId: BILLING });
       yield* after.settled;
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;

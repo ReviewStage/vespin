@@ -1213,12 +1213,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const instantSurfaces = (): boolean => dependencies.instant?.() === true;
 
-  /** Whether the list opened since its follow last answered, so the cold tasks a launch before kept are still to be read again (`readKeptAgain`). */
-  let keptUnread = false;
-
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
-    keptUnread = true;
 
     const collections = yield* Scope.provide(scope)(
       taskListCollections({
@@ -1421,9 +1417,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const coldWanted = new Set<string>();
 
+  /** Holds the reads again of tasks a launch before kept to a few at once, as windows restoring their tabs and chips hold many together. */
+  const keptReadsAtOnce = (yield* Semaphore.make(INBOX_READS_AT_ONCE)).withPermits(1);
+
   const readOutside = (id: string, pass?: ColdPass): Effect.Effect<void> =>
     Effect.suspend(() => {
-      const userId = dependencies.accountId();
       const { collections } = taskList;
       const held = pass === undefined ? coldPass?.rows.get(id) : undefined;
 
@@ -1435,6 +1433,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           ? drawCold(holding.collections, held, holding.mark)
           : Effect.void;
       }
+
+      // Note that a task a launch before kept is drawn at once as a window first holds it, and only then read again, so a kept task no window holds costs no read.
+      return Effect.flatMap(collections.restore(id), (kept) => readFresh(id, pass, kept));
+    });
+
+  /** Reads the task `id` names from the service, where the list holds it not or holds it only as a launch before kept it (`kept`), and draws it as a cold task. */
+  const readFresh = (id: string, pass: ColdPass | undefined, kept: boolean): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
 
       if (coldNone.has(id) || collections.holds(id)) return Effect.void;
 
@@ -1485,7 +1493,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       coldPending.add(id);
 
       const pending = Effect.ensuring(
-        read,
+        kept ? keptReadsAtOnce(read) : read,
         Effect.sync(() => {
           coldPending.delete(id);
           coldWanted.delete(id);
@@ -1575,22 +1583,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* readOutside(id, pass);
       yield* coldReadDone(id);
     });
-
-  const keptReads = yield* FiberHandle.make<void>();
-
-  /**
-   * Reads again each cold task a launch before kept, a few at once, so one
-   * deleted or out of reach since is let go and every other replaced. Note
-   * that the host reads them itself rather than waiting on a window, since
-   * a pinned tab or a chip that already draws one asks nothing of it.
-   */
-  const readKeptAgain = Effect.suspend(() =>
-    Effect.forEach(
-      taskList.collections.unverified(),
-      (id) => Effect.andThen(readOutside(id), coldReadDone(id)),
-      { concurrency: INBOX_READS_AT_ONCE, discard: true },
-    ),
-  );
 
   const takenCarried = (id: string, pass: ColdPass): boolean => {
     const rows = inboxCarried?.byTask.get(id);
@@ -1765,11 +1757,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           });
 
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
-
-          if (keptUnread) {
-            keptUnread = false;
-            yield* FiberHandle.run(keptReads, readKeptAgain);
-          }
 
           publish();
 
@@ -3167,7 +3154,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       for (const id of [...coldRead, ...coldPending]) if (!inboxAsked.has(id)) coldWaiting.add(id);
 
       yield* FiberHandle.clear(inboxReads);
-      yield* FiberHandle.clear(keptReads);
       inboxTaskIds = [];
       inboxCarried = undefined;
       inboxWaiting = false;
