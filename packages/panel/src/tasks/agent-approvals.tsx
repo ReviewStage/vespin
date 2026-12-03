@@ -170,10 +170,12 @@ export function useNewAgentPermissionMode(input: {
   const provider = input.model === undefined ? undefined : providerOf(input.model);
   const runtime = provider === undefined ? undefined : harnessOfProvider(provider);
 
-  if (!choosesMode(runtime)) return undefined;
+  const mode = modeTakenOn(runtime, input.picked ?? fallback);
+
+  if (!choosesMode(runtime) || mode === undefined) return undefined;
 
   return {
-    mode: modeTakenOn(runtime, input.picked ?? fallback),
+    mode,
     modes: modesOf(runtime),
     choose: input.choose,
     applies: undefined,

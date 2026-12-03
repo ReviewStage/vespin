@@ -44,7 +44,6 @@ import { TaskMissing } from "./task-missing.js";
 
 const WORDS = {
   CANCEL: "Cancel",
-  TASK_NOT_FOUND: "Task not found",
 } as const;
 
 export const RELATION_KIND_SYMBOL = {
@@ -163,7 +162,7 @@ export function TaskRelationScreen({
       <>
         {bar}
         <Screen>
-          <TaskMissing taskId={taskId} notFound={WORDS.TASK_NOT_FOUND} />
+          <TaskMissing taskId={taskId} />
         </Screen>
       </>
     );

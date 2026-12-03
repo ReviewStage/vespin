@@ -308,7 +308,7 @@
       "paths": [
         "apps/mobile/src/inbox/",
         "apps/mobile/src/app/(app)/(tabs)/(inbox)/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/inbox/",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/inbox/",
         "apps/mobile/src/screens/inbox-",
         "apps/mobile/src/thread-panel.tsx",
         "packages/ui-native/src/thread-page.tsx",
@@ -360,7 +360,7 @@
       "paths": [
         "apps/mobile/src/tasks/",
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/page",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
         "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
@@ -413,16 +413,17 @@
       "paths": [
         "apps/mobile/src/tasks/use-comments.ts",
         "apps/mobile/src/screens/comment-screens.tsx",
+        "apps/mobile/src/screens/page-comment-screens.tsx",
         "apps/mobile/src/app/(app)/task-comment/"
       ],
-      "flows": ["description-comment"]
+      "flows": ["description-comment", "page-comment"]
     },
     {
       "paths": [
         "apps/mobile/src/tasks/use-history.ts",
         "apps/mobile/src/screens/history-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/history",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/version"
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/history",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/version"
       ],
       "flows": ["task-history"]
     },
@@ -469,7 +470,7 @@
     {
       "paths": [
         "apps/mobile/src/agents/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/agent/",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/agent/",
         "apps/mobile/src/screens/agent-screens.tsx",
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
@@ -483,7 +484,8 @@
         "agent-description",
         "transcript-open",
         "transcript-switch",
-        "manager-chat-gap"
+        "manager-chat-gap",
+        "link-same-route"
       ]
     },
     {
@@ -553,7 +555,7 @@
     {
       "paths": [
         "apps/mobile/src/screens/person-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/person",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/person",
         "packages/ui-native/src/person-head.tsx"
       ],
       "flows": ["person", "sender"]
@@ -615,21 +617,21 @@
     {
       "paths": [
         "apps/mobile/src/pull-requests/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/pull/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/agent/[id]/pull",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/pull/",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/agent/[id]/pull",
         "apps/mobile/src/screens/pull-request-",
         "packages/ui-native/src/pull-request-",
         "packages/ui-native/src/review-sheet.tsx",
         "packages/host/src/fixture-pull-requests.ts",
         "packages/ui-native/src/changed-file-row.tsx"
       ],
-      "flows": ["pull-request", "pull-request-files"]
+      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
     },
     {
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/automations/",
+        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/automations/",
         "apps/mobile/src/app/(app)/automation-editor/",
         "apps/mobile/src/screens/automation-",
         "packages/ui-native/src/firing-look.ts"

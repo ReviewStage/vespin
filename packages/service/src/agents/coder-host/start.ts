@@ -1108,6 +1108,15 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
+  // Note that a mode the harness cannot honor short of full access is refused, never widened to it.
+  const startingMode = startingPermissionMode(
+    runtime.runtime,
+    ask.permissionMode ?? permissionMode,
+    member === undefined,
+  );
+
+  if (startingMode === undefined) return yield* Effect.fail(HOSTED_REFUSAL.PERMISSION_MODE_REFUSED);
+
   const placed = yield* startMachineOf(
     userId,
     where.asked,
@@ -1140,11 +1149,7 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
       payer: runtime.payer,
       machine: placed.machine,
       deviceId: placed.deviceId,
-      permissionMode: startingPermissionMode(
-        runtime.runtime,
-        ask.permissionMode ?? permissionMode,
-        member === undefined,
-      ),
+      permissionMode: startingMode,
       githubAccess: reached?.access,
       startBranch: branch,
       extraRepositories,

@@ -886,12 +886,18 @@ function unreported<Row extends object, Change>(
   }
 }
 
-/** Each read that adopts a row made of `keys`, and does not show it yet, shown it while a write stands over it. */
+/**
+ * Each read that adopts a row made of `keys`, and does not show it yet,
+ * shown it while a write stands over it. Note that a row another read
+ * answered is no row made, so none adopts it: a read that adopts would then
+ * wait on a write to a row its own follow never answers, as the task list
+ * would on a mark of an old task read outside it.
+ */
 function adopted<Row extends object, Change>(rows: KindRows<Row, Change>, keys: readonly string[]) {
   for (const key of keys) {
     const row = drawnRow(rows, key);
 
-    if (row === undefined) continue;
+    if (row === undefined || answeredAnywhere(rows, key)) continue;
 
     for (const holding of rows.reads) {
       if (shows(holding, key) || holding.read.adopts?.(row) !== true) continue;
@@ -1463,10 +1469,68 @@ function takenInPlace<Row extends object, Change>(
   });
 }
 
+/** Whether any read answered `key`'s row, or keeps it beside the pool. */
+function answeredAnywhere<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  key: string,
+): boolean {
+  return [...rows.reads].some(
+    (holding) => holding.held.has(key) || holding.read.beside?.shows(key) === true,
+  );
+}
+
+/** `key`'s row as the read's own answers and the writes standing before `write` draw it, `write` left out. */
+function drawnBefore<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  key: string,
+  write: Standing<Change>,
+): Row | undefined {
+  let row = rows.synced.row(key);
+
+  for (const earlier of rows.standing) {
+    if (earlier === write) break;
+
+    if (!earlier.keys.includes(key)) continue;
+    const drawn = rows.kind.drawn(earlier.change, row);
+
+    if (drawn === ROW_GONE) row = undefined;
+    else if (drawn !== undefined) row = drawn;
+  }
+
+  return row;
+}
+
+/**
+ * Whether `write` moves a row `holding` shows: one the pool holds no row of,
+ * as one kept beside it or on disk alone, may move; one it holds moves where
+ * the write's change leaves it otherwise than the read's answers show it, or
+ * than the writes before it draw it. Note that a read never shows a write
+ * that moves none of its rows, so it waits on none: a value written as it
+ * stood logs nothing and wakes no read.
+ */
+function movesShown<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  write: Standing<Change>,
+): boolean {
+  return write.keys.some((key) => {
+    if (!shows(holding, key)) return false;
+    const synced = rows.synced.row(key);
+
+    if (synced === undefined) return true;
+
+    return (
+      rows.kind.drawn(write.change, synced) !== undefined ||
+      rows.kind.drawn(write.change, drawnBefore(rows, key, write)) !== undefined
+    );
+  });
+}
+
 /**
  * A kept write confirmed on one read showing its keys by the read's own
- * wait, or, where it hands none or the write committed no transaction, what
- * the service answered taken in its place. A write with its own wait for its
+ * wait, or, where it hands none, the write committed no transaction, or it
+ * moves none of the rows the read shows (`movesShown`), what the service
+ * answered taken in its place. A write with its own wait for its
  * reads (`Written.carried`) is taken once that settles and every write to
  * its keys asked before it (`earlier`) has stood down, so an answer taken
  * late, as where the wait gave up, never lands over a newer write's.
@@ -1480,7 +1544,10 @@ function confirmedOn<Row extends object, Change, Answer>(
 ): Effect.Effect<void> {
   const wait = holding.read.confirmation();
 
-  if (wait !== undefined && written.txid !== undefined) return wait(written.txid);
+  if (wait !== undefined && written.txid !== undefined && movesShown(rows, holding, write)) {
+    return wait(written.txid);
+  }
+
   const taken = takenInPlace(rows, [holding], write.keys, written.taken ?? write.change);
 
   if (written.carried === undefined) return taken;

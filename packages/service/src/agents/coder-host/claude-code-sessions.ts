@@ -56,7 +56,7 @@ import {
 } from "./agent-runtime-choice.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { claudeCodeCommandRoute, claudeCodeHeldAsWords } from "./harness-commands.js";
-import { launchAllowedCommands, launchPermissionMode } from "./permission-mode.js";
+import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
   type RunnerServices,
@@ -185,12 +185,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       const model = providerModelOf(agent.model);
 
       if (model === undefined) return yield* Effect.fail(new LaunchRefused({ reason: "model" }));
-      // Note that a device whose runner reads no mode would run one that asks with full access, so it is refused rather than run unasked.
-      const mode = launchPermissionMode(agent);
-
-      if (mode !== undefined && !layout.permissionModes) {
-        return yield* new LaunchRefused({ reason: "permission mode", modesUnsupported: true });
-      }
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CLAUDE_CODE);
 
       const effort = effortOf(agent.effort);
       // Note that the launch chose and recorded who pays before its config is written.

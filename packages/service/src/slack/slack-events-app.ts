@@ -46,17 +46,16 @@
  * and a refused signature.
  */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { EXCESS_KEYS, HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Config, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Clock, Config, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
-import { text } from "../core.js";
+import { presentSecret } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
@@ -71,6 +70,7 @@ import {
 import { answerAsMember } from "../inbox/inbox-procedures.js";
 import { INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
 import { ANY_METHOD } from "../route.js";
+import { hmacVerifier } from "../triggers/trigger-source.js";
 import { actOnSlackEvent } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
 import { actOnSlackReaction } from "./slack-reactions.js";
@@ -105,7 +105,7 @@ const SLACK_SIGNATURE = {
   HEADER: "x-slack-signature",
   TIMESTAMP_HEADER: "x-slack-request-timestamp",
   VERSION: "v0",
-  FRESH_SECONDS: 5 * 60,
+  FRESH: Duration.minutes(5),
 } as const;
 
 /** A timestamp as Slack writes it: whole seconds since the epoch. */
@@ -194,44 +194,26 @@ function readRequest<S extends Schema.ConstraintDecoder<unknown>>(
 }
 
 /**
- * Whether Slack's signature on the request holds: made under its version,
- * over the timestamp and the raw body, with the secret, and the timestamp
- * within five minutes of now either way. The secret is revealed here
- * alone, into the HMAC the compare reads.
+ * Slack's signature: made under its version, over the timestamp and the raw
+ * body, with the secret, and the timestamp within five minutes of now
+ * either way.
  */
-function signatureHolds(
-  secret: Redacted.Redacted,
-  timestamp: string | undefined,
-  signature: string | undefined,
-  body: Uint8Array,
-  nowMillis: number,
-): boolean {
-  if (timestamp === undefined || signature === undefined || !UNIX_SECONDS.test(timestamp)) {
-    return false;
-  }
-
-  if (Math.abs(nowMillis / 1000 - Number(timestamp)) > SLACK_SIGNATURE.FRESH_SECONDS) return false;
-  const prefix = `${SLACK_SIGNATURE.VERSION}=`;
-
-  if (!signature.startsWith(prefix)) return false;
-  const offered = Buffer.from(signature.slice(prefix.length), "hex");
-
-  const wanted = createHmac("sha256", Redacted.value(secret))
-    .update(`${SLACK_SIGNATURE.VERSION}:${timestamp}:`)
-    .update(body)
-    .digest();
-
-  return offered.length === wanted.length && timingSafeEqual(offered, wanted);
-}
+const signatureHolds = hmacVerifier({
+  header: SLACK_SIGNATURE.HEADER,
+  encoding: "hex",
+  prefix: `${SLACK_SIGNATURE.VERSION}=`,
+  timestamp: {
+    read: (request) => request.headers[SLACK_SIGNATURE.TIMESTAMP_HEADER],
+    instant: (spelled) => (UNIX_SECONDS.test(spelled) ? Number(spelled) * 1000 : undefined),
+    signedAhead: (spelled) => `${SLACK_SIGNATURE.VERSION}:${spelled}:`,
+    tolerance: SLACK_SIGNATURE.FRESH,
+  },
+});
 
 /** The signing secret as the deployment's environment holds it, trimmed; none where it is unset or blank. */
 const signingSecret = Effect.map(
   Config.option(Config.Redacted(SLACK_APP_ENVIRONMENT.SIGNING_SECRET)),
-  (read) => {
-    const named = text(Option.getOrUndefined(Option.map(read, Redacted.value)));
-
-    return named === undefined ? undefined : Redacted.make(named);
-  },
+  presentSecret,
 ).pipe(Effect.orElseSucceed(() => undefined));
 
 /**
@@ -446,10 +428,8 @@ const eventsEndpoint = Effect.gen(function* () {
   if (secret === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const body = yield* readBodyBytesEffect(MAXIMUM_REQUEST_BYTES);
   const now = yield* Clock.currentTimeMillis;
-  const timestamp = request.headers[SLACK_SIGNATURE.TIMESTAMP_HEADER];
-  const signature = request.headers[SLACK_SIGNATURE.HEADER];
 
-  if (!signatureHolds(secret, timestamp, signature, body, now)) {
+  if (!signatureHolds(request, body, secret, now)) {
     yield* Effect.logWarning("A Slack request was refused: its signature did not hold");
 
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);

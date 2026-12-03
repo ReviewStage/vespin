@@ -5,7 +5,7 @@ import {
   versionDiff,
 } from "@repo/features/description-version-diff";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { Description } from "@repo/features/task-wire";
+import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
 import { readFailedWords } from "@repo/features/words";
 import type { PortActKind } from "@repo/host/contract";
@@ -39,11 +39,7 @@ import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-
 import { DocumentScroll } from "./document-frame.js";
 import { type MentionedTask, useMentionLink } from "./task-mentions.js";
 import { TextTitle } from "./task-title.js";
-import {
-  type DescriptionHistoryControl,
-  HISTORY_READ,
-  type ViewedVersion,
-} from "./use-description-history.js";
+import type { DescriptionHistoryControl, ViewedVersion } from "./use-description-history.js";
 import { useOpenLink } from "./use-open-link.js";
 
 /**

@@ -24,7 +24,6 @@ import {
   ErrorLine,
   GAP,
   MARK_PROVIDER,
-  PROVIDER_BUTTON_SIZE,
   ProviderButton,
   RepositoryPicture,
   SCROLL_SIZE,
@@ -449,7 +448,6 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
         provider={MARK_PROVIDER.GITHUB}
         name="GitHub"
         words={WORDS.INSTALL}
-        size={PROVIDER_BUTTON_SIZE.GATE}
         primary
         busy={connectGitHub.isPending}
         busyLabel={WORDS.OPENING}

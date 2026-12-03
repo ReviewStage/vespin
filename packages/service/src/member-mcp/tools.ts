@@ -58,7 +58,8 @@ import { readTask, readTaskWorkspace } from "@repo/database/models/task-store";
 import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
-import { AGENT_QUEUE_BOUNDS } from "@repo/features/agent-queue-wire";
+import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
+import { STARTER_ONLY_WORDS } from "@repo/features/agent-queue-words";
 import { RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -1854,17 +1855,9 @@ const MessageAgentInputSchema = Schema.Struct({
 
 type MessageAgentInput = typeof MessageAgentInputSchema.Type;
 
-/** What a queued message came to: waiting behind the turn, or handed on at once to an agent standing idle. */
-const MEMBER_QUEUE_DELIVERY = {
-  QUEUED: "queued",
-  HANDED_ON: "handed-on",
-} as const;
-
 /** Why a queued message was not queued, in the member's tool's words: an agent only its starter messages, a full queue, or the service. */
 const QUEUE_MESSAGE_REFUSAL = {
-  NOT_STARTER:
-    "Not queued: that agent runs on its starter's own GitHub token or Mac, so only the member " +
-    "who started it queues to it.",
+  NOT_STARTER: `Not queued: ${STARTER_ONLY_WORDS}.`,
   FULL: `Not queued: that agent's queue already holds ${AGENT_QUEUE_BOUNDS.MAX_MESSAGES} messages.`,
   UNAVAILABLE: "Not queued: the service could not take the message just now.",
 } as const;
@@ -1901,7 +1894,7 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      delivery: place === -1 ? MEMBER_QUEUE_DELIVERY.HANDED_ON : MEMBER_QUEUE_DELIVERY.QUEUED,
+      delivery: place === -1 ? QUEUE_DELIVERY.HANDED_ON : QUEUE_DELIVERY.QUEUED,
       ...(place === -1 ? undefined : { ahead: place }),
       ...(queued.success.paused === undefined ? undefined : { paused: queued.success.paused }),
       agent: { id: agent.id, title: agentName(agent), model: agent.model },
@@ -2034,9 +2027,7 @@ type ChangeAgentQueueInput = typeof ChangeAgentQueueInputSchema.Type;
 
 /** Why a queue change changed nothing, in the member's tool's words. */
 const CHANGE_QUEUE_REFUSAL = {
-  NOT_STARTER:
-    "Not changed: that agent runs on its starter's own GitHub token or Mac, so only the member " +
-    "who started it changes its queue.",
+  NOT_STARTER: `Not changed: ${STARTER_ONLY_WORDS}.`,
   NO_MESSAGE:
     "Not changed: that agent's queue holds no message of that id; it may have gone already. " +
     `${MEMBER_MCP_TOOL.READ_AGENT} lists the queue.`,

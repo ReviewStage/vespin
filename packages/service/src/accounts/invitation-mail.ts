@@ -1,10 +1,8 @@
 import { BRAND_PALETTE } from "@repo/brand";
 import { githubAvatarAt } from "@repo/features/account-picture";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import {
-  INVITATION_ROLE,
-  type WorkspaceInvitation,
-} from "@repo/features/workspace-invitation-wire";
+import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
+import { INVITED_ROLE_WORDS } from "@repo/features/workspace-settings-words";
 import { HTTP_METHOD } from "@repo/wire";
 import { Context, Effect, Layer, Option } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -111,11 +109,6 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-const ROLE_WORDS = {
-  [INVITATION_ROLE.MEMBER]: "",
-  [INVITATION_ROLE.ADMIN]: " as an admin",
-} as const satisfies Record<WorkspaceInvitation["role"], string>;
-
 const EXPIRY_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
@@ -156,7 +149,7 @@ function invitationEmail(letter: InvitationLetter) {
   const subject = `You're invited to join ${workspaceName} on ${PRODUCT_NAME}`;
   const preheader = `${inviterLabel} invited you to join ${workspaceName} on ${PRODUCT_NAME}.`;
   const heading = `Join ${workspaceName} on ${PRODUCT_NAME}`;
-  const byline = `${inviterLabel} invited you${ROLE_WORDS[role]}.`;
+  const byline = `${inviterLabel} invited you${INVITED_ROLE_WORDS[role]}.`;
   const expiry = `Expires ${EXPIRY_DAY.format(Date.parse(expiresAt))}.`;
   const footnote = `Sent to ${email}. Not expecting it? You can ignore this email.`;
   const font = EMAIL_STYLE.FONT;

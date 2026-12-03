@@ -100,7 +100,7 @@ import {
 import { apiKeyLaunchOn } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { geminiCommandRoute } from "./harness-commands.js";
-import { launchAllowedCommands, launchPermissionMode } from "./permission-mode.js";
+import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
   type RunnerServices,
@@ -218,7 +218,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         return yield* new LaunchRefused({ reason: "no gemini" });
       }
 
-      const mode = launchPermissionMode(agent);
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.GEMINI);
       const allowed = yield* launchAllowedCommands(agent, mode);
       // Note that the launch chose and recorded its payer before its config is read, so the plan's sign-in it wrote is the one this config names.
       const { payer } = yield* recordedPayer(userId, agent.id);

@@ -595,20 +595,6 @@ function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean 
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
 }
 
-/**
- * The service's answer to a write on one thread of a Manager's chat, its
- * transaction left out. Note that such a write moves the member's mark of
- * that thread alone (`thread_read`), which the task list the agent's row
- * stands on never reads, so a wait there for its transaction only ran out,
- * holding the write ten seconds and logging that it never arrived.
- */
-function threadAnswerUnwaited(answer: AgentAgentAnswer): AgentAgentAnswer {
-  if (!("agent" in answer)) return answer;
-  const { txid: _txid, ...unwaited } = answer;
-
-  return unwaited;
-}
-
 /** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, as the task list holds it, which its chat and its threads keep their older pages behind; off where the list holds it not. */
 function managerInstant(dependencies: AgentsDependencies, agentId: string): boolean {
   const workspaceId = dependencies.agentListed?.(agentId)?.workspaceId;
@@ -1902,12 +1888,7 @@ function composed(
 
       return Effect.andThen(
         managerThreads.markingThread(press),
-        Effect.map(
-          Effect.tap(sent, (answer) =>
-            "failure" in answer ? managerThreads.redrawn : Effect.void,
-          ),
-          threadAnswerUnwaited,
-        ),
+        Effect.tap(sent, (answer) => ("failure" in answer ? managerThreads.redrawn : Effect.void)),
       );
     },
   );

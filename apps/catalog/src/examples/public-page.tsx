@@ -100,7 +100,7 @@ function Landing(): React.JSX.Element {
     >
       <PublicSection>
         <Inline gap={GAP.CONTROL}>
-          <Button variant={BUTTON_VARIANT.PRIMARY}>Download for macOS</Button>
+          <Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>
           <Button variant={BUTTON_VARIANT.OUTLINE}>View on GitHub</Button>
         </Inline>
         <PublicMedia>

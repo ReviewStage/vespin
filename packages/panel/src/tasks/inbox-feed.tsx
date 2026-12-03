@@ -94,6 +94,7 @@ import {
   FeedCard,
   FeedCardSkeleton,
   IconButton,
+  type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
@@ -128,6 +129,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { absurd, Schema } from "effect";
 import {
   createContext,
+  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -2207,10 +2209,32 @@ export interface InboxFeedProps {
   onFeedKeys?: (() => void) | undefined;
 }
 
+type FeedPlaces = Map<FeedList, KeptPlace>;
+
+// Note that the reader's places are the window's for as long as it stands, so the Inbox stands them where they left it however often it is drawn anew.
+const placesByHolder = new Map<string | undefined, FeedPlaces>();
+
+function holderPlaces(holderId: string | undefined): FeedPlaces {
+  const known = placesByHolder.get(holderId);
+
+  if (known !== undefined) return known;
+  const places: FeedPlaces = new Map();
+  placesByHolder.set(holderId, places);
+
+  return places;
+}
+
 export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const openings = useOpenings(props.shown);
+  const holderId = props.managerId ?? props.workspaceId;
+  const places = holderPlaces(holderId);
 
-  return <OpenedFeed key={openings} {...props} />;
+  // Note that another holder's feed is another feed, never one opening of this one.
+  return (
+    <Fragment key={holderId}>
+      <OpenedFeed key={openings} {...props} places={places} />
+    </Fragment>
+  );
 }
 
 function OpenedFeed({
@@ -2232,7 +2256,8 @@ function OpenedFeed({
   shown,
   keysAside = false,
   onFeedKeys,
-}: InboxFeedProps): React.JSX.Element {
+  places,
+}: InboxFeedProps & { places: FeedPlaces }): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
 
@@ -2296,13 +2321,21 @@ function OpenedFeed({
   const needing = feedNeedsYouCount(ordered.entries);
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
+  // Note that a list stands where the reader last left it, once every read landed, unless a link asks for a card of its own.
+  const [opened, setOpened] = useState(() => (focus === undefined ? places.get(list) : undefined));
+  const from = landed && focusKey === undefined ? opened : undefined;
+  const fromKey = from?.held?.key;
+  const fromAt = fromKey === undefined ? -1 : cards.findIndex((entry) => entry.key === fromKey);
+  const reach = Math.max(focusAt, fromAt) + 1;
 
-  if (focusAt >= paged) setPaged(focusAt + 1);
-  const drawn = cards.slice(0, Math.max(paged, focusAt + 1));
+  if (reach > paged) setPaged(reach);
+  const drawn = cards.slice(0, Math.max(paged, reach));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
   const showList = (next: FeedList) => {
     heldListed.current = { list: next, keys: [] };
+    // Note that a list never left opens at its top, each switch its own place to stand, so a second such list is not taken for the first.
+    setOpened(places.get(next) ?? { held: undefined, top: 0 });
     chooseList(next);
   };
 
@@ -2404,6 +2437,13 @@ function OpenedFeed({
     keys: drawnKeys,
     narrowing: list,
     holding: centering,
+    // Note that a place is kept only once every read landed, so the feed's top while it reads is never kept over the reader's.
+    keeping: {
+      from,
+      onKeep: (place) => {
+        if (landed) places.set(list, place);
+      },
+    },
   });
 
   const triage = useFeedTriage({

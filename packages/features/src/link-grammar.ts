@@ -3,6 +3,7 @@ import { isUtcDayKey } from "./admin-wire.js";
 import { HOST_WIRE, hostConnectPath, hostUserCodeOf } from "./host-wire.js";
 import { inAppScheme, isLinkHome, LINK_ORIGIN, RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
 import { parsedUrl } from "./parsed-url.js";
+import { taskNumberIn, writtenTaskKeyOf } from "./workspace-key.js";
 
 export const LINK_DESTINATION = {
   HOME: "home",
@@ -112,10 +113,6 @@ const PICTURE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/u;
 
 const WHOLE = /^\d{1,15}$/u;
-
-const TASK_NUMBER = /^[1-9]\d{0,8}$/u;
-
-const TASK_KEY = /^[\p{Lu}\p{N}]{1,4}-([1-9]\d{0,8})$/u;
 
 const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
 
@@ -390,7 +387,9 @@ function namesItemPicture(more: readonly string[]): boolean {
 }
 
 function taskStepOf(step: string): string {
-  return TASK_KEY.exec(step)?.[1] ?? step;
+  const key = writtenTaskKeyOf(step);
+
+  return key === undefined ? step : String(key.number);
 }
 
 function taskFields(taskId: string, rest: readonly string[]) {
@@ -714,7 +713,7 @@ export function readLink(target: string): ReadLink | undefined {
 }
 
 export function taskNumberOf(place: LinkDestination): number | undefined {
-  return "taskId" in place && TASK_NUMBER.test(place.taskId) ? Number(place.taskId) : undefined;
+  return "taskId" in place ? taskNumberIn(place.taskId) : undefined;
 }
 
 export function withTaskId(place: LinkDestination, taskId: string): LinkDestination {

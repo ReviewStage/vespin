@@ -1,8 +1,7 @@
 import { BROWSER_AGENT_LIMITS, browserRefOf } from "@repo/features/browser-agent-actions";
-import { EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { cutText, EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Predicate, Result, Schema } from "effect";
-import { cutText } from "../text-cut.js";
 
 const WRAPPER_ROLES: ReadonlySet<string> = new Set([
   "generic",

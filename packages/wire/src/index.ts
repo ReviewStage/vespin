@@ -67,6 +67,8 @@ export {
 
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
+export { cutText } from "./text-cut.js";
+
 export {
   TURN_OPEN,
   TURN_ORIGIN,

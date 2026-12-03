@@ -6,10 +6,11 @@
  * and `listAutomationRuns`): every automation of the workspace the account may
  * read, each with its newest run, the newest runs of those automations,
  * and an automation's newest runs, each run with the agent it started and
- * what that agent's status is read from (`agent-standing.ts`), in one
- * statement apiece, so a run and its agent move together. Every column
- * stands under the key its declaration reads it by and every instant as
- * epoch milliseconds. Nothing reads the clock: an agent's status, which
+ * what that agent's status is read from (`agent-standing.ts`), its boot and
+ * brief among them, in one statement apiece, so a run and its agent move
+ * together, and read as the held read reads them. Every column stands
+ * under the key its declaration reads it by and every instant as epoch
+ * milliseconds. Nothing reads the clock: an agent's status, which
  * turns on it, is the reader's, and so is the order (`ordered: false`), as
  * the statements never wrote one.
  *
@@ -18,8 +19,9 @@
  * membership of the workspace moved, all of which name it, rather than on
  * the workspace's own topic, which every task, agent, turn, and sandbox
  * write of the workspace names too. A run's agent renamed, or its turn
- * queued, started, or settled, names its agent's workspace alone, so that
- * shows at the hold's end, or with the run's own next write. An
+ * queued, started, or settled, names its agent's workspace alone, and its
+ * boot moved its agent's, task's, and workspace's, so either shows at the
+ * hold's end, or with the run's own next write. An
  * automation's runs name no topic of their automation, so its read serves
  * the workspace the automation stands in, read once as it is asked. Note
  * that a line awaiting the agent's next turn
@@ -30,15 +32,18 @@
  */
 
 import { queryBuilder } from "@repo/database/core/query";
+import { AGENT_BRIEF_OF_ROW } from "@repo/database/models/agent-store";
 import {
   AUTOMATION_COLUMNS,
   automationReadableBy,
   readAutomation,
 } from "@repo/database/models/automation-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
+  agentBootSync,
   agentSync,
   automationRunSync,
   automationSync,
@@ -69,11 +74,12 @@ const AUTOMATION_WORKSPACE_RUNS_HELD = AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE;
 /** The task an automation's row names, which is none: a typed null for the columns a released desktop still decodes. */
 const LIVE_NO_TASK = sql<null>`null::text`;
 
-/** The tables every automation read reads: the automations and their runs, each run's agent and what its status is read from, and the membership that admits the reader. */
+/** The tables every automation read reads: the automations and their runs, each run's agent and what its status is read from, its boot among them, and the membership that admits the reader. */
 const AUTOMATION_READS = [
   automationSync,
   automationRunSync,
   agentSync,
+  agentBootSync,
   turnsSync,
   messagesSync,
   conversationsSync,
@@ -111,6 +117,8 @@ function runAgentColumns(userId: string, latest: ReturnType<typeof latestTurnOf>
     columns: {
       agentId: outerJoined(agentTable.id),
       agentTitle: agentTable.title,
+      agentBrief: AGENT_BRIEF_OF_ROW,
+      agentBootPhase: outerJoined(agentBootTable.phase),
       ownKey: sql<boolean | null>`${eq(agentTable.userId, userId)}`,
       turnId: outerJoined(latest.id),
       turnStatus: outerJoined(latest.status),
@@ -194,6 +202,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
             .from(automation)
             .leftJoinLateral(lastRun, sql`true`)
             .leftJoin(agentTable, eq(agentTable.id, lastRun.agentId))
+            .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(automationReadableBy(userId), eq(automation.organizationId, workspaceId))),
       ),
@@ -254,6 +263,7 @@ export const automationWorkspaceRunsRead = bindLiveRead(AUTOMATION_WORKSPACE_RUN
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
             .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+            .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(and(readable, inArray(automationRun.id, newest))),
       ),
@@ -302,6 +312,7 @@ export const automationRunsRead = bindLiveRead(AUTOMATION_RUNS_READ, {
             .from(automationRun)
             .innerJoin(automation, eq(automation.id, automationRun.automationId))
             .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+            .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
             .leftJoinLateral(latest, sql`true`)
             .where(
               and(
