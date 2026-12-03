@@ -80,9 +80,24 @@ env:
       TAB: Automations
 - tapOn: "Runs.*"
 - waitForAnimationToEnd
-- swipe:
-    start: "50%, 75%"
-    end: "50%, 30%"
+# Note that an iPad's runs are read down from inside their list's column at
+# its leading side, since the window's middle there is the empty detail
+# column beside it, where the swipe moved nothing (run 46965723820, both
+# themes).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 30%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "20%, 75%"
+          end: "20%, 30%"
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
