@@ -20,7 +20,7 @@ build:
                 image: ios-macos-26-xcode-27.2
                 timeout_seconds: 3600
                 setup_commands:
-                    - cd ../.. && (npm install --global pnpm@10.34.5 || corepack enable) && pnpm install --frozen-lockfile
+                    - cd ../.. && (npm install --global pnpm@12.26.0 || corepack enable) && pnpm install --frozen-lockfile
                 build_commands:
                     - bash scripts/simulator-build.sh "$PWD/ios/build"
                 output_path: ios/build/Build/Products/Release-iphonesimulator/Vespin.app
