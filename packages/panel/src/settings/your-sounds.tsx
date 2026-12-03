@@ -173,10 +173,8 @@ interface SoundManage {
 interface Slot {
   readonly menu: ChoiceMenu;
   readonly upload: React.ReactNode;
-  /** Whether the setting plays `id` as the account's own now, read as a removal of it begins. */
-  readonly plays: (id: string) => boolean;
-  /** Writes the setting back to its default where it played the sound removed as its removal began, and still does. */
-  readonly forget: (id: string, played: boolean) => void;
+  /** Writes the setting back to its default where it plays the sound a removal took (`gone`, none where it was refused), or plays none while no other removal is out to settle it. */
+  readonly forget: (gone: string | undefined, othersOut: boolean) => void;
   /** Stores the setting as the account's own and chooses `id` for it. */
   readonly choose: (id: string) => void;
 }
@@ -275,12 +273,12 @@ function useSlot(
         <IconButton icon={<PlusIcon />} label={SOUND_WORDS.ADD_HINT} onClick={() => add(slot)} />
       </Tooltip>
     ),
-    plays: (id) => stored && chosen === id,
-    // Note that the row goes back to its default only where this removal's own sound played in it as the removal began, and it still plays that sound, or none where the host has already taken it away; a pick made since, a built-in or another of the account's, stands, and a row another removal emptied is that removal's to reset.
-    forget: (id, played) => {
+    // Note that the row is read as it stands once the removal settles, after any choice asked before it has been taken or put back: it goes back to its default where it still plays the sound removed, or plays none while no other removal is out, since a row another removal still out emptied is that one's to settle, refused or kept; a pick made since, a built-in or another of the account's, stands.
+    forget: (gone, othersOut) => {
       const now = standsNow.current;
+      const playsGone = gone !== undefined && now.chosen === gone;
 
-      if (played && now.stored && (now.chosen === id || now.chosen === undefined)) {
+      if (now.stored && (playsGone || (now.chosen === undefined && !othersOut))) {
         write.run(APP_SETTING_DEFAULTS[field]);
       }
     },
@@ -533,6 +531,8 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
   const [removing, setRemoving] = useState<Sound>();
   const removal = useMutation(actMutation(ACT_KIND.SOUND_REMOVE));
   const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.SOUND_REMOVE));
+  // The sounds whose removal is still out, so a row one of them emptied is left for it to settle.
+  const out = useRef(new Set<string>());
   const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.SOUND_CLIP_WRITE);
 
@@ -542,24 +542,34 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
       if (sound === undefined) return Promise.resolve();
 
-      // Note that which rows played the sound is read as the removal begins, before the host takes it away, so only those rows are reset once it is gone.
-      const played = { finish: finish.plays(sound.id), ask: ask.plays(sound.id) };
+      out.current.add(sound.id);
 
-      const forget = (answer: ActResult<typeof ACT_KIND.SOUND_REMOVE>) => {
-        if ("failure" in answer) return;
-        finish.forget(sound.id, played.finish);
-        ask.forget(sound.id, played.ask);
+      // Note that every removal settles the rows as it ends, kept or refused, so a row emptied by one still out is reset by whichever ends last, and only where its sound is gone.
+      const forget = (answer: ActResult<typeof ACT_KIND.SOUND_REMOVE> | undefined) => {
+        out.current.delete(sound.id);
+        const othersOut = out.current.size > 0;
+        const gone = answer === undefined || "failure" in answer ? undefined : sound.id;
+        finish.forget(gone, othersOut);
+        ask.forget(gone, othersOut);
       };
 
-      if (!instant) return removal.mutateAsync({ id: sound.id }).then(forget);
+      if (!instant) {
+        return removal.mutateAsync({ id: sound.id }).then(forget, (cause: unknown) => {
+          forget(undefined);
+          throw cause;
+        });
+      }
 
       // Note that the host takes the sound away as it is asked, so the question goes at once and a refusal, the sound back, is said in a toast; it is sent apart from the question's mutation, which never stands busy on it.
       void removeAtOnce({ id: sound.id }).then(
         (answer) => {
           if ("failure" in answer) refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED));
-          else forget(answer);
+          forget(answer);
         },
-        () => refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED)),
+        () => {
+          refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED));
+          forget(undefined);
+        },
       );
 
       return Promise.resolve();
