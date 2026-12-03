@@ -221,6 +221,68 @@ export const dueCheckArmed = (check: DueCheck<string>) =>
     Effect.annotateLogs({ dueCheckKind: check.kind, dueCheckId: check.id }),
   );
 
+class OverdueReadsFailed extends Data.TaggedError("OverdueReadsFailed")<{
+  readonly kinds: readonly string[];
+}> {}
+
+const overdueRepublished = (
+  kind: string,
+  handler: DueCheckHandler,
+  now: number,
+  graceMs: number,
+  limit: number,
+) =>
+  Effect.gen(function* () {
+    const overdue = yield* handler.overdue(now, graceMs, limit);
+
+    yield* Effect.forEach(overdue, ({ id, dueAt }) => dueCheckArmed({ kind, id, dueAt }), {
+      concurrency: DUE_CHECK.REPUBLISH_CONCURRENCY,
+      discard: true,
+    });
+
+    yield* Effect.logInfo("overdue due checks were republished").pipe(
+      Effect.annotateLogs({ caught: overdue.length }),
+    );
+
+    return overdue.length;
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.failCause(cause)
+        : Effect.as(
+            Effect.logError(`a due-check kind's overdue read failed: ${causeKind(cause)}`),
+            undefined,
+          ),
+    ),
+    Effect.annotateLogs({ dueCheckKind: kind }),
+  );
+
+/**
+ * The reconcile's timer catch-up: every kind's checks overdue by more than
+ * the grace are published again as the message a timer is armed with, never
+ * acted on here, so a check has one path whatever armed it, and the queue's
+ * key drops one whose first publish still stands. A kind registered later
+ * joins on its own. Each kind logs what it caught; a catch is a timer lost,
+ * so a bug's signal. Every kind is read before a failed read fails the call.
+ */
+export const republishOverdueDueChecks = /* @__PURE__ */ Effect.fn("web/republishOverdueDueChecks")(
+  function* (now: number, graceMs: number, limit: number) {
+    const failed: string[] = [];
+    let caught = 0;
+
+    for (const [kind, handler] of Object.entries(yield* DueCheckRegistry)) {
+      const republished = yield* overdueRepublished(kind, handler, now, graceMs, limit);
+
+      if (republished === undefined) failed.push(kind);
+      else caught += republished;
+    }
+
+    if (failed.length > 0) return yield* new OverdueReadsFailed({ kinds: failed });
+
+    return caught;
+  },
+);
+
 export const dueCheckListener = Layer.effect(
   DueCheckListener,
   Effect.map(Effect.context<DueCheckServices>(), (reach) => ({
