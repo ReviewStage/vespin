@@ -96,7 +96,8 @@ export function SecretField({
 
   // Note that a field emptied is masked again in the render that sees it,
   // because the next secret typed must not arrive in plain sight.
-  if (shown && !typed) setShown(false);
+  // Note too that a status takes the press away, so the secret is masked again while it stands, rather than left in sight with nothing to hide it.
+  if (shown && (!typed || status !== undefined)) setShown(false);
   const toggle = shown ? FIELD_WORDS.HIDE : FIELD_WORDS.SHOW;
 
   return (
