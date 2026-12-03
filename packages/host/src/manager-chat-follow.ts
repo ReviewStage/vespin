@@ -673,7 +673,8 @@ function followThread(
         const { root, ...replies } = page;
         const joined = withNewestPage(repliesOf(held), replies, true, false);
 
-        answers.answered(threadOf(joined, root ?? held?.root, page.asks, held?.asks));
+        // Note that the newest page is the service's word on the root too, so one a rewind took back is let go with it.
+        answers.answered(threadOf(joined, root, page.asks, held?.asks));
       }),
   });
 }

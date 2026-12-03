@@ -1317,7 +1317,7 @@ function useManagerChatBox({
           sending: chat?.sending ?? NONE_SENDING,
         },
       ),
-    [chat?.messages, threadPage?.messages, chat?.sending, transcript.messages, running],
+    [chat?.messages, threadPage, chat?.sending, transcript.messages, running],
   );
 
   const delegation = useMemo(
@@ -2086,10 +2086,13 @@ export function ManagerThreadTab({
     agentId: agent.id,
     shown,
     caughtUp: rootLine !== undefined && ready,
-    whole: before === undefined,
+    whole: before === undefined && (thread?.gaps?.length ?? 0) === 0,
     olderFailed,
+    // Note that a reply may stand in a gap between pages read as well as under them, so the newest gap is read first, then the replies under the oldest held.
     loadOlder: () => {
-      if (before !== undefined) readOlder({ agentId: agent.id, root, before });
+      const next = thread?.gaps?.[0]?.above ?? before;
+
+      if (next !== undefined) readOlder({ agentId: agent.id, root, before: next });
     },
     pages: thread?.messages.length ?? 0,
     settled: false,
