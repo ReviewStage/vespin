@@ -7,33 +7,10 @@ import { useCallback, useMemo } from "react";
 import { pullRequestPublishedQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 
-/**
- * use-agent-pull-request.ts -- what one agent published, as its tab draws it: the pull request the task list carries for it, and its branch as the host holds it while the tab shows.
- *
- * The service writes what an agent published on its row as it happens, the
- * agent's own `open_pull_request` among it and GitHub's webhook, and the
- * task list carries it (`useListedPullRequests`), so the tab draws a pull request the agent
- * opened mid-run without a read of its own. What the row leaves out is the
- * branch the agent pushed and its repository, which the dock's copies
- * name: the host holds them while the tab shows
- * (`pullRequestPublishedQuery`), asked again as a window comes
- * forward, as the agent's status moves, its end among it, and as the list
- * first names the pull request it opened or its line moves. A read the
- * service could not give leaves what was drawn standing; another agent's
- * tab starts from nothing of this one's.
- *
- * The task list carries every agent's pull request beside its agents, so
- * the side panel's "+", the task's summary, and ⌘K offer an agent's
- * Changes tab exactly while it has a pull request, its tab open or not.
- */
-
-/** What the tab draws of what the agent published. */
 export interface AgentPublished {
-  /** The branch and repository the host holds, with the pull request the task list carries, else the one the host read; nothing before either. */
   readonly published: AgentPullRequestAnswer | undefined;
 }
 
-/** What the agent published, from what the host holds and the pull request the list carries: the list's pull request first, since it moves without a read. */
 function publishedOf(
   held: AgentPullRequestAnswerView | undefined,
   known: AgentPullRequest | undefined,
@@ -49,9 +26,7 @@ function publishedOf(
 
 export function useAgentPullRequest(input: {
   agentId: string;
-  /** Whether the tab is on screen, while which the host holds what the agent published. */
   shown: boolean;
-  /** The pull request the task list carries for the agent (`useListedPullRequests`). */
   known?: AgentPullRequest | undefined;
 }): AgentPublished {
   const { agentId, shown, known } = input;
@@ -60,20 +35,8 @@ export function useAgentPullRequest(input: {
   return useMemo(() => ({ published: publishedOf(held, known) }), [held, known]);
 }
 
-/** No agent has a pull request, one map so a render that has none hands down the same one. */
 const NO_PULL_REQUESTS: ReadonlyMap<string, AgentPullRequest> = new Map();
 
-/**
- * Which of a task's agents have a pull request, as the side panel's "+",
- * the task's summary, and ⌘K offer its Changes tab by: what the task list
- * carries of each (`listed`), as the service last read it on GitHub,
- * archived agents among them, so choosing a task, or an item of it, reads
- * nothing. A read of what an agent published, its tab's
- * (`useAgentPullRequest`) among them, is written on the agent's row too,
- * which the list then carries. Note that the map is built again only as the
- * list's pull requests move, since the document keeps their identity while
- * none does, so nothing drawn from it is drawn again.
- */
 export function useListedPullRequests(
   listed: readonly ListedPullRequest[] | undefined,
   taskId: string | undefined,
@@ -87,25 +50,10 @@ export function useListedPullRequests(
   }, [listed, taskId]);
 }
 
-/**
- * The pull request one agent opened, as the service last synced it onto the
- * agent's row and the task list carries it, a hover card's whole source of
- * it, so hanging one asks the service nothing; none where it opened none,
- * and before the list first answers live. It is read by the agent's id from
- * the task list's collections, so its reader is drawn again only as that
- * row moves.
- */
 export function useListedPullRequest(agentId: string): AgentPullRequest | undefined {
   return useTaskListRow(useTaskListCollections().agentPullRequests, agentId)?.pullRequest;
 }
 
-/**
- * The pull request an agent's line in the task list names, by its
- * repository and number, read as it is asked: what a link an earlier
- * version wrote under the agent opens, its Changes or one of its review
- * threads, since a Pull request tab names its pull request alone; none
- * where the list names none for the agent.
- */
 export function useAgentPullRequestAddress(): (agentId: string) => NumberedAddress | undefined {
   const { agentPullRequests } = useTaskListCollections();
 
