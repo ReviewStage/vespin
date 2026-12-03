@@ -42,6 +42,7 @@ import { writePage } from "@repo/database/models/task-pages";
 import { createTask, deleteTask } from "@repo/database/models/task-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -2344,6 +2345,21 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const released = yield* askReleased();
         assert.deepEqual(idsOf(released.threads), [answered, deleted].toSorted());
 
+        const db = yield* Database;
+
+        // A file of the task's own, on no comment, as a picture on its plan or an agent's inbox file is.
+        const [picture] = yield* db
+          .insert(attachment)
+          .values({
+            taskId,
+            contentType: "image/png",
+            bytes: new Uint8Array([1, 2, 3]),
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        assert.ok(picture !== undefined);
         const whole = yield* askComments(dana, taskId, shown, "");
         assert.deepEqual(idsOf(whole.threads), [answered, deleted].toSorted());
         const past = whole.threads.sync?.next;
@@ -2369,7 +2385,9 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
           { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD },
         );
         const elsewhere = yield* startOnPage(dana, taskId, other, "Seven days?");
+        yield* db.delete(attachment).where(eq(attachment.id, picture.id));
         const moved = yield* askComments(dana, taskId, shown, past);
+        assert.equal(moved.files.gone, undefined, "no file is answered gone, whosever it was");
         const releasedAgain = yield* askReleased(liveDigestOf(released));
         assert.deepEqual(idsOf(releasedAgain.threads), [answered], "answered every thread whole");
         assert.equal(releasedAgain.entries.rows?.length, 2, "the first comment and the reply");

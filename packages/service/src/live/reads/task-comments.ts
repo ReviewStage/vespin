@@ -13,10 +13,15 @@
  * name, read beside each entry, wakes no comments, as the history's
  * editor's wakes no history: one shows at the hold's end.
  *
- * A reader past a sync id is answered the threads, entries, and files that
- * moved alone, each whole, and those deleted gone; a thread, an entry, or a
- * file of another subject, or a file on no comment, that moved is neither,
- * since the reader never held it (`withheld`). A writer's new name shows on
+ * A reader past a sync id is answered the threads and entries that moved
+ * alone, each whole, and those deleted gone, and every file of an entry
+ * that moved beside the files that did; a thread or an entry of another
+ * subject that moved is neither, since the reader never held it
+ * (`withheld`). Note that no file is answered gone, because a file moved
+ * on the task's topic may be one the reader may never see, such as an
+ * inbox file of an agent on another member's token, and a deleted row
+ * says nothing of whose it was: a comment's file leaves with an edit or a
+ * delete of its entry, which the reader takes in its place. A writer's new name shows on
  * its next whole answer. It is answered whole where its admission to the
  * task moved: a membership, a GitHub token, or what GitHub answered one
  * naming the account (`whole`), or the task itself moved where the account
@@ -48,7 +53,7 @@ import {
 } from "@repo/database/sync/tables";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { DESCRIPTION_COMMENT_ENTRY } from "@repo/features/description-comment-wire";
-import { and, eq, isNull, not, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -218,7 +223,7 @@ function movedOf(moved: SyncMoved) {
   };
 }
 
-/** Of the moved threads, entries, and files, those not of the subject's comments, which its reader never held: each selected as `id`. */
+/** Of the moved threads and entries, those not of the subject's comments, which its reader never held: each selected as `id`. */
 function withheldOf(subject: TaskCommentsSubject, moved: SyncMoved) {
   const keys = movedOf(moved);
 
@@ -238,23 +243,6 @@ function withheldOf(subject: TaskCommentsSubject, moved: SyncMoved) {
           eq(descriptionCommentThread.id, descriptionComment.threadId),
         )
         .where(and(liveKeysIn(descriptionComment.id, keys.entries), offSubject(subject))),
-    ),
-    files: liveStatementOf(
-      queryBuilder
-        .select({ id: attachment.id })
-        .from(attachment)
-        .leftJoin(
-          descriptionComment,
-          and(
-            eq(descriptionComment.id, attachment.descriptionCommentId),
-            eq(descriptionComment.kind, DESCRIPTION_COMMENT_ENTRY.COMMENT),
-          ),
-        )
-        .leftJoin(
-          descriptionCommentThread,
-          eq(descriptionCommentThread.id, descriptionComment.threadId),
-        )
-        .where(and(liveKeysIn(attachment.id, keys.files), offSubject(subject))),
     ),
   };
 }
@@ -301,7 +289,6 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
     own: {
       threads: descriptionCommentThreadSync,
       entries: descriptionCommentSync,
-      files: { table: attachmentSync, column: attachment.id },
     },
     withheld: (params, moved) => withheldOf(subjectOf(params), moved),
     lost: ({ userId, id }, moved) => lostTask(userId, id, moved),
@@ -320,7 +307,15 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
           subject,
           liveKeysIn(descriptionComment.id, keys.entries),
         ),
-        files: filesStatement(params.userId, subject, liveKeysIn(attachment.id, keys.files)),
+        // Note that an entry that moved is answered every file it carries, so a reader drops those it no longer does.
+        files: filesStatement(
+          params.userId,
+          subject,
+          or(
+            liveKeysIn(attachment.id, keys.files),
+            liveKeysIn(descriptionComment.id, keys.entries),
+          ) ?? sql`false`,
+        ),
       };
     },
   },

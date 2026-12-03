@@ -844,6 +844,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const late = yield* lateService<TasksLinks>();
 
   let view: ListedTasksView = idleView();
+
+  /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
+  const instantForTask = (taskId: string): boolean =>
+    experimentOn(
+      workspaceExperimentChoicesFrom(
+        view.workspaces.find(
+          (workspace) =>
+            workspace.id === view.tasks.find((task) => task.id === taskId)?.workspaceId,
+        )?.experiments,
+      ),
+      EXPERIMENT.INSTANT_SURFACES,
+    );
+
   let published: ListedTasksView = view;
   let screenAsks = 0;
 
@@ -1069,7 +1082,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         poll,
         after,
       ),
-    bySync: () => instantSurfaces(),
+    bySync: instantForTask,
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
@@ -2448,17 +2461,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const pagesKept =
     dependencies.keptPageVersions === undefined
       ? undefined
-      : pageVersionsKept(dependencies.keptPageVersions, (taskId) =>
-          experimentOn(
-            workspaceExperimentChoicesFrom(
-              view.workspaces.find(
-                (workspace) =>
-                  workspace.id === view.tasks.find((task) => task.id === taskId)?.workspaceId,
-              )?.experiments,
-            ),
-            EXPERIMENT.INSTANT_SURFACES,
-          ),
-        );
+      : pageVersionsKept(dependencies.keptPageVersions, instantForTask);
 
   const pageRead = (read: TasksPageParams): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
