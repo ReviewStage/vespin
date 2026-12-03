@@ -1,8 +1,9 @@
 // held-kept.test.ts -- a read keyed by two ids kept by the first, its answers under it by the second: each kept beside the others, the earliest let go past its bound, and one forgotten alone.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { heldKeptDrawnWhen, keptNested } from "./held-kept.js";
+import { localCopy } from "./local-copy.js";
 import { memoryKept } from "./testing/memory-kept.js";
 
 interface ButtonKey {
@@ -69,4 +70,50 @@ it.effect("a nested read keeps each answer beside the others while its store dra
     assert.equal(yield* kept.loaded(one), "Approve", "the second keep left the first standing");
     assert.equal(yield* kept.loaded(two), "Reject");
   }),
+);
+
+it.effect(
+  "a nested read kept through the account's store, which draws nothing, keeps each answer beside the others",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const backing = memoryKept();
+        // A store as a browser tab's is while Instant surfaces is off: nothing is drawn, everything is written.
+        const tab = { ...heldKeptDrawnWhen(backing, () => false), stored: backing.loaded };
+
+        const local = yield* localCopy({
+          open: () =>
+            Effect.succeed({
+              rows: { answered: () => Effect.void, loaded: () => Effect.undefined },
+              queues: undefined,
+              held: tab,
+              collections: Effect.undefined,
+            }),
+          forget: () => Effect.void,
+          keepsCollections: false,
+        });
+
+        yield* local.open("account-1", {
+          kept: () => [],
+          moves: Stream.empty,
+          restored: () => Effect.void,
+        });
+
+        const kept = keptNested(local.held, {
+          read: "buttons",
+          version: 1,
+          entries: 10,
+          each: 5,
+          outerOf: (key: ButtonKey) => key.agentId,
+          innerOf: (key: ButtonKey) => key.buttonId,
+          schema: Schema.String,
+        });
+
+        yield* kept.keep({ agentId: "agent-1", buttonId: "b1" }, "Approve");
+        yield* kept.keep({ agentId: "agent-1", buttonId: "b2" }, "Reject");
+
+        const entry = yield* backing.loaded({ read: "buttons", version: 1, key: "agent-1" });
+        assert.deepEqual(JSON.parse(entry ?? "{}"), { b1: "Approve", b2: "Reject" });
+      }),
+    ),
 );
