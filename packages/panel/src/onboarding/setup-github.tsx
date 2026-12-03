@@ -70,8 +70,11 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
  * classic token made on GitHub's own page and pasted here, in the steps an
  * agent key's paste takes (`GitHubTokenPaste`), then every repository it may
  * push to, each checked where the workspace reaches it on a token. Each tab
- * lists its own source alone, so a repository both reach is the App's, since
- * the App wins, and counts the repositories checked on it.
+ * lists its own source alone, so a repository the App reaches is the App's
+ * alone, since the App wins, and counts the repositories checked on it; one
+ * unchecked on the App's tab that the token still reaches stands on both,
+ * unchecked on the App's and checked on the token's, so the token's reach
+ * stays in sight and may be taken back.
  *
  * A check is the act itself, with no confirm: the host draws it at once on
  * the list each tab reads (the App's over `LIVE_READ.REPOSITORY_LISTS`, the
@@ -123,7 +126,7 @@ interface Checklist {
  * as a check moves it from one list to the other. A row naming no access is
  * the App's, from a service older than tokens. Note that an unchecked App
  * repository the member's token also reaches is listed as the token's too,
- * and stands on the App's tab alone, since the App wins.
+ * which the token's tab draws, since the App reaches it no longer.
  */
 function appChecklist(listing: UseQueryResult<GitHubRepositoriesAnswer>): Checklist {
   const reached = (listing.data?.repositories ?? []).filter(
@@ -522,7 +525,8 @@ export function GitHubSetup({
   const tokens = useTokenRepositories(workspaceId);
   const [chosen, setChosen] = useState<GitHubAccess | undefined>(undefined);
   const app = appChecklist(listing);
-  const onApp = new Set(app.rows.map((one) => one.fullName.toLowerCase()));
+  // Note that only what the App reaches leaves the token's tab, so a token's reach of a repository unchecked on the App stays in sight.
+  const onApp = new Set(app.checked.map((one) => one.toLowerCase()));
   const token = tokenChecklist(listing, tokens, onApp);
   const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
   const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
