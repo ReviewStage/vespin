@@ -214,7 +214,7 @@ it.effect(
 
       assert.deepEqual(JSON.parse(mcpConfig).mcpServers.team, {
         command: globalThis.process.execPath,
-        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL],
+        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team"],
         timeoutSeconds: 800,
         tools: { send_to_user: { eager: true } },
       });
