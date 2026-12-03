@@ -102,11 +102,15 @@ env:
 # Note that the feed is drawn down in slow swipes (`slow-search.yaml`), since
 # a scroll from the window's middle swiped the decide card's options box,
 # which scrolls in place, and left the feed at its top (run 47004709431,
-# iPhone, light and dark).
+# iPhone, light and dark). Note too that the card's head is what is read,
+# "Reminder" with when it was for in its need's place, as the desktop's card
+# says it: a card shows only its latest replies, as the desktop's does, so
+# the due reply itself stands there only where it is among them, as on an
+# iPad, and a phone's card never showed it (run 47092366571, iPhone and Duo).
 - runFlow:
     file: subflows/slow-search.yaml
     env:
-      ELEMENT: "Which pull request is it?"
+      ELEMENT: "Reminder( .*)?"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000
