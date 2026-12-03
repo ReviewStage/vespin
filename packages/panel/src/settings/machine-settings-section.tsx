@@ -45,6 +45,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
+import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
 import { refusalToast, rowWrite, type SettingRefusal } from "./row-write.js";
@@ -430,12 +431,27 @@ export function useMachineRemove(): MachineRemove {
 
   const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
 
-  const removingAct = useConfirmAct(removingWrite, {
-    send: () => (asked === undefined ? Promise.resolve() : sendRemove({ id: asked.machine.id })),
-    answered: (answer) => ("failure" in answer ? REMOVE_REFUSED : ACCEPTED),
-    failed: () => UNREACHED,
-    refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
-  });
+  // Note that a machine is the account's, in no workspace, so its removal goes at once where any of the account's workspaces has Instant surfaces on.
+  const removeAtOnce = useInstantAccountWrites();
+  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.MACHINE_REMOVE);
+
+  const removeAnswered = (answer: NonNullable<typeof removingWrite.data>) =>
+    "failure" in answer ? REMOVE_REFUSED : ACCEPTED;
+
+  const removingAct = useConfirmAct(
+    removingWrite,
+    {
+      send: () => (asked === undefined ? Promise.resolve() : sendRemove({ id: asked.machine.id })),
+      answered: removeAnswered,
+      failed: () => UNREACHED,
+      refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
+    },
+    {
+      on: removeAtOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
+      said: removeRefusalToast,
+    },
+  );
 
   const removing = useConfirmDialog(
     { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },
