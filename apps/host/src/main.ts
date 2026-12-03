@@ -10,6 +10,7 @@ import {
   NodePath,
   NodeRuntime,
 } from "@effect/platform-node";
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import { HOST_COMMAND, HOST_WIRE, hostInstallCommand } from "@repo/features/host-wire";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -67,7 +68,10 @@ const DEFAULT_INSTALL_COMMAND = hostInstallCommand(
   new URL(HOST_WIRE.INSTALL_SCRIPT_PATH, DEFAULT_SERVICE_ORIGIN).href,
 );
 
-const ACCOUNT_RELEASES = { FOLDER: ".local/share/vespin-host", VERSIONS: "versions" } as const;
+const ACCOUNT_RELEASES = {
+  FOLDER: HOST_INSTALL_PATH.RELEASES.join("/"),
+  VERSIONS: "versions",
+} as const;
 
 const CGROUP_FILE = "/proc/self/cgroup";
 

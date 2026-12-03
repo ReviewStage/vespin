@@ -531,7 +531,7 @@ function MainTabsRow({ children }: { children: React.ReactNode }): React.JSX.Ele
   return <div className="main-tabs @container flex items-center gap-list-gap">{children}</div>;
 }
 
-export const DETAILS_WORDS = { HINT: "Task details", PLACE: "agents" } as const;
+const DETAILS_WORDS = { HINT: "Task details" } as const;
 
 export function TaskTopbar({
   task,

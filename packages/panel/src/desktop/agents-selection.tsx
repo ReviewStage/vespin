@@ -1,6 +1,7 @@
+import { teammateStarter } from "@repo/features/agent-starter";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { archiveStopWords } from "@repo/features/tasks-model";
 import { countWords, IRREVERSIBLE_WORDS, TERM } from "@repo/features/words";
 import {
@@ -18,7 +19,7 @@ import { useState } from "react";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { teammateStarter } from "../tasks/agent-model.js";
+import { useInstantAgentWrites, useRefusalToast } from "../settings/instant-writes.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useToast } from "../toast.js";
 import { type ChosenRows, useChosen, useChosenOf } from "./tasks-selection.js";
@@ -105,31 +106,43 @@ export function useAgentsSelection(
   });
 
   const asking = useMutation(agents.archiveAgents);
+  // Note that under Instant surfaces each question goes as it is pressed, the agents already drawn archived or gone, and a refusal, the agents back, is said in a toast.
+  const stopAtOnce = useInstantAgentWrites(stopping.map((id) => ({ id })));
+  const archiveRefusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE);
 
-  const archiveAct = useConfirmAct(asking, {
-    send: async () => {
-      const answers = await asking.mutateAsync({
-        agentIds: stopping,
-        archived: true,
-        asked: true,
-      });
+  const archiveAct = useConfirmAct(
+    asking,
+    {
+      send: async () => {
+        // Note that a write drawn at once lets the selection go as it is pressed, so one the reader makes meanwhile stands.
+        if (stopAtOnce) onClear();
 
-      const refused = stopping.filter(
-        (_, at) => answers[at]?.status !== ACTION_RESULT_STATUS.ACCEPTED,
-      );
+        const answers = await asking.mutateAsync({
+          agentIds: stopping,
+          archived: true,
+          asked: true,
+        });
 
-      if (refused.length === 0) {
-        onClear();
+        if (stopAtOnce) return firstRefusal(answers);
 
-        return ACCEPTED;
-      }
+        const refused = stopping.filter(
+          (_, at) => answers[at]?.status !== ACTION_RESULT_STATUS.ACCEPTED,
+        );
 
-      setStopping(refused);
+        if (refused.length === 0) {
+          onClear();
 
-      return archiveHeard(firstRefusal(answers));
+          return ACCEPTED;
+        }
+
+        setStopping(refused);
+
+        return archiveHeard(firstRefusal(answers));
+      },
+      answered: firstRefusal,
     },
-    answered: firstRefusal,
-  });
+    { on: stopAtOnce, answered: (sent) => sent ?? ACCEPTED, said: archiveRefusalToast },
+  );
 
   const archiveConfirm = useConfirmDialog(
     { subject: stopping.length > 0, surfaceOpen: shown },
@@ -152,7 +165,7 @@ export function useAgentsSelection(
       (agent) => teammateStarter(agent.startedBy, agents.me) !== undefined,
     );
 
-    if (chosen.some((agent) => agentStillWriting(agent.status))) {
+    if (chosen.some((agent) => agentAtWork(agent.status))) {
       askArchive(agentIds);
 
       return;
@@ -169,7 +182,7 @@ export function useAgentsSelection(
     void Promise.all(teammates.map((agent) => agents.readAgent(agent.id))).then((now) => {
       setReading(false);
 
-      if (now.some((read) => read === undefined || agentStillWriting(read.status))) {
+      if (now.some((read) => read === undefined || agentAtWork(read.status))) {
         askArchive(agentIds);
 
         return;
@@ -193,29 +206,40 @@ export function useAgentsSelection(
       Promise.all(agentIds.map((agentId) => deleteOne(agentId))),
   });
 
-  const deleteAct = useConfirmAct(deleting, {
-    send: async () => {
-      const answers = await deleting.mutateAsync(doomed.agentIds);
+  const deleteAtOnce = useInstantAgentWrites(doomed.agentIds.map((id) => ({ id })));
+  const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_DELETE);
 
-      const refused = doomed.agentIds.filter(
-        (_, at) => answers[at]?.status !== ACTION_RESULT_STATUS.ACCEPTED,
-      );
+  const deleteAct = useConfirmAct(
+    deleting,
+    {
+      send: async () => {
+        if (deleteAtOnce) onClear();
+        const answers = await deleting.mutateAsync(doomed.agentIds);
 
-      if (refused.length === 0) {
-        onClear();
+        if (deleteAtOnce) return firstRefusal(answers);
 
-        return ACCEPTED;
-      }
+        const refused = doomed.agentIds.filter(
+          (_, at) => answers[at]?.status !== ACTION_RESULT_STATUS.ACCEPTED,
+        );
 
-      setDoomed({ ...doomed, agentIds: refused });
-      setChosen(
-        (held) => new Set([...[...held].filter((id) => !doomed.agentIds.includes(id)), ...refused]),
-      );
+        if (refused.length === 0) {
+          onClear();
 
-      return deleteHeard(firstRefusal(answers));
+          return ACCEPTED;
+        }
+
+        setDoomed({ ...doomed, agentIds: refused });
+        setChosen(
+          (held) =>
+            new Set([...[...held].filter((id) => !doomed.agentIds.includes(id)), ...refused]),
+        );
+
+        return deleteHeard(firstRefusal(answers));
+      },
+      answered: firstRefusal,
     },
-    answered: firstRefusal,
-  });
+    { on: deleteAtOnce, answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
+  );
 
   const deleteConfirm = useConfirmDialog(
     { subject: doomed.agentIds.length > 0, surfaceOpen: shown },

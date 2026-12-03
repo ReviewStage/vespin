@@ -25,7 +25,8 @@ import {
 } from "@repo/database/models/workspace-store";
 import { looksLikeCredential } from "@repo/features/credential-shape";
 import type { MemorySaveAnswer, MemorySummary } from "@repo/features/memory-wire";
-import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
+import { managesAs } from "@repo/features/workspace-role";
+import type { WorkspaceRole } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT, SERVER_MEMORY_KEEPER } from "../events/server-events.js";
 
@@ -44,11 +45,6 @@ export type WorkspaceMemoryAnswer =
   | {
       readonly kind: typeof WORKSPACE_MEMORY.NOT_MEMBER | typeof WORKSPACE_MEMORY.NOT_PERMITTED;
     };
-
-const MANAGING_ROLES: ReadonlySet<WorkspaceRole> = new Set([
-  WORKSPACE_ROLE.OWNER,
-  WORKSPACE_ROLE.ADMIN,
-]);
 
 const MEMORY_SEARCH_BOUNDS = {
   RECALL_RESULTS: 8,
@@ -230,12 +226,7 @@ export function readWorkspaceMemories(
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
     const stored = yield* listMemories(workspaceId, scope);
 
-    const memories = yield* summariesFor(
-      userId,
-      workspaceId,
-      MANAGING_ROLES.has(role.value),
-      stored,
-    );
+    const memories = yield* summariesFor(userId, workspaceId, managesAs(role.value), stored);
 
     return { kind: WORKSPACE_MEMORY.READ, memories } as const;
   });
@@ -251,7 +242,7 @@ export function forgetWorkspaceMemory(
     const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
-    const manages = MANAGING_ROLES.has(role.value);
+    const manages = managesAs(role.value);
     const forgot = yield* forgetMemory(workspaceId, id, { userId, manages }, scope);
 
     if (forgot.outcome === MEMORY_FORGET.NOT_PERMITTED)
@@ -329,7 +320,7 @@ export function saveWorkspaceMemory(
       default: {
         const kept = outcome.memory;
         const readings = yield* readingsOf(userId, workspaceId, [kept]);
-        const memory = summaryOf(userId, MANAGING_ROLES.has(role.value), readings, kept);
+        const memory = summaryOf(userId, managesAs(role.value), readings, kept);
         yield* recordServerEvent(
           SERVER_EVENT.MEMORY_SAVE,
           { userId, workspaceId },
@@ -370,12 +361,7 @@ export function searchWorkspaceMemories(
     const stored = yield* listMemories(workspaceId, scope);
     const found = rankMemories(stored, query);
 
-    const memories = yield* summariesFor(
-      userId,
-      workspaceId,
-      MANAGING_ROLES.has(role.value),
-      found,
-    );
+    const memories = yield* summariesFor(userId, workspaceId, managesAs(role.value), found);
 
     return { kind: WORKSPACE_MEMORY.READ, memories, total: stored.length } as const;
   });
@@ -425,7 +411,7 @@ export function listWorkspaceMemoriesSince(
     const memories = yield* summariesFor(
       userId,
       workspaceId,
-      MANAGING_ROLES.has(role.value),
+      managesAs(role.value),
       recent.slice(page.offset, page.offset + page.limit),
     );
 

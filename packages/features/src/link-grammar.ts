@@ -1,8 +1,17 @@
+import {
+  GITHUB_HOST,
+  GITHUB_REPOSITORY_GRAMMAR,
+  GITHUB_REPOSITORY_MAX_CHARS,
+  isGithubHost,
+  isGithubRepositoryName,
+  isLowercaseUuid,
+} from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { isUtcDayKey } from "./admin-wire.js";
 import { HOST_WIRE, hostConnectPath, hostUserCodeOf } from "./host-wire.js";
 import { inAppScheme, isLinkHome, LINK_ORIGIN, RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
 import { parsedUrl } from "./parsed-url.js";
+import { taskNumberIn, writtenTaskKeyOf } from "./workspace-key.js";
 
 export const LINK_DESTINATION = {
   HOME: "home",
@@ -107,44 +116,15 @@ const WORKSPACE_PLACES: ReadonlySet<string> = new Set([
 
 const SETTINGS_PAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 
-const PICTURE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/u;
 
 const WHOLE = /^\d{1,15}$/u;
 
-const TASK_NUMBER = /^[1-9]\d{0,8}$/u;
-
-const TASK_KEY = /^[\p{Lu}\p{N}]{1,4}-([1-9]\d{0,8})$/u;
-
 const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
-
-const GITHUB_HOST = "github.com";
 
 export const GITHUB_ORIGIN = `https://${GITHUB_HOST}`;
 
 export const GITHUB_DEFAULT_BRANCH = "HEAD";
-
-const GITHUB_REPOSITORY_BOUNDS = {
-  MAX_OWNER_CHARS: 39,
-  MAX_NAME_CHARS: 100,
-} as const;
-
-/**
- * A repository's full name, `owner/name`, as GitHub allows it, but for a
- * name of `.` or `..`, which `isGithubRepositoryName` refuses beside it.
- * Note that it holds no lookaround, because a tool's input schema carries
- * it to every harness, and Gemini's (agy) checks each pattern as RE2, which
- * has none, refusing every tool of the turn over one such pattern.
- */
-const GITHUB_REPOSITORY_GRAMMAR = /^[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9_.-]+$/u;
-
-const DOT_NAME = /\/\.{1,2}$/u;
-
-/** Whether the words name a GitHub repository as `owner/name`. */
-export function isGithubRepositoryName(words: string): boolean {
-  return GITHUB_REPOSITORY_GRAMMAR.test(words) && !DOT_NAME.test(words);
-}
 
 export const commitShaSchema = EffectSchema.String.check(
   EffectSchema.isMinLength(40),
@@ -153,11 +133,9 @@ export const commitShaSchema = EffectSchema.String.check(
 );
 
 export const githubRepositoryFullNameSchema = EffectSchema.Trim.check(
-  EffectSchema.isMaxLength(
-    GITHUB_REPOSITORY_BOUNDS.MAX_OWNER_CHARS + 1 + GITHUB_REPOSITORY_BOUNDS.MAX_NAME_CHARS,
-  ),
+  EffectSchema.isMaxLength(GITHUB_REPOSITORY_MAX_CHARS),
   EffectSchema.isPattern(GITHUB_REPOSITORY_GRAMMAR),
-  EffectSchema.makeFilter((words: string) => !DOT_NAME.test(words)),
+  EffectSchema.makeFilter(isGithubRepositoryName),
 );
 
 export const GITHUB_PAGE = {
@@ -386,11 +364,13 @@ function boundedStep(step: string): string | undefined {
 function namesItemPicture(more: readonly string[]): boolean {
   const [step, id, ...after] = more;
 
-  return step === STEP.FILES && id !== undefined && PICTURE_ID.test(id) && after.length === 0;
+  return step === STEP.FILES && id !== undefined && isLowercaseUuid(id) && after.length === 0;
 }
 
 function taskStepOf(step: string): string {
-  return TASK_KEY.exec(step)?.[1] ?? step;
+  const key = writtenTaskKeyOf(step);
+
+  return key === undefined ? step : String(key.number);
 }
 
 function taskFields(taskId: string, rest: readonly string[]) {
@@ -418,7 +398,7 @@ function taskFields(taskId: string, rest: readonly string[]) {
     case STEP.INBOX:
       return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
     case STEP.FILES:
-      return PICTURE_ID.test(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
+      return isLowercaseUuid(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     default:
       return undefined;
   }
@@ -556,7 +536,7 @@ function adminFields(step: string | undefined, rest: readonly string[]) {
 }
 
 function workspaceStep(workspace: string): boolean {
-  return ID.test(workspace) && !RESERVED_WORKSPACE_SLUGS.has(workspace.toLowerCase());
+  return ID.test(workspace);
 }
 
 function taskLink(taskId: string, hash: string): LinkDestination | undefined {
@@ -687,6 +667,9 @@ export function readLink(target: string): ReadLink | undefined {
 
   if (workspace.length > LINK_BOUNDS.MAX_STEP_CHARS) return undefined;
 
+  // Note that a reserved slug is a page of the site, such as `/docs/inbox`, never a workspace, so its address is a web page's.
+  if (RESERVED_WORKSPACE_SLUGS.has(workspace.toLowerCase())) return undefined;
+
   if (!after.every((step): step is string => step !== undefined && step !== "")) return undefined;
   const [step, written, ...rest] = after;
   const taskStep = step !== undefined && TASK_STEPS.has(step);
@@ -714,7 +697,7 @@ export function readLink(target: string): ReadLink | undefined {
 }
 
 export function taskNumberOf(place: LinkDestination): number | undefined {
-  return "taskId" in place && TASK_NUMBER.test(place.taskId) ? Number(place.taskId) : undefined;
+  return "taskId" in place ? taskNumberIn(place.taskId) : undefined;
 }
 
 export function withTaskId(place: LinkDestination, taskId: string): LinkDestination {
@@ -834,12 +817,6 @@ export type GitHubPage =
       readonly path: string;
     };
 
-function isGitHubRepository(words: string): boolean {
-  const { MAX_OWNER_CHARS, MAX_NAME_CHARS } = GITHUB_REPOSITORY_BOUNDS;
-
-  return words.length <= MAX_OWNER_CHARS + 1 + MAX_NAME_CHARS && isGithubRepositoryName(words);
-}
-
 function repositoryPath(encoded: readonly string[]): string | undefined {
   const steps = encoded.map(decodedStep);
 
@@ -886,14 +863,14 @@ function repositoryPageOf(
 function gitHubStepsOf(target: string) {
   const url = parsedUrl(target);
 
-  if (url === undefined || url.hostname !== GITHUB_HOST || !WEB_PROTOCOLS.has(url.protocol)) {
+  if (url === undefined || !isGithubHost(url.hostname) || !WEB_PROTOCOLS.has(url.protocol)) {
     return undefined;
   }
 
   const [first, owner, name, step, ...rest] = url.pathname.split("/");
   const repository = `${owner}/${name}`;
 
-  if (first !== "" || step === undefined || !isGitHubRepository(repository)) return undefined;
+  if (first !== "" || step === undefined || !isGithubRepositoryName(repository)) return undefined;
 
   return { repository, step, rest, hash: url.hash };
 }

@@ -91,6 +91,11 @@ it.effect(
       assert.ok(overrides.includes("features.ultrafast_mode=true"));
       assert.equal(received(process, "turn/start")[0]?.serviceTier, "ultrafast");
       assert.equal(process?.env[RUNNER_ENV.OPENAI_API_KEY], apiKey);
+      assert.equal(
+        process?.env[RUNNER_ENV.BEARER],
+        BEARER,
+        "codex's MCP servers read the bearer here",
+      );
       assert.ok(!(process?.args ?? []).join(" ").includes(apiKey));
       assert.ok(!JSON.stringify(service.applied).includes(apiKey));
     }),

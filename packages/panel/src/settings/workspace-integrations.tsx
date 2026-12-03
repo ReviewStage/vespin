@@ -25,6 +25,7 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   ProviderMark,
+  SettingsLine,
   SettingsLinkRow,
   SettingsRow,
   SettingsRowMark,
@@ -48,6 +49,7 @@ import {
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
@@ -366,7 +368,7 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
             <TokenOwnerRows repositories={repositories} />
           </>
         ) : (
-          <SettingsRow label={noneYetWords(TERM.REPOSITORY)} />
+          <SettingsLine>{noneYetWords(TERM.REPOSITORY)}</SettingsLine>
         )}
       </SettingsSection>
     </>
@@ -505,11 +507,19 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
 
   const workspaceId = workspace.id;
 
-  const disconnectAct = useConfirmAct(slackLeaving, {
-    send: () => sendWorkspaceSlackBotDisconnect({ workspaceId }),
-    answered: () => ANSWER_ACCEPTED,
-    failed: refusedWith,
-  });
+  // Note that under Instant surfaces the question goes as Disconnect is pressed, the bot already drawn gone, and a refusal, the bot back, is said in a toast.
+  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
+  const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT);
+
+  const disconnectAct = useConfirmAct(
+    slackLeaving,
+    {
+      send: () => sendWorkspaceSlackBotDisconnect({ workspaceId }),
+      answered: () => ANSWER_ACCEPTED,
+      failed: refusedWith,
+    },
+    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+  );
 
   const disconnect = useConfirmDialog(
     { subject: true, surfaceOpen: true },
@@ -710,14 +720,22 @@ function SentryDisconnects({
     leaving !== undefined &&
     sentry.installations.some((one) => one.installationId === leaving.installationId);
 
-  const disconnectAct = useConfirmAct(sentryLeaving, {
-    send: () =>
-      leaving === undefined
-        ? Promise.resolve()
-        : sendWorkspaceSentryDisconnect({ workspaceId, installationId: leaving.installationId }),
-    answered: () => ANSWER_ACCEPTED,
-    failed: refusedWith,
-  });
+  // Note that under Instant surfaces the question goes as Disconnect is pressed, the installation already drawn gone, and a refusal, the installation back, is said in a toast.
+  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
+  const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
+
+  const disconnectAct = useConfirmAct(
+    sentryLeaving,
+    {
+      send: () =>
+        leaving === undefined
+          ? Promise.resolve()
+          : sendWorkspaceSentryDisconnect({ workspaceId, installationId: leaving.installationId }),
+      answered: () => ANSWER_ACCEPTED,
+      failed: refusedWith,
+    },
+    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+  );
 
   const disconnect = useConfirmDialog(
     { subject: stillListed, surfaceOpen: true },

@@ -10,6 +10,7 @@ import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
+import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
@@ -53,6 +54,7 @@ import {
   SETTINGS_ROW_STATE,
   SettingsRowStateLine,
   SpinnerRegion,
+  STATUS_TONE,
   Stack,
   TEXT_FIELD_FONT,
   TEXT_TONE,
@@ -71,14 +73,17 @@ import { actMutation } from "../act-mutations.js";
 import { failureShown, refusedShown, unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import {
   DRAWN_AT_ONCE,
   rejectedWith,
+  useInstantAccountWrites,
   useInstantWorkspaceWrites,
   useRefusalToast,
 } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
+import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
 /**
  * skill-form-dialog.tsx -- Settings › Skills' Create skill and Edit skill: one form of a skill's name, its description, whether agents use it on their own, and its instructions in Markdown, which a source's Fill or a pasted SKILL.md fills in.
@@ -96,7 +101,13 @@ import { replayMaskedError } from "./marks.js";
  * instructions, and a refusal is said under the instructions in words;
  * under Instant surfaces in the workspace Save puts the card away at once,
  * the host drawing the skill's new fields, and a refusal is said in a toast.
+ * Create does too, the skill standing in the list as Saving… until the
+ * service answers (`pending-skills.ts`), and a refusal's toast offers Edit,
+ * which opens the form again as it was left.
  */
+
+/** A refused create's toast action, which opens the form again as it was left. */
+const EDIT_AGAIN = "Edit";
 
 /** Whether the instructions are being written or read as drawn. */
 const INSTRUCTIONS_TAB = {
@@ -114,9 +125,9 @@ const TABS = [
 /** A source's skills as they list before one is chosen. */
 const NONE_CHOSEN: readonly string[] = [];
 
-/** What the form makes: a new skill for the people of a scope, or a skill the account manages, changed. */
+/** What the form makes: a new skill for the people of a scope, its fields as a refused create left them where Edit opened it again, or a skill the account manages, changed. */
 export type SkillFormSubject =
-  | { readonly scope: InstalledSkillScope }
+  | { readonly scope: InstalledSkillScope; readonly left?: SkillForm | undefined }
   | { readonly skill: InstalledSkillSummary };
 
 /** A pasted source asked of the service, and the skill of it chosen, where one was. */
@@ -277,17 +288,25 @@ function Instructions({
 export function SkillFormDialog({
   open,
   workspace,
+  readerId,
   subject,
   onWritten,
+  onEditAgain,
   onClose,
   onExited,
 }: {
   /** Whether the card stands; falling, it fades out, then tells its owner it is gone. */
   open: boolean;
   workspace: Workspace;
+  /** The signed-in account's id, whose own a create drawn at once is; none draws it, and the create waits. */
+  readerId?: string | undefined;
   subject: SkillFormSubject;
   /** The skill the form created or changed. */
   onWritten: (skill: InstalledSkillSummary) => void;
+  /** Opens the form again on a create refused after it closed, its fields as they were left. */
+  onEditAgain?:
+    | ((left: { readonly scope: InstalledSkillScope; readonly form: SkillForm }) => void)
+    | undefined;
   onClose: () => void;
   /** Its fade has run and it is gone, which its owner takes it out on. */
   onExited: () => void;
@@ -295,7 +314,10 @@ export function SkillFormDialog({
   const editing = "skill" in subject ? subject.skill : undefined;
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_CREATE));
   const { mutateAsync: sendUpdate } = useMutation(actMutation(ACT_KIND.INSTALLED_SKILLS_UPDATE));
-  const [form, setForm] = useState<SkillForm>(EMPTY_SKILL_FORM);
+
+  const [form, setForm] = useState<SkillForm>(
+    "scope" in subject ? (subject.left ?? EMPTY_SKILL_FORM) : EMPTY_SKILL_FORM,
+  );
 
   const [scope, setScope] = useState<InstalledSkillScope>(
     "scope" in subject ? subject.scope : INSTALLED_SKILL_SCOPE.PERSONAL,
@@ -311,7 +333,10 @@ export function SkillFormDialog({
   );
 
   const instant = useInstantWorkspaceWrites(workspace.id);
+  // Note that a personal skill belongs to no workspace, so its create is drawn at once where Instant surfaces is on in any of the account's, as its save is.
+  const instantAccount = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_ADD);
+  const toast = useToast();
 
   const nameField = useRef<HTMLInputElement | null>(null);
   const scopes = installScopes(workspace);
@@ -380,13 +405,69 @@ export function SkillFormDialog({
     setDrafting({ text: source.trim() });
   };
 
+  /**
+   * Creates the skill with the card gone at once: it stands in the list as
+   * Saving… under a key of its own until the list carries the skill the
+   * service made, and a refusal lets it go and says why in a toast whose
+   * Edit opens the form again as it was left.
+   */
+  const createAtOnce = (accountId: string, sent: SkillForm, left: SkillForm) => {
+    const key = crypto.randomUUID();
+    const { name, description } = skillListFields(sent);
+    onClose();
+    skillAsked({
+      key,
+      accountId,
+      workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
+      scope,
+      name,
+      description,
+      at: Date.now(),
+    });
+
+    // Note that a refusal is said in the app's own words for it and reported by its reason alone, never the skill's name the service may name.
+    const refusedWith = (words: string, cause: unknown) => {
+      skillLetGo(key);
+      toast({
+        words,
+        tone: STATUS_TONE.DANGER,
+        failure: { surface: FAILURE_SURFACE.SKILL_ADD, cause },
+        ...(onEditAgain === undefined
+          ? undefined
+          : {
+              action: {
+                label: EDIT_AGAIN,
+                onPress: () => onEditAgain({ scope, form: left }),
+                replayUnmasked: true,
+              },
+              persists: true,
+            }),
+      });
+    };
+
+    void sendCreate({ workspaceId: workspace.id, scope, form: sent }).then(
+      (answer) => {
+        if ("failure" in answer) {
+          const reason = { failure: answer.failure };
+          refusedWith(failureLine(reason), reason);
+
+          return;
+        }
+
+        skillMade(key, answer.skill.id);
+        onWritten(answer.skill);
+      },
+      (cause: unknown) => refusedWith(actFailureWords(cause), cause),
+    );
+  };
+
   const send = () => {
     if (!sendable) return;
     const sent = sentForm(form);
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
 
-    // Note that under Instant surfaces the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's; a create waits, since the service mints the skill's id.
+    // Note that under Instant surfaces the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's.
     if (instant && editing !== undefined) {
       onClose();
       void sendUpdate({ skillId: editing.id, form: sent })
@@ -400,6 +481,20 @@ export function SkillFormDialog({
           (cause: unknown) => rejectedWith(actFailureWords(cause)),
         )
         .then(refusalToast);
+
+      return;
+    }
+
+    // Note that a create's skill stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service as before.
+    const createInstant = scope === INSTALLED_SKILL_SCOPE.PERSONAL ? instantAccount : instant;
+
+    if (
+      editing === undefined &&
+      readerId !== undefined &&
+      createInstant &&
+      skillDrawsAtOnce(sent)
+    ) {
+      createAtOnce(readerId, sent, form);
 
       return;
     }

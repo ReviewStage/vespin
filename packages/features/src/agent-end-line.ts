@@ -78,7 +78,7 @@ const MENDED_BY_CHOICE: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.REFUSAL,
 ]);
 
-export function endLineOffersTryAgain(input: {
+function endLineOffersTryAgain(input: {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
   readonly failure: AgentFailure | undefined;
@@ -94,14 +94,28 @@ export function endLineOffersTryAgain(input: {
   return !mendedByNewAgent(input.failure) && !MENDED_BY_CHOICE.has(input.failure);
 }
 
+function endLineOffersOtherModel(input: {
+  readonly status: AgentStatus;
+  readonly endReason: FailureReason;
+  readonly failure: AgentFailure | undefined;
+  readonly continued: boolean;
+  readonly boxClosed: boolean;
+}): boolean {
+  if (!endLineContinues(input.status, input.endReason)) return false;
+
+  return !input.continued && !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
+}
+
 export const END_LINE_PRESS = {
   CONTINUE: "continue",
+  OTHER_MODEL: "other-model",
   KEY: "key",
   TRY_AGAIN: "try-again",
 } as const;
 
 export type EndLinePress = (typeof END_LINE_PRESS)[keyof typeof END_LINE_PRESS];
 
+/** The one press a failed end line offers, every client's: Continue, a continue on another model where the model refused, the key's remedy, or Try again. */
 export function endLinePress(ending: {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
@@ -110,6 +124,8 @@ export function endLinePress(ending: {
   readonly boxClosed: boolean;
 }): EndLinePress | undefined {
   if (endLineOffersContinue(ending)) return END_LINE_PRESS.CONTINUE;
+
+  if (endLineOffersOtherModel(ending)) return END_LINE_PRESS.OTHER_MODEL;
 
   if (ending.status === AGENT_STATUS.FAILED && ending.endReason === FAILURE_REASON.API_KEY)
     return END_LINE_PRESS.KEY;

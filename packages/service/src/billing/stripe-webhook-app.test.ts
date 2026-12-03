@@ -71,7 +71,17 @@ interface EventObject {
   readonly client_reference_id?: string;
 }
 
-function delivery(type: string, object: EventObject, secret = SECRET): Request {
+/** How a delivery's signature header is spelled from its timestamp and its valid signature. */
+type SignatureHeader = (timestamp: number, signature: string) => string;
+
+const SIGNED: SignatureHeader = (timestamp, signature) => `t=${timestamp},v1=${signature}`;
+
+function delivery(
+  type: string,
+  object: EventObject,
+  secret = SECRET,
+  header: SignatureHeader = SIGNED,
+): Request {
   const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, data: { object } });
   const timestamp = Math.floor(NOW.getTime() / 1000);
   const signature = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
@@ -80,7 +90,7 @@ function delivery(type: string, object: EventObject, secret = SECRET): Request {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "stripe-signature": `t=${timestamp},v1=${signature}`,
+      "stripe-signature": header(timestamp, signature),
     },
     body,
   });
@@ -196,33 +206,52 @@ it.layer(getTestDB())("Stripe's webhook", (it) => {
       }),
   );
 
-  it.effect("refuses a forged delivery, and reads nothing while billing is off", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW.getTime());
-      const owner = yield* openAccount;
-      const acme = yield* openWorkspace(owner);
-      const customer = `cus_${randomUUID()}`;
-      yield* recordMetronomeCustomer(acme, `customer-${acme}`);
-      yield* recordStripeCustomer(acme, customer);
-      const fakes = upstreams();
+  it.effect(
+    "refuses a forged delivery or one whose signature or timestamp trails junk, holds a rotation's second signature, and reads nothing while billing is off",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW.getTime());
+        const owner = yield* openAccount;
+        const acme = yield* openWorkspace(owner);
+        const customer = `cus_${randomUUID()}`;
+        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
+        yield* recordStripeCustomer(acme, customer);
+        const fakes = upstreams();
 
-      const forged = delivery("invoice.marked_uncollectible", { customer }, "whsec_other");
-      assert.equal(yield* answer(forged, fakes, environment(true)), 401);
+        const forged = delivery("invoice.marked_uncollectible", { customer }, "whsec_other");
+        assert.equal(yield* answer(forged, fakes, environment(true)), 401);
 
-      const checkout = delivery("checkout.session.completed", {
-        mode: "setup",
-        customer,
-        setup_intent: "seti_1",
-        client_reference_id: acme,
-      });
+        for (const trailing of [
+          (timestamp: number, signature: string) => `t=${timestamp},v1=${signature}=junk`,
+          (timestamp: number, signature: string) => `t=${timestamp}=junk,v1=${signature}`,
+        ]) {
+          const junk = delivery("invoice.marked_uncollectible", { customer }, SECRET, trailing);
+          assert.equal(yield* answer(junk, fakes, environment(true)), 401);
+        }
 
-      assert.equal(yield* answer(checkout, fakes, environment(false)), 200);
+        const rotated = delivery(
+          "checkout.session.completed",
+          { mode: "payment" },
+          SECRET,
+          (t, v) => [`t=${t}`, `v1=${"0".repeat(64)}`, `v1=${v}`, "v0=unknown"].join(","),
+        );
 
-      const unread = delivery("invoice.marked_uncollectible", { customer });
-      assert.equal(yield* answer(unread, fakes, environment(false)), 200);
+        assert.equal(yield* answer(rotated, fakes, environment(false)), 200);
 
-      assert.deepEqual(fakes.sent, []);
-      assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).blockedAt, null);
-    }),
+        const checkout = delivery("checkout.session.completed", {
+          mode: "setup",
+          customer,
+          setup_intent: "seti_1",
+          client_reference_id: acme,
+        });
+
+        assert.equal(yield* answer(checkout, fakes, environment(false)), 200);
+
+        const unread = delivery("invoice.marked_uncollectible", { customer });
+        assert.equal(yield* answer(unread, fakes, environment(false)), 200);
+
+        assert.deepEqual(fakes.sent, []);
+        assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).blockedAt, null);
+      }),
   );
 });

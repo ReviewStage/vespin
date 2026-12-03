@@ -5,7 +5,8 @@
  * to it is a message of that chat whichever door sent it: the chat's own
  * send, a message as released apps and the CLI send it, a queued one as the
  * queue hands it on, a Start's prompt, a reply button's suggestion they
- * pressed, and the member MCP server's `message_agent`. The steer asks here
+ * pressed, a message they wrote it in Slack, and the member MCP server's
+ * `message_agent`. The steer asks here
  * of every line it takes (`steerAgentWritten`), so no door decides it: the
  * line is the member's, and what carried it passes `isPersonChatMetadata`.
  * The writer writes the message beside the line in the line's transaction
@@ -107,10 +108,23 @@ function isPersonsOwn(line: Pick<SteerLine, "sender" | "metadata" | "adopts">): 
 }
 
 /**
+ * The words a person's chat message keeps where they are not its line's: a
+ * line Slack carried keeps the member's own (`SlackLineMetadata`'s `words`),
+ * never the frame around them that tells the Manager where to answer.
+ */
+function chatWordsOf(metadata: AwaitingLineMetadata | undefined): string | undefined {
+  return metadata !== undefined &&
+    "channel" in metadata &&
+    metadata.channel === MESSAGE_CHANNEL.SLACK
+    ? metadata.words
+    : undefined;
+}
+
+/**
  * The chat message a line to the agent is, as the writer writes it beside
- * the line: a fresh id, in the thread the send names; none for an agent
- * that is no Manager, which keeps no chat, or a line that is no person's
- * own words.
+ * the line: a fresh id, in the thread the send names, holding the person's
+ * own words (`chatWordsOf`); none for an agent that is no Manager, which
+ * keeps no chat, or a line that is no person's own words.
  */
 export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -121,9 +135,12 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (agent.kind !== AGENT_KIND.MANAGER || !isPersonsOwn(line)) return undefined;
   const root = yield* threadRootOf(userId, agent.id, threadRoot);
 
+  const words = chatWordsOf(line.metadata);
+
   const chat: SteerChat = {
     id: mintedChatId(),
     threadRoot: root,
+    ...(words === undefined ? undefined : { text: words }),
   };
 
   return chat;

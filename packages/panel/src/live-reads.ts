@@ -285,6 +285,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.WORKSPACE_BILLING]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_BILLING_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_BILLING_USAGE_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.COMPUTER_USE_STATUS]: ([userId = ""]) =>
     askAct(ACT_KIND.COMPUTER_USE_STATUS_FOLLOW, { userId: String(userId) }),
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: ([workspaceId = "", skillId = ""]) =>
@@ -477,6 +479,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.PERSON_MACHINES,
   LIVE_READ.PERSON_PAGE,
   LIVE_READ.WORKSPACE_BILLING,
+  LIVE_READ.WORKSPACE_BILLING_USAGE,
   LIVE_READ.COMPUTER_USE_STATUS,
   LIVE_READ.INSTALLED_SKILL_CONTENT,
   LIVE_READ.INBOX_ITEMS,
@@ -975,6 +978,13 @@ export const personPageQuery = (workspaceId: string | undefined, personId: strin
 export const workspaceBillingQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
 
+/** A workspace's usage this month by day and member, by the workspace, which Settings › Billing holds under Instant surfaces; disabled where none is named. */
+export const workspaceBillingUsageQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.WORKSPACE_BILLING_USAGE,
+    workspaceId === undefined ? undefined : [workspaceId],
+  );
+
 /** Computer use on this Mac, by the account signed in, which Settings holds under Instant surfaces; disabled while nobody is named. */
 export const computerUseStatusQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
@@ -1291,6 +1301,10 @@ export const personMachinesRetryMutation = () =>
 
 /** Read a workspace's billing again, as Try again, a return from Stripe, or setup awaited asks. */
 export const workspaceBillingRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_BILLING_RETRY);
+
+/** Read a workspace's usage this month again, as Try again or Settings › Billing opening asks. */
+export const workspaceBillingUsageRetryMutation = () =>
+  actMutation(ACT_KIND.WORKSPACE_BILLING_USAGE_RETRY);
 
 /** Read computer use on this Mac again, as it is polled while shown or once macOS was asked. */
 export const computerUseStatusRetryMutation = () => actMutation(ACT_KIND.COMPUTER_USE_STATUS_RETRY);

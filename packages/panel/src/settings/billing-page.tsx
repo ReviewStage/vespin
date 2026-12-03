@@ -1,9 +1,10 @@
 import {
   BILLING_USAGE_KIND,
-  type BillingMemberUsageAnswer,
+  type BillingDailyUsageAnswer,
   type BillingStatusAnswer,
 } from "@repo/features/billing-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { formatMonth } from "@repo/features/time-format";
 import { readingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
@@ -36,24 +37,30 @@ import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { billingMembersQuery, billingStatusQuery, useHeldBilling } from "../billing.js";
+import { billingStatusQuery, dollarsOf, useBillingUsage, useHeldBilling } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageActivitySections } from "./usage-activity.js";
+import { UsageBreakdownSections } from "./usage-breakdown.js";
+import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
+import { UsageTokensSections } from "./usage-tokens.js";
 
 /**
- * billing-page.tsx -- Settings › Billing: this month's usage against the included allowance, each member's share of it, and where billing is set up and managed, for a workspace's owners and admins; a member's own usage for any other member.
+ * billing-page.tsx -- Settings › Billing: this month's usage against the included allowance, where billing is set up and managed, and a month of usage by day and by member, for a workspace's owners and admins; a member's own month for any other member.
  *
  * It stands only while the service answers that billing is on
  * (`useBillingShown`). Usage is the ledger's month read, one total per kind,
  * so the totals match the ledger; what is left of the included allowance
- * and what is owed past it come from the same read. The usage by member is
- * the same month of the same ledger totalled by member, so its rows add up
- * to the total above them; a member reads their own row of it alone. A
- * member's amount is theirs, not the app's words, so session replay masks
- * it (`ReplayMask`) under the page's unmask.
+ * and what is owed past it come from the same read. Under it, a month
+ * picked from those the ledger holds usage in, this one at first, is read
+ * day by day and member by member (`usage-by-day.tsx`), and the usage by
+ * member is that month's days summed, so its rows add up to the bars above
+ * them, and this month's to the total at the top; a member reads their own
+ * rows of it alone. A member's amount is theirs, not the app's words, so
+ * session replay masks it (`ReplayMask`) under the page's unmask.
  */
 
 /** The words the page says. */
@@ -73,17 +80,17 @@ const WORDS = {
   BLOCKED: "Blocked by a failed payment",
   BLOCKED_LINE:
     "An invoice could not be collected, so new cloud agents are held until it is paid. Update the card from Manage billing.",
-  MEMBERS_CAPTION: "What each member's cloud agents cost this month, adding up to the usage above.",
+  membersCaption: (month: string) => `What each member's cloud agents cost in ${month}.`,
   MEMBERS_READING: "usage by member",
-  MEMBERS_READ_FAILED: "Usage by member could not be read.",
-  MEMBERS_NONE: "No usage yet this month",
+  MEMBERS_NONE: "No usage",
   DRIVE: "Workspace drive",
   FORMER: "Former member",
-  OWN_CAPTION:
-    "What your cloud agents cost the workspace this month, in UTC. Its owners and admins see every member's.",
+  ownCaption: (month: string) =>
+    `What your cloud agents cost the workspace in ${month}. Its owners and admins see every member's.`,
   OWN_READING: "your usage",
-  OWN_READ_FAILED: "Your usage could not be read.",
   OWN_CLOUD_AGENTS: "Cloud agents",
+  DAILY_READ_FAILED: "Usage by day could not be read.",
+  YOU: "You",
 } as const;
 
 /** What each kind of usage is called, a kind a newer service adds read by its own name. */
@@ -96,15 +103,6 @@ const SETUP_POLL_MS = 5_000;
 
 /** How long the status is read after Checkout opens before the page gives up waiting, in milliseconds. */
 const SETUP_POLL_LIMIT_MS = 120_000;
-
-const MICRO_USD_PER_USD = 1_000_000;
-
-/** Micro-dollars as dollars and cents, as an invoice would say them. */
-function dollarsOf(microUsd: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    microUsd / MICRO_USD_PER_USD,
-  );
-}
 
 /** The total of every kind's usage this month, in micro-dollars. */
 function usageTotal(status: BillingStatusAnswer): number {
@@ -130,14 +128,20 @@ const OWN_ROW_SKELETON: SettingsRowSkeletonLayout = {
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
 };
 
-/**
- * The reader's own row of the usage by member, in micro-dollars, nothing
- * where they used none. Note that it picks the reader's row rather than
- * summing what was answered, because a read made while the reader still
- * managed the workspace holds every member's rows under the same key.
- */
-function ownTotal(usage: BillingMemberUsageAnswer, readerId: string | undefined): number {
-  return usage.members.find((each) => each.userId === readerId)?.amountMicroUsd ?? 0;
+/** A member's total over a month, in micro-dollars; the usage that was no member's under a null id. */
+interface MemberTotal {
+  readonly userId: string | null;
+  readonly amountMicroUsd: number;
+}
+
+/** The month's total for each member that has days in it, summed from the days, so the rows add up to the days drawn above them. */
+function memberTotals(days: BillingDailyUsageAnswer["days"]): readonly MemberTotal[] {
+  const totals = new Map<string | null, number>();
+
+  for (const row of days)
+    totals.set(row.userId, (totals.get(row.userId) ?? 0) + row.amountMicroUsd);
+
+  return [...totals.entries()].map(([userId, amountMicroUsd]) => ({ userId, amountMicroUsd }));
 }
 
 /** A row of the usage by member's face and name. */
@@ -167,48 +171,31 @@ function usageActor(
   };
 }
 
+/** What the chart calls a member of the month: their name, the workspace's drive, or a former member. */
+function usageName(userId: string | null, member: WorkspaceMember | undefined): string {
+  if (userId === null) return WORDS.DRIVE;
+
+  return member === undefined ? WORDS.FORMER : member.name;
+}
+
 /**
  * Usage by member, for an owner or admin: each member's month, the most
  * first, the usage that was no member's last, named from the members read
  * the Workspace page reads; a member no longer listed reads as a former one.
  */
 function MemberUsageSection({
-  workspace,
+  month,
+  totals,
+  byId,
   readerId,
 }: {
-  workspace: Workspace;
+  month: string;
+  totals: readonly MemberTotal[];
+  byId: ReadonlyMap<string, WorkspaceMember>;
   readerId: string | undefined;
 }): React.JSX.Element {
-  const usage = useQuery(billingMembersQuery(workspace.id));
-  const members = useQuery(workspaceMembersQuery(workspace.id));
-
-  if (usage.data === undefined && usage.isError) {
-    return (
-      <SettingsSection {...settingsSectionHead(SECTION.BILLING_MEMBERS)}>
-        <ReadFailed
-          line={WORDS.MEMBERS_READ_FAILED}
-          surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
-          error={usage.error}
-          onRetry={() => void usage.refetch()}
-        />
-      </SettingsSection>
-    );
-  }
-
-  // Note that the names wait on the members read, unless it failed, where every row reads as a former member's rather than standing unread.
-  if (usage.data === undefined || (members.data === undefined && !members.isError)) {
-    return (
-      <SettingsRowsSkeleton
-        label={readingWords(WORDS.MEMBERS_READING)}
-        rows={[MEMBER_ROW_SKELETON]}
-      />
-    );
-  }
-
-  const byId = new Map((members.data?.members ?? []).map((each) => [each.userId, each]));
-
   // The most first, the workspace's drive last whatever it cost.
-  const rows = [...usage.data.members].sort(
+  const rows = [...totals].sort(
     (a, b) =>
       Number(a.userId === null) - Number(b.userId === null) || b.amountMicroUsd - a.amountMicroUsd,
   );
@@ -216,7 +203,7 @@ function MemberUsageSection({
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.BILLING_MEMBERS)}
-      caption={WORDS.MEMBERS_CAPTION}
+      caption={WORDS.membersCaption(formatMonth(month))}
     >
       {rows.length === 0 ? (
         <SettingsRow label={WORDS.MEMBERS_NONE}>
@@ -255,39 +242,13 @@ function MemberUsageSection({
   );
 }
 
-/** Settings › Billing for a member who does not manage the workspace: their own usage this month alone. */
-function OwnBillingPage({
-  workspace,
-  readerId,
-}: {
-  workspace: Workspace;
-  readerId: string | undefined;
-}): React.JSX.Element {
-  const usage = useQuery(billingMembersQuery(workspace.id));
-
-  if (usage.data === undefined && usage.isError) {
-    return (
-      <SettingsSection {...settingsSectionHead(SECTION.BILLING_OWN)}>
-        <ReadFailed
-          line={WORDS.OWN_READ_FAILED}
-          surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
-          error={usage.error}
-          onRetry={() => void usage.refetch()}
-        />
-      </SettingsSection>
-    );
-  }
-
-  if (usage.data === undefined) {
-    return (
-      <SettingsRowsSkeleton label={readingWords(WORDS.OWN_READING)} rows={[OWN_ROW_SKELETON]} />
-    );
-  }
-
-  const total = ownTotal(usage.data, readerId);
-
+/** Your usage, for a member who does not manage the workspace: their own cloud agents' month. */
+function OwnUsageSection({ month, total }: { month: string; total: number }): React.JSX.Element {
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.BILLING_OWN)} caption={WORDS.OWN_CAPTION}>
+    <SettingsSection
+      {...settingsSectionHead(SECTION.BILLING_OWN)}
+      caption={WORDS.ownCaption(formatMonth(month))}
+    >
       <SettingsRow label={WORDS.OWN_CLOUD_AGENTS}>
         {() => (
           <SettingsRowValue>
@@ -296,6 +257,96 @@ function OwnBillingPage({
         )}
       </SettingsRow>
     </SettingsSection>
+  );
+}
+
+/**
+ * The sections that read one month of the ledger: Usage by day, with the
+ * month's pop-up, then Usage by member for an owner or admin, or Your usage
+ * for any other member. Note that a member's rows are picked by their id
+ * rather than taken whole, because a read made while the reader still
+ * managed the workspace holds every member's rows under the same key.
+ */
+function UsageMonthSections({
+  workspace,
+  readerId,
+}: {
+  workspace: Workspace;
+  readerId: string | undefined;
+}): React.JSX.Element {
+  const manages = managesWorkspace(workspace);
+  const [month, setMonth] = useState<string | undefined>(undefined);
+  const daily = useBillingUsage(workspace.id, month, manages);
+  const members = useQuery({ ...workspaceMembersQuery(workspace.id), enabled: manages });
+
+  if (daily.usage === undefined && daily.failed) {
+    return (
+      <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
+        <ReadFailed
+          line={WORDS.DAILY_READ_FAILED}
+          surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+          error={daily.error}
+          onRetry={daily.retry}
+        />
+      </SettingsSection>
+    );
+  }
+
+  // Note that the names wait on the members read, unless it failed, where every row reads as a former member's rather than standing unread.
+  if (daily.usage === undefined || (manages && members.data === undefined && !members.isError)) {
+    return (
+      <>
+        <UsageByDaySkeleton />
+        <SettingsRowsSkeleton
+          label={readingWords(manages ? WORDS.MEMBERS_READING : WORDS.OWN_READING)}
+          rows={[manages ? MEMBER_ROW_SKELETON : OWN_ROW_SKELETON]}
+        />
+      </>
+    );
+  }
+
+  const answer = daily.usage;
+  const days = manages ? answer.days : answer.days.filter((row) => row.userId === readerId);
+  const byId = new Map((members.data?.members ?? []).map((each) => [each.userId, each]));
+  const totals = memberTotals(days);
+
+  return (
+    <>
+      <UsageByDaySection
+        answer={answer}
+        days={days}
+        nameOf={(userId) =>
+          manages ? usageName(userId, userId === null ? undefined : byId.get(userId)) : WORDS.YOU
+        }
+        onMonth={setMonth}
+      />
+      {manages ? (
+        <MemberUsageSection month={answer.month} totals={totals} byId={byId} readerId={readerId} />
+      ) : (
+        <OwnUsageSection
+          month={answer.month}
+          total={totals.reduce((sum, each) => sum + each.amountMicroUsd, 0)}
+        />
+      )}
+      <UsageBreakdownSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageTokensSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageActivitySections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+    </>
   );
 }
 
@@ -427,7 +478,7 @@ export function BillingPage({
   return managesWorkspace(workspace) ? (
     <ManagedBillingPage key={workspace.id} workspace={workspace} readerId={readerId} />
   ) : (
-    <OwnBillingPage key={workspace.id} workspace={workspace} readerId={readerId} />
+    <UsageMonthSections key={workspace.id} workspace={workspace} readerId={readerId} />
   );
 }
 
@@ -504,7 +555,6 @@ function ManagedBillingPage({
   return (
     <Fragment key={workspace.id}>
       <UsageSection status={status} />
-      <MemberUsageSection workspace={workspace} readerId={readerId} />
       <StatusSection
         workspace={workspace}
         status={status}
@@ -512,6 +562,7 @@ function ManagedBillingPage({
         instant={instant}
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
+      <UsageMonthSections workspace={workspace} readerId={readerId} />
     </Fragment>
   );
 }

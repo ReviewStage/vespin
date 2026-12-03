@@ -758,15 +758,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     textView.reloadInputViews()
   }
 
-  /// Takes the keyboard, the words made editable first where they stand read-only at rest. Note that a text view holding a selection made at rest is first responder already, with no keyboard, so it lets go first and takes the keyboard anew, editable.
-  private func takeKeyboard() {
-    if tapsToEdit, textView.isFirstResponder, !keyboardTaken { textView.resignFirstResponder() }
-    keyboardTaken = true
-    textView.isEditable = editable
-    standBar()
-    textView.becomeFirstResponder()
-  }
-
   /// Takes the keyboard with the caret at the words' end, as VoiceOver's Edit asks.
   private func focusAtEnd() {
     editAt(textView.textStorage.length)
@@ -774,9 +765,10 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   /// Takes the keyboard with the caret at `location` in the words, as a double tap on a paragraph at rest asks.
   private func editAt(_ location: Int) {
-    takeKeyboard()
-    textView.selectedRange = NSRange(location: min(location, textView.textStorage.length), length: 0)
-    revealCaret()
+    takeKeyboard(again: { [weak self] in self?.editAt(location) }) { [weak self] in
+      guard let self else { return }
+      self.textView.selectedRange = NSRange(location: min(location, self.textView.textStorage.length), length: 0)
+    }
   }
 
   /// A press on the words at rest: a link or a mention opens its address, a picture opens in the app's viewer and a file in Quick Look, and anything else takes the keyboard with the caret where the press landed.
@@ -786,9 +778,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     if let at = pressedCharacter(point), openedAtRest(at, point: point) { return }
     guard editable else { return }
     let landed = textView.closestPosition(to: point) ?? textView.endOfDocument
-    takeKeyboard()
-    textView.selectedTextRange = textView.textRange(from: landed, to: landed)
-    revealCaret()
+    editAt(textView.offset(from: textView.beginningOfDocument, to: landed))
   }
 
   /// The character a press at `point` landed on, where it landed on one rather than beside the words. Note that an attachment drawn by a view of its own, a chip or a picture, answers no character range for a point on it, so the press fell beside it and took the keyboard (run 47116532665, pull-request's #128 chip and markdown's picture); the characters either side of the closest position are tried by their own frames.
@@ -919,8 +909,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   /// The height the field was last laid out at, so a change of it is seen.
   private var laidHeight: CGFloat = 0
 
-  /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, laid once it does.
+  /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, or that UIKit refused the keyboard, laid once the field next lays out or comes to a window.
   private var focusWhenShown: (() -> Void)?
+
+  /// Whether the focus waiting is one UIKit refused, laid again only once.
+  private var retrying = false
 
   /// Whether the words have been laid out whole since they were last laid in, which a field grown to its words does once, then lays out again only the paragraph a key changes.
   private var laidWhole = false
@@ -1413,8 +1406,51 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
       return
     }
 
-    takeKeyboard()
+    takeKeyboard(again: { [weak self] in self?.focus() })
+  }
+
+  /// Takes the keyboard, then lays `place`, such as the caret where a press landed, and brings the caret's line into sight; where UIKit refuses the keyboard, keeps `again` to lay once the field next lays out or comes to a window, and moves nothing. Note that its answer is read rather than taken on trust, because on the folded iPhone Duo a press opened the field without the keyboard, and the page, scrolled to a caret the field never held, ran on to the description's end (STAG-9133). Every way the field takes the keyboard goes through it.
+  @discardableResult
+  func takeKeyboard(again: @escaping () -> Void, then place: (() -> Void)? = nil) -> Bool {
+    // Note that words read-only at rest are made editable, the bar over the keyboard standing, before the keyboard is asked for; and that a text view holding a selection made at rest is first responder already, with no keyboard, so it lets go first and takes the keyboard anew.
+    if tapsToEdit, textView.isFirstResponder, !keyboardTaken { textView.resignFirstResponder() }
+    keyboardTaken = true
+    textView.isEditable = editable
+    standBar()
+    let took = textView.becomeFirstResponder()
+    guard took else {
+      keyboardTaken = false
+      standEditable()
+      // Note that a refusal is laid again once, on the field's next layout or move to a window, and then let go, so a field UIKit keeps refusing never asks on every layout.
+      let first = !retrying
+      NSLog("[Vespin] document field refused the keyboard%@: %@", first ? "" : " again, letting go", focusState())
+      focusWhenShown = first ? again : nil
+      retrying = first
+      return false
+    }
+
+    retrying = false
+
+    place?()
     revealCaret()
+    return true
+  }
+
+  /// Where the field stands as it asks for the keyboard, for the log of a refusal: its place in the window, whether that window is key, the window's first responder, the page's scroll, and any ancestor hidden or taking no touches.
+  private func focusState() -> String {
+    var hidden: [String] = []
+    var view: UIView? = textView
+    while let current = view {
+      if current.isHidden || current.alpha < 0.01 || !current.isUserInteractionEnabled {
+        hidden.append("\(type(of: current))(hidden \(current.isHidden), alpha \(current.alpha), touches \(current.isUserInteractionEnabled))")
+      }
+      view = current.superview
+    }
+    let first = FirstResponderFinder.current().map { "\(type(of: $0))" } ?? "none"
+    let placed = window.map { "\(convert(bounds, to: $0))" } ?? "no window"
+    let page = holdingScrollView().map { "\($0.contentOffset.y) of \($0.contentSize.height) in \($0.bounds.height)" } ?? "no page"
+    let key = window?.isKeyWindow ?? false
+    return "placed \(placed), key \(key), first \(first), editable \(textView.isEditable), can \(textView.canBecomeFirstResponder), page \(page), hidden [\(hidden.joined(separator: ", "))]"
   }
 
   override func didMoveToWindow() {
@@ -1422,6 +1458,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     // Note that a field grown to its words scrolls with its page, so the page's scroll is what moves its pictures past the window.
     pageScrolled = holdingScrollView().map { page in
       page.observe(\.contentOffset) { [weak self] _, _ in self?.media.reckonNear() }
+    }
+    // Note that a refused focus goes with the field as it leaves the window, as when its page is left, so it never takes the keyboard on a page come back to.
+    if window == nil, retrying {
+      focusWhenShown = nil
+      retrying = false
     }
     guard window != nil else { return }
     // Note that a height told before the field stood in a window may not have reached the page, so it is told again.
@@ -1434,6 +1475,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func takeWaitingFocus() {
     guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
     focusWhenShown = nil
+    // Note that a refused focus gives way to any other responder that took the keyboard meanwhile, so it never takes it from another field.
+    if retrying, let other = FirstResponderFinder.current(), other !== textView {
+      retrying = false
+      return
+    }
     DispatchQueue.main.async(execute: focus)
   }
 
@@ -1449,6 +1495,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   }
 
   func blur() {
+    focusWhenShown = nil
+    retrying = false
     textView.resignFirstResponder()
   }
 
@@ -1508,6 +1556,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     // Note that the words being typed stand as the text view alone, so VoiceOver is told the field's elements changed.
     keyboardTaken = true
     if tapsToEdit { UIAccessibility.post(notification: .layoutChanged, argument: textView) }
+    // Note that a focus still waiting is let go once the field holds the keyboard, however it came to, so it never moves the caret later.
+    focusWhenShown = nil
+    retrying = false
     onFocusChange(["focused": true])
     layMarks()
     followCaret()
@@ -2949,5 +3000,22 @@ final class RestParagraph: UIAccessibilityElement {
 
   override func accessibilityActivate() -> Bool {
     activates?() ?? false
+  }
+}
+
+/// The app's first responder, found by the one action every responder answers, which UIKit sends to the first responder alone.
+private final class FirstResponderFinder: NSObject {
+  static weak var found: UIResponder?
+
+  static func current() -> UIResponder? {
+    found = nil
+    UIApplication.shared.sendAction(#selector(UIResponder.vespinDocumentClaimFirstResponder), to: nil, from: nil, for: nil)
+    return found
+  }
+}
+
+extension UIResponder {
+  @objc fileprivate func vespinDocumentClaimFirstResponder() {
+    FirstResponderFinder.found = self
   }
 }

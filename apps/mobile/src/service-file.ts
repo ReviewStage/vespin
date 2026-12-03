@@ -20,14 +20,12 @@
  * as its own `data:` address, is written from it.
  */
 
-import { AUDIO_TYPE } from "@repo/features/audio-signature";
-import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { mediaTypeOf, PLAYED_EXTENSION } from "@repo/features/conversation-picture-wire";
 import {
   PICTURE_OWNER,
   type PictureSourceParams,
   type PictureSourceView,
 } from "@repo/features/picture-source-wire";
-import { MP4_TYPE } from "@repo/features/video-signature";
 import { ACT_KIND } from "@repo/host/acts";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
@@ -39,17 +37,6 @@ const FILES_FOLDER = "service-files";
 
 /** The prefix a download's partial file is named with until it is whole. */
 const PARTIAL_PREFIX = ".partial-";
-
-/** The extension each type the system's player plays is written under, which it reads the file's kind by. */
-const PLAYED_EXTENSION: ReadonlyMap<string, string> = new Map([
-  [MP4_TYPE, "mp4"],
-  [CONVERSATION_MEDIA_TYPE.WEBM, "webm"],
-  [AUDIO_TYPE.WAV, "wav"],
-  [AUDIO_TYPE.MP3, "mp3"],
-  [AUDIO_TYPE.M4A, "m4a"],
-  [AUDIO_TYPE.AAC, "aac"],
-  [AUDIO_TYPE.OGG, "ogg"],
-]);
 
 /** What in a file's name would part a path, which an underscore stands in for. */
 const PATH_PARTS = /[/\\:]/gu;
@@ -144,7 +131,7 @@ function keptIn(folder: Directory): File | undefined {
 function servedType(headers: Readonly<Record<string, string>>): string | undefined {
   const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === "content-type");
 
-  return entry?.[1].split(";")[0]?.trim().toLowerCase();
+  return mediaTypeOf(entry?.[1]);
 }
 
 /** A fixture run's file, written from its own `data:` address. */

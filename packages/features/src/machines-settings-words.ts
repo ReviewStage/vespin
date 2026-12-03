@@ -2,12 +2,15 @@ import { DEVICE_STANDING, type DeviceStanding } from "./agent-wire.js";
 import { DEVICE_SETUP, HOST_UPDATE } from "./device-agent-wire.js";
 import type { HostLine } from "./host-live.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { type Noun, noneYetWords } from "./words.js";
+
+const MACHINE: Noun = { one: "machine", many: "machines" };
 
 const CALL_IN_CEILING_MS = 10 * 60 * 1_000;
 
 export const MACHINES_WORDS = {
   TITLE: "Your machines",
-  NONE: "No machines yet.",
+  NONE: noneYetWords(MACHINE),
   REMOVE: "Remove",
   settingsOf: (machine: string) => `${machine}'s settings`,
   REMOVE_FAILED: "Could not remove this machine. Try again.",

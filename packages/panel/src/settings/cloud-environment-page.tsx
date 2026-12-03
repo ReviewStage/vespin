@@ -1,5 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readingWords } from "@repo/features/words";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import { SettingsRowsSkeleton, SettingsSection } from "@repo/ui";
 import { Fragment } from "react";
 import type { SettingsSearchInput } from "../settings-search.js";
@@ -41,7 +41,7 @@ export function CloudEnvironmentPage({
     return control.listFailed ? (
       <SettingsSection>
         <ReadFailed
-          line="Your workspaces could not be read."
+          line={readFailedWords("your workspaces")}
           surface={FAILURE_SURFACE.WORKSPACES_READ}
           error={undefined}
           onRetry={control.onRetryList}

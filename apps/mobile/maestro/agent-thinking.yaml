@@ -84,7 +84,7 @@ env:
       ELEMENT: ".*Keeping the row and replacing the link.*"
       BESIDE: ${FLOATING_TABS}
       PARTIAL: "true"
-- assertNotVisible: "Reading the whole thought…"
+- assertNotVisible: "Reading the whole thought"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-thinking-cut-open

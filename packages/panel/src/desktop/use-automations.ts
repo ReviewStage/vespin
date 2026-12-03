@@ -141,10 +141,23 @@ export const WEBHOOK_SECRET_MUTATION = mutationOptions({
     sendAct(ACT_KIND.AUTOMATIONS_NEW_WEBHOOK_SECRET, { automationId }).catch(unreached),
 });
 
+/** One automation changed, as a row asks it without holding the list: the host's answer, or an act that never arrived. */
+export function useAutomationChange(): (
+  params: AutomationChangeParams,
+) => Promise<AutomationWriteAnswer> {
+  const { mutateAsync: sendChange } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CHANGE));
+
+  return useCallback(
+    (params: AutomationChangeParams): Promise<AutomationWriteAnswer> =>
+      sendChange(params).catch(unreached),
+    [sendChange],
+  );
+}
+
 /** One workspace's automations, none held while no workspace is listed, with the writes that make and change one. */
 export function useAutomations(workspaceId: string | undefined) {
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CREATE));
-  const { mutateAsync: sendChange } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CHANGE));
+  const change = useAutomationChange();
   const held = useHeld(automationsQuery(workspaceId));
   const { mutateAsync: retry } = useMutation(automationsRetryMutation());
   // Note that the read keeps one identity while its rows do, so a page memoized on it draws again only as they move.
@@ -175,12 +188,6 @@ export function useAutomations(workspaceId: string | undefined) {
     (params: AutomationCreateParams): Promise<AutomationWriteAnswer> =>
       sendCreate(params).catch(unreached),
     [sendCreate],
-  );
-
-  const change = useCallback(
-    (params: AutomationChangeParams): Promise<AutomationWriteAnswer> =>
-      sendChange(params).catch(unreached),
-    [sendChange],
   );
 
   /** One automation turned on or off, and why where the service refused it. */

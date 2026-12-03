@@ -1,4 +1,11 @@
-const RELEASE_REPOSITORY = "ReviewStage/vespin";
+export const RELEASE_REPOSITORY = "ReviewStage/vespin";
+
+/** Where the host installs itself under an account's home, as path segments. */
+export const HOST_INSTALL_PATH = {
+  COMMAND_LINK: [".local", "bin", "vespin-host"],
+  RELEASES: [".local", "share", "vespin-host"],
+  STATE: [".local", "state", "vespin-host"],
+} as const;
 
 export const HOST_TARGET = {
   LINUX_X64: "linux-x64",

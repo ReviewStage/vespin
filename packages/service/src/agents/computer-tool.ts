@@ -38,10 +38,9 @@ import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   askMachine,
   MACHINE_COMMAND_STATUS,
+  MACHINE_INPUT,
   type MachineCommandAnswer,
   machineCommandNotRun,
-  NO_MACHINE_INPUT,
-  namesMachine,
   routedCall,
 } from "./machine-command.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "./recording-keep.js";
@@ -181,11 +180,12 @@ const COMPUTER_INPUT = Schema.Struct({
   ),
   caption: Schema.optionalKey(recordingCaptionSchema),
   description: COMMAND_DESCRIPTION,
+  machine: Schema.optionalKey(MACHINE_INPUT),
 });
 
 type ComputerInput = typeof COMPUTER_INPUT.Type;
 
-type ActionField = Exclude<keyof ComputerInput, "action" | "description">;
+type ActionField = Exclude<keyof ComputerInput, "action" | "description" | "machine">;
 
 interface ActionFields {
   readonly needs: readonly ActionField[];
@@ -210,7 +210,7 @@ const ACTION_FIELDS = {
 } as const satisfies Record<ComputerAction, ActionFields>;
 
 const isActionField = (key: string): key is ActionField =>
-  key !== "action" && key !== "description" && key in COMPUTER_INPUT.fields;
+  key !== "action" && key !== "description" && key !== "machine" && key in COMPUTER_INPUT.fields;
 
 const isComputerAction = Schema.is(Schema.Literals(Object.values(COMPUTER_ACTION)));
 
@@ -308,10 +308,14 @@ export const COMPUTER_TOOL = {
     "drove in an app, the iOS Simulator above all, record it: record starts a video of the " +
     "app's window, your cursor drawn over it while it records, " +
     `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, and ` +
-    "stop_recording, with a caption, stops it and keeps it in your transcript, where it plays; " +
+    "stop_recording, with a caption, and in machine the machine's id where record's answer " +
+    "named one in stop, stops it where it runs and keeps it in your transcript, where it plays; " +
     "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
     "answer names the path the video stays at on your machine until your next recording, by " +
-    "which you can post it to a thread, or says why it has none.",
+    "which you can post it to a thread, or says why it has none. It acts on this agent's machine " +
+    "a member picked in its composer, else the Mac you run on, else the default Mac of your " +
+    "task's assignee. Name another in `machine`, by the id or name list_machines " +
+    "gives it.",
   inputSchema: COMPUTER_INPUT,
 } as const;
 
@@ -326,6 +330,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     target,
     caption: _caption,
     description: _description,
+    machine: _machine,
     ...fields
   } = input;
 
@@ -465,10 +470,15 @@ const COMPUTER_RECORDING_REFUSAL = {
   [RECORDING_FAILURE.TOO_LARGE]: recordingTooLarge(COMPUTER_RECORDING_BOUNDS.MAX_BYTES),
 } as const satisfies Record<RecordingFailure | "UNKEPT", string>;
 
+function stopOn(machine: { readonly id: string; readonly name: string }): string {
+  return `Stop it with stop_recording and machine "${machine.id}" (${machine.name}), where it runs.`;
+}
+
 function noRecordingOn(machine: { readonly name: string }): string {
   return (
-    `no recording of this conversation runs on ${machine.name}: one started on another machine ` +
-    "stops there by itself once its time runs out; otherwise start one with record"
+    `no recording of this conversation runs on ${machine.name}: if you started one on another ` +
+    "machine, call stop_recording again with the id its record answered in machine; otherwise " +
+    "start one with record"
   );
 }
 
@@ -538,7 +548,6 @@ export function runComputerTool(
   input: UnparsedWireValue,
   sandbox?: InboxSandboxDoor,
 ): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices> {
-  if (namesMachine(input)) return Effect.succeed(machineCommandNotRun(NO_MACHINE_INPUT));
   const read = readInput(input);
 
   if (Result.isFailure(read)) {
@@ -549,11 +558,11 @@ export function runComputerTool(
 
   if (Result.isFailure(made)) return Effect.succeed(machineCommandNotRun(made.failure));
   const action = made.success;
-  const { caption } = read.success;
+  const { caption, machine } = read.success;
 
   return Effect.gen(function* () {
     const route = yield* Effect.result(
-      Effect.tapError(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER), logStoreFailure),
+      Effect.tapError(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER, machine), logStoreFailure),
     );
 
     if (Result.isFailure(route)) return machineCommandNotRun(COMPUTER_TOOL_REFUSAL.UNAVAILABLE);
@@ -597,7 +606,17 @@ export function runComputerTool(
       return named(yield* keptMacRecording(target, outcome.recorded, recording, caption, sandbox));
     }
 
-    return named(yield* answeredOutcome(target, outcome));
+    const ran = named(yield* answeredOutcome(target, outcome));
+
+    if (
+      "done" in outcome &&
+      outcome.done === COMPUTER_ACTION.RECORD &&
+      answer.machine !== undefined
+    ) {
+      return { ...ran, stop: stopOn(answer.machine) };
+    }
+
+    return ran;
   });
 }
 

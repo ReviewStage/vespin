@@ -458,27 +458,64 @@ function RowMark({ provider }: { provider: IntegrationProvider }): React.JSX.Ele
   );
 }
 
-/** One account's row at a provider, or a provider's where the account holds none there. */
+/** How a row is named: by its provider, the account beside it, as a list of providers draws it, or by the account, as its provider's page does. */
+export const INTEGRATION_ROW_NAMED = {
+  PROVIDER: "provider",
+  ACCOUNT: "account",
+} as const;
+
+export type IntegrationRowNamed =
+  (typeof INTEGRATION_ROW_NAMED)[keyof typeof INTEGRATION_ROW_NAMED];
+
+/**
+ * One account's row at a provider, or a provider's where the account holds
+ * none there, led by the provider's mark. Named by the provider
+ * (`INTEGRATION_ROW_NAMED.PROVIDER`), it says the account beside the
+ * provider's name, renamed by pressing it, says under it what the provider
+ * gives agents until it is connected, and its ⋯ keeps Add another account
+ * and Disconnect. Named by the account (`INTEGRATION_ROW_NAMED.ACCOUNT`), on
+ * its provider's page, it names the account (by the provider alone where the
+ * account carries no name) and says under it only what needs saying: a
+ * sign-in expired, a problem its server answered, a sign-in waited on, or one
+ * that did not finish; Add another account heads the page instead, and its ⋯
+ * keeps Disconnect only where the provider holds several (`leaves`), a
+ * provider's one account keeping its Disconnect in a row of its own at the
+ * page's foot. Either's one control is what it needs next (`rowControl`), and
+ * its ⋯ keeps Rename where the provider holds several and Reconnect while the
+ * connection stands quiet.
+ */
 export function IntegrationRow({
   row,
-  status,
+  named,
   health,
   statuses,
   tokens = NO_TOKENS,
+  leaves = named === INTEGRATION_ROW_NAMED.PROVIDER,
+  refusal,
+  anchor = named === INTEGRATION_ROW_NAMED.PROVIDER ? row.connection : undefined,
   onRetryTools,
 }: {
   row: ServerRow;
-  /** Where the connection stands, or nothing while it has not been read; the row offers nothing until it has. */
-  status: IntegrationStatus | undefined;
+  named: IntegrationRowNamed;
   /** How a connected account's server answered when asked for its tools. */
   health: ConnectionHealth;
   statuses: IntegrationStatuses;
   /** The words a search asks for, marked where they landed in the row's name. */
   tokens?: readonly string[];
+  /** Whether its ⋯ keeps its Disconnect, as a provider's row's and each of several accounts' does, rather than a row of its own at the page's foot. */
+  leaves?: boolean;
+  /** Why a press elsewhere on the page that acted for this account could not go, as Add account's. */
+  refusal?: string | undefined;
+  /** The id a pressed search result lands on. */
+  anchor?: string | undefined;
   /** Asks the account's server for its tools again, offered where the read failed. */
   onRetryTools: () => void;
 }): React.JSX.Element {
   const { provider, connection, name, account, accountName } = row;
+  const byProvider = named === INTEGRATION_ROW_NAMED.PROVIDER;
+  // Where the connection stands, or nothing while it has not been read; the row offers nothing until it has.
+  const status = statuses.statusOf(connection);
+  const signIn = statuses.signInOf(connection);
   const renaming = useMutation(actMutation(ACT_KIND.INTEGRATIONS_RENAME));
 
   const rename = useInlineRename(
@@ -488,62 +525,112 @@ export function IntegrationRow({
 
   const grant = useRowGrant(statuses, row);
   const bySignIn = grantedBySignIn(provider);
-  const signIn = statuses.signInOf(connection);
   // Several accounts at a provider are each renamed, and each disconnected leaving the others.
   const several = row.accounts > 1 && account !== undefined;
-
-  /** A rename ended: a new label asked of the service, which the host draws over its read on the press, so every surface draws it at once; a refusal puts the old one back, reopens the field over the label asked, and is said under the row. */
-  const renamed = ({ value: label }: InlineEditEnd) => {
-    rename.end(label === account?.label ? undefined : label);
-  };
-
   const connected = status === INTEGRATION_STATUS.CONNECTED;
-  const expired = status === INTEGRATION_STATUS.EXPIRED;
+  const broken = connected && health.kind === CONNECTION_HEALTH.BROKEN && health.reconnect;
   // An account the service still holds, connected or expired, is managed from its ⋯.
   const held = heldStatus(status);
+  const disconnect = useDisconnect(row, held && leaves);
 
-  const disconnect = useDisconnect(row, held);
-
-  const { busy } = grant;
-  const line = rowLine(provider, status, health, signIn);
-  const broken = connected && health.kind === CONNECTION_HEALTH.BROKEN && health.reconnect;
-
-  // A broken or expired connection's Reconnect is the row's button, so its ⋯
-  // keeps it only while the connection stands quiet.
-  const reconnect = {
-    label: ROW_ACT.RECONNECT,
-    icon: <RefreshCwIcon />,
-    disabled: busy,
-    onSelect: grant.connect,
-  };
-
-  const leave = {
-    label: INTEGRATION_ROW_WORDS.DISCONNECT,
-    danger: true,
-    onSelect: disconnect.ask,
-  };
+  // Note that an account that works says nothing under its name on its provider's page, since the page is the provider's and stands only for what it holds.
+  const line =
+    !byProvider && connected && health.kind === CONNECTION_HEALTH.WORKING
+      ? undefined
+      : rowLine(provider, status, health, signIn);
 
   const naming = several
     ? [{ label: ROW_ACT.RENAME, icon: <GLYPH.RENAME />, onSelect: rename.begin }]
     : [];
 
   const adding =
-    !bySignIn && statuses.canAdd(provider) && row.accounts < INTEGRATION_ACCOUNTS_MAX
+    byProvider && !bySignIn && statuses.canAdd(provider) && row.accounts < INTEGRATION_ACCOUNTS_MAX
       ? [
           {
             label: ROW_ACT.ADD_ACCOUNT,
             icon: <PlusIcon />,
-            disabled: busy,
+            disabled: grant.busy,
             onSelect: grant.add,
           },
         ]
       : [];
 
+  // A broken or expired connection's Reconnect is the row's button, so its ⋯ keeps it only while the connection stands quiet.
+  const reconnect =
+    connected && !broken
+      ? [
+          {
+            label: ROW_ACT.RECONNECT,
+            icon: <RefreshCwIcon />,
+            disabled: grant.busy,
+            onSelect: grant.connect,
+          },
+        ]
+      : [];
+
+  const leave =
+    leaves && held
+      ? [{ label: INTEGRATION_ROW_WORDS.DISCONNECT, danger: true, onSelect: disconnect.ask }]
+      : [];
+
   const actions = held
-    ? [[...naming, ...adding], broken || expired ? [] : [reconnect], [leave]].filter(
-        (group) => group.length > 0,
-      )
+    ? [[...naming, ...adding], reconnect, leave].filter((group) => group.length > 0)
     : [];
+
+  /** A rename ended: a new label asked of the service, which the host draws over its read on the press, so every surface draws it at once; a refusal puts the old one back, reopens the field over the label asked, and is said under the row. */
+  const renamed = ({ value: label }: InlineEditEnd) => {
+    rename.end(label === account?.label ? undefined : label);
+  };
+
+  const words = accountName ?? INTEGRATION_NAME[provider];
+
+  const renamable = (children: ReactNode, value: string) => (
+    <RenamableName
+      value={value}
+      label={`${name} account name`}
+      editing={rename.editing}
+      // Note that an account still waiting on its first sign-in is named by the service once it lands, so on its provider's page only one it holds is renamed.
+      onBegin={several && (byProvider || held) ? rename.begin : undefined}
+      maxLength={INTEGRATION_LABEL_MAX}
+      onEnd={renamed}
+    >
+      {children}
+    </RenamableName>
+  );
+
+  // Note that the account's words are renamed by pressing them, beside the provider's name where the row is the provider's, since the account is what a rename names.
+  const title = byProvider
+    ? {
+        label: <Highlighted text={INTEGRATION_NAME[provider]} tokens={tokens} />,
+        adornment:
+          accountName === undefined
+            ? undefined
+            : renamable(
+                <AccountWords words={accountName}>
+                  <ReplayMask>
+                    <Highlighted text={accountName} tokens={tokens} />
+                  </ReplayMask>
+                </AccountWords>,
+                account === undefined
+                  ? accountName
+                  : (rename.asked ?? integrationAccountLabel(account)),
+              ),
+      }
+    : {
+        label: renamable(
+          <ReplayMask>{words}</ReplayMask>,
+          account === undefined || accountName === undefined
+            ? words
+            : (rename.asked ?? integrationAccountLabel(account)),
+        ),
+      };
+
+  const description =
+    line !== undefined ? (
+      <RowLineText line={line} />
+    ) : byProvider && !connected ? (
+      INTEGRATION_PURPOSE[provider]
+    ) : undefined;
 
   return (
     // Note that a row is followed by its connection, because one that connects or disconnects leaves one section for the other and glides across rather than leaving one and arriving in the other.
@@ -551,46 +638,21 @@ export function IntegrationRow({
       <MenuRow
         thing={name}
         actions={actions}
-        anchor={connection}
+        {...(anchor === undefined ? undefined : { anchor })}
         {...(bySignIn ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
         row={{
           // Note that every row of a provider ends in a short button, a ⋯, or both, so each keeps its end beside its name and lets its words wrap, rather than one row dropping its end below them; on a phone's width they drop as every row's do, so the name reads whole.
           controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
           leading: <RowMark provider={provider} />,
-          label: <Highlighted text={INTEGRATION_NAME[provider]} tokens={tokens} />,
-          // Note that the account's words are renamed by pressing them beside the provider's name, since the account is what a rename names.
-          adornment:
-            accountName === undefined ? undefined : (
-              <RenamableName
-                value={
-                  account === undefined
-                    ? accountName
-                    : (rename.asked ?? integrationAccountLabel(account))
-                }
-                label={`${name} account name`}
-                editing={rename.editing}
-                onBegin={several ? rename.begin : undefined}
-                maxLength={INTEGRATION_LABEL_MAX}
-                onEnd={renamed}
-              >
-                <AccountWords words={accountName}>
-                  <ReplayMask>
-                    <Highlighted text={accountName} tokens={tokens} />
-                  </ReplayMask>
-                </AccountWords>
-              </RenamableName>
-            ),
-          description:
-            line === undefined ? (
-              connected ? null : (
-                INTEGRATION_PURPOSE[provider]
-              )
-            ) : (
-              <RowLineText line={line} />
-            ),
+          ...title,
+          description,
           // Note that a rename's refusal is the rename's own, so a connect begun meanwhile neither erases it nor is hidden by it.
           error: refusedShown(
-            [rename.refused ? INTEGRATION_REFUSED.RENAME(name) : undefined, grant.rejection]
+            [
+              rename.refused ? INTEGRATION_REFUSED.RENAME(name) : undefined,
+              grant.rejection,
+              refusal,
+            ]
               .filter((words) => words !== undefined)
               .join(" "),
             FAILURE_SURFACE.INTEGRATION_RENAME,
@@ -598,16 +660,18 @@ export function IntegrationRow({
           control: rowControl({ row, status, health, signIn }, grant, onRetryTools),
         }}
       />
-      <ConfirmDialog
-        open
-        confirm={disconnect}
-        question={{
-          ...disconnectQuestion(name, provider, { bySignIn, several }),
-          loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-          replayUnmasked: true,
-          titleReplayMasked: true,
-        }}
-      />
+      {leaves ? (
+        <ConfirmDialog
+          open
+          confirm={disconnect}
+          question={{
+            ...disconnectQuestion(name, provider, { bySignIn, several }),
+            loss: CONFIRM_LOSS.AFFECTS_OTHERS,
+            replayUnmasked: true,
+            titleReplayMasked: true,
+          }}
+        />
+      ) : null}
     </Stack>
   );
 }
@@ -727,151 +791,6 @@ export function IntegrationLinkRow({
               )
       }
     />
-  );
-}
-
-/**
- * One account's row on its provider's page, led by the provider's mark and
- * named by the account (by the provider alone where the account carries no
- * name), saying under it only what needs saying: a sign-in expired, a
- * problem its server answered, a sign-in waited on, or one that did not
- * finish. Its one control is what it needs next (`rowControl`), and its ⋯
- * keeps what today's row kept short of Add another account, which heads
- * the page's accounts: Rename where the provider holds several, Reconnect
- * while the connection stands quiet, and, where the provider holds several
- * (`leaves`), Disconnect last in red, asked first; a provider's one account
- * keeps its Disconnect in a row of its own at the page's foot.
- */
-export function IntegrationAccountRow({
-  row,
-  statuses,
-  health,
-  refusal,
-  anchor,
-  leaves = false,
-  onRetryTools,
-}: {
-  row: ServerRow;
-  statuses: IntegrationStatuses;
-  /** How the account's server answered when asked for its tools. */
-  health: ConnectionHealth;
-  /** Whether its ⋯ keeps its Disconnect, as each of several accounts' does, rather than a row of its own at the page's foot. */
-  leaves?: boolean;
-  /** Why a press elsewhere on the page that acted for this account could not go, as Add account's. */
-  refusal?: string | undefined;
-  /** The id a pressed search result lands on. */
-  anchor?: string | undefined;
-  /** Asks the account's server for its tools again, offered where the read failed. */
-  onRetryTools: () => void;
-}): React.JSX.Element {
-  const { provider, connection, name, account, accountName } = row;
-  const status = statuses.statusOf(connection);
-  const signIn = statuses.signInOf(connection);
-  const renaming = useMutation(actMutation(ACT_KIND.INTEGRATIONS_RENAME));
-
-  const rename = useInlineRename(
-    account === undefined ? undefined : connection,
-    renameWrite(renaming, integrationRename(provider)),
-  );
-
-  const grant = useRowGrant(statuses, row);
-  const several = row.accounts > 1 && account !== undefined;
-  const connected = status === INTEGRATION_STATUS.CONNECTED;
-  const broken = connected && health.kind === CONNECTION_HEALTH.BROKEN && health.reconnect;
-
-  // Note that an account that works says nothing under its name, since the page is the provider's and stands only for what it holds.
-  const line =
-    connected && health.kind === CONNECTION_HEALTH.WORKING
-      ? undefined
-      : rowLine(provider, status, health, signIn);
-
-  const naming = several
-    ? [{ label: ROW_ACT.RENAME, icon: <GLYPH.RENAME />, onSelect: rename.begin }]
-    : [];
-
-  const reconnect =
-    connected && !broken
-      ? [
-          {
-            label: ROW_ACT.RECONNECT,
-            icon: <RefreshCwIcon />,
-            disabled: grant.busy,
-            onSelect: grant.connect,
-          },
-        ]
-      : [];
-
-  const held = heldStatus(status);
-  const disconnect = useDisconnect(row, held && leaves);
-
-  const leave =
-    leaves && held
-      ? [{ label: INTEGRATION_ROW_WORDS.DISCONNECT, danger: true, onSelect: disconnect.ask }]
-      : [];
-
-  const actions = held ? [naming, reconnect, leave].filter((group) => group.length > 0) : [];
-
-  const words = accountName ?? INTEGRATION_NAME[provider];
-
-  return (
-    <Stack gap={GAP.NONE}>
-      <MenuRow
-        thing={name}
-        actions={actions}
-        {...(anchor === undefined ? undefined : { anchor })}
-        {...(grantedBySignIn(provider) ? { heading: ROW_LINE.GITHUB_SIGN_IN } : undefined)}
-        row={{
-          controls: SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW,
-          leading: <RowMark provider={provider} />,
-          label: (
-            <RenamableName
-              value={
-                account === undefined || accountName === undefined
-                  ? words
-                  : (rename.asked ?? integrationAccountLabel(account))
-              }
-              label={`${name} account name`}
-              editing={rename.editing}
-              // Note that an account still waiting on its first sign-in is named by the service once it lands, so only one it holds is renamed.
-              onBegin={several && held ? rename.begin : undefined}
-              maxLength={INTEGRATION_LABEL_MAX}
-              onEnd={({ value: label }: InlineEditEnd) =>
-                rename.end(label === account?.label ? undefined : label)
-              }
-            >
-              <ReplayMask>{words}</ReplayMask>
-            </RenamableName>
-          ),
-          description: line === undefined ? undefined : <RowLineText line={line} />,
-          error: refusedShown(
-            [
-              rename.refused ? INTEGRATION_REFUSED.RENAME(name) : undefined,
-              grant.rejection,
-              refusal,
-            ]
-              .filter((each) => each !== undefined)
-              .join(" "),
-            FAILURE_SURFACE.INTEGRATION_RENAME,
-          ),
-          control: rowControl({ row, status, health, signIn }, grant, onRetryTools),
-        }}
-      />
-      {leaves ? (
-        <ConfirmDialog
-          open
-          confirm={disconnect}
-          question={{
-            ...disconnectQuestion(name, provider, {
-              bySignIn: grantedBySignIn(provider),
-              several,
-            }),
-            loss: CONFIRM_LOSS.AFFECTS_OTHERS,
-            replayUnmasked: true,
-            titleReplayMasked: true,
-          }}
-        />
-      ) : null}
-    </Stack>
   );
 }
 

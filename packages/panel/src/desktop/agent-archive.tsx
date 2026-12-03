@@ -1,6 +1,7 @@
+import { teammateStarter } from "@repo/features/agent-starter";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { archiveStopWords } from "@repo/features/tasks-model";
 import {
   CONFIRM_LOSS,
@@ -14,10 +15,10 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
-import { sameAnswer, useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
+import { useInstantAgentWrites, useRefusalToast } from "../settings/instant-writes.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
-import { teammateStarter } from "../tasks/agent-model.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useToast } from "../toast.js";
 import type { MenuAction } from "./action-menu.js";
@@ -64,7 +65,10 @@ export function useAgentUnarchive(agentId: string, agents: AgentsControl): MenuA
 }
 
 export function useAgentArchive(
-  agent: Pick<AgentSummary, "id" | "status" | "title" | "automationName" | "model" | "startedBy">,
+  agent: Pick<
+    AgentSummary,
+    "id" | "taskId" | "status" | "title" | "automationName" | "model" | "startedBy"
+  >,
   agents: AgentsControl,
   shown: boolean,
 ): AgentArchive {
@@ -76,12 +80,21 @@ export function useAgentArchive(
   });
 
   const archiving = useMutation(agents.archiveAgent);
+  // Note that under Instant surfaces the question goes as Stop and archive is pressed, the agent already drawn archived, and a refusal, the agent back, is said in a toast.
+  const atOnce = useInstantAgentWrites([agent]);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE, { agentId: agent.id });
 
-  const confirmAct = useConfirmAct(archiving, {
-    send: () =>
-      archiving.mutateAsync({ agentId: agent.id, archived: true, asked: true }).then(heard),
-    answered: sameAnswer,
-  });
+  const confirmAct = useConfirmAct(
+    archiving,
+    {
+      send: () =>
+        archiving
+          .mutateAsync({ agentId: agent.id, archived: true, asked: true })
+          .then(atOnce ? sameAnswer : heard),
+      answered: sameAnswer,
+    },
+    { on: atOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
+  );
 
   const confirm = useConfirmDialog(
     { subject: true, surfaceOpen: shown },
@@ -99,7 +112,7 @@ export function useAgentArchive(
     void agents.readAgent(agent.id).then((now) => {
       setReading(false);
 
-      if (now === undefined || agentStillWriting(now.status)) confirm.ask();
+      if (now === undefined || agentAtWork(now.status)) confirm.ask();
       else return press(agent.id, true);
     });
   };
@@ -107,7 +120,7 @@ export function useAgentArchive(
   return {
     action: commandAction(
       PANEL_COMMAND.ARCHIVE_AGENT,
-      agentStillWriting(agent.status) ? confirm.ask : teammate ? asked : archive,
+      agentAtWork(agent.status) ? confirm.ask : teammate ? asked : archive,
       shortcutSubject(SHORTCUT_SUBJECT.AGENT, agent.id),
     ),
     reading,

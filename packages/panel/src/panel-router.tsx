@@ -62,6 +62,7 @@ import {
   UnknownWorkspacePlace,
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
+import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
   pathUnder,
@@ -700,7 +701,7 @@ const routeTree = rootRoute.addChildren([
  * hands it the window's access as it draws, before the router first loads.
  */
 export function createPanelRouter(history: RouterHistory, queryClient: QueryClient) {
-  return createRouter({
+  const router = createRouter({
     routeTree,
     history,
     context: { queryClient, access: UNREAD_ROUTE_ACCESS },
@@ -709,6 +710,18 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     // Every scroller stands where it stood as the window comes back to a step, as TanStack Router's docs set it up.
     scrollRestoration: true,
   });
+
+  const commit = router.commitLocation;
+  // Note that a move to the place standing moves nowhere, as the router means it to, though the entry holds the window's
+  // step and the move names none (`movesNowhere`), so pressing the page shown is never one more step to go back through.
+  router.commitLocation = (next) =>
+    commit(
+      movesNowhere(router.latestLocation, next)
+        ? { ...next, state: router.latestLocation.state }
+        : next,
+    );
+
+  return router;
 }
 
 /** The router the panel's hooks and links are typed against. */

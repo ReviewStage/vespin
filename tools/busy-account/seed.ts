@@ -26,7 +26,7 @@ import { workspaceSchema } from "@repo/features/workspace-wire";
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
 import { nodeSqliteDriverLayer } from "@repo/host/node";
-import { entityPool } from "@repo/sync";
+import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import type { WireRecord } from "@repo/wire";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
@@ -820,6 +820,7 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
 
         const messages = yield* pool.stand(INBOX_MESSAGE, {
           owns: true,
+          kept: ephemeral(NOT_KEPT.KIND),
           redraw: () => Effect.void,
           confirmation: () => undefined,
         });

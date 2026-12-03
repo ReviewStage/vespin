@@ -1,31 +1,28 @@
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { AppManagerChat } from "@repo/host/app-state";
 import { selectInboxReader, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   AgentTranscript,
-  ArchivedNote,
-  AskNote,
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
   ComposerInCard,
-  EditingLine,
+  composerHead,
   GLYPH,
   GlassDock,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
   ownLinesSince,
-  SkillSuggestions,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -101,7 +98,7 @@ const READ_WORDS = {
   RETRY: TRY_AGAIN_WORDS,
 } as const;
 
-function ThreadComposer({
+function ChatThreadComposer({
   composer,
   note,
   inCard = false,
@@ -117,28 +114,13 @@ function ThreadComposer({
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
 
-  const head =
-    replies === undefined &&
-    onUnarchive === undefined &&
-    composer.cancelMessageEdit === undefined &&
-    composer.skills === undefined &&
-    said === undefined ? undefined : (
-      <>
-        {replies}
-        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
-        {composer.skills === undefined ? null : (
-          <SkillSuggestions
-            skills={composer.skills.skills}
-            empty={composer.skills.empty}
-            onPick={composer.skills.pick}
-          />
-        )}
-        {composer.cancelMessageEdit === undefined ? null : (
-          <EditingLine onCancel={composer.cancelMessageEdit} />
-        )}
-        {said === undefined ? null : <AskNote words={said} />}
-      </>
-    );
+  const head = composerHead({
+    lead: replies,
+    onUnarchive,
+    skills: composer.skills,
+    onCancelEdit: composer.cancelMessageEdit,
+    note: said,
+  });
 
   const props = {
     placeholder: composer.placeholder,
@@ -168,6 +150,7 @@ export function ChatThreadBox({
   readonly root: string;
 }) {
   const agent = useFollowedAgent(agentId);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
@@ -183,7 +166,7 @@ export function ChatThreadBox({
             key={sent.clientKey}
             words={sent.text}
             line={{
-              why: messageFailureWords(sent.refused.failure),
+              why: messageRefusalWords(sent.refused, agent, readerId),
               newThread: false,
               onRetry: () => composer.undelivered.retry(sent.clientKey),
               onEdit: () => composer.undelivered.edit(sent.clientKey),
@@ -194,7 +177,7 @@ export function ChatThreadBox({
   );
 
   return (
-    <ThreadComposer
+    <ChatThreadComposer
       composer={composer}
       note={undefined}
       inCard
@@ -285,7 +268,7 @@ export function ManagerThread({
   const transcript = held?.rows;
   const messages = transcript?.messages;
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id);
@@ -461,14 +444,14 @@ export function ManagerThread({
       return sent?.refused === undefined
         ? undefined
         : {
-            why: messageFailureWords(sent.refused.failure),
+            why: messageRefusalWords(sent.refused, agent, readerId),
             newThread: false,
             onRetry: () => composer.undelivered.retry(lineId),
             onEdit: () => composer.undelivered.edit(lineId),
             onDelete: () => composer.undelivered.drop(lineId),
           };
     },
-    [sending, composer.undelivered],
+    [sending, composer.undelivered, agent, readerId],
   );
 
   const threadMessages = useMemo(() => {
@@ -527,7 +510,7 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined ? (
-          <ThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
+          <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
           <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )

@@ -99,7 +99,7 @@ import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-ses
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
-import { TURN_PUBLISH, TurnQueue } from "../coder-host/turn-delivery.js";
+import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
 import { touchAgentSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -228,7 +228,7 @@ export interface RunnerEnded {
   readonly sessionId: string | undefined;
   readonly sequence: number;
   readonly reason?: RunnerEnd | undefined;
-  readonly launch?: number | undefined;
+  readonly launch: number;
 }
 
 export interface RunnerEventsOptions<R = never> {
@@ -270,7 +270,7 @@ export function sandboxAtRunnerEnd(
     }).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.flatMap((left) =>
-        left === RUNNER_ENDED.LINES_WAITING ? waitingRepublished(ended) : Effect.void,
+        left === RUNNER_ENDED.LINES_WAITING ? queuedTurnRepublished(ended.target) : Effect.void,
       ),
       Effect.catch((failure) =>
         Effect.logWarning(`runner-events: a launch's end was not handed on: ${failure._tag}`),
@@ -278,16 +278,6 @@ export function sandboxAtRunnerEnd(
     ),
   );
 }
-
-const waitingRepublished = (ended: RunnerEnded) =>
-  Effect.gen(function* () {
-    const { userId, conversationId } = ended.target;
-    const queued = yield* queuedTurnOf(conversationId);
-
-    if (Option.isNone(queued)) return;
-    const queue = yield* TurnQueue;
-    yield* queue.publish({ userId, conversationId, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
-  });
 
 export function sandboxAtRunnerIdle(
   idled: RunnerEnded,
@@ -847,7 +837,7 @@ function landedNothing(sequence: number | null): BatchResult {
 function landInOne<R>(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   apply: (
     held: NativeProjectionRow,
   ) => Effect.Effect<NativeProjectionApplied<BatchResult>, StoreFailure, R>,
@@ -937,7 +927,7 @@ function sayPassedOver(
 function passOver(
   applying: Applying,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
   event: RunnerEventBatch["events"][number],
   failure: StoreFailure,
 ) {
@@ -969,7 +959,7 @@ function landEventByEvent(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return Effect.gen(function* () {
     let landed: Landed | undefined;
@@ -995,7 +985,7 @@ function landBatch(
   applying: Applying,
   batch: RunnerEventBatch,
   bearerDigest: string,
-  launch: number | undefined,
+  launch: number,
 ) {
   return landInOne(applying, bearerDigest, launch, (held) =>
     applyBatch(applying, batch, held),
@@ -1208,6 +1198,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
       target,
       sessionId: runner.runtimeSessionId,
       sequence: applied.idle,
+      launch: runner.launch,
     });
   }
 

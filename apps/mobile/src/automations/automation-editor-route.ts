@@ -18,11 +18,11 @@ export function newAutomationRoute(preset?: AutomationPresetName) {
   } as const;
 }
 
-/** An automation's Edit, by its id. */
-export function editAutomationRoute(automationId: string) {
+/** An automation's Edit, by its id and the id of the workspace it stands in, which may be another than the one the app works in where a link opened its page. */
+export function editAutomationRoute(automationId: string, workspaceId: string) {
   return {
     pathname: AUTOMATION_EDITOR_ROUTE.EDITOR,
-    params: { automation: automationId },
+    params: { automation: automationId, workspace: workspaceId },
   } as const;
 }
 
@@ -30,6 +30,8 @@ export function editAutomationRoute(automationId: string) {
 export interface EditorParams {
   readonly automation?: string | undefined;
   readonly preset?: string | undefined;
+  /** The id of the workspace an Edit's automation stands in; absent for the one the app works in. */
+  readonly workspace?: string | undefined;
 }
 
 /** What a page pushed over the editor picks, as the editor's params carry it back: a time zone, or the agent a same-agent automation's runs go to (`FIRST_RUN_AGENT` for the one its first run starts). */
@@ -42,9 +44,7 @@ export interface EditorPicked {
 export const FIRST_RUN_AGENT = "first-run";
 
 /** The editor's params with nothing absent, as a route's params are handed. */
-function presentParams(
-  params: EditorParams & EditorPicked & { readonly workspace?: string },
-): Record<string, string> {
+function presentParams(params: EditorParams & EditorPicked): Record<string, string> {
   return Object.fromEntries(
     Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );

@@ -1,4 +1,4 @@
-// RowMenu.swift -- a row's long press menu, its preview, and its swipes, and a section header's menu, built by SwiftUI, or by UIKit for a held chip (`ContextMenuView.swift`), from the plain tree a row hands over (`packages/ui-native/src/row-menu-model.ts`, `row-preview-model.ts`), so a list's rows hold no views of a menu nobody opened.
+// RowMenu.swift -- a row's long press menu, its preview, and its swipes, and a section header's menu, built by SwiftUI, or by UIKit for a held chip and its preview (`ContextMenuView.swift`), from the plain tree a row hands over (`packages/ui-native/src/row-menu-model.ts`, `row-preview-model.ts`), so a list's rows hold no views of a menu nobody opened.
 //
 // The tree arrives as JSON in one string. The menu's items and its preview
 // are read from it only inside SwiftUI's `contextMenu` closures, which run as
@@ -380,6 +380,31 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
   return UIMenu(title: tree.title ?? "", children: groups)
 }
 
+/// A menu tree's preview as UIKit lifts it over a held view's menu (`ContextMenuView`): the same `PreviewCard` a row's SwiftUI menu lifts, hosted in a controller sized to the card, standing on the card's ground to its edge so the platter UIKit rounds it in shows nothing else, and one accessibility element heard as its tree says where it says; nothing where the tree holds no preview.
+///
+/// Note that UIKit's accessibility still reads the lifted platter as one
+/// element, "Preview", hiding the card's label within it (run 47091152492),
+/// as it reads every row preview; the card names itself all the same, so it
+/// is heard wherever UIKit lets the platter's content be read.
+func treePreviewController(_ json: String) -> UIViewController? {
+  guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
+  let controller = UIHostingController(rootView: PreviewCard(tree: tree))
+  if let heard = tree.heard?.said(at: Date()) {
+    controller.view.isAccessibilityElement = true
+    controller.view.accessibilityLabel = heard
+  }
+  controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
+  controller.sizingOptions = .preferredContentSize
+  controller.preferredContentSize = controller.sizeThatFits(
+    in: CGSize(width: CGFloat(tree.width), height: .greatestFiniteMagnitude))
+  return controller
+}
+
+/// Whether a menu's tree lifts a preview of its own (`treePreviewController`) rather than the view held.
+func treeHasPreview(_ json: String) -> Bool {
+  readTree(json, as: RowMenuData.self)?.preview != nil
+}
+
 // MARK: - The lifted card
 
 /// The share of the window's height, inside its safe area, a held card lifts at most, so the menu stands beside it with room to spare however many items it holds.
@@ -691,12 +716,13 @@ private struct PreviewNodeData: Decodable {
   }
 }
 
-/// A preview's tree: its width, its inset, its ground, and its root column (`PreviewTree`).
+/// A preview's tree: its width, its inset, its ground, its root column, and what it is heard as where its card stands as one element (`PreviewTree`).
 private struct PreviewTreeData: Decodable {
   let width: Double
   let padding: Double
   let ground: String
   let root: PreviewNodeData
+  let heard: PreviewWords?
 }
 
 /// A text style by the name `@expo/ui`'s `font` reads.

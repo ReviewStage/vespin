@@ -15,14 +15,12 @@
  * `@sentry/browser` each hand their own here and get back what they gave.
  */
 
+import { isUuid } from "@repo/wire";
 import { Predicate } from "effect";
 import { redactCredentials } from "./credential-redaction.js";
 
 /** What a redacted value, segment, or fragment reads as. */
 export const REDACTED = "[redacted]";
-
-/** A UUID path segment, which names a row rather than proving who asks, so it is kept. */
-const UUID_SEGMENT_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** An address's scheme and authority, user info included, ahead of its path. */
 const URL_AUTHORITY_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i;
@@ -32,7 +30,8 @@ export type QueryParams = string | [string, string][] | Record<string, string>;
 
 /** A path segment, kept unless it is shaped like a credential, which is replaced whole. */
 function scrubbedSegment(segment: string): string {
-  if (UUID_SEGMENT_PATTERN.test(segment)) return segment;
+  // A UUID segment names a row rather than proving who asks, so it is kept.
+  if (isUuid(segment)) return segment;
 
   return redactCredentials(segment) === segment ? segment : REDACTED;
 }

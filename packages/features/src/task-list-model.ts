@@ -1,3 +1,4 @@
+import { repositoryParts } from "@repo/wire";
 import { isTaskSettled, TASK_STATUS, type TaskStatus, type TaskSummary } from "./task-wire.js";
 
 /**
@@ -212,24 +213,9 @@ export const CHOOSE_REPOSITORY = "Choose a repository";
 /** What a task's repository pick is called once it names one. */
 export const CHANGE_REPOSITORY = "Change repository";
 
-/** A repository's two parts, `acme` and `relay` of `acme/relay`; a name with no owner is its name alone. */
-export interface RepositoryParts {
-  readonly owner: string | undefined;
-  readonly name: string;
-}
-
-/** A repository's owner and its name, split at the slash GitHub writes between them. */
-export function repositoryParts(repository: string): RepositoryParts {
-  const slash = repository.indexOf("/");
-
-  if (slash <= 0) return { owner: undefined, name: repository };
-
-  return { owner: repository.slice(0, slash), name: repository.slice(slash + 1) };
-}
-
 /** A repository's name without its owner: `relay` of `acme/relay`. */
 function nameOf(repository: string): string {
-  return repositoryParts(repository).name;
+  return repositoryParts(repository).repo;
 }
 
 /**

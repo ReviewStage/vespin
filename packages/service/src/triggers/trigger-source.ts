@@ -8,7 +8,7 @@ import type {
   TriggerProvider,
 } from "@repo/features/trigger-catalog";
 import type { UnparsedWireValue } from "@repo/wire";
-import { type Effect, type Option, Redacted } from "effect";
+import { Duration, type Effect, type Option, Redacted } from "effect";
 
 /**
  * trigger-source.ts -- what one integration's deliveries are to the trigger ingress: how a delivery is verified, which workspace it is for, and the events it is read as.
@@ -99,11 +99,34 @@ const SUMMARY_MAX_BYTES = 4096;
 /** What a summary cut to its bound ends with. */
 const SUMMARY_CUT = "\n…";
 
-/** How an HMAC signature header is spelled: its name, its encoding, and what it leads with before the digest. */
+/**
+ * A signature made over a timestamp ahead of the body: where the request
+ * carries the timestamp, the instant it names, what the provider signs ahead
+ * of the body under it, and how far that instant may stand from our clock
+ * either way.
+ */
+interface HmacTimestamp {
+  /** The timestamp as the request spells it; nothing where it carries none. */
+  readonly read: (request: TriggerRequest) => string | undefined;
+  /** The instant the timestamp names, in epoch milliseconds; nothing where it is malformed. */
+  readonly instant: (spelled: string) => number | undefined;
+  /** What the provider signs ahead of the body. */
+  readonly signedAhead: (spelled: string) => string;
+  readonly tolerance: Duration.Duration;
+}
+
+/**
+ * How an HMAC signature header is spelled: its name, its encoding, what it
+ * leads with before the digest, the digests it offers where it carries
+ * several parts, and the timestamp signed with the body where there is one.
+ */
 export interface HmacSignature {
   readonly header: string;
   readonly encoding: "hex" | "base64";
   readonly prefix?: string;
+  /** The digests a header of several parts offers, any one of which may hold; the prefix is not read where this is given. */
+  readonly digests?: (header: string) => readonly string[];
+  readonly timestamp?: HmacTimestamp;
 }
 
 const ENCODED_DIGEST = {
@@ -111,30 +134,90 @@ const ENCODED_DIGEST = {
   base64: /^[A-Za-z0-9+/]+={0,2}$/u,
 } as const;
 
-/**
- * A verifier of an HMAC-SHA256 signature over the body's own bytes, under
- * the secret given, compared in constant time. It fails closed: a missing
- * or malformed header, a digest of the wrong length, and a blank secret are
- * each refused rather than read leniently.
- */
-export function hmacVerifier(signature: HmacSignature) {
+/** The digests the header offers: after its prefix, or as the signature's own reader splits them. */
+function offeredDigests(signature: HmacSignature, header: string): readonly string[] {
+  if (signature.digests !== undefined) return signature.digests(header);
   const prefix = signature.prefix ?? "";
 
-  return (request: TriggerRequest, body: Uint8Array, secret: Redacted.Redacted): boolean => {
-    const header = request.headers[signature.header.toLowerCase()]?.trim();
+  return header.startsWith(prefix) ? [header.slice(prefix.length)] : [];
+}
 
-    if (header === undefined || !header.startsWith(prefix)) return false;
-    const encoded = header.slice(prefix.length);
+/**
+ * A digest's bytes, where it is spelled whole in its encoding. Note that
+ * we decode and spell it again, because `Buffer.from` drops what it cannot
+ * read (an odd last hex digit, a base64 tail) rather than refusing it.
+ */
+function decodedDigest(encoded: string, encoding: HmacSignature["encoding"]): Buffer | undefined {
+  if (!ENCODED_DIGEST[encoding].test(encoded)) return undefined;
+  const decoded = Buffer.from(encoded, encoding);
+  const respelled = decoded.toString(encoding);
 
-    if (!ENCODED_DIGEST[signature.encoding].test(encoded)) return false;
+  const whole =
+    encoding === "hex"
+      ? respelled === encoded.toLowerCase()
+      : respelled.replace(/=+$/u, "") === encoded.replace(/=+$/u, "");
+
+  return whole ? decoded : undefined;
+}
+
+/** What is signed ahead of the body: nothing for a signature with no timestamp, and no answer for a timestamp missing, malformed, non-finite, or stale, or a clock reading missing or non-finite. */
+function signedAheadOf(
+  timestamp: HmacTimestamp | undefined,
+  request: TriggerRequest,
+  nowMillis: number | undefined,
+): string | undefined {
+  if (timestamp === undefined) return "";
+  const spelled = timestamp.read(request);
+
+  // Note that a NaN on either side would make every comparison false, so the window would never refuse.
+  if (spelled === undefined || nowMillis === undefined || !Number.isFinite(nowMillis)) {
+    return undefined;
+  }
+
+  const instant = timestamp.instant(spelled);
+
+  if (instant === undefined || !Number.isFinite(instant)) return undefined;
+
+  if (Math.abs(nowMillis - instant) > Duration.toMillis(timestamp.tolerance)) return undefined;
+
+  return timestamp.signedAhead(spelled);
+}
+
+/**
+ * A verifier of an HMAC-SHA256 signature over the body's own bytes, and the
+ * timestamp ahead of them where the signature has one, under the secret
+ * given, compared in constant time. It fails closed: a missing or malformed
+ * header, a digest of the wrong length or not spelled whole, a blank
+ * secret, and a timestamp missing, malformed, non-finite, stale, or checked
+ * with no finite clock reading are each refused rather than read leniently. A header of
+ * several digests holds where any one of them does.
+ */
+export function hmacVerifier(signature: HmacSignature) {
+  const name = signature.header.toLowerCase();
+
+  return (
+    request: TriggerRequest,
+    body: Uint8Array,
+    secret: Redacted.Redacted,
+    nowMillis?: number,
+  ): boolean => {
+    const header = request.headers[name]?.trim();
+
+    if (header === undefined) return false;
+    const signed = signedAheadOf(signature.timestamp, request, nowMillis);
+
+    if (signed === undefined) return false;
     // The secret is revealed here alone, into the HMAC the compare reads.
     const key = Redacted.value(secret);
 
-    if (key.length === 0) return false;
-    const offered = Buffer.from(encoded, signature.encoding);
-    const wanted = createHmac("sha256", key).update(body).digest();
+    if (key.trim().length === 0) return false;
+    const wanted = createHmac("sha256", key).update(signed).update(body).digest();
 
-    return offered.length === wanted.length && timingSafeEqual(offered, wanted);
+    return offeredDigests(signature, header).some((encoded) => {
+      const offered = decodedDigest(encoded, signature.encoding);
+
+      return offered?.length === wanted.length && timingSafeEqual(offered, wanted);
+    });
   };
 }
 

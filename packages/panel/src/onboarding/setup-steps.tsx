@@ -4,10 +4,8 @@ import { IRREVERSIBLE_WORDS } from "@repo/features/words";
 import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  AGENT_PURPOSE,
   APP_SETTING_SCHEMA,
   EXPERIMENT,
-  GITHUB_PURPOSE,
   SETUP_AUDIENCE,
   SETUP_GATE,
   SETUP_STEP,
@@ -476,7 +474,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         exit={exit}
         title="Connect an agent"
-        description={AGENT_PURPOSE}
         foot={foot(agent, last ? "Finish" : "Continue")}
       >
         <AgentConnectSection onConnected={onConnected} />
@@ -490,7 +487,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         exit={exit}
         title="Connect GitHub"
-        description={GITHUB_PURPOSE}
         foot={foot(reached, "Continue", true)}
       >
         {workspaceId === undefined ? null : (

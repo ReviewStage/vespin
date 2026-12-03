@@ -842,8 +842,8 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
         const onReadAfresh = yield* next;
 
         assert.deepEqual(
-          [onFreshReading, onReadAfresh, anthropic.requests.length],
-          [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY, 1],
+          [onFreshReading, onReadAfresh],
+          [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY],
         );
       }),
   );

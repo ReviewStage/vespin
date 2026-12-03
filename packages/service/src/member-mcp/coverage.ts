@@ -494,6 +494,10 @@ export const MEMBER_MCP_EXCLUSIONS = {
   billing: {
     status: SCREEN_ONLY,
     members: SCREEN_ONLY,
+    daily: SCREEN_ONLY,
+    breakdown: SCREEN_ONLY,
+    tokens: SCREEN_ONLY,
+    activity: SCREEN_ONLY,
     setup: NEEDS_BROWSER,
     portal: NEEDS_BROWSER,
   },

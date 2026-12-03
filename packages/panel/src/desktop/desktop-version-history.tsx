@@ -23,7 +23,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   FILL_ELEMENT,
   Fill,
   LIST_ROW_ACTIONS,
@@ -335,7 +334,7 @@ function readerOf(
 
 function LogSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the versions…">
+    <SkeletonRegion label={readingWords("the versions")}>
       <List label={LIST_LABEL.VERSIONS}>
         {LOG_SKELETON.map((row) => (
           <ListRow
@@ -353,7 +352,7 @@ function LogSkeleton(): React.JSX.Element {
 
 function SectionsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the sections it changed…">
+    <SkeletonRegion label={readingWords("the sections it changed")}>
       <List label={LIST_LABEL.SECTIONS}>
         {SECTIONS_SKELETON.map((width) => (
           <ListRow key={width} title={<Skeleton width={width} />} />
@@ -411,12 +410,12 @@ function EarlierRow({
       className="version-earlier mx-0 mt-control-gap mb-0 px-row-inset py-row-inset text-caption text-muted-foreground"
     >
       {failed ? (
-        <FailureNote
+        <ErrorState
           failure={unreadShown(FAILURE_SURFACE.DESCRIPTION_HISTORY_OLDER_READ)}
           onRetry={read}
         >
           {VERSION_HISTORY_WORDS.OLDER_UNREAD}
-        </FailureNote>
+        </ErrorState>
       ) : (
         <ShowMoreRow
           more={before - 1}

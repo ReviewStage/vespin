@@ -3,8 +3,8 @@ import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import { noMatchWords, readingWords, TERM } from "@repo/features/words";
 import {
   cssCustomProperties,
-  FAILURE_NOTE_LOOK,
-  FailureNote,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
   Fill,
   NOTE_LINE_LOOK,
   NoteLine,
@@ -70,13 +70,13 @@ export function FileTreeStage({
 }): React.JSX.Element {
   if (module === undefined) {
     return missed ? (
-      <FailureNote
+      <ErrorState
         failure={unreadShown(FAILURE_SURFACE.BUNDLE_LOAD)}
-        look={FAILURE_NOTE_LOOK.LIST}
+        placement={ERROR_STATE_PLACEMENT.ROWS}
         onRetry={onRetryBundle}
       >
         {TREE_LOAD_FAILED}
-      </FailureNote>
+      </ErrorState>
     ) : (
       <SpinnerRegion delay label={TREE_WORDS.READING} />
     );
@@ -90,13 +90,13 @@ export function FileTreeStage({
         <SpinnerRegion delay label={TREE_WORDS.READING} />
       ) : null}
       {standing.kind === TREE_STANDING.FAILED ? (
-        <FailureNote
+        <ErrorState
           failure={unreadShown(FAILURE_SURFACE.FILE_TREE_READ)}
-          look={FAILURE_NOTE_LOOK.LIST}
+          placement={ERROR_STATE_PLACEMENT.ROWS}
           onRetry={standing.retry ? onRetry : undefined}
         >
           {standing.notice}
-        </FailureNote>
+        </ErrorState>
       ) : null}
       {standing.kind === TREE_STANDING.NO_MATCH ? (
         <NoteLine look={NOTE_LINE_LOOK.LIST}>{TREE_WORDS.NO_MATCH}</NoteLine>

@@ -18,10 +18,10 @@ import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskLive } from "../tasks/task-live.js";
 import { useFollowerOffer } from "../tasks/use-follower-offer.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
+import { TaskMissing } from "./task-missing.js";
 
 const WORDS = {
   CANCEL: "Cancel",
-  TASK_NOT_FOUND: "Task not found",
   MEMBERS: "Members",
   READING: readingWords("the members"),
   READ_FAILED: readFailedWords("the members"),
@@ -89,7 +89,7 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
 
   const body =
     task === undefined ? (
-      <EmptyState title={WORDS.TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
+      <TaskMissing taskId={taskId} />
     ) : failed ? (
       <EmptyState title={WORDS.READ_FAILED} symbol={GLYPH.PEOPLE} readFailed retry={offer.retry} />
     ) : people === undefined ? (

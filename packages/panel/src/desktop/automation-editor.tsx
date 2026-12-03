@@ -118,7 +118,6 @@ import {
   cssCustomProperties,
   DetailPage,
   ErrorState,
-  FailureNote,
   Fill,
   FiringGlyph,
   FoldingButton,
@@ -770,7 +769,7 @@ const SKELETON_ACTS = { STATUS: "34px", RUN_NOW: "100px", SAVE: "56px" } as cons
 
 const ICON_PRESS_WIDTH = "var(--ui-control-height)";
 
-const READING_AUTOMATION = "Reading the automation…";
+const READING_AUTOMATION = readingWords("the automation");
 
 const NEW_AUTOMATION = "New automation";
 
@@ -2321,7 +2320,7 @@ function EditorRefusal({
   if (refusal === undefined) return null;
 
   return (
-    <FailureNote
+    <ErrorState
       failure={failureShown({
         surface: FAILURE_SURFACE.AUTOMATION_SAVE,
         cause: FAILURE_CONDITION.REFUSED,
@@ -2330,7 +2329,7 @@ function EditorRefusal({
       })}
     >
       <ReplayUnmask>{refusal}</ReplayUnmask>
-    </FailureNote>
+    </ErrorState>
   );
 }
 
@@ -2601,9 +2600,9 @@ export function AutomationEditor({
       setup={
         <AutomationSetup>
           {shownProblems && problems[DRAFT_FIELD.NAME] !== undefined ? (
-            <FailureNote failure={UNREPORTED.INPUT}>
+            <ErrorState failure={UNREPORTED.INPUT}>
               <ReplayUnmask>{problems[DRAFT_FIELD.NAME]}</ReplayUnmask>
-            </FailureNote>
+            </ErrorState>
           ) : null}
           <EditorRefusal refusal={saving.refusal} automationId={automation?.id} />
           <EditorRefusal refusal={starting.refusal} automationId={automation?.id} />

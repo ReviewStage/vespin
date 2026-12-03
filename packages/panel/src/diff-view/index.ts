@@ -461,6 +461,8 @@ const LIST_FILE_GAP = 12;
  * height (`LIST_GAP_HEIGHT`). Note that the card's corners are clipped at
  * the card's own edge, so its header, stuck at the top of the list while
  * its lines scroll by, stands square there, the rounded top scrolled away.
+ * Files changed's skeleton restates the card's edge, corners and shadow
+ * (`.changes-skeleton-file`, styles/tasks.css), so a change here is one there.
  */
 const LIST_CSS = `
 @layer unsafe {

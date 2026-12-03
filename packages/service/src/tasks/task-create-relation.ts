@@ -50,7 +50,7 @@ import {
 import {
   GITHUB_ACCESS,
   type GitHubAccess,
-  sameRepository,
+  sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
 import {
   TASK_CREATE_RELATION_KIND,
@@ -136,7 +136,7 @@ const relationAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (kind !== TASK_CREATE_RELATION_KIND.PARENT_OF) return { kind, taskId };
   const { repository } = header.value;
 
-  if (repositoryAsked !== undefined && !sameRepository(repositoryAsked, repository)) {
+  if (repositoryAsked !== undefined && !sameTreeRepository(repositoryAsked, repository)) {
     return yield* new TaskParentRepositoryDiffers({ repository });
   }
 

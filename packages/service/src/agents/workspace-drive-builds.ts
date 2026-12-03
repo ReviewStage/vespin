@@ -29,6 +29,7 @@ import { QUEUE_ACKNOWLEDGED, type QueueAnswer, queueConsumer } from "../queues/q
 import { builtBootResumed } from "./coder-host/boot.js";
 import { type QueueSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import {
+  brokenDetail,
   DRIVE_BROKEN,
   fillWorkspaceDrive,
   pruneWorkspaceDriveTo,
@@ -82,7 +83,7 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
           : Effect.as(
-              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, causeKind(cause)),
+              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
               BUILD.DONE,
             ),
       ),

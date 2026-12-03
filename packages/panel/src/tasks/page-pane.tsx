@@ -46,7 +46,11 @@ import {
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   SidePanelIcon,
-  SpinnerRegion,
+  Skeleton,
+  SkeletonRegion,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
   Tooltip,
   useResizeEdge,
 } from "@repo/ui";
@@ -122,7 +126,7 @@ import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
 import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
-import { WholeFile, type WholeFileNote } from "./whole-file.js";
+import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
 /**
  * page-pane.tsx -- one page an agent wrote for the task, in the side panel: the page itself, drawn at the version chosen, and a bar to step between its versions and reload it.
@@ -513,15 +517,41 @@ function useFrameFocus(frame: RefObject<HTMLIFrameElement | null>): void {
   }, [frame]);
 }
 
+/** How wide a page's heading and its first lines stand while its frame loads. */
+const PAGE_SKELETON = { TITLE: "42%", LINES: ["96%", "90%", "64%", "0%", "92%", "78%"] } as const;
+
+/**
+ * A page while its frame loads: a heading over its lines at the reading
+ * width a page stands at, over the frame's room and never taking a press.
+ * Note that it waits the settle delay, because a frame most often loads at
+ * once, a version stepped to included, and that would flash it.
+ */
+function PageSkeleton(): React.JSX.Element {
+  return (
+    <div className="page-skeleton">
+      <SkeletonRegion label={readingWords("the page")} delay>
+        <Text variant={TEXT_VARIANT.TITLE} as={TEXT_ELEMENT.DIV}>
+          <Skeleton width={PAGE_SKELETON.TITLE} />
+        </Text>
+        {PAGE_SKELETON.LINES.map((width, at) => (
+          <Text key={at} as={TEXT_ELEMENT.DIV}>
+            <Skeleton width={width} />
+          </Text>
+        ))}
+      </SkeletonRegion>
+    </div>
+  );
+}
+
 /**
  * The page drawn in its sandboxed frame, found in through the frame (`useFrameFind`), its links
  * out opened outside it (`useFrameLinks`), and what its owner draws over it in its room, a page's
  * comments, told the frame has loaded.
- * Note that the frame stands from the start, its ring over it until `onLoad` of the `src` it
+ * Note that the frame stands from the start, its skeleton over it until `onLoad` of the `src` it
  * shows, because the page reads only as the frame loads it, a version stepped to included, and a
  * frame left blank says nothing of that. Until then the frame is hidden, as a page's thumb is,
  * because the blank document it loads through is light only, and a frame worn by a dark panel
- * paints it on an opaque white canvas: hidden, the ring stands on the panel's own ground.
+ * paints it on an opaque white canvas: hidden, the skeleton stands on the panel's own ground.
  */
 function PageFrame({
   title,
@@ -561,11 +591,7 @@ function PageFrame({
           onLoaded?.();
         }}
       />
-      {loaded ? null : (
-        <div className="pointer-events-none absolute inset-0 flex">
-          <SpinnerRegion delay label={readingWords("the page")} />
-        </div>
-      )}
+      {loaded ? null : <PageSkeleton />}
       {children}
     </div>
   );
@@ -630,8 +656,9 @@ function PageSource({
     [read],
   );
 
-  if (read.kind === SOURCE_READ.READING)
-    return <SpinnerRegion delay label={readingWords("the source")} />;
+  if (read.kind === SOURCE_READ.READING) {
+    return <WholeFileSkeleton label={readingWords("the source")} />;
+  }
 
   if (read.kind === SOURCE_READ.FAILED) {
     return (
