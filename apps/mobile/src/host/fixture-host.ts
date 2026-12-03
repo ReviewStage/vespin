@@ -321,6 +321,26 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
+/**
+ * `held` with the account's setup finished, as an account whose task list
+ * stands empty has, so the empty list is drawn rather than the setup gate's
+ * wait a list with no task reads as a new account's.
+ */
+function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
+  const { settings } = held;
+
+  if (settings === undefined || settings.stored.setupFinished === true) return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: { ...settings.stored, setupFinished: true },
+    },
+  };
+}
+
 function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
   const { settings } = held;
 
@@ -881,9 +901,11 @@ export function stageFixture(
     ? withSuggestion(laid, SUGGESTION_SENT.get(state))
     : laid;
 
-  const staged = UNIFIED_SURFACES_ON.has(state)
+  const unified = UNIFIED_SURFACES_ON.has(state)
     ? withWorkspaceExperiment(suggested, EXPERIMENT.UNIFIED_SURFACES)
     : suggested;
+
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(unified) : unified;
 
   // Note that an empty Tasks list keeps the agents the list carries, so the Chief of Staff and the Managers still stand.
   const landed = landedTasksList(listed.lists, landedRows);
