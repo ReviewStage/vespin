@@ -13,7 +13,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
-import { type ReactElement, type ReactNode, useEffect } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
@@ -75,6 +75,25 @@ const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set(["modal", "
 
 /** The pages that start work as a new conversation does, standing as an agent's page stands rather than as a sheet: New agent. */
 const START_PAGE: ReadonlySet<string> = new Set([SHEET_ROUTE.START_AGENT]);
+
+/** How New agent stands: pushed into the page column in a regular window, presented full screen in a compact one. */
+const START_PRESENTATION = { PAGE: "card", FULL_SCREEN: "fullScreenModal" } as const;
+
+type StartPresentation = (typeof START_PRESENTATION)[keyof typeof START_PRESENTATION];
+
+/** The presentation an open New agent took as it opened, kept by its route's key for as long as it stands. */
+function keptPresentation(
+  kept: Map<string, StartPresentation>,
+  key: string,
+  now: StartPresentation,
+): StartPresentation {
+  const was = kept.get(key);
+
+  if (was !== undefined) return was;
+  kept.set(key, now);
+
+  return now;
+}
 
 /** A sheet's place for the failure notice, which holds the notice only while the sheet is in front, so a page opened over it, as a notification opens one, shows its own refusals. Note that a screen's layout draws inside its screen's navigation, so `useIsFocused` reads the sheet's own focus. */
 function SheetNoticeLayer({ children }: { readonly children: ReactNode }) {
@@ -199,6 +218,8 @@ export default function GuardedScreens() {
 
   // Note that every sheet opens as a form sheet in a regular window, centered over the split view as iPad's own apps open theirs (Mail's compose, Reminders' new list), rather than across the whole screen, and as the modal sheet in a compact one.
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  // Note that an open New agent keeps the presentation it opened with, because react-native-screens draws a card and a full-screen modal as different components, so a window resized under it remounted the page and dropped its draft unasked.
+  const startPresentations = useRef(new Map<string, StartPresentation>());
   const colors = useColors();
   const sheetPresentation = regular ? "formSheet" : "modal";
 
@@ -251,7 +272,14 @@ export default function GuardedScreens() {
           />
           <Stack.Screen
             name={SHEET_ROUTE.START_AGENT}
-            options={{ presentation: regular ? "card" : "fullScreenModal", title: "New agent" }}
+            options={({ route }) => ({
+              presentation: keptPresentation(
+                startPresentations.current,
+                route.key,
+                regular ? START_PRESENTATION.PAGE : START_PRESENTATION.FULL_SCREEN,
+              ),
+              title: "New agent",
+            })}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AGENT_PORTS}

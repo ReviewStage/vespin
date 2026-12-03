@@ -886,7 +886,10 @@ export function NewAgentScreen({
               pick={pick}
               shown={modelsShown}
               onShown={setModelsShown}
-              onOpenPage={() => router.push(MODEL_PAGE_ROUTE)}
+              onOpenPage={() => {
+                // Note that the page doesn't open while a start is out, because the start's one dismiss would pop the page and leave New agent standing.
+                if (!starting) router.push(MODEL_PAGE_ROUTE);
+              }}
             />
           </>
         }
