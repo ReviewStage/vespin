@@ -285,14 +285,14 @@ env:
 # the row's menu away (vjb2r4c).
 - runFlow:
     when:
-      visible: "Search activity"
+      visible: "Search inbox"
     commands:
       - tapOn:
           text: "Remind me"
-          below: "Search activity"
+          below: "Search inbox"
 - runFlow:
     when:
-      notVisible: "Search activity"
+      notVisible: "Search inbox"
     commands:
       - tapOn: "Remind me"
 - assertVisible: "Pick a date and time…"
@@ -364,11 +364,11 @@ env:
 # holds the field itself.
 - runFlow:
     when:
-      notVisible: "Search activity"
+      notVisible: "Search inbox"
     commands:
       - runFlow:
           file: subflows/list-search.yaml
-- tapOn: "Search activity"
+- tapOn: "Search inbox"
 - inputText: "digest"
 - assertVisible: "Verify the digest's sender domain"
 - assertNotVisible: "Invite limits"
