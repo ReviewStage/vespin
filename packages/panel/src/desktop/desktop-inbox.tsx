@@ -27,6 +27,8 @@ import {
   ErrorState,
   FILL_ELEMENT,
   Fill,
+  NOT_FOUND_THING,
+  NotFound,
   TOOLBAR_CORNERS,
   TOOLBAR_INSET,
   Toolbar,
@@ -51,7 +53,6 @@ import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { besideItem } from "../inbox-item-links.js";
 import { useInboxView } from "../inbox-route.js";
 import { MemberDirectory } from "../member-directory.js";
-import { NOT_FOUND_THING, NotFound } from "../not-found.js";
 import { HERE, placeAddress, ROUTE, THING } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -800,6 +801,7 @@ function ListInbox({
                     <Toolbar />
                     {missing ? (
                       <NotFound
+                        replayUnmasked
                         thing={NOT_FOUND_THING.INBOX_ITEM}
                         action={
                           columns.onBack === undefined
