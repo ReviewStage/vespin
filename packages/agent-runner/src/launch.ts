@@ -7,6 +7,7 @@ import { SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
   PROVIDER_CREDENTIALS,
+  type ProviderCredential,
   RUNNER_ENV,
   RUNNER_PLACE,
   type RunnerEnd,
@@ -38,14 +39,16 @@ export function harnessEnvOf(
   if (!runsOnHost(env)) return env;
 
   return Object.fromEntries(
-    Object.entries(env).filter(([name]) => !PROVIDER_CREDENTIALS.includes(name)),
+    Object.entries(env).filter(
+      ([name]) => !(PROVIDER_CREDENTIALS as readonly string[]).includes(name),
+    ),
   );
 }
 
 // Note that `kept` is the credentials a harness leaves in its environment, which is a workspace variable of that
 // name as often as one Vespin handed it, so a harness names exactly what it hides today and no more. The runner's
 // bearer is no provider's: a harness withholds it itself, or keeps it where its MCP servers read it.
-export function withheldExcept(kept: readonly string[]): Record<string, undefined> {
+export function withheldExcept(kept: readonly ProviderCredential[]): Record<string, undefined> {
   const names = PROVIDER_CREDENTIALS.filter((name) => !kept.includes(name));
 
   return Object.fromEntries(names.map((name) => [name, undefined]));
