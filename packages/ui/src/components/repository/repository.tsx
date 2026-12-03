@@ -141,6 +141,13 @@ export function RepositoryName({
   );
 }
 
+/** A repository's name and owner as drawn: no owner where the name holds none, so no empty owner line is drawn. */
+function drawnParts(repository: string) {
+  const { owner, repo } = repositoryParts(repository);
+
+  return { owner: owner === "" ? undefined : owner, name: repo };
+}
+
 /** A repository's card: its owner's picture and its name, and its owner under the name. */
 export function RepositoryCard({
   repository,
@@ -151,9 +158,7 @@ export function RepositoryCard({
   /** Whether owners' pictures are drawn at all: not in a fixture run. */
   pictures: boolean;
 }): React.JSX.Element {
-  const { owner: written, repo: name } = repositoryParts(repository);
-  // Note that a name with no owner draws no owner line, rather than an empty one.
-  const owner = written === "" ? undefined : written;
+  const { owner, name } = drawnParts(repository);
 
   return (
     <HoverCard data-repository-card="">
@@ -180,9 +185,7 @@ export function repositoryMenuRow(
   pictures: boolean,
   marks: RepositoryRowMarks = {},
 ): MenuRow {
-  const { owner: written, repo: name } = repositoryParts(repository);
-  // Note that a name with no owner draws no owner line, rather than an empty one.
-  const owner = written === "" ? undefined : written;
+  const { owner, name } = drawnParts(repository);
   const badges = marks.token === true ? [TOKEN_LABEL] : [];
 
   return {
