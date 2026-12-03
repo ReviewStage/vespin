@@ -48,7 +48,7 @@ export const INVITATION_WAY = {
   BROWSER: "browser",
 } as const;
 
-export type InvitationWay = (typeof INVITATION_WAY)[keyof typeof INVITATION_WAY];
+type InvitationWay = (typeof INVITATION_WAY)[keyof typeof INVITATION_WAY];
 
 /** What a counted event may carry beside its name: a value from one of the site's own fixed sets. */
 interface SiteEventProperties {

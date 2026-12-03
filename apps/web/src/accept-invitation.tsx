@@ -290,7 +290,7 @@ function titleOf(view: View): string {
 
 /** What comes next once the reader is in the workspace, on the browser's platform. */
 const NEXT_WORDS: Record<LinkPlatform, string> = {
-  [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started. Don't have it yet? Download it, or continue in your browser.`,
+  [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started.`,
   [LINK_PLATFORM.OTHER]: `Taking you to ${PRODUCT_NAME} in your browser.`,
 };
 
@@ -369,14 +369,14 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
     <>
       <ButtonLink
         href={APP_HOME_LINK}
-        variant={BUTTON_VARIANT.OUTLINE}
+        variant={BUTTON_VARIANT.PRIMARY}
         onClick={() =>
           captureSiteEvent(SITE_EVENT.INVITATION_OPEN_PRESS, { way: INVITATION_WAY.MAC_APP })
         }
       >
         {OPEN_APP}
       </ButtonLink>
-      <SiteDownload />
+      <SiteDownload variant={BUTTON_VARIANT.OUTLINE} />
       {browser}
     </>
   );
