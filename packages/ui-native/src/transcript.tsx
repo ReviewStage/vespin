@@ -2888,16 +2888,18 @@ export interface GapReads {
 const GapReach = createContext<{
   readonly reads: GapReads | undefined;
   readonly reached: boolean;
+  /** The gaps on screen now, by where each is read below, which alone are read as the reader reaches them. */
+  readonly shown: ReadonlySet<GapCursor>;
   /** Lets the list's end go and holds the row where it stands, as a row the reader opens is held (`letGo`). */
   readonly hold: (item: TranscriptItem) => void;
-}>({ reads: undefined, reached: false, hold: () => undefined });
+}>({ reads: undefined, reached: false, shown: new Set(), hold: () => undefined });
 
 /**
  * Where messages not read stand between those held, as the panel's "Earlier
  * messages" row: its words alone, with no spinner, as the one mark of
  * what is not read; its page read once the reader has scrolled the list and
- * the list draws the row, within its draw distance of the screen, or as the
- * reader presses it, never as the log opens; and where the read was
+ * the row stands on screen, or as the reader presses it, never as the log
+ * opens nor while the list draws it ahead of the screen; and where the read was
  * refused, why, with Try again. Note
  * that its read's standing is the caller's, by the gap's cursor, never the
  * row's own, so a cell the list hands another gap draws that gap's.
@@ -2909,7 +2911,8 @@ function GapRow({
 }) {
   const { before } = item;
   const colors = useColors();
-  const { reads, reached, hold } = useContext(GapReach);
+  const { reads, reached, shown, hold } = useContext(GapReach);
+  const onScreen = shown.has(before);
   const standing = reads?.standing(before) ?? GAP_STANDING.WAITING;
   // The reads as they stand now, which the row's reach reads without reading again as each read moves.
   const readsNow = useRef(reads);
@@ -2918,8 +2921,8 @@ function GapRow({
   }, [reads]);
 
   useEffect(() => {
-    if (reached) readsNow.current?.onRead(before);
-  }, [reached, before]);
+    if (reached && onScreen) readsNow.current?.onRead(before);
+  }, [reached, onScreen, before]);
 
   if (standing === GAP_STANDING.FAILED) {
     return (
@@ -3206,9 +3209,26 @@ export function AgentTranscript({
     shownTold.current = onRowsShown;
   }, [onRowsShown]);
 
+  // The gaps on screen, by where each is read below, kept as the same set while they stand, so a scroll that shows no gap anew draws no gap again.
+  const [shownGaps, setShownGaps] = useState<ReadonlySet<GapCursor>>(() => new Set());
+
   const onShown = useCallback(
-    ({ viewableItems }: { readonly viewableItems: readonly { readonly item: TranscriptItem }[] }) =>
-      shownTold.current?.(viewableItems.map(({ item }) => item)),
+    ({
+      viewableItems,
+    }: {
+      readonly viewableItems: readonly { readonly item: TranscriptItem }[];
+    }) => {
+      const items = viewableItems.map(({ item }) => item);
+
+      const gaps = new Set(
+        items.flatMap((item) => (item.kind === TRANSCRIPT_ITEM.GAP ? [item.before] : [])),
+      );
+
+      setShownGaps((was) =>
+        was.size === gaps.size && [...gaps].every((gap) => was.has(gap)) ? was : gaps,
+      );
+      shownTold.current?.(items);
+    },
     [],
   );
 
@@ -3299,7 +3319,11 @@ export function AgentTranscript({
   );
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
-  const gapReach = useMemo(() => ({ reads: gaps, reached, hold: letGo }), [gaps, reached, letGo]);
+
+  const gapReach = useMemo(
+    () => ({ reads: gaps, reached, shown: shownGaps, hold: letGo }),
+    [gaps, reached, shownGaps, letGo],
+  );
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
   // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.
