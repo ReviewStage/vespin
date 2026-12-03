@@ -24,8 +24,11 @@ import {
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatLiveMessage,
   type ManagerChatPageView,
+  type ManagerChatThreadView,
   managerChatPageOf,
   managerChatPageViewSchema,
+  managerChatThreadPageOf,
+  managerChatThreadViewSchema,
   withEditPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
@@ -608,12 +611,38 @@ function followChat(
   });
 }
 
+/** A thread's replies as laid (`joined`) with the message it stands on beside them, and the asks standing on either, from the page just read first, then those held. */
+function threadOf(
+  joined: AppManagerChat,
+  root: ManagerChatLiveMessage | undefined,
+  fresh: readonly InboxItem[] | undefined,
+  held: readonly InboxItem[] | undefined,
+): AppManagerChatThread {
+  const messages = root === undefined ? joined.messages : [...joined.messages, root];
+  const { asks, ...laid } = withAsks({ ...joined, messages }, fresh, held, false);
+
+  return {
+    ...laid,
+    messages: joined.messages,
+    ...(asks === undefined ? undefined : { asks }),
+    ...(root === undefined ? undefined : { root }),
+  };
+}
+
+/** A thread held without the message it stands on, as its replies' pages are laid over it. */
+function repliesOf(thread: AppManagerChatThread | undefined): AppManagerChat | undefined {
+  if (thread === undefined) return undefined;
+  const { root: _root, ...replies } = thread;
+
+  return replies;
+}
+
 /** Follows the thread `key` names live until let go, each newest page laid over the replies held as a chat's is (`withNewestPage`), a page not reaching them leaving the replies between as a gap, and told through `answers`, after `landed` hears which messages it holds. */
 function followThread(
   dependencies: ManagerChatFollowDependencies,
   key: ManagerChatThreadKey,
   answers: HeldAnswers<AppManagerChatThread>,
-  landed: (page: ManagerChatPageView) => void,
+  landed: (page: ManagerChatThreadView) => void,
 ): Effect.Effect<void> {
   const userId = dependencies.accountId();
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
@@ -632,7 +661,7 @@ function followThread(
             },
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-    decode: (rows) => Option.map(decodeThreadPage(rows), (decoded) => managerChatPageOf(decoded)),
+    decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
@@ -640,7 +669,11 @@ function followThread(
         }
 
         landed(page);
-        answers.answered(withNewestPage(answers.rows(), page, true, false));
+        const held = answers.rows();
+        const { root, ...replies } = page;
+        const joined = withNewestPage(repliesOf(held), replies, true, false);
+
+        answers.answered(threadOf(joined, root ?? held?.root, page.asks, held?.asks));
       }),
   });
 }
@@ -655,8 +688,12 @@ function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppMa
     version: 1,
     entries: KEPT_THREADS,
     keyOf: ({ agentId, root }: ManagerChatThreadKey) => JSON.stringify([agentId, root]),
-    schema: managerChatPageViewSchema,
-    keptOf: (thread: AppManagerChatThread) => keptOfLength(thread, MANAGER_CHAT_THREAD_PAGE, false),
+    schema: managerChatThreadViewSchema,
+    keptOf: (thread: AppManagerChatThread): ManagerChatThreadView => {
+      const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false);
+
+      return threadOf(kept, thread.root, undefined, thread.asks);
+    },
     rowsOf: (page): AppManagerChatThread => page,
   });
 }
@@ -778,10 +815,17 @@ export function heldManagerChats(
       for (const root of threadRoots.get(agentId) ?? []) {
         const key = new ManagerChatThreadKey({ agentId, root });
         const thread = threads.rowsOf(key);
-        const messages = thread === undefined ? undefined : step(thread.messages);
 
-        if (thread !== undefined && messages !== undefined && messages !== thread.messages) {
-          threads.lay(key, { ...thread, messages });
+        if (thread === undefined) continue;
+        const messages = step(thread.messages);
+        const stands = thread.root === undefined ? undefined : step([thread.root])[0];
+
+        if (messages !== thread.messages || stands !== thread.root) {
+          threads.lay(key, {
+            ...thread,
+            messages,
+            ...(stands === undefined ? undefined : { root: stands }),
+          });
         }
       }
     };
@@ -812,19 +856,23 @@ export function heldManagerChats(
         const page =
           rows === undefined
             ? Option.none()
-            : Option.map(decodeThreadPage(rows), (decoded) => managerChatPageOf(decoded));
+            : Option.map(decodeThreadPage(rows), managerChatThreadPageOf);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
         const held = threads.rowsOf(key);
 
-        const gap = held?.gaps?.find((each) => each.above === before);
+        const replies = repliesOf(held);
+        const gap = replies?.gaps?.find((each) => each.above === before);
+        const { root, ...older } = page.value;
 
         const laid =
-          held !== undefined && gap !== undefined
-            ? withGapPage(held, gap, page.value, false)
-            : withOlderPage(held, before, page.value, false);
+          replies !== undefined && gap !== undefined
+            ? withGapPage(replies, gap, older, false)
+            : withOlderPage(replies, before, older, false);
 
-        if (laid !== undefined) threads.lay(key, laid);
+        if (laid !== undefined) {
+          threads.lay(key, threadOf(laid, held?.root ?? root, older.asks, held?.asks));
+        }
 
         return { landed: laid !== undefined };
       });

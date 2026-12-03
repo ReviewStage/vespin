@@ -1092,9 +1092,19 @@ function rootOfThreadRead(thread: AppManagerChatThread | undefined): string | un
   if (thread === undefined) return undefined;
 
   return (
+    thread.root?.id ??
     thread.messages.find((message) => message.threadRoot !== null)?.threadRoot ??
-    thread.messages.find((message) => message.threadRoot === null)?.id
+    undefined
   );
+}
+
+/** A thread's read as the chat's messages beside it: its replies and the message it stands on. */
+function threadMessagesOf(
+  thread: AppManagerChatThread | undefined,
+): readonly ManagerChatLiveMessage[] | undefined {
+  if (thread?.root === undefined) return thread?.messages;
+
+  return [...thread.messages, thread.root];
 }
 
 /** The Manager's asks the chat stands with those a thread's read carries beside them, keyed by their messages, the chat's own copy standing where both carry one; the chat's alone where the thread carries none. */
@@ -1293,7 +1303,7 @@ function useManagerChatBox({
   const view = useMemo(
     () =>
       managerChatView(
-        withThreadReplies(chat?.messages, threadPage?.messages),
+        withThreadReplies(chat?.messages, threadMessagesOf(threadPage)),
         transcript.messages,
         {
           running,
@@ -1982,15 +1992,8 @@ export function ManagerThreadTab({
   const thread = heldValue(threadRead);
   const before = thread?.before;
 
-  const reached =
-    thread !== undefined &&
-    (before === undefined || thread.messages.some((message) => message.id === root));
-
-  const lacksRoot = thread !== undefined && !reached && before !== undefined;
-  useEffect(() => {
-    if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, root, before });
-  }, [lacksRoot, before, readOlder, agent.id, root]);
-
+  // Note that the thread's read carries its root on every page, so a thread is drawn as soon as it answers, its root over its newest replies, and the replies between are read as the reader reaches them (`ThreadGap`).
+  const reached = thread !== undefined;
   const threadFailed = threadRead.standing === HELD_STANDING.NEVER_FAILED;
 
   // Note that a chat holding the root alone, as one read by its own messages does, says nothing of its replies, so a thread whose read failed says so unless the chat holds its replies or its summary counts none.
@@ -1999,15 +2002,20 @@ export function ManagerThreadTab({
 
   const ready = reached || (threadFailed && rootLine !== undefined && chatHoldsThread);
 
-  // Note that a thread read to its start without its root is gone, which a holder that lets the thread go hears once.
+  // Note that a thread whose read answered without its root is gone, which a holder that lets the thread go hears once.
   const gone = chat !== undefined && ready && rootLine === undefined;
   useEffect(() => {
     if (gone) onGone?.();
   }, [gone]);
 
-  /** Asks the page the root may stand in again, where the last ask did not answer. */
-  const onOlder =
-    before === undefined ? undefined : () => readOlder({ agentId: agent.id, root, before });
+  // Note that the replies older than the newest page read stand between the root and those held, a gap of their own read on the reader's move.
+  const gaps = useMemo(
+    () =>
+      before === undefined || rootLine === undefined
+        ? (thread?.gaps ?? NO_GAPS)
+        : [...(thread?.gaps ?? NO_GAPS), { above: before, below: rootLine.message.seq }],
+    [thread?.gaps, before, rootLine],
+  );
 
   const rows = useMemo(
     () =>
@@ -2019,9 +2027,9 @@ export function ManagerThreadTab({
             view.threads.get(root) ?? NO_LINES,
             asks,
             sendingRowsOf(composer.sent, view.sending.channel),
-            thread?.gaps ?? NO_GAPS,
+            gaps,
           ),
-    [rootLine, view.threads, root, asks, composer.sent, view.sending, thread?.gaps],
+    [rootLine, view.threads, root, asks, composer.sent, view.sending, gaps],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -2066,14 +2074,17 @@ export function ManagerThreadTab({
   // Note that a link to a reply is the chat's to find, which opens its thread here to land on it, so the thread never says one gone.
   const replyKeys = useMemo(() => rowKeysById(rows, root), [rows, root]);
 
+  // Note that a link names a reply the thread has not read yet, inside its gap of earlier replies, so the link reads them, a page at a time, as the reader asked for it.
   useMessageReveal({
     agentId: agent.id,
     shown,
-    caughtUp: rootLine !== undefined,
-    whole: false,
-    olderFailed: false,
-    loadOlder: NOTHING,
-    pages: 0,
+    caughtUp: rootLine !== undefined && ready,
+    whole: before === undefined,
+    olderFailed,
+    loadOlder: () => {
+      if (before !== undefined) readOlder({ agentId: agent.id, root, before });
+    },
+    pages: thread?.messages.length ?? 0,
     settled: false,
     drawn: (messageId) => replyKeys.has(messageId),
     bringIn: (messageId, then) => {
@@ -2148,11 +2159,6 @@ export function ManagerThreadTab({
         onRetry={() => retryThread({ agentId: agent.id, root })}
         centered
       />
-    ) : lacksRoot && olderFailed && onOlder !== undefined ? (
-      // Note that an older page that did not answer says so with Retry, since nothing else would ask it again.
-      <Conversation list={list}>
-        <OlderReadFailed onRetry={onOlder} />
-      </Conversation>
     ) : chat === undefined || !ready ? (
       <ManagerThreadSkeleton />
     ) : rootLine === undefined ? (

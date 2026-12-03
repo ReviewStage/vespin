@@ -35,7 +35,12 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppInboxRead, AppManagerChat, AppManagerChats } from "@repo/host/app-state";
+import type {
+  AppInboxRead,
+  AppManagerChat,
+  AppManagerChats,
+  AppManagerChatThread,
+} from "@repo/host/app-state";
 import { MESSAGE_ROLE } from "@repo/wire";
 import {
   createMemoryHistory,
@@ -285,7 +290,7 @@ const roots: Root[] = [];
 async function openKept(
   chat: AppManagerChat,
   asks: readonly InboxItem[],
-  beside?: { readonly root: string; readonly thread?: AppManagerChat | undefined },
+  beside?: { readonly root: string; readonly thread?: AppManagerChatThread | undefined },
 ) {
   const frames: Frame[] = [];
   const older: number[] = [];
@@ -999,7 +1004,7 @@ test("a thread opened beside the chat, its root older than the chat's pages read
 
   const { container, older } = await openKept({ messages: top, before: 110 }, [], {
     root: root.id,
-    thread: { messages: [...replies, root] },
+    thread: { messages: replies, root },
   });
 
   assert.match(container.textContent ?? "", /Step 50\./u, "the thread's root stands in its pane");
@@ -1019,11 +1024,51 @@ test("a thread never opened before, its root older than the chat's pages read, r
   // The thread's own read answers a moment later, its root on its oldest page.
   lay(() => ({
     [LIVE_READ.MANAGER_CHAT_THREAD]: {
-      [MANAGER.id]: { [root.id]: { rows: { messages: [...replies, root] } } },
+      [MANAGER.id]: { [root.id]: { rows: { messages: replies, root } } },
     },
   }));
   await settleQueries();
 
   assert.match(container.textContent ?? "", /Step 50\./u, "the thread's root stands in its pane");
   assert.deepEqual(older, [], "no page of the chat is read above its drawn rows to find the root");
+});
+
+test("a long thread opened beside the chat draws its root over its newest replies at once, the replies between a gap read only as the reader turns the wheel", async () => {
+  const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
+  const root = said(50);
+  const replies = [said(99), said(98)].map((reply) => ({ ...reply, threadRoot: root.id }));
+  const asked: number[] = [];
+
+  const { container, frames, older } = await openKept({ messages: top, before: 110 }, [], {
+    root: root.id,
+    thread: { messages: replies, before: 98, root },
+  });
+
+  fakeActs({
+    act: (request) => {
+      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) {
+        asked.push(request.payload.before);
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
+    },
+  });
+
+  assert.match(container.textContent ?? "", /Step 50\./u, "the root stands at once");
+  assert.match(container.textContent ?? "", /Step 99\./u, "over the newest replies");
+  assert.match(container.textContent ?? "", /Earlier messages/u, "the replies between are a gap");
+  assert.deepEqual([older, asked], [[], []], "nothing is read as the thread opens");
+  assertStill(frames);
+
+  const logs = [...container.querySelectorAll("[role='log']")];
+  const thread = logs.at(-1) ?? assert.fail("the thread's log stands");
+
+  await act(async () => {
+    thread.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  assert.deepEqual(asked, [98], "the reader's wheel reads the replies under the newest page held");
 });

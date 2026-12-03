@@ -25,6 +25,7 @@ import {
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatPaging,
   managerChatPageOf,
+  managerChatThreadPageOf,
 } from "@repo/features/manager-chat-live";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -136,12 +137,13 @@ const liveThreadOf = (reader: string, agentId: string, root: string) =>
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_THREAD_READ.rows)({
       messages: yield* runLive(statements.messages),
+      root: yield* runLive(statements.root),
       askItems: yield* runLive(statements.askItems),
       askMessages: yield* runLive(statements.askMessages),
       askFiles: yield* runLive(statements.askFiles),
     });
 
-    return managerChatPageOf(rows);
+    return managerChatThreadPageOf(rows);
   });
 
 it.layer(getTestDB())("a Manager's chat followed live", (it) => {
@@ -329,18 +331,22 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const thread = yield* liveThreadOf(teammate, agentId, second.id);
 
         assert.deepEqual(
-          thread.messages.map((message) => message.id),
+          [...thread.messages.map((message) => message.id), thread.root?.id],
           [...replies.toReversed(), second].map((message) => message.id),
-          "a thread's read holds its replies, newest first, then its root",
+          "a thread's read holds its replies, newest first, and its root apart",
         );
+
+        const named = yield* liveThreadOf(teammate, agentId, replies[0]?.id ?? "");
+
         assert.deepEqual(
-          (yield* liveThreadOf(teammate, agentId, replies[0]?.id ?? "")).messages.map(
-            (message) => message.id,
-          ),
+          [...named.messages.map((message) => message.id), named.root?.id],
           [...replies.toReversed(), second].map((message) => message.id),
           "a thread's read named by one of its replies, as a link to it names it, reads the thread it stands in",
         );
-        assert.deepEqual((yield* liveThreadOf(outsider, agentId, second.id)).messages, []);
+
+        const outside = yield* liveThreadOf(outsider, agentId, second.id);
+
+        assert.deepEqual([outside.messages, outside.root], [[], undefined]);
       }),
   );
 });

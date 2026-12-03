@@ -85,12 +85,13 @@ function chatSpan(before: string, paging: string): PageSpan {
 }
 
 /**
- * A page of the thread `message` stands in, before `before`: its root and
- * its replies. Note that the read may name any message of the thread, the
- * root or a reply, as a link to a reply names it alone, so the thread is the
- * one the message stands in, read from the chat itself.
+ * A page of the thread `message` stands in, before `before`: its replies,
+ * and its root apart from them, which every page carries. Note that the read
+ * may name any message of the thread, the root or a reply, as a link to a
+ * reply names it alone, so the thread is the one the message stands in, read
+ * from the chat itself.
  */
-function threadSpan(agentId: string, message: string, before: string): PageSpan {
+function threadSpans(agentId: string, message: string, before: string) {
   const named = alias(managerChatMessage, "named");
 
   const root = sql`coalesce((
@@ -99,12 +100,12 @@ function threadSpan(agentId: string, message: string, before: string): PageSpan 
   ), ${message})`;
 
   return {
-    from: and(
-      or(eq(managerChatMessage.id, root), eq(managerChatMessage.threadRoot, root)),
-      beforeOf(before),
-    ),
-    limit: MANAGER_CHAT_THREAD_PAGE + 1,
-    summarized: false,
+    replies: {
+      from: and(eq(managerChatMessage.threadRoot, root), beforeOf(before)),
+      limit: MANAGER_CHAT_THREAD_PAGE + 1,
+      summarized: false,
+    } satisfies PageSpan,
+    root: { from: eq(managerChatMessage.id, root), limit: 1, summarized: false } satisfies PageSpan,
   };
 }
 
@@ -221,9 +222,27 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     [TOPIC.ACCOUNT, userId],
   ],
   statements: ({ userId, id, root, before }) => {
-    const span = threadSpan(id, root, before);
+    const spans = threadSpans(id, root, before);
 
-    return { messages: messagesStatement(userId, id, span), ...asksStatements(userId, id, span) };
+    const replies = queryBuilder
+      .select({ id: managerChatMessage.id })
+      .from(managerChatMessage)
+      .where(and(eq(managerChatMessage.agentId, id), spans.replies.from))
+      .orderBy(desc(managerChatMessage.seq))
+      .limit(spans.replies.limit);
+
+    // Note that the asks are read over the page's replies and its root alike, so the root's stands however many replies its thread holds.
+    const asked: PageSpan = {
+      from: or(inArray(managerChatMessage.id, replies), spans.root.from),
+      limit: spans.replies.limit + 1,
+      summarized: false,
+    };
+
+    return {
+      messages: messagesStatement(userId, id, spans.replies),
+      root: messagesStatement(userId, id, spans.root),
+      ...asksStatements(userId, id, asked),
+    };
   },
   admit: admitManager,
 });

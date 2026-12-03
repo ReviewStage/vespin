@@ -294,10 +294,11 @@ export const MANAGER_CHAT_READ = liveRead({
 });
 
 /**
- * One thread of a Manager's chat, read as it opens: its root and its
- * replies, newest first, `MANAGER_CHAT_THREAD_PAGE` a page before the `seq`
- * the read names, the root on the oldest page, with the asks standing on
- * them, as the chat's own read carries its messages' (`MANAGER_CHAT_READ`).
+ * One thread of a Manager's chat, read as it opens: its replies, newest
+ * first, `MANAGER_CHAT_THREAD_PAGE` a page before the `seq` the read names,
+ * and its root on every page apart from them (`root`), with the asks
+ * standing on them, as the chat's own read carries its messages'
+ * (`MANAGER_CHAT_READ`).
  * Note that `root` may name any message of the thread, a reply among them,
  * as a link to a reply names it alone, and the thread read is the one it
  * stands in, each reply naming its root.
@@ -314,6 +315,8 @@ export const MANAGER_CHAT_THREAD_READ = liveRead({
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
     messages: MESSAGES,
+    // Note that the root rides on every page apart from its replies, so a thread opens drawing its root over its newest replies, the replies between read as the reader reaches them.
+    root: { ...MESSAGES, optional: true },
     askItems: SCOPE_INBOX_PARTS.items,
     askMessages: SCOPE_INBOX_PARTS.messages,
     askFiles: SCOPE_INBOX_PARTS.files,
@@ -405,6 +408,44 @@ export const managerChatPageViewSchema = EffectSchema.Struct({
   before: EffectSchema.optionalKey(countedNumber),
   asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
 });
+
+/** A page of a thread of a Manager's chat: its replies as a chat's page holds messages, and the message it stands on apart from them (`MANAGER_CHAT_THREAD_READ`). */
+export interface ManagerChatThreadView extends ManagerChatPageView {
+  readonly root?: ManagerChatLiveMessage;
+}
+
+export const managerChatThreadViewSchema = EffectSchema.Struct({
+  ...managerChatPageViewSchema.fields,
+  root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
+});
+
+/** The page of a thread a delivery's rows stand for: its replies, one row past them naming where the next older page stands, and its root apart; none where the root is gone. */
+export function managerChatThreadPageOf(
+  rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
+): ManagerChatThreadView {
+  const ordered = orderedLiveRows(MESSAGES, rows.messages);
+  const messages = ordered.slice(0, MANAGER_CHAT_THREAD_PAGE).map(managerChatMessageOf);
+  const oldest = messages.at(-1);
+  const root = rows.root?.[0];
+
+  const asks =
+    rows.askItems === undefined
+      ? undefined
+      : inboxOfLiveRows({
+          items: rows.askItems,
+          messages: rows.askMessages ?? [],
+          files: rows.askFiles ?? [],
+        });
+
+  return {
+    messages,
+    ...(ordered.length > MANAGER_CHAT_THREAD_PAGE && oldest !== undefined
+      ? { before: oldest.seq }
+      : undefined),
+    ...(asks === undefined ? undefined : { asks }),
+    ...(root === undefined ? undefined : { root: managerChatMessageOf(root) }),
+  };
+}
 
 /** The fields a message's thread summary comes in, which `managerChatMessageOf` folds into `thread`. */
 type ThreadLists =
