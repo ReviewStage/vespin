@@ -7,6 +7,8 @@ import {
 import {
   type ListedWorkspaceVariable,
   listWorkspaceVariables,
+  type OpenedConfig,
+  openWorkspaceConfigsFor,
   removeWorkspaceVariable,
   setWorkspaceVariables,
 } from "@repo/database/models/workspace-environment-store";
@@ -69,6 +71,24 @@ export const listWorkspaceEnvironment = Effect.fn("web/listWorkspaceEnvironment"
   const workspace = yield* answeredWorkspace(userId, workspaceId);
 
   return yield* environmentAnswer(ring, workspace.id);
+});
+
+/**
+ * Each config's value of the workspace, by its name, for the live read to
+ * answer beside its rows: never a secret's, and none at all where no ring
+ * is held. Note that the reader's membership stands in the very statement
+ * that reads the values (`openWorkspaceConfigsFor`), since a held poll reads
+ * them after its wait, so a member removed at any moment before is answered
+ * none.
+ */
+export const workspaceConfigValues = Effect.fn("web/workspaceConfigValues")(function* (
+  ring: KeyRing | undefined,
+  userId: string,
+  workspaceId: string,
+): Effect.fn.Return<readonly OpenedConfig[], HostedRefusal, DatabaseServices> {
+  if (ring === undefined) return [];
+
+  return yield* hostedStoreOrUnavailable(openWorkspaceConfigsFor(ring, workspaceId, userId));
 });
 
 export const putWorkspaceVariable = Effect.fn("web/putWorkspaceVariable")(function* (

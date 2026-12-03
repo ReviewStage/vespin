@@ -6,6 +6,8 @@ import {
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
+import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
+import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
@@ -70,6 +72,7 @@ import {
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
+  INBOX_THREAD_READ,
   inboxOfLiveRows,
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
@@ -85,13 +88,16 @@ import {
 } from "@repo/features/inbox-writes";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
-import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
-import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import { INBOX_THREADS, LIVE_READ, type LiveRead } from "@repo/features/live-wire";
+import {
+  MANAGER_CHAT_PAGING,
+  MANAGER_CHAT_READ,
+  MANAGER_CHAT_THREAD_READ,
+} from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
-import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
@@ -104,14 +110,17 @@ import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
   anyWrite,
+  declaredEither,
   declaredWrite,
   type EntityPool,
   ephemeral,
   type FieldChange,
   NOT_KEPT,
+  type Refused,
   ROW_GONE,
   type RowKind,
   type WriteDeclaration,
+  type Written,
 } from "@repo/sync";
 import {
   Clock,
@@ -150,6 +159,13 @@ import {
   heldAccountPreferences,
   keptAccountPreferences,
 } from "./account-preferences-follow.js";
+import {
+  AgentFollowersKey,
+  type FollowerMove,
+  followerWrite,
+  type HeldAgentFollowers,
+  heldAgentFollowers,
+} from "./agent-followers-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
   type AppAccountPreferences,
@@ -175,6 +191,7 @@ import {
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
+import { besidePool } from "./fetch-beside.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import {
   type AccountHeld,
@@ -183,7 +200,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { gatedKept, type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -204,6 +221,13 @@ import {
 } from "./inbox-collections.js";
 import { type OlderInboxItems, olderInboxItems } from "./inbox-older-items.js";
 import {
+  type InboxOlderKeep,
+  inboxOlderKeep,
+  keptInboxOlder,
+  type OlderPageRead,
+} from "./inbox-older-kept.js";
+import { threadPageOf } from "./inbox-threads-laid.js";
+import {
   AgentPictureKey,
   GitHubImageKey,
   InboxAttachmentKey,
@@ -221,8 +245,19 @@ import {
   type HeldSlice,
   heldSlice,
 } from "./live-collection.js";
-import { type HeldManagerChats, heldManagerChats } from "./manager-chat-follow.js";
-import { type HeldManagerThreads, heldManagerThreads } from "./manager-threads-follow.js";
+import {
+  type HeldManagerChats,
+  heldManagerChats,
+  ManagerChatThreadKey,
+} from "./manager-chat-follow.js";
+import {
+  type HeldManagerThreads,
+  heldManagerThreads,
+  MANAGER_THREADS_KIND,
+  type ThreadsChange,
+  threadMarkChange,
+  threadReminderChange,
+} from "./manager-threads-follow.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
@@ -230,6 +265,7 @@ import {
   type PullRequestParts,
   pullRequestRefusals,
   type RepositoryPullRequestKey,
+  type RepositoryPullRequestParts,
   type RepositoryPullRequestPartsDependencies,
   repositoryKeyOf,
   repositoryPullRequestParts,
@@ -238,9 +274,12 @@ import { untaken } from "./queued-writes.js";
 import {
   holderInboxes,
   InboxScopeKey,
+  keptScopeInboxes,
   type ScopeInboxes,
+  scopeInboxCursors,
   scopeInboxes,
 } from "./scope-inbox-follow.js";
+import { heldToAccount } from "./settings-writes.js";
 import { TASK_LIST_KEEPING, type TaskListKinds, taskListKinds } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
@@ -250,13 +289,12 @@ import {
   HELD_TRANSCRIPTS,
   heldTranscript,
   keptTranscripts,
+  olderPageLaid,
   type TranscriptFollows,
   TranscriptKey,
   transcriptDenied,
   transcriptFollows,
   windowsPage,
-  withGapPage,
-  withOlderPage,
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -364,6 +402,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   instantIn?: (workspaceId: string) => boolean;
   reader?: () => InboxReader | undefined;
   drawsGaps?: boolean;
+  /** Whether the windows read a Manager chat's threads on their own (`ReadsThreadsApart`). */
+  threadsApart?: boolean;
   inboxKeeping?: InboxKeeping;
   taskListKinds?: TaskListKinds;
   keptWords?: KeptWords;
@@ -512,6 +552,27 @@ function isKeptImage(src: string): boolean {
   return image?.source === GITHUB_IMAGE_SOURCE.FILE && isCommitSha(image.ref);
 }
 
+/**
+ * Whether Instant surfaces is on in the workspace of `agentId`'s task, as the
+ * task list holds it, which its transcript keeps more across a launch behind
+ * (`keptTranscripts`); off where the list holds neither the agent nor its
+ * task, as for an agent opened from outside it, which keeps as it did before.
+ */
+/** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
+function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean {
+  const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
+
+  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+}
+
+function transcriptInstant(dependencies: AgentsDependencies, agentId: string): boolean {
+  const taskId = dependencies.agentListed?.(agentId)?.taskId;
+
+  if (taskId === null || taskId === undefined) return false;
+
+  return taskInstant(dependencies, taskId);
+}
+
 export function composeAgents(
   dependencies: AgentsDependencies,
 ): Effect.Effect<AgentsComposer, never, Scope.Scope | HttpClient.HttpClient> {
@@ -583,19 +644,33 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
-      kept: dependencies.held === undefined ? NOT_STORED : keptTranscripts(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptTranscripts(dependencies.held, (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
       denied: transcriptDenied,
     });
 
     const accountWide = accountWideReads();
 
+    const inboxCursors = scopeInboxCursors();
+    const scopeInstant = (scope: InboxScopeKey) => taskInstant(dependencies, scope.id);
+
     const inboxes = yield* scopeInboxes({
-      seal: (scope, poll, userId, after) =>
+      seal: (scope, poll, userId, after, sync) =>
         asked(
-          client.liveRead(TASK_INBOX_READ, { id: scope.id, userId }, poll ? { after } : undefined),
+          client.liveRead(
+            TASK_INBOX_READ,
+            { id: scope.id, userId, ...(sync === undefined ? undefined : { sync }) },
+            poll ? { after } : undefined,
+          ),
         ),
       accountId: dependencies.accountId,
       pool: dependencies.pool,
+      bySync: scopeInstant,
+      cursors: inboxCursors,
     });
 
     const accounts = yield* accountInboxes({
@@ -631,11 +706,24 @@ export function composeAgents(
         dependencies.kernel.emit(GATEWAY_EVENT.INBOX_FOUND_CHANGED, carried(found)),
     });
 
+    const olderKeep = inboxOlderKeep({
+      older,
+      kept: dependencies.held === undefined ? undefined : keptInboxOlder(dependencies.held),
+      instantIn: (workspaceId) => dependencies.instantIn?.(workspaceId) === true,
+    });
+
     const searchFibers = yield* FiberSet.make<void>();
 
     const holders = yield* holderInboxes(inboxes, {
       gate,
       tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_INBOX_FOLLOW),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : gatedKept(
+              keptScopeInboxes(dependencies.held, inboxCursors, dependencies.accountId),
+              scopeInstant,
+            ),
     });
 
     const refusals = pullRequestRefusals(dependencies.keptPullRequests);
@@ -670,6 +758,23 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_ORIGIN_FOLLOW),
     });
 
+    const followers = yield* heldAgentFollowers({
+      seal: (agentId, userId, poll, after) =>
+        asked(
+          client.liveRead(
+            AGENT_FOLLOWERS_READ,
+            { id: agentId, userId },
+            poll ? { after } : undefined,
+          ),
+        ),
+      accountId: dependencies.accountId,
+      gate,
+      pool: dependencies.pool,
+      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_FOLLOWERS_FOLLOW),
+      held: dependencies.held,
+      instantIn: dependencies.instantIn,
+    });
+
     const managerChats = yield* heldManagerChats({
       seal: ({ agentId, userId, before }, poll, after) =>
         asked(
@@ -679,6 +784,9 @@ export function composeAgents(
               id: agentId,
               userId,
               ...(before === undefined ? undefined : { before: String(before) }),
+              ...(dependencies.threadsApart === true
+                ? { [MANAGER_CHAT_PAGING.QUERY]: MANAGER_CHAT_PAGING.TOP }
+                : undefined),
             },
             poll ? { after } : undefined,
           ),
@@ -689,16 +797,46 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
       held: dependencies.held,
       drawsGaps: dependencies.drawsGaps === true,
+      threadsApart: dependencies.threadsApart === true,
+      sealThread: ({ agentId, root, userId, before }, poll, after) =>
+        asked(
+          client.liveRead(
+            MANAGER_CHAT_THREAD_READ,
+            {
+              id: agentId,
+              root,
+              userId,
+              ...(before === undefined ? undefined : { before: String(before) }),
+            },
+            poll ? { after } : undefined,
+          ),
+        ),
+      tellThreads: liveTold(
+        dependencies.kernel.emit,
+        AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
+      ),
     });
 
     const managerThreads = yield* heldManagerThreads({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MANAGER_THREADS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, before) =>
+        asked(
+          client.liveRead(
+            MANAGER_THREADS_READ,
+            { userId, ...(before === undefined ? undefined : { before: String(before) }) },
+            poll ? { after } : undefined,
+          ),
+        ),
       accountId: dependencies.accountId,
       gate,
       now: dependencies.kernel.now,
-      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      // Note that the threads stand beside the pool, so a mark the account writes is drawn over every page told while it stands; one written while Instant surfaces is off stands on no write of this kind, so what is told is the very page.
+      tell: yield* besidePool(
+        dependencies.pool,
+        MANAGER_THREADS_KIND,
+        liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      ),
       held: dependencies.keptManagerThreads,
+      instant: () => dependencies.instantSurfaces?.() === true,
     });
 
     const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);
@@ -714,14 +852,22 @@ export function composeAgents(
     const followAccount = (userId: string) =>
       followAccountItems(
         {
-          seal: (account, sync) =>
+          seal: (account, sync, paged) =>
             asked(
               client.liveRead(
                 INBOX_ITEMS_READ,
-                { userId: account, ...(sync === undefined ? undefined : { sync }) },
+                {
+                  userId: account,
+                  ...(sync === undefined ? undefined : { sync }),
+                  ...(paged ? { [INBOX_THREADS.QUERY]: INBOX_THREADS.PAGED } : undefined),
+                },
                 {},
               ),
             ),
+          // Note that the threads are read paged only behind Instant surfaces, so with it off each moved item's thread comes whole as before.
+          pagesThreads: () => dependencies.instantSurfaces?.() === true,
+          thread: (account) => (itemId) =>
+            asked(client.liveRead(INBOX_THREAD_READ, { userId: account, id: itemId }, {})),
           pool: dependencies.pool,
           accountWide,
           dropped: (part, count) => countDropped(ACCOUNT_ITEMS_ROW_KIND[part], count),
@@ -774,7 +920,7 @@ export function composeAgents(
       ask: {
         pullRequest: (key) => asked(pullRequests.overviewPullRequest(key)),
         checks: (key) => asked(pullRequests.overviewChecks(key)),
-        conversation: (key) => asked(pullRequests.overviewConversation(key)),
+        conversation: (key, paging) => asked(pullRequests.overviewConversation(key, paging)),
         published: (key) => asked(pullRequests.pullRequest(key)),
         reviewOptions: (key) => asked(pullRequests.reviewOptions(key)),
         viewed: (key) => asked(pullRequests.viewed(key)),
@@ -807,8 +953,16 @@ export function composeAgents(
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
       { accounts, followed: accountFollow, laid: accountLaid, threadsHeld: mainThreadsHold },
-      { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
-      { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
+      {
+        reads: sessionReads,
+        followItems,
+        preferences,
+        holdPreferences,
+        older,
+        olderKeep,
+        searchFibers,
+      },
+      { repositoryChapters, origins, followers, managerChats, managerThreads, managerThreadsHold },
       fetched,
       { parts, repositoryParts },
     );
@@ -841,6 +995,7 @@ interface SessionReads {
   readonly preferences: HeldSlice<string>;
   readonly holdPreferences: (userId: string) => Effect.Effect<void>;
   readonly older: OlderInboxItems;
+  readonly olderKeep: InboxOlderKeep;
   readonly searchFibers: FiberSet.FiberSet<void>;
 }
 
@@ -860,6 +1015,7 @@ const SEARCH_REPLACED = { replaced: true } as const;
 interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
+  readonly followers: HeldAgentFollowers;
   readonly managerChats: HeldManagerChats;
   readonly managerThreads: HeldManagerThreads;
   readonly managerThreadsHold: AccountHeld;
@@ -867,7 +1023,7 @@ interface LiveFollows {
 
 interface PartsHeld {
   readonly parts: PullRequestParts<{ readonly agentId: string }>;
-  readonly repositoryParts: PullRequestParts<RepositoryPullRequestPartParams>;
+  readonly repositoryParts: RepositoryPullRequestParts;
 }
 
 interface FetchedReads {
@@ -1044,9 +1200,17 @@ function composed(
     preferences,
     holdPreferences,
     older,
+    olderKeep,
     searchFibers,
   }: SessionReads,
-  { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
+  {
+    repositoryChapters,
+    origins,
+    followers,
+    managerChats,
+    managerThreads,
+    managerThreadsHold,
+  }: LiveFollows,
   { tools, models, modelsHold, shownAgents, replyButtons }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -1055,6 +1219,46 @@ function composed(
   const gate = gateOf(dependencies);
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
   const asked = askedOf(dependencies, http);
+
+  /**
+   * A follower write, drawn over its Manager's followers at once where a
+   * window holds them and Instant surfaces is on in their workspace, held to
+   * the account that asked it; sent and answered as the service answers it
+   * where not, as before the followers were followed.
+   */
+  const followersAtOnce =
+    <Input extends { readonly agentId: string }>(
+      move: (input: Input, accountId: string) => FollowerMove,
+      send: (input: Input) => Effect.Effect<AgentFollowersAnswerView>,
+    ) =>
+    (input: Input): Effect.Effect<AgentFollowersAnswerView> =>
+      Effect.suspend(() => {
+        const accountId = dependencies.accountId();
+        const workspaceId = followers.workspaceOf(input.agentId);
+
+        if (
+          accountId === undefined ||
+          workspaceId === undefined ||
+          dependencies.instantIn?.(workspaceId) !== true
+        ) {
+          return send(input);
+        }
+
+        const drawn = move(input, accountId);
+
+        return dependencies.pool.write(
+          heldToAccount(
+            followerWrite(
+              () => drawn,
+              () => send(input),
+              kernel.now,
+            ),
+            dependencies.accountId,
+            gateClosed(GATE_CLOSED_BY.NO_ACCOUNT),
+          ),
+          { input: undefined, accountId },
+        );
+      });
 
   const keptAsked = <Key extends KeptKey, Answer>(
     key: Key,
@@ -1066,13 +1270,31 @@ function composed(
 
   const olderUnanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-  const olderPage = (before: string | undefined) =>
+  /** The page of a thread's messages older than `before`, read behind Instant surfaces alone, as no window asks for one with it off. */
+  const threadOlder = (itemId: string, before: string) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
-      const drawHolders = dependencies.coldMarked?.();
 
-      if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
+      if (!gate() || userId === undefined || dependencies.instantSurfaces?.() !== true) {
+        return olderUnanswered;
+      }
 
+      const page = threadPageOf(
+        yield* asked(client.liveRead(INBOX_THREAD_READ, { userId, id: itemId, before }, {})),
+      );
+
+      return page === undefined
+        ? olderUnanswered
+        : { messages: page.item.thread ?? [], older: page.older === true };
+    });
+
+  /** The page of older items below `before`, its holders drawn and each item placed on its plan; none where the service did not answer it. */
+  const olderRead = (
+    userId: string,
+    drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
+    before: string | undefined,
+  ): Effect.Effect<OlderPageRead | undefined> =>
+    Effect.gen(function* () {
       const sealed = yield* asked(
         client.liveRead(
           INBOX_OLDER_READ,
@@ -1081,7 +1303,7 @@ function composed(
         ),
       );
 
-      if ("failure" in sealed) return olderUnanswered;
+      if ("failure" in sealed) return undefined;
       const { stamps, items, messages, files, tasks, agents } = sealed.queries;
 
       const rows = decodeOlderPage({
@@ -1095,10 +1317,32 @@ function composed(
 
       const placed = yield* placedPastFeed(userId, drawHolders, rows);
 
-      if (placed === undefined) return olderUnanswered;
-      older.took(placed);
+      if (placed === undefined || Option.isNone(rows)) return undefined;
+      const holders = { tasks: rows.value.tasks, agents: rows.value.agents };
 
-      return sealed.next === undefined ? {} : { next: sealed.next };
+      return { items: placed, holders, next: sealed.next };
+    });
+
+  const olderPage = (before: string | undefined) =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+      const drawHolders = dependencies.coldMarked?.();
+
+      if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
+
+      // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before All pages on past them (`inbox-older-kept.ts`).
+      if (dependencies.instantSurfaces?.() === true) {
+        const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
+
+        return yield* olderKeep.page(userId, before, read, drawHolders);
+      }
+
+      const page = yield* olderRead(userId, drawHolders, before);
+
+      if (page === undefined) return olderUnanswered;
+      older.took(page.items);
+
+      return page.next === undefined ? {} : { next: page.next };
     });
 
   const placedPastFeed = (
@@ -1419,6 +1663,84 @@ function composed(
     },
   );
 
+  /**
+   * A write of a thread's mark or reminder where Instant surfaces is on: a
+   * pool write drawn over the threads' read beside it
+   * (`MANAGER_THREADS_KIND`) the moment it is asked, held to the account
+   * that asked it, keyed by its thread so two on one go in the order asked,
+   * and standing past the service's answer until the read next answers
+   * (`carried`), so a page read before the service took it never draws it
+   * away, laid on the threads held as the service takes it (`taken`); one
+   * the service refused is taken back.
+   */
+  const threadWrite = <Input extends { readonly thread?: string | undefined }, Answer>(
+    change: (input: Input) => ThreadsChange,
+    send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
+    took: (answer: Answer) => boolean,
+    elsewhere: Answer,
+  ) =>
+    declaredWrite(
+      dependencies.pool,
+      heldToAccount(
+        {
+          kind: MANAGER_THREADS_KIND,
+          keys: ({ thread }: Input) => (thread === undefined ? [] : [thread]),
+          change,
+          // Note that a write the service took is laid on the threads held before it stands down, since a thread below the newest page is never carried again by the read.
+          send: (input: Input, { key }) =>
+            Effect.suspend(() => {
+              // Note that the account is read as the write is sent, which `heldToAccount` holds to the one that asked it.
+              const askedAs = dependencies.accountId();
+
+              return Effect.flatMap(
+                send(input, key),
+                (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
+                  took(answer)
+                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
+                        answer,
+                        txid: undefined,
+                        carried: managerThreads.carried,
+                      })
+                    : Effect.succeed({ refused: answer }),
+              );
+            }),
+        },
+        dependencies.accountId,
+        elsewhere,
+      ),
+      {
+        read: (input: Input) => Effect.sync(() => ({ input, accountId: dependencies.accountId() })),
+      },
+    );
+
+  const threadWritten = {
+    marked: threadWrite<AgentMarkReadParams, AgentAgentAnswer>(
+      ({ agentId, thread, readMark, unreadFrom }) =>
+        thread === undefined
+          ? (page) => page
+          : threadMarkChange(
+              unreadFrom === undefined
+                ? { agentId, thread, readMark }
+                : { agentId, thread, readMark, unreadFrom },
+              kernel.now(),
+            ),
+      ({ agentId, readMark, unreadFrom, thread }, key) =>
+        asked(
+          client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread }),
+        ),
+      (answer) => "agent" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+    reminded: threadWrite<AgentRemindThreadParams, AgentRemindThreadView>(
+      ({ agentId, thread, until, messageId }) =>
+        threadReminderChange({ agentId, thread, until, messageId }),
+      ({ agentId, thread, until, messageId }, key) =>
+        asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key)),
+      (answer) => "thread" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+  };
+
   const remindedThread: WriteDeclaration<
     AgentRow,
     FieldChange<AgentRow>,
@@ -1665,6 +1987,7 @@ function composed(
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
+    PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
     PULL_REQUESTS_ACTION: ({ request, ...key }) => asked(pullRequests.action(key, request)),
     PULL_REQUESTS_GITHUB_IMAGE: ({ workspaceId, repository, src }) => {
       const call = pullRequests.githubImage({ workspaceId, repository }, src);
@@ -1712,19 +2035,22 @@ function composed(
         if ("failure" in answer) return answer;
         const key = new TranscriptKey({ agentId, callId });
         // Note that the page is laid only while the messages held still begin where it was asked, so one answering after a newer page took their place leaves no gap.
-        const held = transcriptSlice.rowsOf(key);
-        const gap = held?.gaps?.find((each) => each.before === before);
+        const laid = (held: AppTranscript | undefined) => olderPageLaid(held, before, answer);
 
-        const laid =
-          held !== undefined && gap !== undefined
-            ? withGapPage(held, gap, answer)
-            : withOlderPage(held, before, answer);
+        // Note that behind Instant surfaces the page is laid as the service's word, so what the transcript keeps across a launch keeps the pages a reader scrolled to (`keptTranscripts`).
+        if (transcriptInstant(dependencies, agentId)) {
+          return { landed: transcriptSlice.paged(key, laid) };
+        }
 
-        if (laid !== undefined) transcriptSlice.lay(key, laid);
+        const rows = laid(transcriptSlice.rowsOf(key));
 
-        return { landed: laid !== undefined };
+        if (rows !== undefined) transcriptSlice.lay(key, rows);
+
+        return { landed: rows !== undefined };
       }),
     AGENTS_MANAGER_CHAT_OLDER: ({ agentId, before }) => managerChats.older(agentId, before),
+    AGENTS_MANAGER_CHAT_THREAD_OLDER: ({ agentId, root, before }) =>
+      managerChats.threads.older(new ManagerChatThreadKey({ agentId, root }), before),
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (read) =>
         Effect.tap(
@@ -1747,14 +2073,26 @@ function composed(
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
     AGENTS_INSTRUCTIONS: declaredWrite(dependencies.pool, instructed),
     AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
-    AGENTS_FOLLOW: ({ agentId }) => asked(client.follow(agentId, true)),
-    AGENTS_UNFOLLOW: ({ agentId }) => asked(client.follow(agentId, false)),
-    AGENTS_SET_FOLLOWER_MACHINES: ({ agentId, machines }) =>
-      asked(client.setFollowerMachines(agentId, machines)),
-    AGENTS_ADD_FOLLOWER: ({ agentId, userId }) =>
-      asked(client.changeFollower(agentId, userId, true)),
-    AGENTS_REMOVE_FOLLOWER: ({ agentId, userId }) =>
-      asked(client.changeFollower(agentId, userId, false)),
+    AGENTS_FOLLOW: followersAtOnce(
+      ({ agentId }, userId) => ({ agentId, userId, to: { follows: true } }),
+      ({ agentId }) => asked(client.follow(agentId, true)),
+    ),
+    AGENTS_UNFOLLOW: followersAtOnce(
+      ({ agentId }, userId) => ({ agentId, userId, to: { gone: true } }),
+      ({ agentId }) => asked(client.follow(agentId, false)),
+    ),
+    AGENTS_SET_FOLLOWER_MACHINES: followersAtOnce(
+      ({ agentId, machines }, userId) => ({ agentId, userId, to: { machines } }),
+      ({ agentId, machines }) => asked(client.setFollowerMachines(agentId, machines)),
+    ),
+    AGENTS_ADD_FOLLOWER: followersAtOnce(
+      ({ agentId, userId }) => ({ agentId, userId, to: { follows: true } }),
+      ({ agentId, userId }) => asked(client.changeFollower(agentId, userId, true)),
+    ),
+    AGENTS_REMOVE_FOLLOWER: followersAtOnce(
+      ({ agentId, userId }) => ({ agentId, userId, to: { gone: true } }),
+      ({ agentId, userId }) => asked(client.changeFollower(agentId, userId, false)),
+    ),
     AGENTS_ANSWER_APPROVAL: ({ agentId, approvalId, ...request }) =>
       asked(client.answerApproval(agentId, approvalId, request)),
     AGENTS_QUEUE: declaredWrite(dependencies.pool, queued, {
@@ -1765,8 +2103,17 @@ function composed(
     }),
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
-    AGENTS_MARK_READ: declaredWrite(dependencies.pool, markedRead),
-    AGENTS_REMIND_THREAD: declaredWrite(dependencies.pool, remindedThread),
+    AGENTS_MARK_READ: declaredEither(
+      ({ thread }) => thread !== undefined && dependencies.instantSurfaces?.() === true,
+      threadWritten.marked,
+      declaredWrite(dependencies.pool, markedRead),
+    ),
+    AGENTS_REMIND_THREAD: declaredEither(
+      () => dependencies.instantSurfaces?.() === true,
+      threadWritten.reminded,
+      declaredWrite(dependencies.pool, remindedThread),
+    ),
+    AGENTS_MANAGER_THREADS_OLDER: ({ before }) => managerThreads.older(before),
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
     AGENTS_CLEAR: ({ agentId }) => asked(client.clear(agentId)),
@@ -1822,6 +2169,7 @@ function composed(
     AGENTS_INBOX_REMIND: inboxWrites.remind,
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
     AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
+    AGENTS_INBOX_THREAD_OLDER: ({ itemId, before }) => threadOlder(itemId, before),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
     AGENTS_INBOX_READ_ALL: inboxWrites.readAll,
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
@@ -1840,6 +2188,12 @@ function composed(
       hold: ({ agentId }) => managerChats.hold(agentId),
       retry: ({ agentId }) => managerChats.retry(agentId),
     },
+    AGENTS_MANAGER_CHAT_THREAD_FOLLOW: {
+      hold: ({ agentId, root }) =>
+        managerChats.threads.hold(new ManagerChatThreadKey({ agentId, root })),
+      retry: ({ agentId, root }) =>
+        managerChats.threads.retry(new ManagerChatThreadKey({ agentId, root })),
+    },
     AGENTS_MANAGER_THREADS_FOLLOW: {
       hold: () => managerThreadsHold.hold,
       retry: () =>
@@ -1855,6 +2209,10 @@ function composed(
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
+    },
+    AGENTS_FOLLOWERS_FOLLOW: {
+      hold: (key) => followers.hold(new AgentFollowersKey(key)),
+      retry: (key) => followers.retry(new AgentFollowersKey(key)),
     },
     CHAPTERS_REPOSITORY_FOLLOW: {
       hold: (key) => repositoryChapters.hold(repositoryKeyOf(key)),
@@ -1922,6 +2280,12 @@ function composed(
 
   // Note that the gate is read again each time the workspaces are drawn, by their follow or by a Settings write, since either may turn the experiment off while the Inbox's own read is still out.
   const instantMoved = Effect.gen(function* () {
+    // Note that a Manager's followers whose workspace turned Instant surfaces off are followed and kept no longer, though another workspace keeps it on.
+    yield* followers.drop((key) => dependencies.instantIn?.(key.workspaceId) !== true);
+
+    // Note that All's older items a launch before kept are let go where their workspace turned it off or the account no longer reads it, whether or not it is on elsewhere.
+    yield* olderKeep.instantMoved;
+
     // Note that a gate turned on again, as a refused Settings write draws it back, lays the kept answer again while the service has still not answered.
     if (dependencies.instantSurfaces?.() === true) return yield* layKept;
     yield* FiberHandle.clear(accountLaid);
@@ -2025,6 +2389,7 @@ function composed(
     yield* holders.end;
     yield* repositoryChapters.end;
     yield* origins.end;
+    yield* followers.end;
     yield* managerChats.end;
     yield* managerThreads.end;
     accountReader = undefined;
@@ -2046,6 +2411,7 @@ function composed(
     yield* sessionReads.end;
     yield* searchesEnd;
     older.clear();
+    olderKeep.clear();
     yield* preferences.end;
     yield* tools.end;
     yield* shownAgents.end;
@@ -2064,6 +2430,7 @@ function composed(
     yield* holders.open;
     yield* repositoryChapters.open;
     yield* origins.open;
+    yield* followers.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
     yield* modelsHold.open;

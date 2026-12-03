@@ -19,8 +19,13 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Send feedback"
+# Note that Send feedback is scrolled to by counted slow swipes rather than
+# on a clock, since a loaded Duo read its screen for 10 seconds a time and
+# ran out of time with the row on screen (run 46871980527, dark).
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Send feedback"
 - tapOn: "Send feedback"
 - waitForAnimationToEnd
 - assertVisible: "Include my name and email"

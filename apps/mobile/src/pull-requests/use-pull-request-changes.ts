@@ -47,6 +47,8 @@ export interface PullRequestChanges {
   readonly truncated: boolean;
   /** The pull request's address on GitHub, where a read gave it. */
   readonly url: string | undefined;
+  /** The head commit the files' patches were read at, which a comment on one of their lines names; none where the read gave none. */
+  readonly headSha: string | undefined;
   /** Whether the last read did not answer with the files. */
   readonly failed: boolean;
   /** Reads the files again. */
@@ -112,6 +114,7 @@ function useHeldChanges(key: PullRequestKey, on: boolean): PullRequestChanges {
       files: landed?.files,
       truncated: landed?.truncated ?? false,
       url: landed?.url,
+      headSha: landed?.headSha,
       failed: read.standing === HELD_STANDING.NEVER_FAILED,
       refresh: () =>
         acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({ part, workspaceId, repository, number }).catch(
@@ -154,6 +157,7 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
     files: read.data?.files,
     truncated: read.data?.truncated ?? false,
     url: read.data?.url,
+    headSha: read.data?.headSha,
     failed: read.isError,
     refresh: async () => {
       await read.refetch();

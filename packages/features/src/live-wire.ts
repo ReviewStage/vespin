@@ -112,8 +112,21 @@ export const LIVE_READ = {
   VIEW_CHOICES: "viewChoices",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
+  /** A Manager's followers by the Manager, held while its Settings draws them under Instant surfaces. */
+  AGENT_FOLLOWERS: "agentFollowers",
+  /** A member's machines by their workspace and them, held while their person page draws them under Instant surfaces. */
+  PERSON_MACHINES: "personMachines",
+  /** A person's counts and the first page of their tasks by their workspace and them, held while their page draws them under Instant surfaces. */
+  PERSON_PAGE: "personPage",
+  /** A workspace's billing and this month's usage by the workspace, held while Settings › Billing or its door draws it under Instant surfaces. */
+  WORKSPACE_BILLING: "workspaceBilling",
+  /** Whether macOS lets agents see and use apps on this Mac, held while Settings draws its grants under Instant surfaces. */
+  COMPUTER_USE_STATUS: "computerUseStatus",
+  /** A skill read whole by its workspace and it, held while View draws it under Instant surfaces. */
+  INSTALLED_SKILL_CONTENT: "installedSkillContent",
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
+  INBOX_THREAD: "inboxThread",
   INBOX_FOUND: "inboxFound",
   HOLDER_INBOX: "holderInbox",
   INSTALLED_SKILLS: "installedSkills",
@@ -141,6 +154,8 @@ export const LIVE_READ = {
   DESCRIPTION_COMMENTS: "taskComments",
   HISTORY: "taskHistory",
   MANAGER_CHAT: "managerChat",
+  /** One thread of a Manager's chat, by the agent and the message it stands on, held while its tab shows it. */
+  MANAGER_CHAT_THREAD: "managerChatThread",
   MANAGER_THREADS: "managerThreads",
   BROWSER_TABS: "browserTabs",
   REPOSITORY_LISTS: "repositoryLists",
@@ -156,6 +171,13 @@ export const LIVE_READ = {
   TRANSCRIPT: "transcripts",
   WORKSPACE_MEMBERS: "workspaceMembers",
   WORKSPACE_INTEGRATIONS: "workspaceIntegrations",
+  /** When a workspace's sandbox setup or size last moved, which the host follows to ask each again. */
+  WORKSPACE_SANDBOX_MOVED: "workspaceSandboxMoved",
+  /** A workspace's sandbox setup as the host fetches it for the windows, under Instant surfaces. */
+  WORKSPACE_SANDBOX_SETUP: "workspaceSandboxSetup",
+  /** A workspace's sandbox size as the host fetches it for the windows, under Instant surfaces. */
+  WORKSPACE_SANDBOX_SIZE: "workspaceSandboxSize",
+  WORKSPACE_ENVIRONMENT: "workspaceEnvironment",
   SLACK_CHANNELS: "slackChannels",
   TOKEN_REPOSITORIES: "tokenRepositories",
   WORKSPACE_PHOTOS: "workspacePhotos",
@@ -174,6 +196,20 @@ export const ACCOUNT_INBOX_ITEMS = {
   SINCE: "since",
   HELD_ON: ["stamps"],
   SETTLED_WINDOW_MILLIS: 30 * 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * How a reader of the account's inbox items asks for its threads past a
+ * sync id (`?threads=`): `paged` asks each moved item's messages that moved
+ * alone, laid by id over the thread it holds, rather than its thread whole.
+ * Note that the service answers it only to a build from the hosted API
+ * version that reads it on (`INBOX_THREADS.API_VERSION`), and a reader that
+ * names none, as every build before it, is answered each thread whole.
+ */
+export const INBOX_THREADS = {
+  QUERY: "threads",
+  PAGED: "paged",
+  API_VERSION: 13,
 } as const;
 
 export function liveDigestOn(

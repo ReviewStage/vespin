@@ -116,6 +116,8 @@ export interface AgentTranscriptControl {
   runStartedAt: number | undefined;
   /** Where the agent, or the worker, stood as the last page said; nothing before one landed. */
   pageStatus: AgentStatus | undefined;
+  /** Whether `pageStatus` is the one a launch before kept, which says how the agent stood then, not now, until this session's first page replaces it. */
+  statusKept: boolean;
   /** Whether the last page read came back short, so every message written by then past the oldest held is read. */
   caughtUp: boolean;
   /** Whether messages older than the oldest held stand, which `loadOlder` reads. */
@@ -460,6 +462,7 @@ export function useAgentTranscript(input: {
     context: word?.context,
     runStartedAt: word?.runStartedAt,
     pageStatus: word?.status,
+    statusKept: word !== undefined && held?.pages === 0,
     caughtUp: word?.caughtUp ?? false,
     hasOlder: before !== undefined,
     // Note that a read is out only while the messages still begin where it was asked, so a newer page that took their place ends it.

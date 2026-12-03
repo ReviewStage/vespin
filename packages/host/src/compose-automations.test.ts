@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
@@ -16,9 +17,12 @@ import {
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  type AutomationRunSummary,
 } from "@repo/features/automation-wire";
 import { LIVE_READ, type LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
@@ -26,6 +30,7 @@ import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
 import type { HeldKeptStore } from "./held-kept.js";
@@ -38,6 +43,9 @@ const WORKSPACE_ID = "workspace-1";
 const ACCOUNT_ID = "account-1";
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
+
+/** Settled past the spacing a follow keeps between two polls, so a live read's next answer lands. */
+const polledAgain = Effect.andThen(TestClock.adjust("1 second"), settled);
 
 const SCHEDULE = {
   kind: AUTOMATION_TRIGGER.SCHEDULE,
@@ -116,12 +124,17 @@ type Replies = {
   create: Effect.Success<ReturnType<AutomationsClient["create"]>>;
   createAnswered: Effect.Effect<void>;
   run: Effect.Success<ReturnType<AutomationsClient["runNow"]>>;
+  runs: Effect.Success<ReturnType<AutomationsClient["runs"]>>;
+  /** What happens while an older page of runs is out, before it answers. */
+  runsAnswered: Effect.Effect<void>;
 };
 
 type Live = {
   readonly list: PolledLive<"automations", typeof LIVE_SIGNED_OUT>;
   readonly workspaceRuns: PolledLive<"runs">;
   runs?: AutomationRunsLiveAnswer;
+  /** The runs' live read as one that moves, answering in place of `runs` where set. */
+  runsLive?: PolledLive<"runs">;
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
   workspaceRunsUnanswered?: boolean;
 };
@@ -142,6 +155,8 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
     create: { automation: SUMMARY },
     createAnswered: Effect.void,
     run: { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND },
+    runs: { runs: [] },
+    runsAnswered: Effect.void,
   };
 
   const answer =
@@ -162,6 +177,11 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
     change: answer("change", () => replies.change),
     remove: answer("remove", () => ({ deleted: true }) as const),
     runNow: answer("run", () => replies.run),
+    runs: (params) =>
+      Effect.andThen(
+        Effect.suspend(() => replies.runsAnswered),
+        answer("runs", () => replies.runs)(params),
+      ),
     replaceWebhookSecret: answer("replace", () =>
       options.replaceRefused === true
         ? { failure: AUTOMATION_CALL_FAILURE.NOT_PERMITTED }
@@ -184,6 +204,12 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
                   return live.list.first();
                 });
           case AUTOMATION_RUNS_READ.name:
+            if (live.runsLive !== undefined) {
+              return poll !== undefined
+                ? live.runsLive.poll(poll.after)
+                : Effect.sync(() => live.runsLive?.first());
+            }
+
             return poll !== undefined
               ? live.runsPolled === undefined
                 ? Effect.never
@@ -214,6 +240,7 @@ function subject(
     sendsNetwork?: boolean;
     replaceRefused?: boolean;
     held?: HeldKeptStore;
+    instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -233,6 +260,7 @@ function subject(
       client: service.client,
       pool: yield* entityPool(),
       held: options.held,
+      instant: () => options.instant ?? false,
     }).pipe(Effect.provide(noNetwork));
 
     const hold = (key: AutomationFollow) => composer.acts.AUTOMATIONS_FOLLOW.hold(key);
@@ -333,5 +361,142 @@ it.effect(
       assert.deepEqual(refused, { failure: AUTOMATION_CALL_FAILURE.NOT_PERMITTED });
       assert.deepEqual(unasked, { failure: AUTOMATION_CALL_FAILURE.UNANSWERED });
       assert.deepEqual(closed.asked, []);
+    }),
+);
+
+/** The run fired at `at`, an id that sorts with it, as the live read answers it and as a page of the history does. */
+function runAt(at: number) {
+  const id = `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
+  const settledAt = at + 1;
+  const firing = { kind: AUTOMATION_FIRING.MANUAL } as const;
+  const status = AUTOMATION_RUN_STATUS.SKIPPED;
+
+  const summary: AutomationRunSummary = {
+    id,
+    firing,
+    status,
+    reason: null,
+    agent: null,
+    firedAt: at,
+    settledAt,
+  };
+
+  const row = {
+    ...summary,
+    agentId: null,
+    agentTitle: null,
+    agentCreatedAt: null,
+    ownKey: null,
+    turnId: null,
+    turnStatus: null,
+    cancelRequested: null,
+    turnQueuedAt: null,
+    turnSettledAt: null,
+    turnSessionEnded: null,
+    awaitingLineAt: null,
+    failureWord: null,
+  };
+
+  return { id, summary, row };
+}
+
+/** The runs fired from `newest` down to `oldest`, newest first, as a history answers them. */
+const firedDown = (newest: number, oldest: number) =>
+  Array.from({ length: newest - oldest + 1 }, (_, index) => runAt(newest - index));
+
+/** `runs`' summaries, each started by the one agent, at work, as a page of the history answers runs that agent took on in turn. */
+const byOneAgent = (runs: ReturnType<typeof firedDown>) =>
+  runs.map(({ summary }) => ({
+    ...summary,
+    agent: { id: "agent-1", title: null, status: AGENT_STATUS.RUNNING, ownKey: true },
+  }));
+
+it.effect(
+  "with Instant surfaces on, an automation's runs past its newest page are read below the runs drawn and kept there as the live read's newest page is joined on by id, no run drawn moving and none lost to a page read meanwhile; turned off, the older runs go with the next answer; off, nothing older is asked",
+  () =>
+    Effect.gen(function* () {
+      const paging = yield* subject({ instant: true });
+      const off = yield* subject();
+      const runs = { kind: AUTOMATION_FOLLOW.RUNS, id: AUTOMATION_ID } as const;
+      const older = { automationId: AUTOMATION_ID, workspaceId: WORKSPACE_ID };
+
+      const firedAts = (newest: number, oldest: number) =>
+        firedDown(newest, oldest).map((run) => run.summary.firedAt);
+
+      const held = (each: typeof paging) =>
+        each.toldOf(LIVE_READ.AUTOMATION_RUNS).at(-1)?.[AUTOMATION_ID]?.rows;
+
+      const drawn = (each: typeof paging) => held(each)?.map((run) => run.firedAt);
+
+      const runsAsked = (each: typeof paging) =>
+        each.asked.filter((asked) => Array.isArray(asked) && asked[0] === "runs");
+
+      for (const each of [paging, off]) {
+        each.live.runsLive = polledLive<"runs">(["runs"]);
+        each.live.runsLive.set({ runs: firedDown(59, 10).map((run) => run.row) });
+        each.replies.runs = { runs: firedDown(9, 0).map((run) => run.summary) };
+        yield* each.hold(runs);
+      }
+
+      yield* settled;
+
+      // A run fired while the first older page is out moves where the window is read below, so that page lays nothing over it.
+      paging.replies.runsAnswered = Effect.andThen(
+        Effect.sync(() =>
+          paging.live.runsLive?.set({ runs: firedDown(60, 11).map((run) => run.row) }),
+        ),
+        settled,
+      );
+
+      const raced = yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older);
+      assert.deepEqual(raced, { more: true });
+      assert.deepEqual(drawn(paging), firedAts(60, 11), "the run fired meanwhile stands");
+
+      paging.replies.runsAnswered = Effect.void;
+      paging.replies.runs = { runs: byOneAgent(firedDown(10, 0)) };
+      const paged = yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older);
+      const atStart = yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older);
+
+      assert.deepEqual(paged, { more: false }, "a page shorter than a page reached the start");
+      assert.deepEqual(atStart, { more: false });
+      assert.deepEqual(runsAsked(paging), [
+        ["runs", { automationId: AUTOMATION_ID, before: runAt(10).id }],
+        ["runs", { automationId: AUTOMATION_ID, before: runAt(11).id }],
+      ]);
+      assert.deepEqual(drawn(paging), firedAts(60, 0));
+      assert.deepEqual(
+        held(paging)
+          ?.filter((run) => run.agent !== null)
+          .map((run) => [run.firedAt, run.agent?.status]),
+        [[10, AGENT_STATUS.RUNNING], ...firedAts(9, 0).map((at) => [at, AGENT_STATUS.COMPLETED])],
+        "a run whose agent a newer run took on is drawn as that agent's earlier work",
+      );
+
+      paging.live.runsLive?.set({ runs: firedDown(61, 12).map((run) => run.row) });
+      yield* polledAgain;
+      assert.deepEqual(
+        drawn(paging),
+        firedAts(61, 0),
+        "the newest run lands atop and every run drawn stands where it stood",
+      );
+
+      paging.options.instant = false;
+      paging.live.runsLive?.set({ runs: firedDown(62, 13).map((run) => run.row) });
+      yield* polledAgain;
+      assert.deepEqual(drawn(paging), firedAts(62, 13), "turned off, the live page alone stands");
+      assert.deepEqual(yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older), { more: false });
+      assert.equal(runsAsked(paging).length, 2);
+
+      // A page out as it turns off lays nothing, and says older runs still stand, so turned on again it pages on.
+      paging.options.instant = true;
+      paging.replies.runsAnswered = Effect.sync(() => {
+        paging.options.instant = false;
+      });
+      assert.deepEqual(yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older), { more: true });
+      assert.deepEqual(drawn(paging), firedAts(62, 13));
+
+      assert.deepEqual(yield* off.acts.AUTOMATIONS_RUNS_OLDER(older), { more: false });
+      assert.deepEqual(drawn(off), firedAts(59, 10));
+      assert.deepEqual(runsAsked(off), []);
     }),
 );

@@ -4,7 +4,10 @@ import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { member as memberTable } from "@repo/database/schemas/auth";
-import { automation as automationTable } from "@repo/database/schemas/automation";
+import {
+  automationRun as automationRunTable,
+  automation as automationTable,
+} from "@repo/database/schemas/automation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { turns } from "@repo/database/schemas/storage";
 import {
@@ -424,6 +427,58 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
         const gone = yield* ask(automationPath(automation.id), owner);
         assert.equal(gone.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+      }),
+  );
+
+  it.effect(
+    "an automation's runs are answered newest first, a page as a released client asks, and the page fired before a run it names below that, to its own account alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: weekdays(task.workspaceId),
+          }),
+        );
+
+        // Note that the two runs either side of the page's cut fired at the same instant, so only their ids place them.
+        const runId = (at: number) => `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
+        const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, at === 4 ? 5 : at));
+
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values(
+            Array.from({ length: 55 }, (_, at) => ({
+              id: runId(at),
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `run-${at}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: firedAt(at),
+            })),
+          ),
+        );
+
+        const idsOf = (path: string) =>
+          Effect.map(ask(path, owner), (answer) =>
+            readAnswer(automationRunsAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).runs.map(
+              (run) => run.id,
+            ),
+          );
+
+        const down = (newest: number, oldest: number) =>
+          Array.from({ length: newest - oldest + 1 }, (_, index) => runId(newest - index));
+
+        const below = `${automationRunsPath(automation.id)}?before=${runId(5)}`;
+        assert.deepEqual(yield* idsOf(automationRunsPath(automation.id)), down(54, 5));
+        assert.deepEqual(yield* idsOf(below), down(4, 0));
+
+        const refused = yield* ask(below, other);
+        assert.equal(refused.status, HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 

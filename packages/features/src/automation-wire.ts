@@ -37,6 +37,8 @@ export const AUTOMATION_BOUNDS = {
   MAX_DAILY_RUNS: 50,
   MAX_KEY_CHARS: 128,
   MAX_RUNS_READ: 100,
+  /** The runs one page of an automation's history holds, its newest as its live read follows it and each older one alike, so a page shorter than this reached the history's start. */
+  RUNS_PAGE: 50,
   MAX_SUBJECT_COOLDOWN_HOURS: 168,
 } as const;
 

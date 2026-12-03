@@ -86,6 +86,10 @@ env:
 - takeScreenshot: automation-page
 - scrollUntilVisible:
     element: "Where it runs"
+# Note that the row under it is scrolled to as well, since the folded Duo
+# stood Where it runs on screen and its Runs land in below the window (run 46871980527).
+- scrollUntilVisible:
+    element: "Runs land in.*"
 - assertVisible: "Runs land in.*"
 - waitForAnimationToEnd
 - takeScreenshot: automation-page-where

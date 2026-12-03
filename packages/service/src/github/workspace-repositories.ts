@@ -8,7 +8,11 @@
  * tokens that the member's own token may push to, each marked with which of
  * the two reaches it. A member who saved their own GitHub token is answered
  * apart, as addable, the repositories it may push to that neither lists.
- * The token's value is never read into any answer.
+ * The token's value is never read into any answer. An installation's
+ * repository a member unchecked for the workspace, which an owner or an
+ * admin may change and the installation then no longer reaches it for
+ * (`github-app.ts`), is listed apart, as unchecked, never among those a
+ * task may start on.
  *
  * One repository is read by the workspace and its full name: a window of a
  * file, a folder, the skills a developer may choose of it, and a pull
@@ -30,6 +34,10 @@ import {
   type WorkspaceTokenRepositoryRow,
   workspaceTokenRepositoryAdder,
 } from "@repo/database/models/workspace-token-repository-store";
+import {
+  listWorkspaceUncheckedAppRepositories,
+  setWorkspaceAppRepositoryChecked,
+} from "@repo/database/models/workspace-unchecked-app-repository-store";
 import type { GitHubIssueSummary, GitHubPullRequestSummary } from "@repo/features";
 import {
   GITHUB_ACCESS,
@@ -97,28 +105,36 @@ function nameKey(fullName: string): string {
   return fullName.toLowerCase();
 }
 
-/** The picker's repositories, and those Add repository offers. */
+/** The picker's repositories, the App's a member unchecked, and those Add repository offers. */
 interface PickedRepositories {
   readonly repositories: GitHubRepository[];
+  readonly unchecked: GitHubRepository[];
   readonly addable: GitHubRepository[];
 }
 
 /**
- * The picker's repositories: the installation's, each marked the App's,
- * and those members added to the workspace on their tokens that it does not
- * list and the member's own token may push to, marked the token's, so a
- * member with no token, or whose token cannot push to one, or whose token's
- * listing GitHub did not answer, is not offered it. One list, most recently
- * updated first. Beside it, the member's own token's that neither lists,
- * marked the token's, which Add repository offers and the picker does not,
- * since a token reaches a repository for a task only once it is added.
+ * The picker's repositories: the installation's that stand checked, each
+ * marked the App's and checked, and those members added to the workspace on
+ * their tokens that it does not reach and the member's own token may push
+ * to, marked the token's, so a member with no token, or whose token cannot
+ * push to one, or whose token's listing GitHub did not answer, is not
+ * offered it. One list, most recently updated first, holding only what a
+ * task may start on, since a released picker offers every one it is given.
+ * Apart from it, the installation's a member unchecked, marked the App's
+ * and unchecked, where a checklist checks them again; and the member's own
+ * token's that neither lists, marked the token's, which Add repository
+ * offers and the picker does not, since a token reaches a repository for a
+ * task only once it is added.
  */
 function pickedRepositories(
   throughApp: readonly GitHubRepository[],
   onToken: readonly GitHubRepository[],
   added: readonly WorkspaceTokenRepositoryRow[],
+  unchecked: ReadonlySet<string>,
 ): PickedRepositories {
-  const listed = new Set(throughApp.map((one) => nameKey(one.fullName)));
+  const checkedApp = throughApp.filter((one) => !unchecked.has(nameKey(one.fullName)));
+  const uncheckedApp = throughApp.filter((one) => unchecked.has(nameKey(one.fullName)));
+  const listed = new Set(checkedApp.map((one) => nameKey(one.fullName)));
   const ownByName = new Map(onToken.map((one) => [nameKey(one.fullName), one]));
 
   // Note that an added repository is drawn as the member's own token lists it, because its row keeps only its name.
@@ -136,9 +152,12 @@ function pickedRepositories(
 
   return {
     repositories: [
-      ...throughApp.map((one) => ({ ...one, access: GITHUB_ACCESS.APP })),
+      ...checkedApp.map((one) => ({ ...one, access: GITHUB_ACCESS.APP, checked: true })),
       ...addedOnly.map((one) => ({ ...one, access: GITHUB_ACCESS.TOKEN })),
     ].sort(byRecent),
+    unchecked: uncheckedApp
+      .map((one) => ({ ...one, access: GITHUB_ACCESS.APP, checked: false }))
+      .sort(byRecent),
     addable: onToken
       .flatMap((one) =>
         listed.has(nameKey(one.fullName)) ? [] : [{ ...one, access: GITHUB_ACCESS.TOKEN }],
@@ -176,6 +195,23 @@ export const listWorkspaceRepositories = /* @__PURE__ */ Effect.fnUntraced(funct
   named: string | undefined,
 ): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
   const workspace = yield* listedWorkspace(userId, named);
+  const read = yield* readGitHubListing(userId, workspace);
+
+  return yield* answeredListing(userId, workspace, read);
+});
+
+/** What the listing reads of GitHub: the workspace's installations' repositories, where the App is installed, and the member's own token's. */
+interface GitHubListingRead {
+  readonly listed: Option.Option<WorkspaceListing>;
+  readonly installationUrl: string;
+  readonly own: Option.Option<readonly GitHubRepository[]>;
+}
+
+/** The listing's reads of GitHub, refused as unavailable where GitHub does not answer. */
+const readGitHubListing = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspace: Option.Option<string>,
+): Effect.fn.Return<GitHubListingRead, HostedRefusal, WorkspaceRepositoriesServices> {
   const app = yield* GitHubApp;
 
   const [listed, installationUrl, own] = yield* githubReadOrRefusal(
@@ -189,9 +225,25 @@ export const listWorkspaceRepositories = /* @__PURE__ */ Effect.fnUntraced(funct
     ]),
   );
 
-  const added = Option.isNone(workspace)
-    ? []
-    : yield* hostedStoreOrUnavailable(listWorkspaceTokenRepositories(userId, workspace.value));
+  return { listed, installationUrl, own };
+});
+
+/** The listing answered from GitHub's reads and the store's rows as they stand now. */
+const answeredListing = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspace: Option.Option<string>,
+  read: GitHubListingRead,
+): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, DatabaseServices> {
+  const { listed, installationUrl, own } = read;
+
+  const [added, unchecked] = Option.isNone(workspace)
+    ? [[], []]
+    : yield* hostedStoreOrUnavailable(
+        Effect.all([
+          listWorkspaceTokenRepositories(userId, workspace.value),
+          listWorkspaceUncheckedAppRepositories(userId, workspace.value),
+        ]),
+      );
 
   return {
     installed: Option.isSome(listed),
@@ -199,6 +251,7 @@ export const listWorkspaceRepositories = /* @__PURE__ */ Effect.fnUntraced(funct
       Option.match(listed, { onNone: () => [], onSome: (listing) => listing.repositories }),
       Option.getOrElse(own, () => []),
       added,
+      new Set(unchecked.map((row) => nameKey(row.repository))),
     ),
     installations: Option.match(listed, {
       onNone: () => [],
@@ -335,6 +388,56 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
   if (!change.added) yield* workspaceDrivePruned(change.workspaceId);
 
   return yield* workspaceTokenRepositories(userId, change.workspaceId);
+});
+
+/**
+ * One of the installation's repositories checked for the workspace, or
+ * unchecked so the installation no longer reaches it there, by a
+ * workspace's owner or admin, answered with the workspace's repositories as
+ * they then stand; anyone else in the workspace is not permitted, and a
+ * workspace the account is not in is not found. GitHub's listing is read
+ * first, so a GitHub that does not answer saves nothing, and only a
+ * repository it lists now is changed, under its name there: a name a
+ * rename or a transfer left behind is not found, since the row would name
+ * what the reach never asks. An uncheck stops nothing running: the next
+ * start, mint, or read of the repository through the App is refused
+ * (`github-app.ts`), and the workspace's drive is pruned of it past the
+ * answer (`workspace-drive.ts`).
+ */
+export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  change: { readonly workspaceId: string; readonly repository: string; readonly checked: boolean },
+): Effect.fn.Return<GitHubRepositoriesAnswer, HostedRefusal, WorkspaceRepositoriesServices> {
+  const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, change.workspaceId));
+
+  if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  if (!managesWorkspace(workspace.value)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  const place = Option.some(change.workspaceId);
+  const read = yield* readGitHubListing(userId, place);
+
+  const named = Option.flatMap(read.listed, (listing) =>
+    Option.fromUndefinedOr(
+      listing.repositories.find((one) => nameKey(one.fullName) === nameKey(change.repository)),
+    ),
+  );
+
+  if (Option.isNone(named)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  const now = yield* DateTime.nowAsDate;
+
+  yield* hostedStoreOrUnavailable(
+    setWorkspaceAppRepositoryChecked(
+      userId,
+      change.workspaceId,
+      named.value.fullName,
+      change.checked,
+      now,
+    ),
+  );
+
+  if (!change.checked) yield* workspaceDrivePruned(change.workspaceId);
+
+  return yield* answeredListing(userId, place, read);
 });
 
 /** A window of one file of the repository, as a plan's File tab reads one (`tasks/task-file.ts`), a refusal inside the answer. */

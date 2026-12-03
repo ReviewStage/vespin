@@ -37,6 +37,10 @@ export const QUERY_ROOT = {
   WORKSPACE_MACHINES: "workspace-machines",
   /** Settings › This Mac's computer use: the Mac's grants and the apps agents use without asking, as the host reads them through the helper. */
   COMPUTER_USE_STATUS: "computer-use-status",
+  /** Under Instant surfaces, the schedule that asks the host's held computer use again every second while Settings shows it, by the account; it answers nothing drawn (`settings/computer-use-section.tsx`). */
+  COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
+  /** Under Instant surfaces, the schedule that asks the host's held billing again while setup is awaited, by the workspace; it answers nothing drawn (`settings/billing-page.tsx`). */
+  WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
   /** The apps on this Mac the composer's `@` list offers (`tasks/mac-apps.ts`). */
   COMPUTER_USE_APPS: "computer-use-apps",
   /** One app's icon on this Mac, by its bundle id or its name (`tasks/mac-apps.ts`). */

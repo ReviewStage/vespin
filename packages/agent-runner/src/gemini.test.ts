@@ -319,3 +319,46 @@ it.effect(
       );
     }),
 );
+
+const QUOTA_REFUSAL =
+  "⚠ agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED";
+
+it.effect.each([
+  {
+    name: "fails a turn whose only words are agy's own executor error, a Gemini quota refusal, naming it",
+    said: `\n${QUOTA_REFUSAL}\n`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: QUOTA_REFUSAL },
+  },
+  {
+    name: "ends a turn whose reply only quotes such an error as answered",
+    said: `That key hit its quota:\n\n\`\`\`\n${QUOTA_REFUSAL}\n\`\`\`\n\nTurn on billing for it.`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+  },
+])("$name", ({ said, end }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { write, run } = yield* launch(
+      [
+        {
+          prompts: [
+            {
+              updates: [
+                { sessionUpdate: "agent_message_chunk", content: { type: "text", text: said } },
+              ],
+            },
+          ],
+        },
+      ],
+      service,
+    );
+
+    yield* write(CONFIG);
+    yield* write(message("Still there?", LINE.FIRST));
+
+    assert.deepEqual(
+      [yield* Fiber.join(run), messagesOf(service.applied).at(-1)],
+      [end.reason, end],
+    );
+  }),
+);

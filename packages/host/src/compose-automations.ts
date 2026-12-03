@@ -1,4 +1,5 @@
 import type { HostedAutomationClient } from "@repo/features";
+import { AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   AUTOMATION_RUNS_READ,
   AUTOMATION_WORKSPACE_RUNS_READ,
@@ -16,9 +17,12 @@ import {
   type AutomationDeletedView,
   type AutomationFollow,
   type AutomationIdParams,
+  type AutomationRunsOlderParams,
+  type AutomationRunsOlderView,
   type AutomationView,
 } from "@repo/features/automation-view";
 import {
+  AUTOMATION_BOUNDS,
   type AutomationRunSummary,
   type AutomationWorkspaceRun,
   automationRunSummarySchema,
@@ -52,16 +56,30 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
-import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
+import {
+  type LogApply,
+  type LogPage,
+  type LogWindow,
+  type NewestLay,
+  withNewestPage,
+  withOlderPage,
+} from "./kept-log.js";
+import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import { confirmWrite, type TxWait } from "./live-follow.js";
 import type { RunMode } from "./run-mode.js";
 
 export type AutomationsClient = Pick<
   HostedAutomationClient,
-  "create" | "change" | "remove" | "runNow" | "replaceWebhookSecret" | "liveRead"
+  "create" | "change" | "remove" | "runNow" | "replaceWebhookSecret" | "runs" | "liveRead"
 >;
 
 export interface AutomationsDependencies {
@@ -73,6 +91,8 @@ export interface AutomationsDependencies {
   client: AutomationsClient;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in a workspace, which an automation's older runs are paged behind. */
+  instant: ExperimentOn;
 }
 
 export interface AutomationsComposer extends Composer {
@@ -85,8 +105,16 @@ type ByKind<Value> = Readonly<Record<AutomationFollow["kind"], Value>>;
 
 type Waits = ByKind<Map<string, TxWait>>;
 
+/** An automation's runs as its window holds them once an older page was read, oldest first (`kept-log.ts`), each page below the run it names. */
+type RunsWindow = LogWindow<AutomationRunSummary, string>;
+
 interface Held {
   readonly slices: ByKind<HeldSlice<string>>;
+  readonly windows: Map<string, RunsWindow>;
+  /** The automations an older page of runs was laid on, by the workspace whose Instant surfaces it was read under, which their live read's newest page is joined on to while it stays on. */
+  readonly paged: Map<string, string>;
+  /** The runs each automation's held read draws, which an older page is laid on apart from its follow. */
+  readonly runRows: HeldRows<string, readonly AutomationRunSummary[]>;
   readonly refusedHere: Set<string>;
   readonly waits: Waits;
   readonly lists: Map<string, AutomationListCollections>;
@@ -152,6 +180,82 @@ function keptWorkspaceRuns(
   };
 }
 
+/**
+ * The runs a page answered, newest first, as a page of the log, oldest
+ * first: one as long as a page may be is read below its oldest run, and a
+ * shorter one reached the history's start.
+ */
+function runsPage(
+  newestFirst: readonly AutomationRunSummary[],
+): LogPage<AutomationRunSummary, string> {
+  const rows = newestFirst.toReversed();
+  const oldest = rows[0];
+
+  return newestFirst.length >= AUTOMATION_BOUNDS.RUNS_PAGE && oldest !== undefined
+    ? { rows, before: oldest.id }
+    : { rows };
+}
+
+/** Each run held that a page carries, kept as the run held where nothing in it changed, then the page's runs held nowhere. */
+const applyRuns: LogApply<AutomationRunSummary> = (held, page) => {
+  const carried = new Map(page.map((run) => [run.id, run]));
+  const ids = new Set(held.map((run) => run.id));
+
+  const laid = held.map((run) => {
+    const now = carried.get(run.id);
+
+    return now === undefined || JSON.stringify(now) === JSON.stringify(run) ? run : now;
+  });
+
+  return [...laid, ...page.filter((run) => !ids.has(run.id))];
+};
+
+/**
+ * How the newest page the runs' live read answers is joined on: rows held
+ * newer than it let go, as its snapshot is the newest there is, and a page
+ * meeting none held taken in their place, since no client draws a gap in a
+ * run history.
+ */
+const NEWEST_RUNS: NewestLay<AutomationRunSummary> = {
+  apply: applyRuns,
+  dropsNewer: true,
+  drawsGaps: false,
+};
+
+const NO_OLDER_RUNS = { more: false } as const;
+
+/**
+ * The runs drawn newest first, each whose agent a newer run drawn above it
+ * took on drawn as that agent's earlier work, completed, as the live read
+ * draws such a run within its page (`automationRunsOfLiveRows`). Note that
+ * this holds across pages, since a page read below the newest answers each
+ * run's agent as it stands now, the newest run's work among it.
+ */
+function handedOnAcross(
+  newestFirst: readonly AutomationRunSummary[],
+): readonly AutomationRunSummary[] {
+  const taken = new Set<string>();
+
+  return newestFirst.map((run) => {
+    const { agent } = run;
+
+    if (agent === null) return run;
+    const handedOn = taken.has(agent.id);
+    taken.add(agent.id);
+
+    if (
+      !handedOn ||
+      (agent.status === AGENT_STATUS.COMPLETED && agent.failureReason === undefined)
+    ) {
+      return run;
+    }
+
+    const { failureReason: _settled, ...earlier } = agent;
+
+    return { ...run, agent: { ...earlier, status: AGENT_STATUS.COMPLETED } };
+  });
+}
+
 const WEBHOOK_SECRET_BYTES = 32;
 
 function mintedWebhookSecret(): string {
@@ -191,6 +295,7 @@ function automationFollows(
   waits: Waits,
   lists: Held["lists"],
   refusedHere: Set<string>,
+  { windows, paged }: Pick<Held, "windows" | "paged">,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
@@ -241,9 +346,35 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.RUNS], automationId);
 
+      // Note that the runs stand as the live read answers them, its page standing as the window an older page is read below, until an older page is laid while Instant surfaces is on: then each newest page is joined on by id, the service's own page alone kept; and a window paged as the experiment turns off is let go, so its older runs go with the next answer.
+      const draw = (runs: readonly AutomationRunSummary[]) => {
+        const page = runsPage(runs);
+        const pagedIn = paged.get(automationId);
+
+        if (pagedIn === undefined || !dependencies.instant(pagedIn)) {
+          paged.delete(automationId);
+          windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
+
+          return answers.answered(runs);
+        }
+
+        const joined = withNewestPage(windows.get(automationId), page, NEWEST_RUNS);
+        windows.set(automationId, joined);
+        answers.answered(handedOnAcross(joined.rows.toReversed()), () => runs);
+      };
+
       return Effect.scoped(
         Effect.flatMap(
-          historyAtEdges(automationRunsOfLiveRows, automationRunsGraceEdge, answers.answered),
+          Effect.andThen(
+            Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                windows.delete(automationId);
+                paged.delete(automationId);
+                paged.delete(automationId);
+              }),
+            ),
+            historyAtEdges(automationRunsOfLiveRows, automationRunsGraceEdge, draw),
+          ),
           (take) =>
             followAutomationRead(AUTOMATION_RUNS_READ.rows, {
               live: (poll, after) =>
@@ -258,6 +389,7 @@ function automationFollows(
               unanswered: answers.unanswered,
               gone: () => {
                 refusedHere.add(automationId);
+                windows.delete(automationId);
 
                 for (const held of workspaceRunsHeld.values()) {
                   if (held.rows()?.some((run) => run.automation.id === automationId) === true) {
@@ -339,10 +471,17 @@ export function composeAutomations(
 
     const lists: Held["lists"] = new Map();
     const refusedHere = new Set<string>();
-    const follows = automationFollows(dependencies, asked, waits, lists, refusedHere);
+    const windows: Held["windows"] = new Map();
+    const paged: Held["paged"] = new Map();
+
+    const follows = automationFollows(dependencies, asked, waits, lists, refusedHere, {
+      windows,
+      paged,
+    });
+
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
 
-    const slices: Held["slices"] = yield* Effect.all({
+    const sliced = yield* Effect.all({
       [AUTOMATION_FOLLOW.WORKSPACE]: heldSlice<typeof LIVE_READ.AUTOMATIONS, string>({
         kept: ephemeral(NOT_KEPT.POOL),
         empty: NO_KEYS_HELD,
@@ -375,7 +514,17 @@ export function composeAutomations(
       }),
     });
 
-    return composed(dependencies, gate, asked, { slices, waits, lists, refusedHere });
+    const slices: Held["slices"] = sliced;
+
+    return composed(dependencies, gate, asked, {
+      slices,
+      runRows: sliced[AUTOMATION_FOLLOW.RUNS],
+      windows,
+      paged,
+      waits,
+      lists,
+      refusedHere,
+    });
   });
 }
 
@@ -383,9 +532,55 @@ function composed(
   dependencies: AutomationsDependencies,
   gate: () => boolean,
   asked: Asked,
-  { slices, waits, lists, refusedHere }: Held,
+  { slices, runRows, windows, paged, waits, lists, refusedHere }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
+
+  /**
+   * The page of an automation's runs below those its window holds, laid
+   * under them, with Instant surfaces on in its workspace as it is asked and
+   * as it lands. Note that the window is the one its live read's last answer
+   * left, or the runs drawn where it has not answered yet, so a page landing once a newer answer moved where the window is
+   * read below lays nothing, rather than lay what it read over runs since
+   * drawn; and that a read whose runs reached the history's start, or that
+   * has not answered, or was let go or refused, reads or lays nothing.
+   */
+  const olderRuns = ({
+    automationId,
+    workspaceId,
+  }: AutomationRunsOlderParams): Effect.Effect<AutomationRunsOlderView> =>
+    Effect.gen(function* () {
+      const drawn = runRows.rowsOf(automationId);
+
+      // Note that runs a launch before kept stand as the window until the live read first answers.
+      const held = !dependencies.instant(workspaceId)
+        ? undefined
+        : (windows.get(automationId) ??
+          (drawn === undefined
+            ? undefined
+            : withNewestPage(undefined, runsPage(drawn), NEWEST_RUNS)));
+
+      if (held?.before === undefined) return NO_OLDER_RUNS;
+      const before = held.before;
+      const answer = yield* asked(client.runs({ automationId, before }));
+
+      if ("failure" in answer) return answer;
+      const standing = windows.get(automationId) ?? held;
+
+      // Note that a page landing as Instant surfaces turned off lays nothing but says older runs still stand, since the history's start was not what stopped it.
+      if (!dependencies.instant(workspaceId)) return { more: true };
+      const laid = withOlderPage(standing, before, runsPage(answer.runs));
+
+      if (laid === undefined || runRows.rowsOf(automationId) === undefined) {
+        return { more: standing.before !== undefined };
+      }
+
+      windows.set(automationId, laid);
+      paged.set(automationId, workspaceId);
+      runRows.lay(automationId, handedOnAcross(laid.rows.toReversed()));
+
+      return { more: laid.before !== undefined };
+    });
 
   const listShowing = (automationId: string) => {
     for (const [workspaceId, list] of lists) {
@@ -522,6 +717,7 @@ function composed(
 
         return { automation: replaced.automation, webhookSecret: secret };
       }),
+    AUTOMATIONS_RUNS_OLDER: olderRuns,
     AUTOMATIONS_FOLLOW: {
       hold: ({ kind, id }) => slices[kind].hold(id),
       retry: ({ kind, id }) => slices[kind].retry(id),
@@ -532,7 +728,11 @@ function composed(
 
   const reset = Effect.andThen(
     Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true }),
-    Effect.sync(() => refusedHere.clear()),
+    Effect.sync(() => {
+      refusedHere.clear();
+      windows.clear();
+      paged.clear();
+    }),
   );
 
   const open = Effect.forEach(kinds, (kind) => slices[kind].open, { discard: true });

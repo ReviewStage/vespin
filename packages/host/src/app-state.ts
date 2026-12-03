@@ -6,6 +6,7 @@ import {
   BROWSER_TABS_PLACE,
   type BrowserTabsPlaceKind,
 } from "@repo/features/agent-browser-tab-wire";
+import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import {
   type AgentPullRequestAnswerView,
   type AgentTranscriptPage,
@@ -28,6 +29,7 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
+import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -41,6 +43,7 @@ import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
@@ -82,10 +85,13 @@ import {
 } from "@repo/features/tasks-view";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { StandingCall } from "@repo/features/voice-wire";
+import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
+import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
+import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
-import type { WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
+import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import type { MicrophoneRoute, MicrophoneStatus } from "@repo/settings/microphone";
@@ -95,6 +101,7 @@ import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
+import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 
@@ -249,12 +256,12 @@ export interface AppTranscript {
   readonly read?: AppTranscriptRead;
   /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid after them (`transcript-follow.ts`); none while the messages held run unbroken. */
   readonly gaps?: readonly AppTranscriptGap[];
-  /** Where the newest page told begins, by its oldest message's id, and where the page older than it is read below, which a launch after keeps the window from (`transcript-follow.ts`); none before a newest page was told. */
-  readonly newest?: AppTranscriptNewest;
+  /** Where each page laid on the transcript begins, newest first, the newest page told first of them, which a launch after keeps the window from and may cut it at (`kept-log.ts`); none before a newest page was told. */
+  readonly starts?: readonly AppTranscriptStart[];
 }
 
-/** Where a transcript's newest page told begins: its oldest message, and where older than it is read below; none where nothing older stands. */
-interface AppTranscriptNewest {
+/** Where a page laid on a transcript begins: its oldest message, and where older than it is read below; none where nothing older stands. */
+interface AppTranscriptStart {
   readonly from: string;
   readonly before?: string;
 }
@@ -406,6 +413,11 @@ export type AppWorkspaceMembers = Readonly<Record<string, AppWorkspaceMembersRea
 
 export type AppWorkspaceIntegrations = AppHeldById<WorkspaceIntegrations>;
 
+/** A workspace's environment variable as a window draws it: as the service answered it, or `sending` while a save drawn at once waits on the service; a secret's value never, whatever was typed. */
+export type AppWorkspaceVariable = AppSending<WorkspaceVariable>;
+
+export type AppWorkspaceEnvironment = AppHeldById<readonly AppWorkspaceVariable[]>;
+
 export type AppSlackChannels = AppHeldById<readonly SlackListedChannel[]>;
 
 export interface AppWorkspacePhoto {
@@ -504,9 +516,39 @@ export type AppTokenRepositories = Readonly<
   Record<string, AppHostRead<readonly WorkspaceTokenRepository[]>>
 >;
 
+/** Each workspace's sandbox setup as the host fetches it for the windows, by the workspace. */
+export type AppSandboxSetups = Readonly<Record<string, AppHostRead<WorkspaceSandboxSetupAnswer>>>;
+
+/** Each workspace's sandbox size as the host fetches it for the windows, by the workspace. */
+export type AppSandboxSizes = Readonly<Record<string, AppHostRead<WorkspaceSandboxSizeAnswer>>>;
+
 export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
+
+/** Each Manager's followers the windows hold, by its workspace and then the Manager. */
+export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
+
+/** Each member's machines the windows hold, by the workspace and then the member. */
+export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
+
+/** A person's page as the host holds it under Instant surfaces: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
+export interface AppPersonPage {
+  readonly counts: {
+    readonly assigned: number;
+    readonly created: number;
+    readonly agents: number;
+  };
+}
+
+/** Each person's page the windows hold, by the workspace and then the person. */
+export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
+
+/** Each workspace's billing the windows hold, by the workspace. */
+export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
+
+/** Each skill read whole the windows hold, by its workspace and then the skill. */
+type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
 
 export const WORKSPACE_OWN_MEMORIES = "workspace";
 
@@ -535,6 +577,16 @@ export interface ManagerChatGap {
 }
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
+
+/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its replies, newest first, the older pages read past its newest, any run not read between them a gap, as a chat's, the message it stands on apart (`root`), and the asks standing on them. */
+export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
+  readonly root?: ManagerChatLiveMessage;
+};
+
+/** The threads of Managers' chats the windows hold, by the agent, then by the message each stands on. */
+export type AppManagerChatThreads = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
+>;
 
 export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
 
@@ -566,6 +618,12 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 export interface AppHostReads {
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
+  [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
+  [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
+  [LIVE_READ.PERSON_PAGE]: AppPersonPage;
+  [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
+  [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
   [LIVE_READ.INBOX_OLDER]: AppInboxItems;
   [LIVE_READ.INBOX_FOUND]: AppInboxFound;
@@ -605,8 +663,11 @@ export interface AppHostReads {
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
   [LIVE_READ.WORKSPACE_MEMBERS]: WorkspaceMembersAnswer;
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: WorkspaceIntegrations;
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: readonly AppWorkspaceVariable[];
   [LIVE_READ.SLACK_CHANNELS]: readonly SlackListedChannel[];
   [LIVE_READ.TOKEN_REPOSITORIES]: readonly WorkspaceTokenRepository[];
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: WorkspaceSandboxSetupAnswer;
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: WorkspaceSandboxSizeAnswer;
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhoto;
   [LIVE_READ.WORKSPACE_TOOLS]: WorkspaceToolsAnswer;
   [LIVE_READ.SHOWN_AGENTS]: AgentPage;
@@ -617,6 +678,7 @@ export interface AppHostReads {
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
   [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
@@ -659,6 +721,12 @@ export interface AppState {
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
+  [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
+  [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
+  [LIVE_READ.PERSON_PAGE]: AppPersonPages;
+  [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
+  [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
   [LIVE_READ.INBOX_OLDER]: AppHostRead<AppInboxItems>;
@@ -699,8 +767,11 @@ export interface AppState {
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
   [LIVE_READ.WORKSPACE_MEMBERS]: AppWorkspaceMembers;
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: AppWorkspaceIntegrations;
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: AppWorkspaceEnvironment;
   [LIVE_READ.SLACK_CHANNELS]: AppSlackChannels;
   [LIVE_READ.TOKEN_REPOSITORIES]: AppTokenRepositories;
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: AppSandboxSetups;
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: AppSandboxSizes;
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhotos;
   [LIVE_READ.WORKSPACE_TOOLS]: AppWorkspaceTools;
   [LIVE_READ.SHOWN_AGENTS]: AppShownAgents;
@@ -711,6 +782,7 @@ export interface AppState {
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
   [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -778,6 +850,12 @@ interface HostReadSliceEntry {
 export const HOST_READ_SLICE = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.ROWS,
@@ -838,6 +916,12 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChat,
   },
+  [LIVE_READ.MANAGER_CHAT_THREAD]: {
+    keys: READ_KEYS.TWO,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof ManagerChatLiveMessage,
+    rowsAt: "messages" satisfies keyof AppManagerChatThread,
+  },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.DEVICE_PRESENCE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -859,8 +943,11 @@ export const HOST_READ_SLICE = {
   },
   [LIVE_READ.WORKSPACE_MEMBERS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SLACK_CHANNELS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.TOKEN_REPOSITORIES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_PHOTOS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SHOWN_AGENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },

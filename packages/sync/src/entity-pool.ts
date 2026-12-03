@@ -244,6 +244,13 @@ export interface KeptRead<Row> {
     readonly size: (row: Row) => number;
     readonly within: number;
   };
+  /**
+   * The row the store hands back must read as, the kind's row as it
+   * is now: where any does not, as one kept at another shape, the store's
+   * copy is passed over as though it kept none, cursor and all, and the
+   * read waits on the service. None takes every row as it was kept.
+   */
+  readonly row?: Schema.Top;
 }
 
 /** A synced row as the store is handed it, by its key. */
@@ -593,7 +600,7 @@ export interface EntityPool {
    * Lays `entries` over the rows as writes waiting for the service, behind
    * those waiting already, each by the declaration among `writes` its name
    * names; one no declaration names, or whose input no longer reads, is
-   * dropped.
+   * dropped, and removed from the store's outbox.
    */
   readonly requeue: (
     entries: readonly QueuedEntry[],
@@ -1167,8 +1174,10 @@ function loadedFrom<Row extends object, Change>(
   return Effect.flatMap(
     store.loaded({ read: kept.name, kind: kept.kind, workspace: kept.workspace }),
     (load) => {
-      if (load === undefined) return Effect.undefined;
-      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names.
+      // Note that a copy holding a row of another shape is passed over whole, since a row with no key would refuse the collection and one read past its cursor would lack what moved.
+      if (load === undefined || (kept.row !== undefined && !load.rows.every(Schema.is(kept.row))))
+        return Effect.undefined;
+      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
       const keyed = new Map(load.rows.map((row) => [rows.kind.key(row as Row), row as Row]));
       const synced = rows.synced.held();
       holding.reported = keyed;
@@ -1839,10 +1848,11 @@ function written<Row extends object, Change, Input, Answer>(
   });
 }
 
-/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped. */
+/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped from `outbox` too, so it is not kept to be dropped again at every launch. */
 function requeued(
   entries: readonly QueuedEntry[],
   writes: readonly AnyWrite[],
+  outbox: OutboxStore | undefined,
   rewritten: <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
     input: Input,
@@ -1861,16 +1871,17 @@ function requeued(
     entries,
     (entry) => {
       const named = byName.get(entry.name);
+      const dropped = outbox === undefined ? Effect.void : outbox.removed(entry);
 
-      if (named === undefined) return Effect.void;
+      if (named === undefined) return dropped;
 
       return named((declaration) => {
         const plan = declaration.queue;
 
-        if (plan === undefined) return Effect.void;
+        if (plan === undefined) return dropped;
         const input = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(entry.input));
 
-        return input === undefined ? Effect.void : rewritten(declaration, input, entry.key);
+        return input === undefined ? dropped : rewritten(declaration, input, entry.key);
       });
     },
     { discard: true },
@@ -2032,7 +2043,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),
       requeue: (entries, writes) =>
-        requeued(entries, writes, (declaration, input, key) =>
+        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, key) =>
           Effect.asVoid(
             Effect.flatMap(rowsOf(declaration.kind), (rows) =>
               written(rows, queue, declaration, input, key),

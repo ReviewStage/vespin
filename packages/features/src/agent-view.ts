@@ -55,6 +55,7 @@ import {
   inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxMessageRequestSchema,
+  inboxMessageSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -833,6 +834,17 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });
 
+/** The page of one thread of a Manager's chat before the `seq` named, by the agent and the message the thread stands on. */
+export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  root: EffectSchema.NonEmptyString,
+  before: countedNumber,
+});
+
+export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
+  before: countedNumber,
+});
+
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,
@@ -971,6 +983,12 @@ export type AgentUnsendParams = typeof agentUnsendParamsSchema.Type;
 
 export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
+});
+
+/** One thread of a Manager's chat, by the agent and the id of the message it stands on. */
+export const managerChatThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  root: EffectSchema.NonEmptyString,
 });
 
 export const agentPageAnswerViewSchema = answerView(agentsContract.read);
@@ -1216,6 +1234,23 @@ export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
 ]);
 
 export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
+
+/** A thread's messages older than one of them, as a thread asks for them as the reader nears its earliest drawn (Instant surfaces). */
+export const agentInboxThreadOlderParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  before: EffectSchema.NonEmptyString,
+});
+
+/** The page of a thread's messages older than the one asked below, oldest first, and whether older ones stand below them; or that the service did not answer. */
+export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    messages: EffectSchema.Array(inboxMessageSchema),
+    older: EffectSchema.Boolean,
+  }),
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type AgentInboxThreadOlderAnswer = typeof agentInboxThreadOlderAnswerSchema.Type;
 
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
   EffectSchema.Struct({

@@ -112,3 +112,17 @@ test("a sign-in that ended without landing is reported once, under why it ended"
 
   assert.deepEqual(codes, [SIGN_IN_FAILURE.TIMED_OUT]);
 });
+
+test("the waited button keeps the reader's focus and refuses its press", () => {
+  const pressed: AccountProvider[] = [];
+
+  const container = mount(
+    gate({ waiting: ACCOUNT_PROVIDER.GITHUB, onBegin: (provider) => pressed.push(provider) }),
+  );
+
+  const waited = button(container, "Waiting for browser");
+  act(() => waited.focus());
+  act(() => waited.click());
+  assert.ok(document.activeElement === waited, "the waited button holds the focus");
+  assert.deepEqual(pressed, []);
+});

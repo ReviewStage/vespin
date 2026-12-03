@@ -194,18 +194,22 @@ export function workspacesOfLiveRows(rows: WorkspacesLiveRows): readonly Workspa
 
 /**
  * One workspace's people as the desktop follows them, read for the account
- * asking: two parts, its members and who its work names but left, each by
- * name, then by id. The service answers `not-found` for a workspace the
- * account is not a member of.
+ * asking: two parts, its members, each by their membership, and who its work
+ * names but left, by account, each by name, then by id. Past a sync id it
+ * answers what moved alone (`LIVE_MODE.DELTA`), and a reader that names none
+ * is answered whole, as a snapshot's is. The service answers `not-found` for
+ * a workspace the account is not a member of.
  */
 export const WORKSPACE_MEMBERS_READ = liveRead({
   name: LIVE_READ.WORKSPACE_MEMBERS,
   path: HOSTED_SERVICE_PATH.LIVE_WORKSPACE_MEMBERS,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, workspaceId: LIVE_PARAM.TEXT },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     members: liveRows({
       row: Schema.Struct({
+        /** The membership's id, one per workspace and account, which a delta answers a member who left gone by. */
+        id: Schema.String,
         userId: Schema.String,
         name: Schema.String,
         email: Schema.String,
@@ -214,7 +218,7 @@ export const WORKSPACE_MEMBERS_READ = liveRead({
         /** The sign-in picture as the account holds it, null for none. */
         image: Schema.NullOr(Schema.String),
       }),
-      key: "userId",
+      key: "id",
       order: [
         ["name", ORDER.ASC],
         ["userId", ORDER.ASC],
@@ -261,7 +265,11 @@ export function workspaceMembersOfLiveRows(
   rows: typeof WORKSPACE_MEMBERS_READ.rows.Type,
 ): WorkspaceMembersAnswer {
   const members = orderedLiveRows(WORKSPACE_MEMBERS_READ.parts.members, rows.members).map(
-    ({ image, role, ...member }) => ({ ...member, role: roleOf(role), ...pictureOf(image) }),
+    ({ id: _membership, image, role, ...member }) => ({
+      ...member,
+      role: roleOf(role),
+      ...pictureOf(image),
+    }),
   );
 
   const former = orderedLiveRows(WORKSPACE_MEMBERS_READ.parts.former, rows.former).map(

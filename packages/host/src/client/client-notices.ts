@@ -181,9 +181,13 @@ function observeTranscripts(
   }
 
   for (const [agentId, transcripts] of Object.entries(held)) {
-    const rows = transcripts[OWN_TRANSCRIPT]?.rows;
+    const read = transcripts[OWN_TRANSCRIPT];
+    const rows = read?.rows;
 
     if (rows === undefined) noted.delete(agentId);
+
+    // Note that a word a launch before kept says how the agent stood then, not now, so laying it over the turn now running would close it.
+    if (read?.kept === true) continue;
 
     if (rows?.word === undefined || noted.get(agentId) === rows.pages) continue;
     noted.set(agentId, rows.pages);

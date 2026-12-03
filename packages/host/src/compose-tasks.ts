@@ -48,6 +48,7 @@ import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
+  type SettledPageCursor,
   settledPageCursorOf,
   TASK_LIST_READ,
   TASK_PAGE_READ,
@@ -154,8 +155,11 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { type AppRepositoryWrites, appRepositoryWrites } from "./app-repository-writes.js";
 import {
   type AppLinkStanding,
+  type AppPersonPage,
+  type AppRepositoryLists,
   EVERY_WORKSPACE,
   NO_BROWSER_TABS,
   NO_KEYS_HELD,
@@ -181,7 +185,13 @@ import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -202,6 +212,7 @@ import {
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
 import { pageVersionsKept } from "./page-versions-kept.js";
+import { keptPersonPages, PersonPageKey } from "./person-page-reads.js";
 import {
   type ListDrawing,
   type PullRequestListing,
@@ -215,6 +226,7 @@ import {
   repositoryPathsKey,
 } from "./repository-file-reads.js";
 import type { RunMode } from "./run-mode.js";
+import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
 import {
   TASK_LIST_KEEPING,
@@ -409,8 +421,8 @@ export interface TasksDependencies {
   held?: HeldKeptStore | undefined;
   /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in any of the account's workspaces, as the list is account-wide; off where none is named. */
-  instant?: () => boolean;
+  /** Whether Instant surfaces is on in the workspace named, or in any of the account's where none is, as the list is account-wide; off where none is named. */
+  instant?: ExperimentOn;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -441,6 +453,8 @@ export interface TasksComposer extends Composer {
   inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
   coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   repositoriesMoved: Effect.Effect<void>;
+  /** Lets go of what Instant surfaces drew from a launch before in a workspace it is no longer on in, or the account no longer reads, as the workspaces are drawn anew. */
+  instantMoved: Effect.Effect<void>;
 }
 
 function pageSourceLines(html: string): CodeLines {
@@ -807,6 +821,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_LINK_STANDING_FOLLOW),
   });
 
+  let repositoryListsFetched: AppRepositoryLists = NO_KEYS_HELD;
+  const toldRepositoryLists = liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW);
+
+  const tellRepositoryLists = (): void =>
+    toldRepositoryLists(appRepositoryWritten.drawn(repositoryListsFetched));
+
   const repositoryLists = yield* heldFetch<typeof LIVE_READ.REPOSITORY_LISTS, string>({
     empty: NO_KEYS_HELD,
     path: (workspace) => [workspace],
@@ -820,7 +840,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ),
     kept: dependencies.held === undefined ? NOT_STORED : keptRepositoryLists(dependencies.held),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
-    tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
+    tell: (held: AppRepositoryLists) => {
+      repositoryListsFetched = held;
+      tellRepositoryLists();
+    },
   });
 
   const repositoryFiles = yield* repositoryFileReads({
@@ -830,6 +853,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     focus: dependencies.focus,
     accountId: dependencies.accountId,
     kept,
+    held: dependencies.held,
+    // Note that a task's files are kept only behind Instant surfaces in the workspace the list names it in, and none for a task the list does not hold.
+    keeps: (place) => {
+      const workspaceId =
+        "taskId" in place
+          ? view.tasks.find((task) => task.id === place.taskId)?.workspaceId
+          : place.workspaceId;
+
+      return workspaceId !== undefined && dependencies.instant?.(workspaceId) === true;
+    },
     tellFiles: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FILE_FOLLOW),
     tellFolders: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FOLDER_FOLLOW),
     tellPaths: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PATHS_FOLLOW),
@@ -840,10 +873,35 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       (workspace) => workspace === EVERY_WORKSPACE || workspaceIds.has(workspace),
     );
 
+  // Note that the account's first workspace, listed with no workspace named, is woken rather than laid, since it may be the one checked.
+  const appRepositoryWritten: AppRepositoryWrites = yield* appRepositoryWrites({
+    pool: dependencies.pool,
+    fetched: () => repositoryListsFetched,
+    tell: Effect.sync(() => tellRepositoryLists()),
+    answered: (workspaceId, listing) =>
+      Effect.andThen(
+        repositoryLists.answered(workspaceId, listing),
+        repositoryLists.wake((workspace) => workspace === EVERY_WORKSPACE),
+      ),
+  });
+
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const late = yield* lateService<TasksLinks>();
 
   let view: ListedTasksView = idleView();
+
+  /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
+  const instantForTask = (taskId: string): boolean =>
+    experimentOn(
+      workspaceExperimentChoicesFrom(
+        view.workspaces.find(
+          (workspace) =>
+            workspace.id === view.tasks.find((task) => task.id === taskId)?.workspaceId,
+        )?.experiments,
+      ),
+      EXPERIMENT.INSTANT_SURFACES,
+    );
+
   let published: ListedTasksView = view;
   let screenAsks = 0;
 
@@ -1057,17 +1115,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const comments = yield* descriptionCommentReads({
     pool: dependencies.pool,
-    seal: (subject, userId, poll, after) =>
+    seal: (subject, userId, poll, after, sync) =>
       sealedLive(
         TASK_COMMENTS_READ,
         {
           id: subject.taskId,
           ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
           userId,
+          ...(sync === undefined ? undefined : { sync }),
         },
         poll,
         after,
       ),
+    bySync: instantForTask,
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
@@ -1103,6 +1163,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           heldHistories.forget(taskId),
           heldPageReads.forget(new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: taskId })),
           comments.forget(new CommentSubjectKey({ taskId, pageId: undefined })),
+          repositoryFiles.forgetTask(taskId),
         ],
         { discard: true },
       ),
@@ -1200,11 +1261,116 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const decodeTaskRows = Schema.decodeUnknownOption(TASK_ROWS_READ.rows);
   const decodeTaskPage = Schema.decodeUnknownOption(TASK_PAGE_READ.rows);
   const decodePersonPage = Schema.decodeUnknownOption(PERSON_PAGE_READ.rows);
+
+  /** A workspace's page of settled tasks below `before`, read and drawn into `collections` as cold tasks while it is still the list's; none where the service did not answer it. */
+  const settledPageRead = (
+    collections: TaskListCollections,
+    userId: string,
+    workspaceId: string,
+    before: SettledPageCursor | undefined,
+  ): Effect.Effect<SettledPageRead | undefined> =>
+    Effect.gen(function* () {
+      const mark = collections.mark();
+
+      const params = {
+        workspaceId,
+        userId,
+        ...(before === undefined
+          ? undefined
+          : { beforeAt: String(before.finishedAt), beforeId: before.taskId }),
+      };
+
+      const sealed = yield* served(client.liveRead(TASK_PAGE_READ, params, {}));
+
+      if ("failure" in sealed) return undefined;
+      const { tasks, agents } = sealed.queries;
+      const rows = decodeTaskPage({ tasks: tasks.rows, agents: agents.rows });
+
+      if (Option.isNone(rows)) return undefined;
+
+      if (taskList.collections === collections) yield* collections.cold(rows.value, mark);
+
+      return { rows: rows.value, next: settledPageCursorOf(rows.value.tasks) };
+    });
+
+  /** The settled pages the list read behind Instant surfaces, and the list they were drawn into. */
+  const settledKeep = settledPagesKeep(
+    dependencies.held === undefined ? undefined : keptSettledPages(dependencies.held),
+  );
+
+  let settledFor: TaskListCollections | undefined;
   const coldReads = yield* FiberMap.make<string>();
   const coldNone = new Set<string>();
   const coldRead = new Set<string>();
   const coldPending = new Set<string>();
   const coldWaiting = new Set<string>();
+
+  /**
+   * One person's page read from the service: how many of their tasks and
+   * agents it counted, and the newest of theirs, laid into the task list as
+   * rows read outside it (`cold`); none where it did not answer, or the
+   * list does not stand yet, since a cold read lays nothing before it does.
+   */
+  const readPersonPage = (
+    workspaceId: string,
+    personId: string,
+  ): Effect.Effect<AppPersonPage | undefined> =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
+
+      if (!gate() || userId === undefined || view.listStatus !== TASKS_READ.READY) return undefined;
+      const mark = collections.mark();
+
+      const sealed = yield* served(
+        client.liveRead(PERSON_PAGE_READ, { workspaceId, personId, userId }, {}),
+      );
+
+      if ("failure" in sealed) return undefined;
+      const { counts, tasks, agents } = sealed.queries;
+
+      const rows = decodePersonPage({
+        counts: counts.rows,
+        tasks: tasks.rows,
+        agents: agents.rows,
+      });
+
+      const counted = Option.isNone(rows) ? undefined : rows.value.counts[0];
+
+      if (Option.isNone(rows) || counted === undefined) return undefined;
+      const page = { tasks: rows.value.tasks, agents: rows.value.agents };
+
+      if (taskList.collections === collections) yield* collections.cold(page, mark);
+      const { assigned, created, agents: started } = counted;
+
+      return { counts: { assigned, created, agents: started } };
+    });
+
+  /**
+   * Each person's page a window holds under Instant surfaces, by the
+   * workspace and the person: read as `TASKS_PERSON_PAGE` reads it, as a
+   * window holds it, on each focus, as the task list first stands, and as
+   * the page asks again when what the list holds of theirs moves; and its
+   * counts kept across a launch. Note that the tasks it reads are laid into
+   * the task list alone, never kept beside it: the list keeps their newest
+   * itself, and a task kept here would stand against the list's own word.
+   */
+  const personPages = yield* heldFetch<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
+    kept: keptPersonPages({
+      store: dependencies.held,
+      instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
+      readerId: dependencies.accountId,
+    }),
+    empty: NO_KEYS_HELD,
+    path: ({ workspaceId, personId }) => [workspaceId, personId],
+    gate,
+    focus: dependencies.focus,
+    fetch: ({ workspaceId, personId }) =>
+      Effect.map(readPersonPage(workspaceId, personId), (read) =>
+        read === undefined ? Option.none() : Option.some({ counts: read.counts }),
+      ),
+    tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PERSON_PAGE_FOLLOW),
+  });
 
   const readableOutside = (): boolean =>
     gate() && dependencies.accountId() !== undefined && view.listStatus === TASKS_READ.READY;
@@ -1536,6 +1702,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         Effect.gen(function* () {
           // Note that a list still drawing its kept rows together finishes first, so the service's first answer never stands a task with only some of its agents drawn.
           if (view.listKept === true) yield* taskList.collections.keptDrawn;
+          const stoodBefore = view.listStatus === TASKS_READ.READY;
           const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {
             ...held,
@@ -1571,6 +1738,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
           publish();
 
+          // Note that a person's page held before the list stood read nothing, so it is read now.
+          if (!stoodBefore) yield* personPages.wake(() => true);
           yield* resendQueued;
         }),
       failed: (cause) => {
@@ -1691,8 +1860,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         yield* Effect.forkIn(
           Effect.andThen(
             collections.keptDrawn,
-            Effect.sync(() => {
-              if (view.listStatus === TASKS_READ.READY) return;
+            Effect.suspend(() => {
+              if (view.listStatus === TASKS_READ.READY) return Effect.void;
               const { listKept: _drawn, ...held } = view;
               view = held;
               write({
@@ -1701,6 +1870,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   ? undefined
                   : { taskWorkspaces: kept.taskWorkspaces }),
               });
+
+              // Note that a person's page held before the list stood read nothing, so it is read now.
+              return personPages.wake(() => true);
             }),
           ),
           scope,
@@ -2446,17 +2618,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const pagesKept =
     dependencies.keptPageVersions === undefined
       ? undefined
-      : pageVersionsKept(dependencies.keptPageVersions, (taskId) =>
-          experimentOn(
-            workspaceExperimentChoicesFrom(
-              view.workspaces.find(
-                (workspace) =>
-                  workspace.id === view.tasks.find((task) => task.id === taskId)?.workspaceId,
-              )?.experiments,
-            ),
-            EXPERIMENT.INSTANT_SURFACES,
-          ),
-        );
+      : pageVersionsKept(dependencies.keptPageVersions, instantForTask);
 
   const pageRead = (read: TasksPageParams): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
@@ -2598,68 +2760,43 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return { failure: TASK_CALL_FAILURE.UNANSWERED };
         }
 
-        const mark = collections.mark();
+        const read = (at: SettledPageCursor | undefined) =>
+          settledPageRead(collections, userId, workspaceId, at);
 
-        const params = {
-          workspaceId,
-          userId,
-          ...(before === undefined
-            ? undefined
-            : { beforeAt: String(before.finishedAt), beforeId: before.taskId }),
-        };
+        if (dependencies.instant?.(workspaceId) !== true) {
+          const landed = yield* read(before);
 
-        const sealed = yield* served(client.liveRead(TASK_PAGE_READ, params, {}));
+          if (landed === undefined) return { failure: TASK_CALL_FAILURE.UNANSWERED };
 
-        if ("failure" in sealed) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        const { tasks, agents } = sealed.queries;
-        const rows = decodeTaskPage({ tasks: tasks.rows, agents: agents.rows });
-
-        if (Option.isNone(rows)) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-
-        if (taskList.collections === collections) yield* collections.cold(rows.value, mark);
-
-        const next = settledPageCursorOf(rows.value.tasks);
-
-        return next === undefined ? {} : { next };
-      }),
-    TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
-      Effect.gen(function* () {
-        const userId = dependencies.accountId();
-        const { collections } = taskList;
-
-        if (!gate() || userId === undefined || view.listStatus !== TASKS_READ.READY) {
-          return { failure: TASK_CALL_FAILURE.UNANSWERED };
+          return landed.next === undefined ? {} : { next: landed.next };
         }
 
-        const mark = collections.mark();
+        // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before the list pages on past them (`settled-pages-kept.ts`), for as long as the list they were drawn into stands.
+        if (settledFor !== collections) {
+          settledKeep.clear();
+          settledFor = collections;
+        }
 
-        const sealed = yield* served(
-          client.liveRead(PERSON_PAGE_READ, { workspaceId, personId, userId }, {}),
-        );
+        const drawn = (draw: (now: TaskListCollections) => Effect.Effect<void>) =>
+          Effect.suspend(() =>
+            taskList.collections === collections ? draw(collections) : Effect.void,
+          );
 
-        if ("failure" in sealed) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        const { counts, tasks, agents } = sealed.queries;
-
-        const rows = decodePersonPage({
-          counts: counts.rows,
-          tasks: tasks.rows,
-          agents: agents.rows,
+        const answer = yield* settledKeep.page(workspaceId, before, {
+          read,
+          drawKept: (rows) => drawn((now) => now.cold(rows, now.mark())),
+          gone: (taskIds) => drawn((now) => now.coldGone(taskIds)),
         });
 
-        const counted = Option.isNone(rows) ? undefined : rows.value.counts[0];
+        if ("failed" in answer) return { failure: TASK_CALL_FAILURE.UNANSWERED };
 
-        if (Option.isNone(rows) || counted === undefined) {
-          return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        }
-
-        if (taskList.collections === collections) {
-          yield* collections.cold({ tasks: rows.value.tasks, agents: rows.value.agents }, mark);
-        }
-
-        const { assigned, created, agents: started } = counted;
-
-        return { counts: { assigned, created, agents: started } };
+        return answer;
       }),
+    TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
+      Effect.map(
+        readPersonPage(workspaceId, personId),
+        (read) => read ?? { failure: TASK_CALL_FAILURE.UNANSWERED },
+      ),
     TASKS_REVISIONS: ({ taskId, before }) =>
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
@@ -2861,6 +2998,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const taskFollows: HostActTable<typeof TASKS_FOLLOWS> = {
+    TASKS_PERSON_PAGE_FOLLOW: {
+      hold: (key) => personPages.hold(new PersonPageKey(key)),
+      retry: (key) => personPages.retry(new PersonPageKey(key)),
+    },
     TASKS_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => repositoryLists.hold(workspaceId ?? EVERY_WORKSPACE),
       retry: ({ workspaceId }) => repositoryLists.retry(workspaceId ?? EVERY_WORKSPACE),
@@ -2903,10 +3044,23 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     methods,
     snapshot: () => view,
     link: (links) => Effect.asVoid(late.set(links)),
+    // Note that a workspace drawn anew may turn Instant surfaces off, or be one the account no longer reads, so the settled tasks a launch before kept of it that drew and no page has said of since are let go.
+    instantMoved: Effect.suspend(() => {
+      const { collections } = taskList;
+
+      if (settledFor !== collections) return Effect.void;
+
+      return settledKeep.instantMoved(
+        (workspaceId) => dependencies.instant?.(workspaceId) === true,
+        (taskIds) =>
+          taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+      );
+    }),
     workspaces: {
       view: () => view,
       draw: write,
       repositoriesMovedIn,
+      appRepositoryWritten,
       openTaskLeaving,
     },
     open: Effect.gen(function* () {
@@ -2915,6 +3069,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* heldHistories.open;
       yield* comments.open;
       yield* linkStandings.open;
+      yield* personPages.open;
       yield* repositoryLists.open;
       yield* repositoryFiles.files.open;
       yield* repositoryFiles.folders.open;
@@ -2958,10 +3113,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* heldHistories.end;
       yield* comments.end;
       yield* linkStandings.end;
+      yield* personPages.end;
       yield* repositoryLists.end;
       yield* repositoryFiles.files.end;
       yield* repositoryFiles.folders.end;
       yield* repositoryFiles.paths.end;
+      yield* appRepositoryWritten.letGo;
       yield* FiberMap.clear(editWaits);
       yield* documents.end;
       yield* FiberHandle.clear(listFollow);

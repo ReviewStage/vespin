@@ -268,6 +268,30 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.PERSON_MACHINES]: ([workspaceId = "", userId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW, {
+      workspaceId: String(workspaceId),
+      userId: String(userId),
+    }),
+  [LIVE_READ.PERSON_PAGE]: ([workspaceId = "", personId = ""]) =>
+    askAct(ACT_KIND.TASKS_PERSON_PAGE_FOLLOW, {
+      workspaceId: String(workspaceId),
+      personId: String(personId),
+    }),
+  [LIVE_READ.WORKSPACE_BILLING]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_BILLING_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.COMPUTER_USE_STATUS]: ([userId = ""]) =>
+    askAct(ACT_KIND.COMPUTER_USE_STATUS_FOLLOW, { userId: String(userId) }),
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: ([workspaceId = "", skillId = ""]) =>
+    askAct(ACT_KIND.INSTALLED_SKILL_CONTENT_FOLLOW, {
+      workspaceId: String(workspaceId),
+      skillId: String(skillId),
+    }),
+  [LIVE_READ.AGENT_FOLLOWERS]: ([workspaceId = "", agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_FOLLOWERS_FOLLOW, {
+      workspaceId: String(workspaceId),
+      agentId: String(agentId),
+    }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
@@ -320,6 +344,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_HISTORY_FOLLOW, { taskId: String(taskId) }),
   [LIVE_READ.MANAGER_CHAT]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.MANAGER_CHAT_THREAD]: ([agentId = "", root = ""]) =>
+    askAct(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW, {
+      agentId: String(agentId),
+      root: String(root),
+    }),
   [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
@@ -327,6 +356,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.INTEGRATION_TOOLS]: ([name = ""]) => integrationToolsFollow(String(name)),
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_TOOLS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.SHOWN_AGENTS]: ([agentId = ""]) =>
@@ -349,6 +380,10 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.TOKEN_REPOSITORIES]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_SANDBOX_SIZE_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_MEMBERS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_MEMBERS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_INVITATIONS]: ([workspaceId = ""]) =>
@@ -427,6 +462,12 @@ const LIVE_QUERY_READS = [
   LIVE_READ.VIEW_CHOICES,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
+  LIVE_READ.AGENT_FOLLOWERS,
+  LIVE_READ.PERSON_MACHINES,
+  LIVE_READ.PERSON_PAGE,
+  LIVE_READ.WORKSPACE_BILLING,
+  LIVE_READ.COMPUTER_USE_STATUS,
+  LIVE_READ.INSTALLED_SKILL_CONTENT,
   LIVE_READ.INBOX_ITEMS,
   LIVE_READ.INBOX_OLDER,
   LIVE_READ.INBOX_FOUND,
@@ -448,11 +489,13 @@ const LIVE_QUERY_READS = [
   LIVE_READ.TRANSCRIPT,
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
+  LIVE_READ.MANAGER_CHAT_THREAD,
   LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
   LIVE_READ.INTEGRATION_TOOLS,
   LIVE_READ.WORKSPACE_INTEGRATIONS,
+  LIVE_READ.WORKSPACE_ENVIRONMENT,
   LIVE_READ.WORKSPACE_TOOLS,
   LIVE_READ.SHOWN_AGENTS,
   LIVE_READ.MCP_CLIENTS,
@@ -463,6 +506,8 @@ const LIVE_QUERY_READS = [
   LIVE_READ.REPOSITORY_PATHS,
   LIVE_READ.SLACK_CHANNELS,
   LIVE_READ.TOKEN_REPOSITORIES,
+  LIVE_READ.WORKSPACE_SANDBOX_SETUP,
+  LIVE_READ.WORKSPACE_SANDBOX_SIZE,
   LIVE_READ.WORKSPACE_MEMBERS,
   LIVE_READ.WORKSPACE_INVITATIONS,
   LIVE_READ.WORKSPACE_PHOTOS,
@@ -666,14 +711,48 @@ export function useHeld<Read extends LiveReadName>(
   return useMemo(() => heldRead(data), [data]);
 }
 
+/** The rows the host answered `read` at `ids`, as though no copy kept from an earlier launch stood: at once where it holds them, else on the first write of the document that lays them, and failing where its read stands failed, a kept copy or none, as a read with nothing kept fails. */
+function servedAnswer<Read extends LiveReadName>(
+  client: QueryClient,
+  read: Read,
+  ids: readonly LiveReadId[],
+): Promise<AppHostReads[Read]> {
+  return new Promise((resolve, reject) => {
+    let stop: (() => void) | undefined;
+    let answered = false;
+
+    const settle = (): void => {
+      const held = heldAt(client.getQueryData(appStateQuery.queryKey), read, ids);
+      const failed = held?.failed === true;
+
+      if (answered || held === undefined) return;
+
+      const served = held.kept === true ? undefined : held.rows;
+
+      if (served === undefined && !failed) return;
+      answered = true;
+      stop?.();
+
+      if (served === undefined) reject(new LiveReadFailed(read, held.cause));
+      else resolve(served);
+    };
+
+    settle();
+
+    if (!answered) stop = onDocumentWritten(client, settle);
+  });
+}
+
 /**
  * What a callback reads of a live read, as a file tree lists a folder the
  * moment it opens: the rows the document holds, at once where it holds
- * them, else once the host answers. The read is held while it is read, by
+ * them, else once the host answers, a copy kept from an earlier launch
+ * read as though it were not there, so only a surface holding the read
+ * (`useHeld`) draws it. The read is held while it is read, by
  * an observer of its query as `useHeld` holds one, so its follow opens, and
  * let go once it answers, the host keeping it among those let go lately,
  * so the next read of it answers at once while the host asks it again.
- * Note that a read standing failed is asked again first, by its Try again
+ * Note that a read standing failed, with nothing or only a kept copy to show, is asked again first, by its Try again
  * (`LIVE_RETRIES`), since nothing reads a failed read again of its own
  * (`retryOnMount`). Fails as the query does where the host cannot answer.
  */
@@ -694,11 +773,26 @@ export async function readHeld<Read extends LiveReadName>(
 
     const retry = live === undefined ? undefined : LIVE_RETRIES[live.read];
 
-    if (live !== undefined && held?.failed === true && held.rows === undefined) {
+    // Note that a kept copy is read as though it were not there, so a read standing failed beside one is asked again as a failed read with nothing to show is.
+    if (
+      live !== undefined &&
+      held?.failed === true &&
+      (held.rows === undefined || held.kept === true)
+    ) {
       await retry?.(live.ids, query.meta);
     }
 
-    return await client.fetchQuery(query);
+    const answer = await client.fetchQuery(query);
+
+    if (live === undefined) return answer;
+
+    // Note that a copy kept from an earlier launch is drawn by the surfaces that hold the read (`useHeld`) but never answered here, since a callback reads once and keeps what it read, as a tree's search indexes every path, so it reads the host as though nothing were kept.
+    // SAFETY: the read the query's key names is the query's own read.
+    const read = live.read as Read;
+
+    return heldAt(client.getQueryData(appStateQuery.queryKey), read, live.ids)?.kept === true
+      ? await servedAnswer<Read>(client, read, live.ids)
+      : answer;
   } finally {
     release();
   }
@@ -753,6 +847,45 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
 
+/** One Manager's followers, by its workspace and the Manager, which its Settings holds under Instant surfaces; disabled where either is none. */
+export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.AGENT_FOLLOWERS,
+    workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
+  );
+
+/** A member's machines, by their workspace and them, which their person page holds under Instant surfaces; disabled where either is none. */
+export const personMachinesQuery = (workspaceId: string | undefined, userId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.PERSON_MACHINES,
+    workspaceId === undefined || userId === undefined ? undefined : [workspaceId, userId],
+  );
+
+/** A person's counts and the first page of their tasks, by their workspace and them, which their page holds under Instant surfaces; disabled where either is none. */
+export const personPageQuery = (workspaceId: string | undefined, personId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.PERSON_PAGE,
+    workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
+  );
+
+/** A workspace's billing and this month's usage, by the workspace, which Settings › Billing and its door hold under Instant surfaces; disabled where none is named. */
+export const workspaceBillingQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
+
+/** Computer use on this Mac, by the account signed in, which Settings holds under Instant surfaces; disabled while nobody is named. */
+export const computerUseStatusQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
+
+/** A skill read whole, by its workspace and it, which View holds under Instant surfaces; disabled where either is none. */
+export const installedSkillContentQuery = (
+  workspaceId: string | undefined,
+  skillId: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.INSTALLED_SKILL_CONTENT,
+    workspaceId === undefined || skillId === undefined ? undefined : [workspaceId, skillId],
+  );
+
 /** The feed of every item the account reaches, which the host holds for the session. */
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
 
@@ -793,6 +926,10 @@ export const historyQuery = (taskId: string | undefined) =>
 /** One Manager's chat, by the agent, which its page holds while it shows: its newest page, then each older page read. */
 export const managerChatQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT, agentId === undefined ? undefined : [agentId]);
+
+/** One thread of a Manager's chat, by the agent and the message it stands on, which its tab holds while it shows: its root and newest replies. */
+export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
 
 /** One task's pages, by its place; none offers Try again, since the host reads them again on its own. */
 export const pagesQuery = (place: PagePlace | undefined) =>
@@ -892,6 +1029,10 @@ export const integrationToolsQuery = (name: string | undefined) =>
 export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_INTEGRATIONS, oneId(workspaceId));
 
+/** A workspace's environment variables, by the workspace. */
+export const workspaceEnvironmentQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_ENVIRONMENT, oneId(workspaceId));
+
 /** An agent's own tools, by the agent. */
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
@@ -968,6 +1109,14 @@ export const slackChannelsQuery = (workspaceId: string | undefined) =>
 export const tokenRepositoriesQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, oneId(workspaceId));
 
+/** A workspace's sandbox setup, by the workspace, held under Instant surfaces. */
+export const sandboxSetupHeldQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SETUP, oneId(workspaceId));
+
+/** A workspace's sandbox size, by the workspace, held under Instant surfaces. */
+export const sandboxSizeHeldQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SIZE, oneId(workspaceId));
+
 /** A workspace's people, its members and who its work names but left, by the workspace. */
 export const workspaceMembersQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_MEMBERS, oneId(workspaceId));
@@ -1013,6 +1162,26 @@ export const hostsRetryMutation = () => actMutation(ACT_KIND.HOSTS_RETRY);
 /** Try again on the account's machines. */
 export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
 
+/** Try again on a Manager's followers. */
+export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOLLOWERS_RETRY);
+
+/** Ask a person's page again, as what the list holds of theirs moves. */
+export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);
+
+/** Try again on a member's machines. */
+export const personMachinesRetryMutation = () =>
+  actMutation(ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY);
+
+/** Read a workspace's billing again, as Try again, a return from Stripe, or setup awaited asks. */
+export const workspaceBillingRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_BILLING_RETRY);
+
+/** Read computer use on this Mac again, as it is polled while shown or once macOS was asked. */
+export const computerUseStatusRetryMutation = () => actMutation(ACT_KIND.COMPUTER_USE_STATUS_RETRY);
+
+/** Read a skill whole again, as Try again asks. */
+export const installedSkillContentRetryMutation = () =>
+  actMutation(ACT_KIND.INSTALLED_SKILL_CONTENT_RETRY);
+
 /** Try again on the feed of every item the account reaches. */
 export const inboxItemsRetryMutation = () => actMutation(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY);
 
@@ -1042,6 +1211,10 @@ export const historyRetryMutation = () => actMutation(ACT_KIND.TASKS_HISTORY_RET
 /** A Manager's chat read again, as its failed read's Try again asks. */
 export const managerChatRetryMutation = () => actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_RETRY);
 
+/** Try again on one thread of a Manager's chat. */
+export const managerChatThreadRetryMutation = () =>
+  actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY);
+
 /** Try again on a workspace's skills. */
 export const installedSkillsRetryMutation = () => actMutation(ACT_KIND.INSTALLED_SKILLS_RETRY);
 
@@ -1055,6 +1228,10 @@ export const integrationToolsRetryMutation = () => actMutation(ACT_KIND.INTEGRAT
 export const workspaceIntegrationsRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY);
 
+/** Try again on a workspace's environment variables. */
+export const workspaceEnvironmentRetryMutation = () =>
+  actMutation(ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY);
+
 /** Try again on the MCP clients, whose read names no account, since the host holds those of whoever is signed in. */
 export const mcpClientsRetryMutation = () => actMutation(ACT_KIND.MCP_CLIENTS_RETRY);
 
@@ -1067,6 +1244,12 @@ export const repositoryListsRetryMutation = () => actMutation(ACT_KIND.TASKS_REP
 /** Try again on a workspace's token repositories. */
 export const tokenRepositoriesRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY);
+
+/** Try again on a workspace's sandbox setup. */
+export const sandboxSetupRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_SANDBOX_SETUP_RETRY);
+
+/** Try again on a workspace's sandbox size. */
+export const sandboxSizeRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_SANDBOX_SIZE_RETRY);
 
 /** Try again on a workspace's people. */
 export const workspaceMembersRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_MEMBERS_RETRY);

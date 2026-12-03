@@ -30,6 +30,7 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
@@ -54,6 +55,7 @@ import {
   holderInboxRetryMutation,
   inboxItemsQuery,
   inboxItemsRetryMutation,
+  useHeld,
 } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { useSendQueue } from "../send-queue.js";
@@ -504,7 +506,8 @@ export type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "pres
 /**
  * A held read without its cards' drafts, which the window's Inbox reads in
  * its pane alone (`useHeldTaskInbox`); and its holder's own read whole, none
- * until it answers, which alone says an item is gone (`useInboxDraftsLetGo`).
+ * until the service answers it, a copy the device kept included, which alone
+ * says an item is gone (`useInboxDraftsLetGo`).
  */
 export type HeldTaskInboxControl = Omit<TaskInboxControl, keyof InboxCardDrafts> & {
   readonly whole: readonly InboxItem[] | undefined;
@@ -559,6 +562,8 @@ export function useHeldTaskInbox(input: {
   const active = shown && taskId !== undefined && readable;
   const holderKey = active ? { kind: INBOX_SCOPE_KIND.TASK, id: taskId } : undefined;
   const holder = useQuery(holderInboxQuery(holderKey));
+  // Note that a holder's read laid from what the device kept may miss a thread that came since, so only the service's answer says an item is gone.
+  const holderKept = useHeld(holderInboxQuery(holderKey)).standing === HELD_STANDING.KEPT;
   const { mutate: retryHolder } = useMutation(holderInboxRetryMutation());
   // Note that Try again moves with the holder alone, as the read's own did, since a render builds its key anew.
   const holderId = holderKey?.id;
@@ -721,7 +726,7 @@ export function useHeldTaskInbox(input: {
 
   // Note that a reply that did not go is taken as sent once a read holds a message under its key, since
   // one no answer came back for may have landed, and lets go of its line, whichever window sent it.
-  const whole = holder.data;
+  const whole = holderKept ? undefined : holder.data;
   useEffect(() => {
     if (!held.drawn || (held.taskId ?? null) !== draftsOn) return;
 
@@ -1013,7 +1018,7 @@ export function useHeldTaskInbox(input: {
     drawn: held.drawn,
     failed,
     onRetry,
-    whole: holder.data,
+    whole,
     sending,
     pendingReplies: pendingShown,
     queuedOn,

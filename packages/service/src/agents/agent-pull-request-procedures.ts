@@ -16,6 +16,7 @@ import {
   SERVER_EVENT,
   SERVER_PULL_REQUEST_ACTION,
 } from "../events/server-events.js";
+import type { ConversationPaging } from "../github/conversation-pages.js";
 import type { GitHubBearer } from "../github/github-app.js";
 import {
   namedOverviewConversation,
@@ -227,6 +228,7 @@ export const overviewConversationRead = (
   subject: PullRequestSubject,
   pullRequest: OverviewSubject,
   userId: string,
+  paging?: ConversationPaging,
 ) =>
   Effect.map(
     Effect.all(
@@ -237,6 +239,7 @@ export const overviewConversationRead = (
             subject.repository,
             pullRequest,
             memberReactions(userId, subject.repository, pullRequest.number),
+            paging,
           ),
           (read) => namedOverviewConversation(subject, pullRequest.number, read),
         ),

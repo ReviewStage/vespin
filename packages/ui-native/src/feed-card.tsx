@@ -50,7 +50,7 @@ import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
-import { PictureSetProvider } from "./held-menu.js";
+import { MessageWashProvider, PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
@@ -198,7 +198,7 @@ export function FeedList<Entry>({
     <PictureSetProvider>
       {/* Note that the pill stands over the list rather than in it, so it moves no card as it comes and goes. */}
       <Overlay alignment="top">
-        {/* Note that the feed is its page's own scroll, so the stack's bar follows it and the Activity tab's large title collapses as its cards scroll (STAG-6580). */}
+        {/* Note that the feed is its page's own scroll, so the stack's bar follows it, inline bar or large (`inline`): the Activity tab's large title collapses as its cards scroll (STAG-6580), and an iPad's inline title stands over the cards' scroll edge. */}
         {/* Note that the list is drawn anew as the way up to cards landed above is pressed (`useListNewAbove`'s `drawn`), since a `List` takes no scroll of ours and stands at its top as it is drawn. */}
         <List
           key={landed.drawn}
@@ -206,7 +206,7 @@ export function FeedList<Entry>({
             listStyle("plain"),
             scrollContentBackground("hidden"),
             background(colors.GROUND),
-            stackScrollEdge(),
+            stackScrollEdge({ inline: true }),
             holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
             keepsFieldInView(),
             landed.scroll,
@@ -472,43 +472,46 @@ export function FeedCard({
         need={need}
         reminder={reminder}
       />
-      <VStack alignment="leading" spacing={SPACE.ROW} modifiers={body}>
-        {root === undefined ? null : <MessageView message={root} head {...drawing} />}
-        {(root?.after ?? []).map((event) => (
-          <EventLine key={event.key} event={event} />
-        ))}
-        {earlier === 0 ? null : (
-          <WordsLine>
-            <Button
-              onPress={onOpenThread}
-              modifiers={[
-                buttonStyle("plain"),
-                accessibilityAddTraits(["isLink"]),
-                accessibilityHint(EARLIER_HINT),
-              ]}
-            >
-              <Text
+      {/* Note that a held message on the wash lifts on it, so its card shows no cut of the page's own ground in the wash at rest. */}
+      <MessageWashProvider color={need === undefined ? undefined : colors.ATTENTION_WASH}>
+        <VStack alignment="leading" spacing={SPACE.ROW} modifiers={body}>
+          {root === undefined ? null : <MessageView message={root} head {...drawing} />}
+          {(root?.after ?? []).map((event) => (
+            <EventLine key={event.key} event={event} />
+          ))}
+          {earlier === 0 ? null : (
+            <WordsLine>
+              <Button
+                onPress={onOpenThread}
                 modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-                  foregroundStyle(colors.TEXT_MUTED),
+                  buttonStyle("plain"),
+                  accessibilityAddTraits(["isLink"]),
+                  accessibilityHint(EARLIER_HINT),
                 ]}
               >
-                {earlierRepliesWords(earlier)}
-              </Text>
-            </Button>
-          </WordsLine>
-        )}
-        {replies.map((reply, at) => (
-          <VStack key={reply.id} alignment="leading" spacing={SPACE.ROW}>
-            {at === newAt ? <NewRule /> : null}
-            <MessageView message={reply} head {...drawing} />
-            {(reply.after ?? []).map((event) => (
-              <EventLine key={event.key} event={event} />
-            ))}
-          </VStack>
-        ))}
-        {foot === undefined ? null : <CardFoot foot={foot} />}
-      </VStack>
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+                    foregroundStyle(colors.TEXT_MUTED),
+                  ]}
+                >
+                  {earlierRepliesWords(earlier)}
+                </Text>
+              </Button>
+            </WordsLine>
+          )}
+          {replies.map((reply, at) => (
+            <VStack key={reply.id} alignment="leading" spacing={SPACE.ROW}>
+              {at === newAt ? <NewRule /> : null}
+              <MessageView message={reply} head {...drawing} />
+              {(reply.after ?? []).map((event) => (
+                <EventLine key={event.key} event={event} />
+              ))}
+            </VStack>
+          ))}
+          {foot === undefined ? null : <CardFoot foot={foot} />}
+        </VStack>
+      </MessageWashProvider>
     </VStack>
   );
 }

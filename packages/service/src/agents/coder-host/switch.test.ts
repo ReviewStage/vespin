@@ -42,13 +42,14 @@ import {
   sandboxLaunch,
 } from "../../testing/runner-rig.js";
 import { runnerSandboxApi } from "../../testing/runner-sandbox-fake.js";
+import { ChoiceOffHarness, changedAgent } from "../agent-change.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { AgentImage } from "./agent-image.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
-import { switchedAgent } from "./switch.js";
+import { agentOnItsHarness, switchedAgent } from "./switch.js";
 
 /**
  * An agent switched mid-chat to another provider's harness and back, end to
@@ -64,6 +65,14 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const CLAUDE = "anthropic/claude-opus-5.5";
 const GPT = "openai/gpt-6.1-sol";
 const CURSOR = "cursor/composer-2.5";
+const GEMINI = "google/gemini-4-neon";
+
+/** The runtime an agent started on the model given runs on. */
+function runtimeOfModel(model: string) {
+  if (model === GPT) return CONVERSATION_RUNTIME.CODEX;
+
+  return model === GEMINI ? CONVERSATION_RUNTIME.GEMINI : CONVERSATION_RUNTIME.CLAUDE_CODE;
+}
 
 /** A goal set, as a turn's notice keeps it. */
 const GOAL_SET = {
@@ -100,6 +109,8 @@ interface AccountAsked {
   readonly switchOn: boolean;
   readonly onMac?: boolean;
   readonly permissionMode?: AgentPermissionMode;
+  /** The harness its conversation runs on, where not the one its model runs on. */
+  readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 }
 
 /** An account keeping an API key of each provider named, its workspace's switch on or off, and one agent on the model given, in no repository. */
@@ -128,7 +139,7 @@ const accountWith = (asked: AccountAsked) =>
       descriptionSnapshot: "# Teammate invitations\n",
       prompt: null,
       repository: null,
-      runtime: asked.model === GPT ? CONVERSATION_RUNTIME.CODEX : CONVERSATION_RUNTIME.CLAUDE_CODE,
+      runtime: asked.runtime ?? runtimeOfModel(asked.model),
       ...(asked.permissionMode === undefined
         ? undefined
         : { permissionMode: asked.permissionMode }),
@@ -290,11 +301,89 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           routing.runtime,
           (yield* agentNow(agent)).model,
         ],
-        [
-          refusedCase.error,
-          agent.model === GPT ? CONVERSATION_RUNTIME.CODEX : CONVERSATION_RUNTIME.CLAUDE_CODE,
-          agent.model,
-        ],
+        [refusedCase.error, runtimeOfModel(agent.model), agent.model],
+      );
+    }),
+  );
+
+  it.effect(
+    "refuses a Gemini agent another provider's model as a plain pick, leaving it to the switch",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* accountWith({
+          keys: KEYS,
+          model: GEMINI,
+          switchOn: true,
+        });
+
+        const changed = yield* Effect.result(
+          changedAgent(userId, agent, { choice: { model: GPT, effort: "medium" } }),
+        );
+
+        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+        assert.deepEqual(
+          [
+            Result.isFailure(changed) && changed.failure instanceof ChoiceOffHarness,
+            routing.runtime,
+            (yield* agentNow(agent)).model,
+          ],
+          [true, CONVERSATION_RUNTIME.GEMINI, GEMINI],
+        );
+      }),
+  );
+
+  it.effect.each([
+    {
+      name: "moves it onto that harness for its starter",
+      by: "starter",
+      to: CONVERSATION_RUNTIME.CODEX,
+    },
+    {
+      name: "leaves it for an account that may not write to it",
+      by: "another",
+      to: CONVERSATION_RUNTIME.GEMINI,
+    },
+  ] as const)("an agent whose model runs off its conversation's harness: $name", ({ by, to }) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: KEYS,
+        model: GPT,
+        switchOn: true,
+        runtime: CONVERSATION_RUNTIME.GEMINI,
+      });
+
+      const { reached } = yield* harnessesOf(userId);
+      const account = by === "starter" ? userId : `user-${randomUUID()}`;
+      yield* agentOnItsHarness(account, agent).pipe(Effect.provide(reached));
+      const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+      assert.deepEqual([routing.runtime, (yield* agentNow(agent)).model], [to, GPT]);
+    }),
+  );
+
+  it.effect("rolls a switch back where the agent was given another model since it was read", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: KEYS,
+        model: GPT,
+        switchOn: true,
+        runtime: CONVERSATION_RUNTIME.GEMINI,
+      });
+
+      const { reached } = yield* harnessesOf(userId);
+
+      const switched = yield* Effect.result(
+        switchedAgent(userId, agent, { model: GPT, effort: "high" }, { model: GEMINI }).pipe(
+          Effect.provide(reached),
+        ),
+      );
+
+      const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+      assert.deepEqual(
+        [Result.isFailure(switched), routing.runtime],
+        [true, CONVERSATION_RUNTIME.GEMINI],
       );
     }),
   );

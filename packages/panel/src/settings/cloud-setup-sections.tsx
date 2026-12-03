@@ -23,6 +23,8 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -88,6 +90,7 @@ import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js
 import { useRowDrag } from "../desktop/use-row-drag.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
+import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
@@ -95,6 +98,7 @@ import type { SettingsSearchInput } from "../settings-search.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
@@ -435,6 +439,9 @@ function ScriptRow({
 }): React.JSX.Element {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
+  // Note that under Instant surfaces the host draws a save the moment it is asked, so the row stands busy on none; a refusal takes it back, and the edit, kept until the save settles, stands again with why under the row.
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const busy = saving.isPending && !instant;
   const { repository } = target;
 
   // An edit the saved script now agrees with, its own save's or another's, is let go.
@@ -470,7 +477,7 @@ function ScriptRow({
   const editing = changed || added !== undefined;
   const leave = added === undefined ? discard : added.onCancel;
   // Note that ⌘S and ⌘↩ answer only what the row's Save would: an edit that may be saved or deletes, with no save already out.
-  const saveKey = editing && (savable(shown) || emptied) && !saving.isPending ? save : undefined;
+  const saveKey = editing && (savable(shown) || emptied) && !busy ? save : undefined;
 
   // Note that a run older than the save ran another script, so it asks for no fix.
   const lastRun =
@@ -535,7 +542,7 @@ function ScriptRow({
           control: editing ? (
             <EditActions
               leave={added === undefined ? "Discard" : "Cancel"}
-              saving={saving.isPending}
+              saving={busy}
               canSave={savable(shown)}
               onLeave={leave}
               onSave={save}
@@ -558,11 +565,11 @@ function ScriptRow({
                     : PLACEHOLDER.SETUP
               }
               editable={manages}
-              busy={saving.isPending}
+              busy={busy}
               autoFocus={added !== undefined}
               changed={changed}
               onSave={saveKey}
-              onLeave={editing && !saving.isPending ? leave : undefined}
+              onLeave={editing && !busy ? leave : undefined}
             />
           ),
         }}
@@ -1513,6 +1520,43 @@ function RunActionsOfRepository({
   );
 }
 
+/** The setup as the page draws it: its answer once read, whether its read failed with what it failed with, and its Try again. */
+interface SandboxSetupRead {
+  readonly answer: WorkspaceSandboxSetupAnswer | undefined;
+  readonly failed: boolean;
+  readonly error: unknown;
+  readonly retry: () => void;
+}
+
+/**
+ * The workspace's sandbox setup: under Instant surfaces the host's held
+ * read of it (`LIVE_READ.WORKSPACE_SANDBOX_SETUP`), drawn at once from what
+ * the device kept and asked again as a teammate saves it, every save drawn
+ * over it the moment it is asked; otherwise read as the page opens.
+ */
+function useSandboxSetup(workspaceId: string): SandboxSetupRead {
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const asked = useQuery({ ...setupQuery(workspaceId), enabled: !instant });
+  const held = useHeld(sandboxSetupHeldQuery(instant ? workspaceId : undefined));
+  const { mutate: retryHeld } = useMutation(sandboxSetupRetryMutation());
+
+  if (instant) {
+    return {
+      answer: heldValue(held),
+      failed: held.standing === HELD_STANDING.NEVER_FAILED,
+      error: held,
+      retry: () => retryHeld({ workspaceId }),
+    };
+  }
+
+  return {
+    answer: asked.data,
+    failed: asked.isError,
+    error: asked.error,
+    retry: () => void asked.refetch(),
+  };
+}
+
 /** The scripts over one workspace: its install script, then each repository's setup script, then each one's run actions where the workspace has Run actions on. */
 export function CloudSetupSections({
   workspace,
@@ -1528,15 +1572,15 @@ export function CloudSetupSections({
     view !== undefined && settingsSectionDrawn(SECTION.ENVIRONMENT_RUN_ACTIONS, view);
 
   const pictures = useRepositoryPictures();
-  const setup = useQuery(setupQuery(workspace.id));
-  const answer = setup.data;
+  const setup = useSandboxSetup(workspace.id);
+  const { answer } = setup;
 
-  const read = setup.isError ? (
+  const read = setup.failed ? (
     <ReadFailed
       line={CLOUD_SCRIPT_WORDS.READ_FAILED}
       surface={FAILURE_SURFACE.WORKSPACE_SANDBOX_SETUP_READ}
       error={setup.error}
-      onRetry={() => void setup.refetch()}
+      onRetry={setup.retry}
     />
   ) : answer === undefined ? (
     <SettingsRowsSkeleton label={readingWords("the scripts")} rows={[SCRIPT_ROW_SKELETON]} />

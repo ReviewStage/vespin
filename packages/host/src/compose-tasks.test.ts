@@ -2,16 +2,27 @@ import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
+import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
-import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
+import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
+import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { localPlatform, localStore } from "./testing/local-store.js";
 import { polledLive } from "./testing/polled-live.js";
 import {
   answered,
@@ -86,6 +97,44 @@ it.effect(
       );
       assert.deepEqual(service.renameKeys, ["rename-key", "rename-key"]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-queue-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      service.markUntaken = WRITE_UNTAKEN.UNANSWERED;
+      const launched = launchedOver(directory, "read-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed();
+      yield* first.call("TASKS_MARK_READ", { taskId: INVITES, readMark: READ_MARK.READ });
+      yield* Scope.close(quit, Exit.void);
+
+      const again = yield* Scope.make();
+      const { pool, waiting } = yield* Scope.provide(again)(launched);
+      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
+      yield* pool.requeue(waiting, relaunched.tasks.queueable);
+      service.markUntaken = undefined;
+      yield* relaunched.call("TASKS_REFRESH", undefined);
+      yield* relaunched.listed();
+      yield* relaunched.settled;
+      yield* Scope.close(again, Exit.void);
+
+      const { waiting: kept } = yield* launched;
+
+      assert.deepEqual(
+        service.markKeys,
+        ["read-key"],
+        "a late mark would read through what landed since",
+      );
+      assert.deepEqual(kept, []);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
@@ -172,7 +221,7 @@ it.effect(
 );
 
 it.effect(
-  "a task deleted here lets go of what the device held and kept of it, its description and its history alike, so neither is written back as its window lets it go",
+  "a task deleted here lets go of what the device held and kept of it, its description, its history, and its files alike, so none is written back as its window lets it go",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("tasks-deleted-");
@@ -183,14 +232,35 @@ it.effect(
 
       const quit = yield* Scope.make();
       const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
-      const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
+      service.files["src/seats.ts"] = {
+        file: {
+          path: "src/seats.ts",
+          repository: "acme/relay",
+          branch: "main",
+          commit: "0123456789abcdef0123456789abcdef01234567",
+          firstLine: 1,
+          lineCount: 1,
+          lines: ["const seats = 3;"],
+        },
+      };
+
+      const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
+        Scope.provide(quit),
+      );
+
       yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();
       yield* harness.holdDescription(INVITES);
       yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* harness.follow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "src/seats.ts" });
       yield* followSettled;
       yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }));
+      const fileKey = JSON.stringify([true, INVITES, NO_REPOSITORY, AT_HEAD, "src/seats.ts"]);
+      yield* TestClock.adjust("11 seconds");
+      yield* followSettled;
+      const keptFile = local.held.loaded({ read: "repositoryFile", version: 1, key: fileKey });
+      assert.notEqual(yield* keptFile, undefined, "the file is kept while its task stands");
 
       // The task's page stands open through the delete, as deleting a task from its own page does, and lets go after.
       assert.equal(yield* harness.call("TASKS_DELETE", { taskId: INVITES }), true);
@@ -198,14 +268,72 @@ it.effect(
       assert.deepEqual(harness.held(INVITES)?.rows, { gone: true });
       yield* harness.unfollow("TASKS_HELD_FOLLOW", { taskId: INVITES });
       yield* harness.unfollow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* harness.unfollow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "src/seats.ts" });
       yield* followSettled;
       yield* Scope.close(quit, Exit.void);
 
       const next = yield* localCopy(yield* sqliteBackend(root));
       yield* next.open("user-dana", opened);
-      const kept = (read: string) => next.held.loaded({ read, version: 1, key: INVITES });
+      const kept = (read: string, key = INVITES) => next.held.loaded({ read, version: 1, key });
       assert.equal(yield* kept("taskDescription"), undefined);
       assert.equal(yield* kept("taskHistory"), undefined);
+      assert.equal(yield* kept("repositoryFile", fileKey), undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a path list kept from a launch before whose read fails stands kept and failed, so a callback waiting past the kept copy takes it rather than waiting for good",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-paths-kept-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const listing = {
+        folder: {
+          path: "",
+          repository: "acme/relay",
+          branch: "main",
+          entries: [{ name: "README.md", kind: "file" as const }],
+          truncated: false,
+        },
+      };
+
+      const launch = (scope: Scope.Scope) =>
+        Effect.gen(function* () {
+          const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(scope));
+
+          const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
+            Scope.provide(scope),
+          );
+
+          yield* local.open("user-dana", opened).pipe(Scope.provide(scope));
+          yield* harness.call("TASKS_REFRESH", undefined);
+          yield* harness.listed();
+          yield* harness.follow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
+          yield* followSettled;
+
+          return harness;
+        });
+
+      service.folders[""] = listing;
+      const first = yield* Scope.make();
+      const before = yield* launch(first);
+      yield* TestClock.adjust("11 seconds");
+      yield* before.unfollow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* Scope.close(first, Exit.void);
+
+      delete service.folders[""];
+      const { pushed } = yield* launch(yield* Scope.make());
+      const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_PATHS);
+
+      // SAFETY: the host tells its held path lists whole as this event's payload.
+      const paths = (told?.[1] as AppState[typeof LIVE_READ.REPOSITORY_PATHS] | undefined)?.[
+        INVITES
+      ]?.[NO_REPOSITORY];
+
+      assert.deepEqual(paths, { rows: listing, kept: true, failed: true });
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
@@ -310,3 +438,221 @@ function historyRow(seq: number, at: number) {
     restoredAt: null,
   };
 }
+
+/** A comments read's answer: each part's rows, and where it stands by sync id. */
+function commentsAnswer(
+  rows: Readonly<Record<"threads" | "entries" | "files", readonly unknown[]>>,
+  sync: { readonly past?: string; readonly next: string },
+) {
+  const part = (carried: readonly unknown[]): SealedLiveQueryWire => ({
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: 0,
+    rows: carried,
+    sync,
+  });
+
+  return {
+    url: LIVE_POLL_URL,
+    queries: { threads: part(rows.threads), entries: part(rows.entries), files: part(rows.files) },
+  };
+}
+
+it.effect(
+  "a comment followed by sync id that moved keeps only the files the service answers it with, never one it held before",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const pool = yield* entityPool();
+        const told: AppDescriptionComments[] = [];
+        const thread = "0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11";
+        const entry = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+        const threadRow = {
+          id: thread,
+          scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
+          quote: "invites a teammate",
+          anchorFrom: 17,
+          anchorTo: 35,
+          section: "Goal",
+          pageId: null,
+          pageVersion: null,
+          pageElement: null,
+          status: DESCRIPTION_COMMENT_STATUS.OPEN,
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        };
+
+        const entryRow = (words: string, editedAt: number | null) => ({
+          id: entry,
+          threadId: thread,
+          seq: 1,
+          kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+          actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+          userId: "u-ada",
+          userName: "Ada Lovelace",
+          agentId: null,
+          words,
+          askedActor: null,
+          askedAgentId: null,
+          createdAt: 1,
+          editedAt,
+        });
+
+        const fileRow = (attachmentId: string, position: number) => ({
+          attachmentId,
+          entryId: entry,
+          name: `${attachmentId}.txt`,
+          mediaType: "text/plain",
+          position,
+        });
+
+        const reads = yield* descriptionCommentReads({
+          pool,
+          seal: (_follow, _userId, poll, _after, sync) =>
+            Effect.suspend(() => {
+              if (!poll) {
+                return Effect.succeed(
+                  commentsAnswer(
+                    {
+                      threads: [threadRow],
+                      entries: [entryRow("See both files.", null)],
+                      files: [fileRow("expiry", 0), fileRow("flow", 1)],
+                    },
+                    { next: "10" },
+                  ),
+                );
+              }
+
+              // The comment is edited to keep one of its files: the service answers it and every file it still carries, and names no file gone.
+              return sync === "10"
+                ? Effect.succeed(
+                    commentsAnswer(
+                      {
+                        threads: [{ ...threadRow, revision: 2 }],
+                        entries: [entryRow("See the expiry.", 2)],
+                        files: [fileRow("expiry", 0)],
+                      },
+                      { past: "10", next: "11" },
+                    ),
+                  )
+                : Effect.never;
+            }),
+          bySync: () => true,
+          accountId: () => "u-ada",
+          gate: () => true,
+          tell: (held) => void told.push(held),
+        });
+
+        yield* reads.hold(new CommentSubjectKey({ taskId: INVITES, pageId: undefined }));
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+
+        const [drawn] = told.at(-1)?.[COMMENT_SUBJECT.DESCRIPTION][INVITES]?.rows ?? [];
+        const [comment] = drawn?.entries ?? [];
+        assert.equal(comment?.words, "See the expiry.");
+        assert.deepEqual(
+          comment?.files?.map((file) => file.attachmentId),
+          ["expiry"],
+        );
+      }),
+    ),
+);
+
+/** A task under way, which the list's own read holds. */
+const OPEN_TASK = task(INVITES, "Teammate invitations", "# Invites", 10);
+
+/** A task settled long ago, which only a page of settled tasks answers. */
+const BILLING_DONE = {
+  ...task(BILLING, "Billing export", "# Billing", 20),
+  status: TASK_STATUS.DONE,
+};
+
+/** A task settled later, after the billing task was deleted. */
+const AUDIT_DONE = {
+  ...task("6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d", "Audit log", "# Audit", 30),
+  status: TASK_STATUS.DONE,
+};
+
+/** The newest page of the settled tasks of the workspace those tasks stand in. */
+const SETTLED_PAGE = { workspaceId: OPEN_TASK.workspaceId };
+
+/** A launch on `directory`'s account folder of the tasks `service` holds, its list read with the open tasks alone, as one that holds no settled task, and the names of the tasks it lists, in name order. */
+function settledLaunch(directory: string, service: FakeService, instant: boolean) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(directory);
+
+    yield* store.local.open("user-dana", {
+      kept: () => [],
+      moves: Stream.empty,
+      restored: () => Effect.void,
+    });
+
+    const launch = yield* subject(service, { held: store.local.held, instant: () => instant });
+    const every = service.tasks;
+    service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
+    yield* launch.call("TASKS_REFRESH", undefined);
+    yield* launch.listed();
+    service.tasks = every;
+
+    const names = () =>
+      launch
+        .last()
+        ?.tasks.map((each) => each.name)
+        .toSorted();
+
+    return { ...launch, names, quit: store.quit };
+  });
+}
+
+it.effect(
+  "behind Instant surfaces, a workspace's settled tasks read before a relaunch draw at once from what the device kept, and the page read again lets go of one deleted since and draws one settled since",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-settled-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* settledLaunch(directory, service, true);
+      assert.deepEqual(yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* before.settled;
+      assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
+      yield* before.quit;
+
+      // Note that the billing task was deleted since and another settled, which a page unanswered says nothing of.
+      service.tasks = [OPEN_TASK, AUDIT_DONE];
+      service.settledPageFails = true;
+
+      const after = yield* settledLaunch(directory, service, true);
+      const unanswered = { failure: TASK_CALL_FAILURE.UNANSWERED };
+      assert.deepEqual(yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), unanswered);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+
+      service.settledPageFails = false;
+      assert.deepEqual(yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Audit log", "Teammate invitations"]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "with Instant surfaces off, a workspace's settled tasks read before a relaunch are not drawn until the service answers a page",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-settled-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* settledLaunch(directory, service, true);
+      yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* before.quit;
+
+      service.settledPageFails = true;
+      const after = yield* settledLaunch(directory, service, false);
+      yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);

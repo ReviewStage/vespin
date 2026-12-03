@@ -2215,18 +2215,21 @@ function useArrivals(
 function useReplySaid({
   messages,
   status,
+  statusKept,
   name,
   tab,
 }: {
   messages: readonly AgentTranscriptMessage[];
   status: AgentStatus | undefined;
+  statusKept: boolean;
   name: string;
   tab: RefObject<HTMLElement | null>;
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (status === undefined) return;
+    // Note that a status a launch before kept is how the agent stood then, so a turn it says was running and the first page says ended may have ended long ago, and is not announced.
+    if (status === undefined || statusKept) return;
     const was = writing.current;
     writing.current = agentStillWriting(status);
 
@@ -2238,7 +2241,7 @@ function useReplySaid({
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
     announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, name, tab]);
+  }, [messages, status, statusKept, name, tab]);
 }
 
 function transcriptPlacing(
@@ -2330,6 +2333,7 @@ function AgentTranscriptView({
   onOpenApiKeys,
   onRetry,
   onOlder,
+  loadingOlder = false,
   olderFailed = false,
   gaps,
   onGap,
@@ -2378,6 +2382,8 @@ function AgentTranscriptView({
   onOpenApiKeys?: (() => void) | undefined;
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
+  /** Whether an older page is being read, while which the log asks for none, so the reader's move is left to a gap. */
+  loadingOlder?: boolean;
   olderFailed?: boolean;
   /** The runs of messages not read between those held, each drawn over the message past it and read as the reader reaches it; none while the messages held run unbroken. */
   gaps?: readonly AppTranscriptGap[] | undefined;
@@ -2631,7 +2637,12 @@ function AgentTranscriptView({
       <TranscriptAgentOn agentId={agentId} planId={payerSubscriptionId}>
         <LiveDoors value={live}>
           <ConnectionNames needed={callsServer}>
-            <Conversation list={log} onNearTop={onOlder} overEnd={overEnd}>
+            <Conversation
+              list={log}
+              onNearTop={loadingOlder ? undefined : onOlder}
+              older={onOlder !== undefined}
+              overEnd={overEnd}
+            >
               {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
               <ConversationContent
                 className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}
@@ -3036,6 +3047,7 @@ function AgentTabView({
   useReplySaid({
     messages: transcript.messages,
     status: transcript.pageStatus,
+    statusKept: transcript.statusKept,
     name,
     tab,
   });
@@ -3210,6 +3222,7 @@ function AgentTabView({
                                 signIn={signIn}
                                 onRetry={transcript.onRetry}
                                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                                loadingOlder={transcript.loadingOlder}
                                 olderFailed={transcript.olderFailed}
                                 gaps={transcript.gaps}
                                 onGap={transcript.readGap}
@@ -3598,7 +3611,7 @@ export function AgentSubagentTab({
   }, [onHeld, callId, messages, pageStatus, runStartedAt, pageTitle]);
   const name = cardTitle(task, usePlainLinkNames());
   const tab = useRef<HTMLElement>(null);
-  useReplySaid({ messages, status: pageStatus, name, tab });
+  useReplySaid({ messages, status: pageStatus, statusKept: transcript.statusKept, name, tab });
 
   return (
     <AgentTabFrame ref={tab} label={name}>
@@ -3623,6 +3636,7 @@ export function AgentSubagentTab({
                 failureAbout={{ agentId, taskId: owner?.taskId ?? undefined, callId }}
                 onRetry={transcript.onRetry}
                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                loadingOlder={transcript.loadingOlder}
                 olderFailed={transcript.olderFailed}
                 gaps={transcript.gaps}
                 onGap={transcript.readGap}

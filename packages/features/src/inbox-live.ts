@@ -37,7 +37,7 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { ACCOUNT_INBOX_ITEMS, LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
+import { ACCOUNT_INBOX_ITEMS, INBOX_THREADS, LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
@@ -297,11 +297,12 @@ export const SCOPE_INBOX_PARTS = {
   }),
 } as const;
 
+/** A task's inbox: past a sync id it answers the items that moved alone (`LIVE_MODE.DELTA`), and a reader that names none, as a build from before it did, is answered whole as a snapshot's. */
 export const TASK_INBOX_READ = liveRead({
   name: "taskInbox",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_INBOX,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: SCOPE_INBOX_PARTS,
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
@@ -374,10 +375,11 @@ function inboxMessageOfLiveRow(
   };
 }
 
-function threadOf(
-  messages: readonly InboxLiveMessage[],
+/** The messages of a thread an item read carries, oldest first: its newest `MAX_MESSAGES_READ`, its first, and its open ask, as the service selects them. */
+function threadOf<Message extends { readonly id: string; readonly createdAt: number }>(
+  messages: readonly Message[],
   openAskMessageId: string | null,
-): readonly InboxLiveMessage[] {
+): readonly Message[] {
   const ordered = messages.toSorted(inboxThreadOrder);
   const latest = new Set(ordered.slice(-INBOX_BOUNDS.MAX_MESSAGES_READ).map((each) => each.id));
   const firstId = ordered[0]?.id;
@@ -463,6 +465,44 @@ export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] 
   return inboxInOrder(rows.items.map((row) => inboxItemOfLiveRow(row, threads, messageFilesOf)));
 }
 
+/**
+ * The items of an answer that carries each moved item's messages that moved
+ * alone (`INBOX_THREADS.PAGED`), each thread laid over the one held of it
+ * (`held`): its messages joined by id, those carried taking the place of
+ * those held, then cut to the messages a whole answer carries of it
+ * (`threadOf`), so a thread stands as the service's whole read would answer
+ * it. Note that a message's ask stands on its item, so the service carries
+ * every message whose ask is still open with any of its item's moves, and
+ * those held that it does not carry stand as they were read.
+ */
+export function inboxOfLiveRowsLaid(
+  rows: ScopeInboxLiveRows,
+  held: (itemId: string) => readonly InboxMessage[] | undefined,
+): readonly InboxItem[] {
+  const openAsks = new Map(rows.items.map((row) => [row.id, row.openAskMessageId]));
+
+  return inboxOfLiveRows(rows).map((item) => {
+    const before = held(item.id) ?? [];
+
+    if (before.length === 0) return item;
+    const carried = new Set((item.thread ?? []).map((message) => message.id));
+    const kept = before.filter((message) => !carried.has(message.id));
+    const thread = threadOf([...kept, ...(item.thread ?? [])], openAsks.get(item.id) ?? null);
+
+    return thread.length === 0 ? item : { ...item, thread };
+  });
+}
+
+/**
+ * Whether `item`'s thread holds fewer messages than a whole read carries of
+ * a thread of `messages` messages: each where it holds no more than its
+ * newest `MAX_MESSAGES_READ` and its first, or else at least those, as one
+ * laid over a thread never held, or held short, does.
+ */
+export function inboxThreadShort(item: Pick<InboxItem, "thread">, messages: number): boolean {
+  return (item.thread?.length ?? 0) < Math.min(messages, INBOX_BOUNDS.MAX_MESSAGES_READ + 1);
+}
+
 const inboxItemStampRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   taskId: EffectSchema.NullOr(EffectSchema.String),
@@ -486,7 +526,12 @@ export const INBOX_ITEMS_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_ITEMS.SINCE]: LIVE_PARAM.OPTIONAL_TEXT,
+    [INBOX_THREADS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
+    threadsPaged: LIVE_PARAM.SERVED,
+  },
+  query: {
+    [INBOX_THREADS.QUERY]: EffectSchema.optionalKey(EffectSchema.Literal(INBOX_THREADS.PAGED)),
   },
   mode: LIVE_MODE.DELTA,
   parts: {
@@ -524,6 +569,32 @@ export const INBOX_OLDER_READ = liveRead({
 });
 
 export type AccountInboxItemsLiveRows = typeof INBOX_ITEMS_READ.rows.Type;
+
+/**
+ * One inbox thread's messages: the newest the items read carries of it
+ * (`threadOf`), or, past `before`, a message of it, the page of those older
+ * than that message, the latest `MAX_MESSAGES_READ`, with whether older
+ * ones stand below them (`older`). Each part reads the thread's item, so a
+ * message's ask stands as its item's does, and none of an item the account
+ * may not read, which it refuses as not found.
+ */
+export const INBOX_THREAD_READ = liveRead({
+  name: LIVE_READ.INBOX_THREAD,
+  path: HOSTED_SERVICE_PATH.LIVE_INBOX_THREAD,
+  params: {
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+    id: LIVE_PARAM.ID,
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    pageKeys: LIVE_PARAM.SERVED,
+    pageOlder: LIVE_PARAM.SERVED,
+  },
+  mode: LIVE_MODE.SNAPSHOT,
+  parts: SCOPE_INBOX_PARTS,
+  beside: { older: EffectSchema.optionalKey(EffectSchema.Boolean) },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+export type InboxThreadLiveAnswer = LiveReadAnswer<typeof INBOX_THREAD_READ>;
 
 export const INBOX_SEARCH_LIMIT = 50;
 

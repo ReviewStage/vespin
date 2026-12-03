@@ -20,7 +20,6 @@ import {
   EditingLine,
   GLYPH,
   GlassDock,
-  MentionSuggestions,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
@@ -117,7 +116,6 @@ function ThreadComposer({
     onUnarchive === undefined &&
     composer.cancelMessageEdit === undefined &&
     composer.skills === undefined &&
-    composer.mentions === undefined &&
     said === undefined ? undefined : (
       <>
         {replies}
@@ -127,14 +125,6 @@ function ThreadComposer({
             skills={composer.skills.skills}
             empty={composer.skills.empty}
             onPick={composer.skills.pick}
-          />
-        )}
-        {composer.mentions === undefined ? null : (
-          <MentionSuggestions
-            groups={composer.mentions.groups}
-            empty={composer.mentions.empty}
-            crumb={composer.mentions.crumb}
-            onPick={composer.mentions.pick}
           />
         )}
         {composer.cancelMessageEdit === undefined ? null : (

@@ -55,7 +55,10 @@ import {
   taskTreeAnswerSchema,
   workspaceIdSchema,
 } from "../task-wire.js";
-import { workspaceTokenRepositoryRequestSchema } from "../workspace-wire.js";
+import {
+  workspaceAppRepositoryRequestSchema,
+  workspaceTokenRepositoryRequestSchema,
+} from "../workspace-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 import { taskFileQueryFields } from "./task-files.js";
 
@@ -64,6 +67,9 @@ const CLAIM_BODY_BYTES = 1_024;
 
 /** A token repository's add or removal is a workspace's id, a name, and a boolean, so a body past this is not one. */
 const TOKEN_REPOSITORY_BODY_BYTES = 1_024;
+
+/** An App repository's check or uncheck is a workspace's id, a name, and a boolean, as a token repository's add is. */
+const APP_REPOSITORY_BODY_BYTES = TOKEN_REPOSITORY_BODY_BYTES;
 
 /** The value a tree's `recursive` query carries when everything under the folder is asked. */
 export const GITHUB_REPOSITORY_TREE_RECURSIVE = "1";
@@ -134,6 +140,12 @@ export const githubContract = {
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.GITHUB_TOKEN_REPOSITORIES }))
     .input(exactInput(workspaceTokenRepositoryRequestSchema))
     .output(EffectSchema.flip(workspaceTokenRepositoriesAnswerSchema)),
+  setAppRepository: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED))
+    .meta(bodyCap(APP_REPOSITORY_BODY_BYTES))
+    .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES }))
+    .input(exactInput(workspaceAppRepositoryRequestSchema))
+    .output(EffectSchema.flip(githubRepositoriesAnswerSchema)),
   repositoryFile: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_FILE }))

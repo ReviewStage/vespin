@@ -100,9 +100,7 @@ env:
 # A long press offers Done under the row menu's Status, as the panel's row
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
-# Note that the menu is waited for by an item only a menu stands, and its
-# Status is told from the rows' status rings, which are heard as Status too,
-# by `subflows/menu-status.yaml`.
+# Note that the menu is waited for by an item only a menu stands.
 # Note too that a row may stand below the fold of a short window, the folded
 # iPhone Duo's, so the list is scrolled to it.
 - runFlow:
@@ -111,8 +109,17 @@ env:
       ROW: Launch checklist
       ITEM: Rename
 - takeScreenshot: tasks-menu
-- runFlow:
-    file: subflows/menu-status.yaml
+# Note that the menu's Status is told from the rows' own rings, heard as
+# Status too, by standing right of a ring: a ring stands at the list's
+# leading edge, the menu's items well inside it. Neither the tree's order nor
+# Mark as read and Priority above and below tell them apart, since the held
+# row's ring stood level with the menu's Status (runs 46871980527,
+# 46965723820 and 47004709431, iPhone, iPad and Duo).
+- tapOn:
+    text: "Status"
+    below: "Mark as (un)?read"
+    rightOf:
+      id: "task-row"
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -152,8 +159,11 @@ env:
           env:
             ROW: Usage alerts
             ITEM: Rename
-      - runFlow:
-          file: subflows/menu-status.yaml
+      - tapOn:
+          text: "Status"
+          below: "Mark as (un)?read"
+          rightOf:
+            id: "task-row"
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
@@ -301,9 +311,13 @@ env:
       ROW: Weekly digest email
       ITEM: Mark as read
 # Note that Done is set from the menu's Status, since the panel's row menu
-# offers Mark done only by the row's swipe, taken as above.
-- runFlow:
-    file: subflows/menu-status.yaml
+# offers Mark done only by the row's swipe. Its Status is taken nearest
+# under Mark as read, as above, clear of the rows' rings.
+- tapOn:
+    text: "Status"
+    below: "Mark as (un)?read"
+    rightOf:
+      id: "task-row"
 - tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"
@@ -485,8 +499,8 @@ env:
 # ring hears its status as its words, and the sub-task Invite email copy's
 # ring, at the list's leading edge, comes before the menu in the tree, where
 # Maestro takes the first, so its Todo was tapped and put the menu away (run
-# 47040415268, iPhone and iPad), as `subflows/menu-status.yaml` takes a
-# row menu's Status.
+# 47040415268, iPhone and iPad), as a row menu's Status is taken
+# above.
 - tapOn:
     text: "Todo"
     rightOf:

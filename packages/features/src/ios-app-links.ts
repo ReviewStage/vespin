@@ -66,6 +66,7 @@ const IOS_ROUTE = {
   PULL_REQUEST_THREAD: "thread",
   PULL_REQUEST_COMMENT: "comment",
   PULL_REQUEST_FILE: "file",
+  PULL_REQUEST_LINE_COMMENT: "line-comment",
   PERSON: "/tasks/person",
   CHAT_THREAD: "thread",
   WORKER: "worker",
@@ -263,6 +264,37 @@ export function iosPullRequestFileRoute(
   const query = new URLSearchParams({ [IOS_PULL_REQUEST_FILE_PARAM]: path });
 
   return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_FILE}?${query}`;
+}
+
+const IOS_PULL_REQUEST_LINE_COMMENT_PARAM = {
+  PATH: "path",
+  LINE: "line",
+  SIDE: "side",
+  HEAD: "head",
+} as const;
+
+export function iosPullRequestLineCommentRoute(
+  pullRequest: {
+    readonly workspaceId: string;
+    readonly repository: string;
+    readonly number: number;
+  },
+  target: {
+    readonly path: string;
+    readonly line: number;
+    readonly side: string;
+    readonly head: string | undefined;
+  },
+): string {
+  const query = new URLSearchParams({
+    [IOS_PULL_REQUEST_LINE_COMMENT_PARAM.PATH]: target.path,
+    [IOS_PULL_REQUEST_LINE_COMMENT_PARAM.LINE]: String(target.line),
+    [IOS_PULL_REQUEST_LINE_COMMENT_PARAM.SIDE]: target.side,
+  });
+
+  if (target.head !== undefined) query.set(IOS_PULL_REQUEST_LINE_COMMENT_PARAM.HEAD, target.head);
+
+  return `${iosRepositoryPullRequestRoute(pullRequest)}/${IOS_ROUTE.PULL_REQUEST_LINE_COMMENT}?${query}`;
 }
 
 export const IOS_TAB = {

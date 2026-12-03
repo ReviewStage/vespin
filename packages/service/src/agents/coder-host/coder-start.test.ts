@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { messages } from "@repo/database/schemas/storage";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -11,11 +12,12 @@ import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
 import { MESSAGE_CHANNEL } from "../../core.js";
-import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { HOSTED_REFUSAL, repositoryNotReachable } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import {
@@ -58,7 +60,7 @@ const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
 /** One installation for each test's workspace, since one installation connects to one workspace and the suite's tests share a database. */
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 18 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 19 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -184,7 +186,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, with no introduction where a first message opens its turn, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -243,29 +245,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ],
         );
 
-        const opening = yield* startManager(
-          agentSessions,
-          owner,
-          { ...request, idempotencyKey: randomUUID() },
-          { opening: true },
-        ).pipe(Effect.provide(services));
-
-        const withMessage = Option.getOrThrow(yield* readAgent(owner, opening.agent.id));
-
         const db = yield* Database;
 
-        const linesOf = (conversationId: string) =>
-          db
-            .select({ metadata: messages.metadata })
-            .from(messages)
-            .where(eq(messages.conversationId, conversationId));
-
-        assert.deepEqual(
-          yield* linesOf(withMessage.conversationId),
-          [],
-          "a Manager whose first message opens its turn is sent no introduction",
-        );
-        const lines = yield* linesOf(agent.conversationId);
+        const lines = yield* db
+          .select({ metadata: messages.metadata })
+          .from(messages)
+          .where(eq(messages.conversationId, agent.conversationId));
 
         const chat = yield* db
           .select({ id: managerChatMessage.id })
@@ -289,10 +274,41 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Hi, I'm Billing.",
             "I'll be in charge of {one line on what your instructions have you own}.",
             "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-            "Each line above is its own message: call `chat_send` once per line, in this order, and do nothing else this turn.",
+            "Each line above is its own message: call `chat_send` once per line, in this order. A message that reaches you while you send them is work for you: once they are sent, take it up as you would any.",
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
         );
+      }),
+  );
+
+  it.effect(
+    "a Start on a task whose repository a member unchecked in the workspace since it was written is refused as not reachable and starts nothing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const ask = yield* promptAsk(owner, workspaceId);
+        yield* setWorkspaceAppRepositoryChecked(
+          owner,
+          workspaceId,
+          RELAY_REPOSITORY,
+          false,
+          new Date(),
+        );
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        const refused = yield* Effect.result(
+          startAgent(agentSessions, owner, ask).pipe(Effect.provide(services)),
+        );
+
+        assert.ok(Result.isFailure(refused));
+        assert.deepEqual(
+          refused.failure,
+          repositoryNotReachable({
+            reason: REPOSITORY_UNREACHED.UNCHECKED,
+            repository: RELAY_REPOSITORY,
+          }),
+        );
+        assert.equal(opened.length, 0);
       }),
   );
 
