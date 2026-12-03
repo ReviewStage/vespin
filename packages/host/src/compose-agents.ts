@@ -93,7 +93,6 @@ import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
-import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
 import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
@@ -256,6 +255,7 @@ import {
   type PullRequestParts,
   pullRequestRefusals,
   type RepositoryPullRequestKey,
+  type RepositoryPullRequestParts,
   type RepositoryPullRequestPartsDependencies,
   repositoryKeyOf,
   repositoryPullRequestParts,
@@ -958,7 +958,7 @@ interface LiveFollows {
 
 interface PartsHeld {
   readonly parts: PullRequestParts<{ readonly agentId: string }>;
-  readonly repositoryParts: PullRequestParts<RepositoryPullRequestPartParams>;
+  readonly repositoryParts: RepositoryPullRequestParts;
 }
 
 interface FetchedReads {
@@ -1904,6 +1904,7 @@ function composed(
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
     PULL_REQUESTS_CHANGES: (key) => asked(pullRequests.changes(key)),
+    PULL_REQUESTS_CONVERSATION_OLDER: repositoryParts.conversationOlder,
     PULL_REQUESTS_ACTION: ({ request, ...key }) => asked(pullRequests.action(key, request)),
     PULL_REQUESTS_GITHUB_IMAGE: ({ workspaceId, repository, src }) => {
       const call = pullRequests.githubImage({ workspaceId, repository }, src);

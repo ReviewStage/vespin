@@ -67,6 +67,8 @@ import {
 import {
   REPOSITORY_PULL_REQUEST_CALL_FAILURE,
   type RepositoryChangesAnswerView,
+  type RepositoryConversationOlderAnswer,
+  type RepositoryConversationOlderParams,
   type RepositoryOverviewChecksAnswerView,
   type RepositoryOverviewConversationAnswerView,
   type RepositoryOverviewPullRequestAnswerView,
@@ -101,7 +103,11 @@ import {
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
-import { conversationJoined, conversationJoins } from "./pull-request-conversation.js";
+import {
+  conversationJoined,
+  conversationJoins,
+  conversationOlderLaid,
+} from "./pull-request-conversation.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /** Whose part: one pull request named by its repository and number, by the workspace whose installation reaches the repository, the repository's full name, and the number. */
@@ -173,6 +179,20 @@ export interface PullRequestParts<Params> {
   readonly end: Effect.Effect<void>;
 }
 
+/** The parts of the pull requests the windows hold by their repository and number, and the older pages of their conversations a reader scrolls to. */
+export interface RepositoryPullRequestParts
+  extends PullRequestParts<RepositoryPullRequestPartParams> {
+  /**
+   * Reads the page of a pull request's conversation older than the entry
+   * `before` names, under Instant surfaces in its workspace, and lays it
+   * below the entries held; `landed` false where nothing was laid, as where
+   * they no longer begin at `before`, or the experiment is off.
+   */
+  readonly conversationOlder: (
+    params: RepositoryConversationOlderParams,
+  ) => Effect.Effect<RepositoryConversationOlderAnswer>;
+}
+
 export interface RepositoryPullRequestPartsDependencies {
   /** Whether the account gate stands open, so a part may be asked. */
   readonly gate: () => boolean;
@@ -225,7 +245,7 @@ export interface RepositoryPullRequestPartsDependencies {
 }
 
 /** One part's fetch as the windows' holds, Try again, and the list's moves reach it, by its key, whatever it holds. */
-type PartFetchOf<Key> = Omit<HeldFetch<Key, unknown>, "answered">;
+type PartFetchOf<Key> = Omit<HeldFetch<Key, unknown>, "answered" | "paged">;
 
 /** Where a repository key's part stands on its slice: under the workspace, then the repository, then the number. */
 function repositoryPathOf(key: RepositoryPullRequestKey): readonly [string, string, string] {
@@ -371,22 +391,13 @@ function checksMergedOver(
   return Option.some({ ...laid.value, pullRequest: { ...pullRequest, checks } });
 }
 
-/**
- * What the conversation holds after an ask under Instant surfaces: as
- * `deniedOrKeptOver` lays it, but joined onto the entries held by id, or
- * the entries read past its cursor laid after them (`conversationJoined`),
- * so no drawn entry moves; nothing where it does not join, so what is held
- * stands.
- */
-function conversationJoinedOver(
-  answer: RepositoryOverviewConversationAnswerView,
-  held: RepositoryOverviewConversationAnswerView | undefined,
-): Option.Option<RepositoryOverviewConversationAnswerView> {
-  const laid = deniedOrKeptOver(answer, held);
+/** A conversation held with its cursor let go, so its next ask reads the newest page whole. */
+function withoutCursor<Conversation extends { readonly cursor?: string }>(
+  conversation: Conversation,
+): Omit<Conversation, "cursor"> {
+  const { cursor: _cursor, ...rest } = conversation;
 
-  if (Option.isNone(laid) || "failure" in laid.value) return laid;
-
-  return Option.fromUndefinedOr(conversationJoined(laid.value, held));
+  return rest;
 }
 
 /** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
@@ -740,7 +751,7 @@ export function agentPullRequests(
  */
 export function repositoryPullRequestParts(
   dependencies: RepositoryPullRequestPartsDependencies,
-): Effect.Effect<PullRequestParts<RepositoryPullRequestPartParams>, never, Scope.Scope> {
+): Effect.Effect<RepositoryPullRequestParts, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { gate, focus, ask, tell } = dependencies;
     const refusals = dependencies.refusals ?? pullRequestRefusals();
@@ -785,6 +796,8 @@ export function repositoryPullRequestParts(
     const forced = MutableHashSet.empty<RepositoryPullRequestKey>();
     /** The pull requests whose conversation a move asked again and no read since has answered, each by the move that asked it last, so a move of the checks alone asks it again rather than leaving a comment it missed undrawn. */
     const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
+    /** The entry each conversation's newest run began at, where older pages a reader scrolled to are held below it, which a page read past its cursor counts the earlier entries from (`conversationJoined`'s `runFrom`). */
+    const conversationRuns = MutableHashMap.empty<RepositoryPullRequestKey, string>();
     let moves = 0;
 
     /**
@@ -933,11 +946,20 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) =>
-        askedOver(
-          askConversation,
-          instantIn(key.workspaceId) ? conversationJoinedOver : deniedOrKeptOver,
-        )(key, held),
+      fetch: askedOver(askConversation),
+      // Note that under Instant surfaces the answer is joined onto the entries standing as it lands, so an older page laid while it was out stands (`conversationOlder`).
+      landing: (key, answer, held) => {
+        if (!instantIn(key.workspaceId) || "failure" in answer) return answer;
+        const run = Option.getOrUndefined(MutableHashMap.get(conversationRuns, key));
+        const joined = conversationJoined(answer, held, run);
+
+        // Note that a page read whole stands in place of every entry held, the older pages among them, so its run begins at its own first entry.
+        if (joined !== undefined && answer.pullRequest?.after === undefined) {
+          MutableHashMap.remove(conversationRuns, key);
+        }
+
+        return joined;
+      },
       denied: isDenied,
       kept: kept?.conversation ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
@@ -1101,7 +1123,82 @@ export function repositoryPullRequestParts(
       ),
     );
 
+    /**
+     * The page older than `before` read and laid below the entries held
+     * (`conversationOlderLaid`), apart from the conversation's own fetch, so
+     * an ask of its newest page out meanwhile is not dropped, and lays its
+     * answer over this page as it lands. Nothing is laid where the pull
+     * request was refused while it was out, as every part's answer is laid
+     * then (`askedOver`), or where Instant surfaces went off meanwhile. Note
+     * that a page read empty is read below an entry the service no longer
+     * reads, as one deleted, or below the oldest it pages, the rest it
+     * counts being review threads past what it reads: where its count of
+     * the earlier entries is the one held, nothing pageable stands below, so
+     * nothing is laid and the windows link the rest on GitHub; where it
+     * moved while the entries still begin at `before`, what is held no
+     * longer stands as read, so it is read whole again, past no cursor.
+     */
+    const conversationOlder = ({
+      before,
+      ...params
+    }: RepositoryConversationOlderParams): Effect.Effect<RepositoryConversationOlderAnswer> =>
+      Effect.suspend(() => {
+        const key = repositoryKeyOf(params);
+
+        if (!instantIn(key.workspaceId)) return Effect.succeed({ landed: false });
+
+        return Effect.flatMap(
+          ask.conversation(key, { page: CONVERSATION_PAGE.OLDER, cursor: before }),
+          (answer): Effect.Effect<RepositoryConversationOlderAnswer> => {
+            if (isDenied(answer)) return Effect.as(refusals.refuse(key), REFUSED);
+
+            if (refusals.refused(key)) return Effect.succeed(REFUSED);
+
+            if ("failure" in answer) return Effect.succeed({ failure: answer.failure });
+
+            if (!instantIn(key.workspaceId)) return Effect.succeed({ landed: false });
+            const read = answer.pullRequest;
+
+            if (read !== null && read.conversation.length === 0) {
+              const held = conversation.rowsOf(key);
+              const stood = held === undefined || "failure" in held ? null : held.pullRequest;
+
+              // Note that a page answered after the entries moved past where it was read below says nothing of them, as a page with entries is laid only where they still begin there.
+              if (
+                stood === null ||
+                stood.conversation[0]?.id !== before ||
+                stood.earlier === read.earlier
+              ) {
+                return Effect.succeed({ landed: false });
+              }
+
+              conversation.paged(key, (now) =>
+                now === undefined || "failure" in now || now.pullRequest === null
+                  ? undefined
+                  : { ...now, pullRequest: withoutCursor(now.pullRequest) },
+              );
+
+              return Effect.as(
+                conversation.wake((other) => Equal.equals(other, key)),
+                { landed: false },
+              );
+            }
+
+            const landed = conversation.paged(key, (held) =>
+              conversationOlderLaid(held, before, answer),
+            );
+
+            if (landed && !MutableHashMap.has(conversationRuns, key)) {
+              MutableHashMap.set(conversationRuns, key, before);
+            }
+
+            return Effect.succeed({ landed });
+          },
+        );
+      });
+
     return {
+      conversationOlder,
       hold: (params) =>
         Effect.andThen(
           holdMoved(repositoryKeyOf(params)),
@@ -1126,6 +1223,7 @@ export function repositoryPullRequestParts(
           MutableHashMap.clear(heads);
           MutableHashSet.clear(forced);
           MutableHashMap.clear(conversationOwed);
+          MutableHashMap.clear(conversationRuns);
         }),
         Effect.andThen(
           FiberMap.clear(follows),

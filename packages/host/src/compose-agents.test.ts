@@ -28,6 +28,7 @@ import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
 } from "@repo/features/pull-request-view";
+import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -1148,6 +1149,209 @@ it.effect(
 
       yield* conversations(false);
       assert.deepEqual(asked, [undefined, undefined, undefined]);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces an older page of a pull request's conversation is laid before the entries drawn without moving any, and one landing while a newer comment is asked for loses neither",
+  () =>
+    Effect.gen(function* () {
+      const newestOut = yield* Deferred.make<void>();
+      const ids = (rows: readonly ConversationEntry[] | undefined) => rows?.map((row) => row.id);
+
+      const overviewConversation = (
+        _key: RepositoryPullRequestParams,
+        paging?: ConversationPaging,
+      ) =>
+        Effect.gen(function* () {
+          if (paging?.page === CONVERSATION_PAGE.OLDER) {
+            return {
+              pullRequest: {
+                reviewers: [],
+                conversation: [conversationEntry("IC_1"), conversationEntry("IC_2")],
+                earlier: 0,
+              },
+            };
+          }
+
+          if (paging?.cursor === undefined) {
+            return {
+              pullRequest: {
+                reviewers: [],
+                conversation: [conversationEntry("IC_3"), conversationEntry("IC_4")],
+                earlier: 2,
+                cursor: "c-1",
+              },
+            };
+          }
+
+          // The newest page past the cursor stays out until the older page has landed, and counts the earlier entries from where its run began.
+          yield* Deferred.await(newestOut);
+
+          return {
+            pullRequest: {
+              reviewers: [],
+              conversation: [conversationEntry("IC_5")],
+              earlier: 2,
+              cursor: "c-2",
+              after: "IC_4",
+            },
+          };
+        });
+
+      const harness = yield* subject({
+        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+        pullRequests: { overviewConversation },
+      });
+
+      const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+
+      const heldNow = () => {
+        const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
+          "42"
+        ]?.rows;
+
+        return held === undefined || "failure" in held ? undefined : held.pullRequest;
+      };
+
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+      yield* settled;
+      const newest = yield* Effect.forkChild(harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part));
+      yield* settled;
+
+      const older = yield* harness.acts.PULL_REQUESTS_CONVERSATION_OLDER({
+        ...RELAY_PULL_REQUEST,
+        before: "IC_3",
+      });
+
+      assert.deepEqual(older, { landed: true });
+      assert.deepEqual(ids(heldNow()?.conversation), ["IC_1", "IC_2", "IC_3", "IC_4"]);
+      assert.equal(heldNow()?.earlier, 0);
+
+      yield* Deferred.succeed(newestOut, undefined);
+      yield* Fiber.join(newest);
+      yield* settled;
+      assert.deepEqual(ids(heldNow()?.conversation), ["IC_1", "IC_2", "IC_3", "IC_4", "IC_5"]);
+      assert.equal(heldNow()?.earlier, 0);
+    }),
+);
+
+/** The newest page of the conversation the older-page cases start from: two comments, two earlier on GitHub. */
+const NEWEST_PAGE = {
+  pullRequest: {
+    reviewers: [],
+    conversation: [conversationEntry("IC_3"), conversationEntry("IC_4")],
+    earlier: 2,
+    cursor: "c-1",
+  },
+};
+
+/** The conversation `harness` holds of the relay pull request, where it answered. */
+function relayConversation(harness: Effect.Success<ReturnType<typeof subject>>) {
+  const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
+    "42"
+  ]?.rows;
+
+  return held === undefined || "failure" in held ? undefined : held.pullRequest;
+}
+
+it.effect(
+  "under Instant surfaces an older page of a pull request's conversation that lands after the reader's access to it was refused lays nothing",
+  () =>
+    Effect.gen(function* () {
+      const olderOut = yield* Deferred.make<void>();
+      let newestAsks = 0;
+
+      const harness = yield* subject({
+        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+        pullRequests: {
+          overviewConversation: (_key, paging) =>
+            Effect.gen(function* () {
+              if (paging?.page === CONVERSATION_PAGE.OLDER) {
+                yield* Deferred.await(olderOut);
+
+                return {
+                  pullRequest: {
+                    reviewers: [],
+                    conversation: [conversationEntry("IC_1"), conversationEntry("IC_2")],
+                    earlier: 0,
+                  },
+                };
+              }
+
+              newestAsks += 1;
+
+              // Note that the read again the refusal asks stays out, so the entries read before it stand while the older page lands.
+              return newestAsks === 1 ? NEWEST_PAGE : yield* Effect.never;
+            }),
+          overviewChecks: () =>
+            Effect.succeed({ failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND }),
+        },
+      });
+
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+        part: PULL_REQUEST_PART.CONVERSATION,
+        ...RELAY_PULL_REQUEST,
+      });
+      yield* settled;
+
+      const older = yield* Effect.forkChild(
+        harness.acts.PULL_REQUESTS_CONVERSATION_OLDER({ ...RELAY_PULL_REQUEST, before: "IC_3" }),
+      );
+
+      yield* settled;
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+        part: PULL_REQUEST_PART.CHECKS,
+        ...RELAY_PULL_REQUEST,
+      });
+      yield* settled;
+      yield* Deferred.succeed(olderOut, undefined);
+
+      assert.deepEqual(yield* Fiber.join(older), {
+        failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND,
+      });
+      assert.equal(
+        relayConversation(harness)?.conversation.some((entry) => entry.id === "IC_1"),
+        false,
+      );
+    }),
+);
+
+it.effect(
+  "under Instant surfaces an older page of a pull request's conversation read empty below a deleted entry reads the conversation whole again rather than hiding the earlier comments",
+  () =>
+    Effect.gen(function* () {
+      const asked: (ConversationPaging | undefined)[] = [];
+
+      const harness = yield* subject({
+        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+        pullRequests: {
+          overviewConversation: (_key, paging) =>
+            Effect.sync(() => {
+              asked.push(paging);
+
+              return paging?.page === CONVERSATION_PAGE.OLDER
+                ? { pullRequest: { reviewers: [], conversation: [], earlier: 0 } }
+                : NEWEST_PAGE;
+            }),
+        },
+      });
+
+      yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+        part: PULL_REQUEST_PART.CONVERSATION,
+        ...RELAY_PULL_REQUEST,
+      });
+      yield* settled;
+
+      const older = yield* harness.acts.PULL_REQUESTS_CONVERSATION_OLDER({
+        ...RELAY_PULL_REQUEST,
+        before: "IC_3",
+      });
+
+      yield* settled;
+      assert.deepEqual(older, { landed: false });
+      assert.deepEqual(asked.at(-1), { page: CONVERSATION_PAGE.NEWEST, cursor: undefined });
+      assert.equal(relayConversation(harness)?.earlier, 2);
     }),
 );
 
