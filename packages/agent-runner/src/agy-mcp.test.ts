@@ -209,6 +209,7 @@ it.effect(
       const relay = yield* runAgyMcpRelay(
         SERVER,
         "ycombinator",
+        800,
         Redacted.make(BEARER),
         { stdin, stdout },
         server,
