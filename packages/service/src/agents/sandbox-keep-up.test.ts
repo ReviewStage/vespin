@@ -35,6 +35,7 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
   it.effect.each([
     { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 10 },
     { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 7 },
+    { name: "the idle window, for another account", deadlineIn: 15, keptFor: 5, other: true },
   ])("a running turn's heartbeat keeps its sandbox up to $name", (row) =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox();
@@ -54,7 +55,9 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
         }),
       );
 
-      yield* touchRunningTurnSandbox("sandbox-heartbeat", conversationId).pipe(
+      const caller = "other" in row ? yield* openAccount : userId;
+
+      yield* touchRunningTurnSandbox("sandbox-heartbeat", { userId: caller, conversationId }).pipe(
         Effect.provide(sandboxes.layer),
       );
 

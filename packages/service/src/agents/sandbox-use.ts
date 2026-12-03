@@ -19,6 +19,7 @@ import {
 import { runningTurnDeadline } from "@repo/database/models/turn-state";
 import { SANDBOX_IDLE, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
+import { afterResponse } from "../http/after-response.js";
 
 const SANDBOX_USE = {
   WRITE_EVERY: Duration.minutes(1),
@@ -89,12 +90,12 @@ export const keptUpIfEnding = (
 // leaves its sandbox up no longer than that bound.
 export const touchRunningTurnSandbox = (
   sandboxName: string,
-  conversationId: string,
+  target: { readonly userId: string; readonly conversationId: string },
 ): Effect.Effect<void, never, Sandbox | DatabaseServices> =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
 
-    const deadline = yield* runningTurnDeadline(conversationId, new Date(now)).pipe(
+    const deadline = yield* runningTurnDeadline(target, new Date(now)).pipe(
       Effect.catch((failure) =>
         Effect.as(
           Effect.logWarning(`a running turn's deadline was not read: ${failure._tag}`),
@@ -163,7 +164,7 @@ export const recordedSandboxBeat = (
       ),
     );
 
-    if (written) yield* touchAgentSandbox(sandboxName);
+    if (written) yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
   });
 
 export const recordedSandboxBeatReleased = (

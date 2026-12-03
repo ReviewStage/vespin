@@ -513,21 +513,26 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
 
     const names = [...new Set([...running, ...held])];
     let missedByEvents = 0;
+    let unconfirmed = 0;
 
     const touched = (name: string) =>
       keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN).pipe(
-        Effect.catch((failure) =>
-          Effect.as(Effect.logWarning(`a sandbox was not touched: ${failure.message}`), false),
-        ),
         Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
         Effect.flatMap((done) => {
           if (Option.isNone(done)) {
+            unconfirmed += 1;
+
             return Effect.logWarning("a running turn's or held sandbox was not touched in time");
           }
 
           if (done.value) missedByEvents += 1;
 
           return Effect.void;
+        }),
+        Effect.catch((failure) => {
+          unconfirmed += 1;
+
+          return Effect.logWarning(`a sandbox was not touched: ${failure.message}`);
         }),
       );
 
@@ -543,7 +548,7 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
     }
 
     yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
-      Effect.annotateLogs({ sandboxes: names.length, missedByEvents }),
+      Effect.annotateLogs({ sandboxes: names.length, missedByEvents, unconfirmed }),
     );
 
     return names.length;

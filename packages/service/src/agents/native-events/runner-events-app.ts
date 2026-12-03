@@ -259,7 +259,7 @@ export function sandboxTouched(
 
   if (sessionId === undefined) return Effect.void;
 
-  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target.conversationId);
+  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target);
 }
 
 export function sandboxAtRunnerEnd(

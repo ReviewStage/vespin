@@ -755,15 +755,16 @@ const findLapsedAgents = SqlSchema.findAll({
 });
 
 const findRunningDeadline = SqlSchema.findOneOption({
-  Request: Schema.Struct({ conversationId: Schema.String, at: Schema.Date }),
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String, at: Schema.Date }),
   Result: Schema.Struct({ leaseUntil: Schema.Date }),
-  execute: ({ conversationId, at }) =>
+  execute: ({ userId, conversationId, at }) =>
     Database.use((db) =>
       db
         .select({ leaseUntil: turns.leaseUntil })
         .from(turns)
         .where(
           and(
+            eq(turns.userId, userId),
             eq(turns.conversationId, conversationId),
             eq(turns.status, TURN_STATUS.RUNNING),
             gt(turns.leaseUntil, at),
@@ -1186,11 +1187,11 @@ export function runningTurnSandboxes(at: Date, limit: number): TurnStateEffect<r
 }
 
 export function runningTurnDeadline(
-  conversationId: string,
+  target: { readonly userId: string; readonly conversationId: string },
   at: Date,
 ): TurnStateEffect<Option.Option<Date>> {
   return Effect.map(
-    findRunningDeadline({ conversationId, at }),
+    findRunningDeadline({ ...target, at }),
     Option.map((row) => row.leaseUntil),
   );
 }

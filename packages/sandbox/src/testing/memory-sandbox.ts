@@ -626,11 +626,10 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
             return false;
           }
 
-          record.expiresAt = Math.max(
-            now + Duration.toMillis(SANDBOX_IDLE),
-            until ?? now,
-            endsAt ?? now,
-          );
+          const wanted = Math.max(now + Duration.toMillis(SANDBOX_IDLE), until ?? now);
+
+          if (endsAt !== undefined && wanted <= endsAt) return false;
+          record.expiresAt = wanted;
           state.touched.push({ name, running: record.running });
 
           return true;
