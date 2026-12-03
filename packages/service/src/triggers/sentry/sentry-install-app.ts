@@ -46,6 +46,11 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import {
+  type InstallCallbackSeams,
+  type RefusedLanding,
+  refusedInitiatorLanding,
+} from "../../auth/install-initiator.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   type HostedRefusal,
@@ -98,11 +103,16 @@ const LANDED_ON_PROOF_FAILURE = {
   [SENTRY_PROOF_FAILURE.UNANSWERED]: INTEGRATION_LANDING_STATUS.UNAVAILABLE,
 } as const satisfies Readonly<Record<SentryProofFailure, IntegrationLandingStatus>>;
 
-/** The request's query. */
-const requestQuery = Effect.map(
-  HttpServerRequest.HttpServerRequest,
-  (request) => new URL(request.url, "https://localhost").searchParams,
+/** The request as the web reads it. */
+const requestOf = Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
+  Effect.orDie(HttpServerRequest.toWeb(incoming)),
 );
+
+/** The landings an install whose initiator no longer manages the workspace chooses between. */
+const REFUSED_LANDING = {
+  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
+  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
+} as const satisfies RefusedLanding<IntegrationLandingStatus>;
 
 /** One call to Sentry's integration platform, its body read as the schema says; a refusal or a shape not read is refused, no answer is unanswered. */
 function sentryCall<A>(
@@ -169,12 +179,14 @@ const proveInstallation = Effect.fn("web/sentryProveInstallation")(function* (
 
 /** How an install the browser returned from settled. */
 const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
-  query: URLSearchParams,
+  seams: InstallCallbackSeams,
+  request: Request,
 ): Effect.fn.Return<
   IntegrationLandingStatus,
   HostedRefusal,
   DatabaseServices | SentryApp | HttpClient.HttpClient
 > {
+  const query = new URL(request.url).searchParams;
   const state = query.get(INSTALLED_QUERY.STATE);
 
   if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
@@ -188,7 +200,7 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
   if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return INTEGRATION_LANDING_STATUS.EXPIRED;
+    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 
   const code = query.get(INSTALLED_QUERY.CODE);
@@ -235,24 +247,25 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
 });
 
 /** GET: the Redirect URL. Whatever Sentry sent, the browser lands on the page with a word. */
-const installedEndpoint = Effect.gen(function* () {
-  const query = yield* requestQuery;
+const installedEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const request = yield* requestOf;
 
-  const status = yield* installedLanding(query).pipe(
-    Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
-  );
+    const status = yield* installedLanding(seams, request).pipe(
+      Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
+    );
 
-  return HttpServerResponse.redirect(integrationLandingPath(SENTRY, status), {
-    status: SEE_OTHER,
+    return HttpServerResponse.redirect(integrationLandingPath(SENTRY, status), {
+      status: SEE_OTHER,
+    });
   });
-});
 
 /** The route: the Redirect URL, and the hosted vocabulary's own refusal for any other path. */
-export function sentryInstallApp(): WebRoutes<
-  DatabaseServices | SentryApp | HttpClient.HttpClient
-> {
+export function sentryInstallApp(
+  seams: InstallCallbackSeams,
+): WebRoutes<DatabaseServices | SentryApp | HttpClient.HttpClient> {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SENTRY_INSTALLED, installedEndpoint),
+    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SENTRY_INSTALLED, installedEndpoint(seams)),
     hostedNotFoundRoute,
   );
 }

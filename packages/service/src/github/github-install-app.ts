@@ -63,9 +63,14 @@ import {
 import { generateRandomString } from "better-auth/crypto";
 import { Effect, Layer, Option } from "effect";
 import { type HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { sessionCredential } from "../auth/session-credential.js";
+import {
+  type InstallCallbackSeams,
+  type RefusedLanding,
+  refusedInitiatorLanding,
+  signedInAs,
+} from "../auth/install-initiator.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
-import { hostedNotFoundRoute, type SessionUserIdResolver } from "../http/http-effect.js";
+import { hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import {
   GitHubApp,
@@ -78,7 +83,6 @@ import {
   GITHUB_CONNECT_ROLES,
   installationsOfWorkspace,
   LINK_OUTCOME,
-  type LinkOutcome,
   linkInstallationAs,
   recordConnectAuthorization,
   spendConnectIntent,
@@ -107,17 +111,11 @@ const SETUP_ACTION = {
   REQUEST: "request",
 } as const;
 
-/** The status each link outcome lands on: a role lost while GitHub authorized lands as the spent intent it is. */
-const LANDED_ON_LINK = {
-  [LINK_OUTCOME.LINKED]: GITHUB_INSTALL_STATUS.CONNECTED,
-  [LINK_OUTCOME.ALREADY_CONNECTED]: GITHUB_INSTALL_STATUS.ALREADY_CONNECTED,
-  [LINK_OUTCOME.NOT_PERMITTED]: GITHUB_INSTALL_STATUS.EXPIRED,
-} as const satisfies Readonly<Record<LinkOutcome, GitHubInstallStatus>>;
-
-/** The session read the callback asks whose browser GitHub returned. */
-export interface GitHubInstallSeams {
-  readonly resolveSessionUserId: SessionUserIdResolver;
-}
+/** The landings an install whose initiator no longer manages the workspace chooses between. */
+const REFUSED_LANDING = {
+  notPermitted: GITHUB_INSTALL_STATUS.NOT_PERMITTED,
+  expired: GITHUB_INSTALL_STATUS.EXPIRED,
+} as const satisfies RefusedLanding<GitHubInstallStatus>;
 
 /** A browser is sent on with 303, so a POST GitHub might one day send becomes the GET the page is. */
 const HTTP_STATUS = { SEE_OTHER: 303 } as const;
@@ -225,31 +223,9 @@ const authorizedInstallation = /* @__PURE__ */ Effect.fn("web/authorizedInstalla
   return Option.some({ installationId, accountId, accountLogin, accountType, suspended });
 });
 
-/**
- * The account the browser's own session names, where it is the account
- * given; none for a browser signed in to another or to none. An auth service
- * that cannot answer keeps no token rather than failing the connect.
- */
-function signedInAs(
-  seams: GitHubInstallSeams,
-  request: Request,
-  userId: string,
-): Effect.Effect<Option.Option<string>> {
-  const credential = sessionCredential(request.headers);
-
-  if (credential === undefined) return Effect.succeedNone;
-
-  return seams.resolveSessionUserId(new Request(request.url, { headers: credential })).pipe(
-    Effect.map(Option.filter((signedIn) => signedIn === userId)),
-    Effect.catch((failure) =>
-      Effect.as(Effect.logWarning("the auth service read no session", failure), Option.none()),
-    ),
-  );
-}
-
 /** The status a workspace's connect settles on at the callback, once its intent is spent and the installation confirmed with the user who authorized. */
 const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")(function* (
-  seams: GitHubInstallSeams,
+  seams: InstallCallbackSeams,
   request: Request,
   code: string | null,
   state: string | null,
@@ -272,7 +248,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
   const workspace = yield* workspaceOf(userId, organizationId);
 
   if (Option.isNone(workspace) || !GITHUB_CONNECT_ROLES.has(workspace.value.role)) {
-    return GITHUB_INSTALL_STATUS.EXPIRED;
+    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 
   const installer = yield* signedInAs(seams, request, userId);
@@ -299,7 +275,14 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
     );
   }
 
-  return LANDED_ON_LINK[linked];
+  if (linked === LINK_OUTCOME.ALREADY_CONNECTED) return GITHUB_INSTALL_STATUS.ALREADY_CONNECTED;
+
+  // Note that the role is read again as the link is written, because GitHub's authorization ran in between.
+  if (linked === LINK_OUTCOME.NOT_PERMITTED) {
+    return Option.isSome(installer) ? REFUSED_LANDING.notPermitted : REFUSED_LANDING.expired;
+  }
+
+  return GITHUB_INSTALL_STATUS.CONNECTED;
 });
 
 /** A failure on the way to a status, as the status it lands on: GitHub or the store unavailable. */
@@ -343,7 +326,7 @@ const installedEndpoint = Effect.gen(function* () {
 });
 
 /** GET: the callback a connect's one-time authorization returns through. Whatever GitHub sent, the browser lands on the page with a status. */
-const authorizedEndpoint = (seams: GitHubInstallSeams) =>
+const authorizedEndpoint = (seams: InstallCallbackSeams) =>
   Effect.gen(function* () {
     const { request, callback, query } = yield* requestQuery;
 
@@ -360,7 +343,7 @@ const authorizedEndpoint = (seams: GitHubInstallSeams) =>
 
 /** The group: the three navigations, and the hosted vocabulary's own refusal for any other path. */
 export function githubInstallApp(
-  seams: GitHubInstallSeams,
+  seams: InstallCallbackSeams,
 ): WebRoutes<GitHubApp | HttpClient.HttpClient | DatabaseServices> {
   return Layer.mergeAll(
     HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.GITHUB_INSTALL, installEndpoint),

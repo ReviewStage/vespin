@@ -14,8 +14,9 @@
  * what was missing, and an install answers unavailable.
  */
 
-import { Config, Context, Data, Effect, Layer, Option, Redacted } from "effect";
+import { Config, Context, Data, Effect, Layer, Option, type Redacted } from "effect";
 import { text } from "../core.js";
+import { presentSecret } from "../environment.js";
 
 /** The variables our Slack app is read from; a blank value is absent. */
 export const SLACK_APP_ENVIRONMENT = {
@@ -98,11 +99,6 @@ export function slackAppService(
   };
 }
 
-/** A secret read, trimmed, and absent where blank. */
-function presentSecret(read: Option.Option<Redacted.Redacted<string>>): string | undefined {
-  return text(Option.getOrUndefined(Option.map(read, Redacted.value)));
-}
-
 /** Our Slack app as this deployment's environment configures it, read as the services are built. */
 export const slackAppFromEnvironment: Layer.Layer<SlackApp, Config.ConfigError> = Layer.effect(
   SlackApp,
@@ -127,8 +123,8 @@ export const slackAppFromEnvironment: Layer.Layer<SlackApp, Config.ConfigError> 
         clientId !== undefined && clientSecret !== undefined && signingSecret !== undefined
           ? {
               clientId,
-              clientSecret: Redacted.make(clientSecret),
-              signingSecret: Redacted.make(signingSecret),
+              clientSecret,
+              signingSecret,
             }
           : undefined,
         missing,
