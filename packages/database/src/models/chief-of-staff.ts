@@ -35,13 +35,19 @@ const UNNAMED_MEMBER = "this member";
 
 /**
  * The instructions a Chief of Staff is made with, its member's name written
- * in, as the backfill wrote them for those made before
- * (`20261202184548_manager_instructions`).
+ * in. Note that those made before keep what they were made or backfilled
+ * with (`20261202184548_manager_instructions`), because a member may have
+ * changed theirs since.
  */
 function chiefOfStaffStarterInstructions(memberName: string): string {
   const name = memberName.trim() === "" ? UNNAMED_MEMBER : memberName.trim();
 
-  return `You're ${name}'s point person. You set up the team's Managers, hand work to them, and check in on how things are going.`;
+  return [
+    `You're ${name}'s Chief of Staff: their point person for getting work done.`,
+    "- Hand each request to the Manager that owns it, or start agents on it directly, and see it through.",
+    "- Set up new Managers when an area of work would benefit from an owner.",
+    `- Check in on progress and bring ${name} only what needs their call.`,
+  ].join("\n");
 }
 
 /** What a Chief of Staff is made on: the model and effort it runs on, the runtime that model's conversation is answered by, and how its tool calls are answered. */
