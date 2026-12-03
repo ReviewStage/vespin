@@ -109,7 +109,10 @@ import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
-import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
+import {
+  type WorkspaceToolsAnswer,
+  workspaceToolsAnswerSchema,
+} from "@repo/features/workspace-tools-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
@@ -117,9 +120,7 @@ import {
   declaredEither,
   declaredWrite,
   type EntityPool,
-  ephemeral,
   type FieldChange,
-  NOT_KEPT,
   type Refused,
   ROW_GONE,
   type RowKind,
@@ -209,7 +210,14 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { gatedKept, type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  keptNested,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -572,12 +580,6 @@ function isKeptImage(src: string): boolean {
   return image?.source === GITHUB_IMAGE_SOURCE.FILE && isCommitSha(image.ref);
 }
 
-/**
- * Whether Instant surfaces is on in the workspace of `agentId`'s task, as the
- * task list holds it, which its transcript keeps more across a launch behind
- * (`keptTranscripts`); off where the list holds neither the agent nor its
- * task, as for an agent opened from outside it, which keeps as it did before.
- */
 /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
 function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean {
   const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
@@ -592,6 +594,13 @@ function managerInstant(dependencies: AgentsDependencies, agentId: string): bool
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
 }
 
+/**
+ * Whether Instant surfaces is on in the workspace of `agentId`'s task, as the
+ * task list holds it, behind which its transcript keeps more across a launch
+ * (`keptTranscripts`) and its tools and origin are kept at all; off where the
+ * list holds neither the agent nor its task, as for an agent opened from
+ * outside it or a Manager, which keeps as it did before.
+ */
 function transcriptInstant(dependencies: AgentsDependencies, agentId: string): boolean {
   const taskId = dependencies.agentListed?.(agentId)?.taskId;
 
@@ -674,9 +683,7 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptTranscripts(dependencies.held, (agentId) =>
-              transcriptInstant(dependencies, agentId),
-            ),
+          : keptTranscripts(dependencies.held, (agentId) => transcriptInstant(dependencies, agentId)),
       denied: transcriptDenied,
     });
 
@@ -783,6 +790,8 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_ORIGIN_FOLLOW),
+      held: dependencies.held,
+      instant: (agentId) => transcriptInstant(dependencies, agentId),
     });
 
     const followers = yield* heldAgentFollowers({
@@ -1116,17 +1125,42 @@ function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
   };
 }
 
-const KEPT_REPLY_BUTTONS = 200;
+/** How many agents keep their reply buttons across a launch, the oldest kept let go first. */
+const KEPT_REPLY_BUTTON_AGENTS = 200;
 
+/** How many reply buttons each agent keeps, the earliest kept let go first. */
+const KEPT_REPLY_BUTTONS_EACH = 20;
+
+/**
+ * Each agent's reply buttons last read, kept by the agent and within it by
+ * the button (`keptNested`). Note that the read is named anew
+ * (`replyButtons`), since the one keyed by both ids (`replyButton`) kept
+ * another shape.
+ */
 function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
-  return keptHeld(store, {
-    read: "replyButton",
+  return keptNested(store, {
+    read: "replyButtons",
     version: 1,
-    entries: KEPT_REPLY_BUTTONS,
-    keyOf: ({ agentId, buttonId }: ReplyButtonKey) => JSON.stringify([agentId, buttonId]),
+    entries: KEPT_REPLY_BUTTON_AGENTS,
+    each: KEPT_REPLY_BUTTONS_EACH,
+    outerOf: ({ agentId }: ReplyButtonKey) => agentId,
+    innerOf: ({ buttonId }: ReplyButtonKey) => buttonId,
     schema: replyButtonViewSchema,
-    keptOf: (view: ReplyButtonView) => view,
-    rowsOf: (view): ReplyButtonView => view,
+  });
+}
+
+/** How many agents keep their tools across a launch, the oldest kept let go first. */
+const KEPT_WORKSPACE_TOOLS = 50;
+
+function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToolsAnswer> {
+  return keptHeld(store, {
+    read: "workspace-tools",
+    version: 1,
+    entries: KEPT_WORKSPACE_TOOLS,
+    keyOf: (agentId: string) => agentId,
+    schema: workspaceToolsAnswerSchema,
+    keptOf: (tools: WorkspaceToolsAnswer) => tools,
+    rowsOf: (tools): WorkspaceToolsAnswer => tools,
   });
 }
 
@@ -1139,7 +1173,12 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
-      kept: ephemeral(NOT_KEPT.PENDING),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : gatedKept(keptWorkspaceTools(dependencies.held), (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,

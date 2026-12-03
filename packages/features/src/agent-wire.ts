@@ -950,7 +950,7 @@ export const agentDeleteAnswerSchema = EffectSchema.Struct({
   txid: EffectSchema.optionalKey(agentTxidSchema),
 });
 
-const agentOriginSchema = EffectSchema.Struct({
+export const agentOriginSchema = EffectSchema.Struct({
   prompt: EffectSchema.String,
   subject: EffectSchema.optionalKey(
     EffectSchema.Struct({

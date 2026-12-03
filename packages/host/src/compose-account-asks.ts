@@ -326,6 +326,7 @@ function liveFollows(
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.MEMORIES_FOLLOW),
       held: dependencies.held,
       made: memoriesMade,
+      instant: dependencies.instant,
     });
 
     const hosts = yield* heldHosts({

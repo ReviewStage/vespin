@@ -30,6 +30,8 @@ import { sameFailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
   githubRepositoriesAnswerSchema,
+  githubRepositoryIssueAnswerSchema,
+  githubRepositoryPullRequestAnswerSchema,
 } from "@repo/features/github-repositories-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
@@ -187,9 +189,12 @@ import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
 import {
   type ExperimentOn,
+  gatedKept,
+  type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
+  keptNested,
   NOT_STORED,
 } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
@@ -271,6 +276,39 @@ class LinkStandingKey extends Data.Class<{
   readonly workspaceId: string;
   readonly address: string;
 }> {}
+
+/** How many workspaces keep the standing of the links their descriptions name, the oldest kept let go first, and how many links each keeps. */
+const KEPT_LINK_STANDINGS = { WORKSPACES: 16, EACH: 200 } as const;
+
+/**
+ * Each link's standing last read, kept by its workspace and within it by
+ * the link's address (`keptNested`), behind Instant surfaces in that
+ * workspace (`gatedKept`), so a description draws its pull requests' and
+ * issues' states at once on a launch while the read asks again.
+ */
+function keptLinkStandings(
+  dependencies: Pick<TasksDependencies, "held" | "instant">,
+): HeldKeeping<LinkStandingKey, AppLinkStanding> {
+  const store = dependencies.held;
+
+  if (store === undefined) return NOT_STORED;
+
+  return gatedKept(
+    keptNested(store, {
+      read: "link-standings",
+      version: 1,
+      entries: KEPT_LINK_STANDINGS.WORKSPACES,
+      each: KEPT_LINK_STANDINGS.EACH,
+      outerOf: (link: LinkStandingKey) => link.workspaceId,
+      innerOf: (link: LinkStandingKey) => link.address,
+      schema: Schema.Union([
+        githubRepositoryPullRequestAnswerSchema,
+        githubRepositoryIssueAnswerSchema,
+      ]),
+    }),
+    (link) => dependencies.instant?.(link.workspaceId) === true,
+  );
+}
 
 function linkReadKept(exit: Exit.Exit<unknown>): Duration.Duration {
   return Exit.isSuccess(exit) && exit.value !== undefined
@@ -812,7 +850,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const linkStandings = yield* heldFetch<typeof LIVE_READ.LINK_STANDINGS, LinkStandingKey>({
-    kept: ephemeral(NOT_KEPT.PENDING),
+    kept: keptLinkStandings(dependencies),
     empty: NO_KEYS_HELD,
     path: (link) => [link.workspaceId, link.address],
     gate,
