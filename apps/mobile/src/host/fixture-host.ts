@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_KIND, MANAGER_ROLE, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
@@ -96,12 +96,7 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import {
-  EXPERIMENT,
-  SETUP_AUDIENCE,
-  setupPlaceStored,
-  type WorkspaceExperiment,
-} from "@repo/settings";
+import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
@@ -371,25 +366,9 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 
 const SUGGESTION_ON = new WeakSet<object>();
 
-const UNIFIED_SURFACES_ON = new WeakSet<object>();
-
 const EMPTY_TASKS = new WeakSet<object>();
 
-/** `held` with each workspace's `experiment` on, as its admins would turn it on in Settings › Experimental. */
-function withWorkspaceExperiment(
-  held: AppStateSnapshot,
-  experiment: WorkspaceExperiment,
-): AppStateSnapshot {
-  const workspaces = held.tasks.workspaces.map((workspace) => ({
-    ...workspace,
-    experiments: [
-      ...(workspace.experiments ?? []).filter((each) => each.experiment !== experiment),
-      { experiment, on: true, changedBy: null, changedAt: 0 },
-    ],
-  }));
-
-  return { ...held, tasks: { ...held.tasks, workspaces } };
-}
+const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -449,10 +428,21 @@ function withSuggestion(held: AppStateSnapshot, sentAt: number | undefined): App
     ? own.messages
     : [...own.messages, reply];
 
+  const workspaces = held.tasks.workspaces.map((workspace) => ({
+    ...workspace,
+    experiments: [
+      ...(workspace.experiments ?? []).filter(
+        (each) => each.experiment !== EXPERIMENT.REPLY_BUTTONS,
+      ),
+      { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: null, changedAt: 0 },
+    ],
+  }));
+
   const buttons = held[LIVE_READ.REPLY_BUTTONS];
 
   return {
-    ...withWorkspaceExperiment(held, EXPERIMENT.REPLY_BUTTONS),
+    ...held,
+    tasks: { ...held.tasks, workspaces },
     [LIVE_READ.TRANSCRIPT]: {
       ...transcripts,
       [SUGGESTION.AGENT.id]: {
@@ -787,16 +777,16 @@ export function stageFixture(
   descriptionDiagram = false,
   suggestion = false,
   pullRequestChips = false,
-  unifiedSurfaces = false,
   emptyTasks = false,
+  noChiefOfStaff = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
-  if (unifiedSurfaces) UNIFIED_SURFACES_ON.add(state);
-
   if (emptyTasks) EMPTY_TASKS.add(state);
+
+  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -905,15 +895,22 @@ export function stageFixture(
     ? withSuggestion(laid, SUGGESTION_SENT.get(state))
     : laid;
 
-  const unified = UNIFIED_SURFACES_ON.has(state)
-    ? withWorkspaceExperiment(suggested, EXPERIMENT.UNIFIED_SURFACES)
-    : suggested;
-
-  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(unified) : unified;
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
 
   // Note that an empty Tasks list keeps the agents the list carries, so the Chief of Staff and the Managers still stand.
   const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
-  const lists = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
+  const emptied = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
+
+  // Note that a reader with no Chief of Staff starts work with New task, which the flows that open it launch as.
+  const lists =
+    NO_CHIEF_OF_STAFF.has(state) && emptied.taskAgents !== undefined
+      ? {
+          ...emptied,
+          taskAgents: emptied.taskAgents.filter(
+            (agent) => agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF,
+          ),
+        }
+      : emptied;
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }

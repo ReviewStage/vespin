@@ -147,8 +147,8 @@ export interface MobileHostOptions {
   readonly fixtureInboxOff?: boolean | undefined;
   readonly fixtureInboxFeed?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
-  readonly fixtureUnifiedSurfaces?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
+  readonly fixtureNoChiefOfStaff?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   /** Stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128 (`-pullRequestChips true`). */
   readonly fixturePullRequestChips?: boolean | undefined;
@@ -345,8 +345,8 @@ const stagedFixture = (
   descriptionDiagram: boolean,
   suggestion: boolean,
   pullRequestChips: boolean,
-  unifiedSurfaces: boolean,
   emptyTasks: boolean,
+  noChiefOfStaff: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -367,8 +367,8 @@ const stagedFixture = (
         descriptionDiagram,
         suggestion,
         pullRequestChips,
-        unifiedSurfaces,
         emptyTasks,
+        noChiefOfStaff,
       );
       yield* publishAppStateChanges(
         state,
@@ -582,8 +582,8 @@ export function composeMobile(
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
               options.fixturePullRequestChips === true,
-              options.fixtureUnifiedSurfaces === true,
               options.fixtureEmptyTasks === true,
+              options.fixtureNoChiefOfStaff === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

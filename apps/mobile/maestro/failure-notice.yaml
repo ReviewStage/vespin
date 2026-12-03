@@ -109,6 +109,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
       refuseWrites: "true"
       holdNotices: "true"
 - extendedWaitUntil:

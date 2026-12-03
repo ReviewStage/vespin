@@ -8,8 +8,6 @@ import {
 } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
-import { selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
 import {
   AccountBarItem,
   type BarAction,
@@ -26,14 +24,12 @@ import {
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter, useSegments } from "expo-router";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
 import { useChiefOfStaff } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
@@ -220,7 +216,7 @@ export function AppSidebarPane() {
 
 /** Whether work starts through the reader's Chief of Staff, and which it is once read. */
 export interface ChiefStartsWork {
-  /** Whether it does: under Unified surfaces, while the Managers window reads or once it holds the reader's Chief of Staff. */
+  /** Whether it does: in a chosen workspace, while the Managers window reads or once it holds the reader's Chief of Staff. */
   readonly on: boolean;
   /** The Chief of Staff it starts through; none while the window reads, or while work starts with New task. */
   readonly chief: ListedAgent | undefined;
@@ -228,25 +224,16 @@ export interface ChiefStartsWork {
 
 /**
  * Where work starts, as it does on the desktop: through the reader's Chief
- * of Staff in the chosen workspace under Unified surfaces
- * (`EXPERIMENT.UNIFIED_SURFACES`), and with New task where the experiment
- * is off or the read found none serving the reader. Note that while the
- * Managers window reads it stands on, its Chief of Staff unread, so nothing
- * shows New task for a moment and then takes it back.
+ * of Staff in the chosen workspace, and with New task where the read found
+ * none serving the reader. Note that while the Managers window reads it
+ * stands on, its Chief of Staff unread, so nothing shows New task for a
+ * moment and then takes it back.
  */
 export function useChiefStartsWork(): ChiefStartsWork {
   const workspaceId = useTasksWorkspace()?.id;
+  const { agent, read } = useChiefOfStaff(workspaceId);
 
-  const unifiedSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.UNIFIED_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: unified = false } = useQuery({ ...appStateQuery, select: unifiedSelect });
-
-  const { agent, read } = useChiefOfStaff(unified ? workspaceId : undefined);
-
-  return { on: unified && (agent !== undefined || !read), chief: agent };
+  return { on: workspaceId !== undefined && (agent !== undefined || !read), chief: agent };
 }
 
 /** A bar's compose: Message Chief of Staff, opening its chat as the desktop's ⌘N does, where work starts through it (`useChiefStartsWork`), dimmed while its Chief of Staff reads, and New task otherwise. */

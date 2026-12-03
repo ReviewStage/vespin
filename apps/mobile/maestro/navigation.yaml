@@ -8,6 +8,7 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000

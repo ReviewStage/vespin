@@ -23,8 +23,8 @@ const LAUNCH_ARGUMENT = {
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
   PULL_REQUEST_CHIPS: "pullRequestChips",
-  UNIFIED_SURFACES: "unifiedSurfaces",
   EMPTY_TASKS: "emptyTasks",
+  NO_CHIEF_OF_STAFF: "noChiefOfStaff",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -118,12 +118,12 @@ export function launchSuggestion(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
 }
 
-export function launchUnifiedSurfaces(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.UNIFIED_SURFACES);
-}
-
 export function launchEmptyTasks(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS);
+}
+
+export function launchNoChiefOfStaff(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.NO_CHIEF_OF_STAFF);
 }
 
 export function launchInboxFeed(): boolean {

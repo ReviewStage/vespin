@@ -51,6 +51,7 @@ import {
   launchLongLists,
   launchMachineAsk,
   launchMediaOrigin,
+  launchNoChiefOfStaff,
   launchPullRequestChips,
   launchRefusesWrites,
   launchResetCredits,
@@ -58,7 +59,6 @@ import {
   launchStreamTurn,
   launchStubsAuthServer,
   launchSuggestion,
-  launchUnifiedSurfaces,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -293,8 +293,8 @@ function launchOptions(): MobileHostStartOptions {
     fixtureInboxOff: launchInboxOff(),
     fixtureInboxFeed: launchInboxFeed(),
     fixtureSuggestion: launchSuggestion(),
-    fixtureUnifiedSurfaces: launchUnifiedSurfaces(),
     fixtureEmptyTasks: launchEmptyTasks(),
+    fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
     fixtureDueReminder: launchDueReminder(),
     fixturePullRequestChips: launchPullRequestChips(),
     fixtureLandThreads: launchLandThreads(),

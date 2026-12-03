@@ -135,6 +135,7 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Verify the digest's sender domain"

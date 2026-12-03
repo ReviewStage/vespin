@@ -1,4 +1,4 @@
-# start-work.yaml -- where work starts, with the workspace's Unified surfaces experiment off and on: off, the compose is New task, opening New task's sheet, and an empty Home says "No tasks" at its foot; on, as the desktop's ⌘N and Tasks page do, the compose is Message Chief of Staff, opening the reader's Chief of Staff's chat, and an empty Home stands "No tasks yet" over "Ask your Chief of Staff to start work."
+# start-work.yaml -- where work starts: for a reader with no Chief of Staff, the compose is New task, opening New task's sheet, and an empty Home says "No tasks" at its foot; for a reader with one, as the desktop's ⌘N and Tasks page do, the compose is Message Chief of Staff, opening their Chief of Staff's chat, and an empty Home stands "No tasks yet" over "Ask your Chief of Staff to start work."
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -7,20 +7,21 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-emptyTasks true`, which stands
-# its task list empty while the agents it carries, the reader's Chief of
-# Staff among them, still stand (`fixture-host.ts`'s `EMPTY_TASKS`), so
-# nothing reaches a server. Note that the value is quoted, as
-# `failure-notice.yaml` says why.
+# its task list empty while the agents it carries still stand
+# (`fixture-host.ts`'s `EMPTY_TASKS`), and `-noChiefOfStaff true`, which
+# leaves the reader's Chief of Staff out of them, so nothing reaches a
+# server. Note that the value is quoted, as `failure-notice.yaml` says why.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       emptyTasks: "true"
+      noChiefOfStaff: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
       TAB: Home
-# With the experiment off, the compose is New task and the empty list says so
+# With no Chief of Staff, the compose is New task and the empty list says so
 # at its foot.
 - scrollUntilVisible:
     element: "No tasks"
@@ -30,26 +31,23 @@ env:
 - assertNotVisible: "Ask your Chief of Staff to start work."
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: start-work-off
+- takeScreenshot: start-work-new-task
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: start-work-off-new-task
-# The same fixture with `-unifiedSurfaces true`, which turns the workspace's
-# Unified surfaces experiment on, as its admins would in Settings ›
-# Experimental (`fixture-host.ts`'s `withWorkspaceExperiment`).
+- takeScreenshot: start-work-new-task-sheet
+# The same empty list with the reader's Chief of Staff standing.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       emptyTasks: "true"
-      unifiedSurfaces: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
       TAB: Home
-# With it on, the empty list says who starts work, in the desktop's words, and
+# With one, the empty list says who starts work, in the desktop's words, and
 # the compose is the desktop's ⌘N.
 - scrollUntilVisible:
     element: "Ask your Chief of Staff to start work."
@@ -59,7 +57,7 @@ env:
 - assertNotVisible: "New task"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: start-work-on
+- takeScreenshot: start-work-chief
 # The compose opens the reader's Chief of Staff's chat, its composer ready.
 - tapOn: "Message Chief of Staff"
 - extendedWaitUntil:
@@ -69,4 +67,4 @@ env:
 - assertVisible: "Chief of Staff"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: start-work-on-chief
+- takeScreenshot: start-work-chief-chat
