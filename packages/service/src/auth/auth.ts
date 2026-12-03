@@ -72,7 +72,7 @@ function socialProvider(client: SocialClient) {
   };
 }
 
-export function socialProviders(registered: Pick<AuthSecrets, "google" | "github">) {
+function socialProviders(registered: Pick<AuthSecrets, "google" | "github">) {
   return {
     google: { ...socialProvider(registered.google), scope: ["email", "profile"] },
     github: { ...socialProvider(registered.github), ...GITHUB_SIGN_IN },

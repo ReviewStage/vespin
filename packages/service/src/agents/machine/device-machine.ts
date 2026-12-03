@@ -84,7 +84,7 @@ import {
   type RunnerLaunch,
 } from "./agent-machine.js";
 
-export const MAC_MACHINE = {
+const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),

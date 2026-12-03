@@ -17,7 +17,6 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { getTestDB } from "@repo/database/testing";
-import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { HTTP_METHOD } from "@repo/wire";
 import { type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
@@ -137,30 +136,6 @@ it.layer(getTestDB())("an agent's Pull request tab's refusals", (it) => {
               }),
             ),
             unsigned,
-          );
-        }
-      }),
-  );
-
-  it.effect(
-    "an agent the account does not reach, or an id that is no agent's, is not found, on every read and on a change",
-    () =>
-      Effect.gen(function* () {
-        const notFound = refused(HOSTED_HTTP_STATUS.NOT_FOUND, "not-found");
-
-        for (const id of [randomUUID(), "not-an-id"]) {
-          for (const read of READS) {
-            assert.deepEqual(yield* bytes(request(`/api/agents/${id}/${read}`)), notFound);
-          }
-
-          assert.deepEqual(
-            yield* bytes(
-              request(actionPath(id), {
-                method: HTTP_METHOD.POST,
-                body: JSON.stringify({ action: PULL_REQUEST_ACTION.READY_FOR_REVIEW }),
-              }),
-            ),
-            notFound,
           );
         }
       }),

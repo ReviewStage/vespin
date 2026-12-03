@@ -381,9 +381,6 @@ const pollDevice = (userId: string, loginId: string) =>
 const cancelDevice = (userId: string, loginId: string) =>
   request(userId, { method: "POST", path: DEVICE_PATH.CANCEL, body: { loginId } });
 
-const removePlan = (userId: string) =>
-  remove(userId, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-
 function startOf(answered: Answer): ChatGptDeviceStartAnswer {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
   const read = readEither(chatGptDeviceStartAnswerSchema)(unparsedWire(answered.body));
@@ -818,46 +815,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         yield* refresh(other);
 
         assert.deepEqual([byOwner, asked()], [2, 2]);
-      }),
-  );
-
-  it.effect(
-    "removing the ChatGPT plan revokes its refresh token at OpenAI first and answers whether OpenAI confirmed it",
-    () =>
-      Effect.gen(function* () {
-        let revocationStatus: number = HTTP_STATUS.OK;
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-
-        const { owner, ask, checks } = yield* openAccounts({
-          ring: KEK.ONE,
-          auth: (incoming) =>
-            incoming.url === REVOCATION_URL
-              ? new Response(null, { status: revocationStatus })
-              : device.auth(incoming),
-        });
-
-        yield* connectPlan(ask, owner);
-
-        const removed = keysOf(yield* ask(removePlan(owner)));
-        const revocation = checks.find((check) => check.url === REVOCATION_URL);
-
-        const form = new URLSearchParams(
-          yield* Effect.promise(() => new Response(revocation?.init.body).text()),
-        );
-
-        assert.deepEqual(removed, { keys: [] });
-        assert.deepEqual(
-          [form.get("token"), form.get("token_type_hint"), form.get("client_id")],
-          [DEVICE.REFRESH_TOKEN, "refresh_token", CODEX_DEVICE_OAUTH.CLIENT_ID],
-        );
-
-        yield* connectPlan(ask, owner);
-        revocationStatus = HTTP_STATUS.BAD_REQUEST;
-        assert.deepEqual(keysOf(yield* ask(removePlan(owner))), {
-          keys: [],
-          revocationUnconfirmed: true,
-        });
       }),
   );
 

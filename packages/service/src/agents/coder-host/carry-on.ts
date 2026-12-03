@@ -145,7 +145,7 @@ const CUT_OFF_WORDS = {
  * per occurrence where the turn stays open and may be carried on again, as
  * a turn whose connection to the provider drops more than once is.
  */
-export function carryOnKey(turnId: string, occurrence?: number): string {
+function carryOnKey(turnId: string, occurrence?: number): string {
   return JSON.stringify(
     occurrence === undefined
       ? [MESSAGE_CHANNEL.CARRY_ON, turnId]

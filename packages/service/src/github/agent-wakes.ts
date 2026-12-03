@@ -171,7 +171,7 @@ import {
  */
 
 /** What a delivery tells an agent of. */
-export const AGENT_WAKE = {
+const AGENT_WAKE = {
   REVIEW: "review",
   COMMENT: "comment",
   CHECK_FAILED: "check-failed",

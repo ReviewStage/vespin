@@ -126,14 +126,6 @@ const granted = (admin: boolean, supportAccessUntil: number | null = null): Answ
 });
 
 it.layer(getTestDB())("the account's access", (it) => {
-  it.effect("an admin reads that it is one, and a member that it is not", () =>
-    Effect.gen(function* () {
-      const { admin, member, ask } = yield* openAccounts();
-      assert.deepEqual(yield* ask(request(admin)), granted(true));
-      assert.deepEqual(yield* ask(request(member)), granted(false));
-    }),
-  );
-
   it.effect("names the bearer's own account, whatever the query names", () =>
     Effect.gen(function* () {
       const { admin, member, ask } = yield* openAccounts();

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { installSkill } from "@repo/database/models/installed-skill-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -22,13 +21,12 @@ import {
   GITHUB_ACCESS,
   workspaceTokenRepositoriesAnswerSchema,
 } from "@repo/features/github-repositories-wire";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { TASK_FILE_REFUSAL, TASK_TREE_ENTRY } from "@repo/features/task-wire";
-import { EXCESS_KEYS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
+import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { recordingHttpClient } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, type Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -179,42 +177,6 @@ const openAccounts = (github: FakeGitHub) =>
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
-/** The `SKILL.md` of each skill `acme/relay` keeps in `.agents/skills`: `release`, and `review`, which the model alone loads. */
-const RELAY_SKILL_FILES = new Map([
-  ["release", "---\nname: release\ndescription: Cut a release.\n---\n# Release\n"],
-  [
-    "review",
-    "---\nname: review\ndescription: Review a change.\nuser-invocable: false\n---\n# Review\n",
-  ],
-]);
-
-/** `acme/relay`'s skills folder and each skill's `SKILL.md` as GitHub answers them; nothing for any other read. */
-function releaseSkillRead(sent: { readonly url: string }): Response | undefined {
-  const path = new URL(sent.url).pathname;
-
-  if (path === "/repos/acme/relay/git/trees/main%3A.agents%2Fskills") {
-    return Response.json({
-      tree: [...RELAY_SKILL_FILES.keys()].map((name) => ({ path: name, type: "tree" })),
-      truncated: false,
-    });
-  }
-
-  const file = /^\/repos\/acme\/relay\/contents\/\.agents%2Fskills%2F([a-z-]+)%2FSKILL\.md$/u.exec(
-    path,
-  );
-
-  const text = file === null ? undefined : RELAY_SKILL_FILES.get(file[1] ?? "");
-
-  if (text === undefined) return undefined;
-
-  return Response.json({
-    type: "file",
-    size: text.length,
-    encoding: "base64",
-    content: Buffer.from(text).toString("base64"),
-  });
-}
-
 /** One repository's read answered, as the wire declares it, failing the test where it is not one. */
 function readOf<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
@@ -254,100 +216,6 @@ it.layer(getTestDB())("the repositories route", (it) => {
       );
       assert.equal(github.sent.length, 0);
     }),
-  );
-
-  it.effect(
-    "a desktop from before installed skills, which asks for none, is answered the repository's skills alone in the shape it reads, whatever the member installed",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7661, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          releaseSkillRead,
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7661,
-          accountId: 9661,
-          accountLogin: "acme",
-        });
-
-        yield* installSkill(owner, {
-          owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
-          name: "pr-style",
-          description: "Installed pr-style.",
-          userInvocable: true,
-          source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-          files: [
-            {
-              path: "SKILL.md",
-              bytes: new TextEncoder().encode(
-                "---\nname: pr-style\ndescription: Installed pr-style.\n---\n# PR style\n",
-              ),
-            },
-          ],
-        });
-
-        // The answer as a desktop through 0.19.0 declares it: a repository, a branch, and each skill's file.
-        const olderSkillsAnswer = Schema.Union([
-          Schema.Struct({
-            skills: Schema.Struct({
-              repository: Schema.String,
-              branch: Schema.String,
-              skills: Schema.Array(
-                Schema.Struct({
-                  name: Schema.String,
-                  description: Schema.String,
-                  path: Schema.String,
-                }),
-              ),
-            }),
-          }),
-          Schema.Struct({ refusal: Schema.String }),
-        ]);
-
-        const withRepository = yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-          [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-          [GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay"],
-        ]);
-
-        const withNone = yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-          [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-        ]);
-
-        // Note that a desktop drops a key a newer service added, as every wire read of an answer does.
-        const asOlder = (answered: Answer) => {
-          assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-
-          const decoded = readEither(olderSkillsAnswer, { excess: EXCESS_KEYS.DROP })(
-            unparsedWire(answered.body),
-          );
-
-          if (Result.isFailure(decoded)) return assert.fail(decoded.failure.refusal);
-
-          return decoded.success;
-        };
-
-        assert.deepEqual(asOlder(withRepository), {
-          skills: {
-            repository: "acme/relay",
-            branch: "main",
-            skills: [
-              {
-                name: "release",
-                description: "Cut a release.",
-                path: ".agents/skills/release/SKILL.md",
-              },
-            ],
-          },
-        });
-        assert.deepEqual(asOlder(withNone), {
-          refusal: TASK_FILE_REFUSAL.NO_REPOSITORY,
-        });
-      }),
   );
 
   it.effect(

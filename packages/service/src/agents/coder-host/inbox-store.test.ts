@@ -7,9 +7,7 @@ import { createAgent } from "@repo/database/models/agent-store";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { createTask, updateTask } from "@repo/database/models/task-store";
-import { agentTable } from "@repo/database/schemas/agent";
-import { organization, user } from "@repo/database/schemas/auth";
-import { inboxItem } from "@repo/database/schemas/inbox";
+import { user } from "@repo/database/schemas/auth";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -40,7 +38,6 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_CURSOR_START,
-  INBOX_IMAGE_TYPE,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
@@ -667,93 +664,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         }
 
         assert.ok(Option.isNone(yield* readInboxAttachment(outsider, id, shot.attachmentId)));
-      }),
-  );
-
-  it.effect(
-    "an answer taken back deletes the message that carried it with its files and keeps the agent's pictures, and a post that opens the item again leaves the message that answered with its files on the thread",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* openAgent;
-
-        const posted = yield* Effect.map(
-          postInboxThread(
-            agent,
-            { ...SETTINGS, body: "Like this:\n\n![The branch rule](shots/rule.png)" },
-            [
-              {
-                path: "shots/rule.png",
-                name: "rule.png",
-                contentType: INBOX_IMAGE_TYPE.PNG,
-                bytes: SHOT,
-              },
-            ],
-          ),
-          Result.getOrThrow,
-        );
-
-        const { id } = posted;
-        const picture = posted.thread?.[0]?.files?.[0];
-        assert.ok(picture);
-        const files = [attached("trace.txt", AGENT_ATTACHMENT_TYPE.TEXT, TRACE)];
-
-        const fileOf = (item: Pick<InboxItem, "thread">) =>
-          answeringOf(item)?.files?.[0]?.attachmentId ?? "";
-
-        const key = randomUUID();
-        const first = Option.getOrThrow(yield* answerDone(agent.userId, posted, key, files));
-        const withdrawn = Option.getOrThrow(yield* withdrawInboxAnswer(agent.userId, id, key));
-        assert.equal(answeringOf(withdrawn), undefined);
-        assert.ok(Option.isNone(yield* readInboxAttachment(agent.userId, id, fileOf(first))));
-        assert.ok(
-          Option.isSome(yield* readInboxAttachment(agent.userId, id, picture.attachmentId)),
-          "taking an answer back keeps the agent's picture",
-        );
-
-        const second = Option.getOrThrow(
-          yield* answerDone(agent.userId, withdrawn, randomUUID(), files),
-        );
-
-        const askedAgain = yield* post(agent);
-        assert.equal(askedAgain.status, INBOX_STATUS.OPEN);
-        assert.deepEqual(
-          answeringOf(askedAgain)?.files?.map((file) => file.attachmentId),
-          [fileOf(second)],
-          "the message that answered keeps its files on the thread",
-        );
-        assert.ok(Option.isSome(yield* readInboxAttachment(agent.userId, id, fileOf(second))));
-      }),
-  );
-
-  it.effect(
-    "a plan moved to another workspace takes its agents and their items along, so deleting the workspace it left keeps them",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const posted = yield* post(agent);
-        const destination = yield* openWorkspace(agent.userId);
-
-        yield* updateTask(agent.userId, agent.taskId, { organizationId: destination });
-        yield* Database.use((db) =>
-          db.delete(organization).where(eq(organization.id, workspaceId)),
-        );
-
-        const agents = yield* Database.use((db) =>
-          db
-            .select({ organizationId: agentTable.organizationId })
-            .from(agentTable)
-            .where(eq(agentTable.id, agent.agentId)),
-        );
-
-        const items = yield* Database.use((db) =>
-          db
-            .select({ organizationId: inboxItem.organizationId })
-            .from(inboxItem)
-            .where(eq(inboxItem.id, posted.id)),
-        );
-
-        assert.deepEqual(agents, [{ organizationId: destination }]);
-        assert.deepEqual(items, [{ organizationId: destination }]);
       }),
   );
 

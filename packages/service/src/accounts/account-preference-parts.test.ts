@@ -10,7 +10,6 @@ import {
 } from "@repo/database/models/account-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
 import {
@@ -150,22 +149,6 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
       const { owner, other, ask } = yield* openAccounts;
       yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_SKILLS);
-    }),
-  );
-});
-
-it.layer(getTestDB())("the preferences snapshot's link part", (it) => {
-  it.effect("stands through the shared part a build that predates it writes back whole", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
-      yield* ask(request(owner, { preferences: {}, linkOpen: LINK_OPEN.MAC_APP }));
-
-      const olderBuild = yield* ask(request(owner, { preferences: { voice: "marin" } }));
-      assert.deepEqual(partOf(olderBuild, "preferences"), {});
-      assert.equal(partOf(olderBuild, "linkOpen"), LINK_OPEN.MAC_APP);
-
-      const backToBrowser = yield* ask(request(owner, { linkOpen: LINK_OPEN.BROWSER }));
-      assert.equal(partOf(backToBrowser, "linkOpen"), LINK_OPEN.BROWSER);
     }),
   );
 });

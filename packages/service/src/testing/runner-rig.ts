@@ -99,7 +99,7 @@ export const launchNamed = (config: RunnerConfig) =>
   Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
 
 /** The lines a sandbox's launch is handed, as the line store hands them. */
-export const sandboxLines = (userId: string, command: FakeCommand) =>
+const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const { config } = stdinRead(command, readRunnerConfig);
     assert.ok(command.agentId !== undefined);

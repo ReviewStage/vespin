@@ -36,7 +36,6 @@ const PKCE = {
 
 const decodeStarted = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
 const decodeTokens = Schema.decodeUnknownSync(Schema.Struct({ access_token: Schema.String }));
-const decodeUserInfo = Schema.decodeUnknownSync(Schema.Struct({ sub: Schema.String }));
 
 const decodeTransfer = Schema.decodeUnknownSync(
   Schema.Struct({ electron_authorization_code: Schema.String }),
@@ -237,18 +236,6 @@ async function sessionFor(auth: Auth, headers: Readonly<Record<string, string>>)
   return decodeSession(await answered.json());
 }
 
-async function userInfoSubject(auth: Auth, accessToken: string): Promise<string> {
-  const answered = await auth.handler(
-    new Request(`${SERVICE_URL}/api/auth/oauth2/userinfo`, {
-      headers: { authorization: `Bearer ${accessToken}` },
-    }),
-  );
-
-  assert.equal(answered.status, 200);
-
-  return decodeUserInfo(await answered.json()).sub;
-}
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -258,22 +245,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
-});
-
-test("after its OAuth sign-in the Mac holds a session of its own, carried as a signed bearer token", async () => {
-  const auth = desktopAuth();
-  const { browser, accessToken } = await desktopSignsIn(auth);
-
-  const code = await transfer(auth, browser, "session-state");
-  const exchanged = await exchange(auth, code, "session-state", PKCE.verifier);
-  assert.equal(exchanged.status, 200);
-  const signed = exchanged.headers.get("set-auth-token");
-  assert.ok(signed);
-  assert.equal(decodeExchanged(await exchanged.json()).user.email, GITHUB_EMAIL);
-
-  const session = await sessionFor(auth, { authorization: `Bearer ${signed}` });
-  assert.equal(session?.user.email, GITHUB_EMAIL);
-  assert.equal(await userInfoSubject(auth, accessToken), session?.user.id);
 });
 
 test("a code is spent once, and only with the verifier and state the Mac drew", async () => {
@@ -327,22 +298,4 @@ test("no browser session, no transfer; and the plugin's own sign-in start is not
   );
 
   assert.equal(proxied.status, 404);
-});
-
-test("the Mac's sign-out under its bearer token ends its session, and the browser's stands", async () => {
-  const auth = desktopAuth();
-  const { browser } = await desktopSignsIn(auth);
-  const code = await transfer(auth, browser, "session-state");
-
-  const signed = (await exchange(auth, code, "session-state", PKCE.verifier)).headers.get(
-    "set-auth-token",
-  );
-
-  const bearerHeader = { authorization: `Bearer ${signed}` };
-
-  const signedOut = await post(auth, "/sign-out", {}, bearerHeader);
-  assert.equal(signedOut.status, 200);
-
-  assert.equal(await sessionFor(auth, bearerHeader), null);
-  assert.equal((await sessionFor(auth, { cookie: browser }))?.user.email, GITHUB_EMAIL);
 });

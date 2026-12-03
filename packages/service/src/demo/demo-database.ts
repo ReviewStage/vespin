@@ -1,6 +1,6 @@
 import { Result } from "effect";
 
-export const DEMO_DATABASE_REFUSAL = {
+const DEMO_DATABASE_REFUSAL = {
   UNREADABLE: "unreadable",
   NOT_LOOPBACK: "not-loopback",
 } as const;

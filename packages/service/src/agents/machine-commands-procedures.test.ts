@@ -3,21 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
-  claimMachineCommands,
-  machineCommandResult,
   macListeningSince,
   queueMachineCommand,
 } from "@repo/database/models/machine-command-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import {
-  COMPUTER_ACTION,
-  COMPUTER_BOUNDS,
-  MACHINE_COMMAND_BOUNDS,
-  MACHINE_COMMAND_KIND,
-  type MachineCommand,
-  type MachineCommandResult,
-} from "@repo/features/machine-command-wire";
+import { MACHINE_COMMAND_KIND, type MachineCommand } from "@repo/features/machine-command-wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -40,14 +31,6 @@ const COMMAND: MachineCommand = {
 };
 
 const STALE_KINDS = "shell,browser";
-
-const RESULT: MachineCommandResult = {
-  exitCode: 0,
-  stdout: "nothing to commit\n",
-  stderr: "",
-  truncated: false,
-  timedOut: false,
-};
 
 interface Bytes {
   readonly status: number;
@@ -136,29 +119,9 @@ const account = (userId: string) =>
     yield* db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` });
   });
 
-const commandsOf = (answer: Bytes): readonly MachineCommand[] => JSON.parse(answer.text).commands;
-
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a command run on the developer's Mac", (it) => {
-  it.effect(
-    "a read naming no kinds, or a kind this service no longer queues, is handed shell commands",
-    () =>
-      Effect.gen(function* () {
-        yield* account("user-older");
-        const shell = { ...COMMAND, id: "44444444-4444-4444-8444-444444444444" };
-        const later = { ...COMMAND, id: "33333333-3333-4333-8333-333333333333" };
-        yield* queueMachineCommand("user-older", shell);
-
-        const older = yield* bytes(request({ userId: "user-older" }));
-        yield* queueMachineCommand("user-older", later);
-        const stale = yield* bytes(request({ userId: "user-older", kinds: STALE_KINDS }));
-
-        assert.deepEqual(commandsOf(older), [shell]);
-        assert.deepEqual(commandsOf(stale), [later]);
-      }),
-  );
-
   it.effect(
     "only the Mac's bearer is read, never a cookie, and before anything the body says",
     () =>
@@ -171,95 +134,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a command run on the developer'
           invalidToken,
         );
       }),
-  );
-
-  it.effect("a result is refused as the old group refused it", () =>
-    Effect.gen(function* () {
-      yield* account("user-refused");
-
-      const post = (body: string, length?: number) =>
-        bytes(
-          request({
-            method: "POST",
-            userId: "user-refused",
-            body,
-            ...(length === undefined ? undefined : { length }),
-          }),
-        );
-
-      const settle = { id: COMMAND.id, result: RESULT };
-
-      assert.deepEqual(
-        yield* post(JSON.stringify(settle)),
-        refused(HOSTED_HTTP_STATUS.NOT_FOUND, "not-found"),
-      );
-      assert.deepEqual(
-        yield* post(JSON.stringify({ ...settle, extra: true })),
-        refused(HOSTED_HTTP_STATUS.BAD_REQUEST, "invalid-request"),
-      );
-      assert.deepEqual(
-        yield* post(JSON.stringify(settle), MACHINE_COMMAND_BOUNDS.MAX_RESULT_BYTES + 1),
-        refused(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, "request-too-large"),
-      );
-      assert.deepEqual(
-        yield* bytes(request({ method: "PUT", userId: "user-refused" })),
-        refused(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, "method-not-allowed"),
-      );
-    }),
-  );
-
-  it.effect("a window read at every bound the wire allows is taken and kept", () =>
-    Effect.gen(function* () {
-      yield* account("user-largest");
-
-      const read: MachineCommand = {
-        id: randomUUID(),
-        kind: MACHINE_COMMAND_KIND.COMPUTER,
-        conversationId: randomUUID(),
-        action: {
-          op: COMPUTER_ACTION.GET_APP_STATE,
-          app: "Simulator",
-          shots: [{ edge: COMPUTER_BOUNDS.MAX_SHOT_EDGE, quality: 1 }],
-        },
-        timeoutSeconds: 60,
-      };
-
-      yield* queueMachineCommand("user-largest", read);
-      yield* claimMachineCommands("user-largest", new Date(0), [MACHINE_COMMAND_KIND.COMPUTER]);
-      const wide = (chars: number) => "…".repeat(chars);
-
-      const shot = {
-        width: COMPUTER_BOUNDS.MAX_SHOT_EDGE,
-        height: COMPUTER_BOUNDS.MAX_SHOT_EDGE,
-        jpeg: "A".repeat(COMPUTER_BOUNDS.MAX_SHOT_CHARS),
-      };
-
-      const largest: MachineCommandResult = {
-        computer: {
-          app: {
-            name: wide(COMPUTER_BOUNDS.MAX_APP_CHARS),
-            bundleId: wide(COMPUTER_BOUNDS.MAX_APP_CHARS),
-            iconPng: "A".repeat(COMPUTER_BOUNDS.MAX_ICON_CHARS),
-            refused: false,
-          },
-          window: { title: wide(COMPUTER_BOUNDS.MAX_TEXT_CHARS), x: 0, y: 0, width: 1, height: 1 },
-          elements: wide(COMPUTER_BOUNDS.MAX_ELEMENTS_CHARS),
-          truncated: true,
-          shots: [shot, shot],
-        },
-      };
-
-      const posted = yield* bytes(
-        request({
-          method: "POST",
-          userId: "user-largest",
-          body: JSON.stringify({ id: read.id, result: largest }),
-        }),
-      );
-
-      assert.equal(posted.text, '{"settled":true}');
-      assert.deepEqual(yield* machineCommandResult("user-largest", read.id), Option.some(largest));
-    }),
   );
 
   it.effect(

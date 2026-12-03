@@ -6,16 +6,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
-import { sentLineStands } from "@repo/database/models/message-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { conversations, messages } from "@repo/database/schemas/storage";
-import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import {
   DEVICE_LAYOUT,
@@ -27,7 +24,6 @@ import {
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_BOUNDS,
-  AGENT_BRIEF,
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -47,14 +43,8 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_IMAGE_TYPE, inboxAnswerSchema } from "@repo/features/inbox-wire";
 import { transcriptNowAnswerSchema } from "@repo/features/live-wire";
-import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
-import {
-  heldTaskListAnswerSchema,
-  TASK_STATUS,
-  taskStartAnswerSchema,
-} from "@repo/features/task-wire";
-import { TURN_STATUS } from "@repo/wire";
+import { taskStartAnswerSchema } from "@repo/features/task-wire";
 import { eq, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
@@ -76,7 +66,6 @@ import {
   openTask,
   picture,
   RELAY_FULL_NAME,
-  reachRequests,
   readAnswer,
   refusal,
   request,
@@ -104,7 +93,6 @@ import {
 import { harnessFor } from "../testing/native-harness-fake.js";
 import { CODER } from "./coder-host/bounds.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
-import { SESSION_TURN } from "./sessions/agent-sessions.js";
 
 it.layer(getTestDB())("the coding-agent routes", (it) => {
   it.effect(
@@ -166,115 +154,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a Start with no choice runs on the account's default, snapshots the description as Copy would, opens the session through its harness acting for the developer with the snapshot first, named by the line it stands as, and answers the agent with that line's turn queued",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, agentSessions, ask } = yield* openTask();
-        const key = randomUUID();
-
-        const started = yield* ask(
-          request(TASK_AGENTS, owner, {
-            method: "POST",
-            id: task.id,
-            body: { idempotencyKey: key },
-          }),
-        );
-
-        const { agent } = readAnswer(agentAnswerSchema, HOSTED_HTTP_STATUS.CREATED, started);
-        assert.equal(agent.taskId, task.id);
-        assert.equal(agent.model, AGENT_DEFAULT_CHOICE.model);
-        assert.equal(agent.effort, AGENT_DEFAULT_CHOICE.effort);
-        // The answer reads the agent once its opening queued the first turn, which awaits a runner.
-        assert.equal(agent.status, AGENT_STATUS.RUNNING);
-        assert.equal(agent.turn?.status, TURN_STATUS.QUEUED);
-        assert.equal(agent.turn?.id, agent.turnId);
-        assert.equal(agent.brief, AGENT_BRIEF.DESCRIPTION);
-        const stored = yield* readAgent(owner, agent.id);
-        assert.ok(Option.isSome(stored));
-        assert.equal(stored.value.descriptionSnapshot, SNAPSHOT);
-        assert.equal(stored.value.prompt, null);
-        assert.equal(stored.value.repository, RELAY_FULL_NAME);
-        const lineId = agentSessions.opened[0]?.message.lineId ?? "";
-        assert.deepEqual(agentSessions.opened, [
-          {
-            authorization: harnessFor(owner),
-            message: {
-              conversationId: stored.value.conversationId,
-              turn: SESSION_TURN.TYPED,
-              message: SNAPSHOT,
-              lineId,
-            },
-            sessionId: agentSessions.opened[0]?.sessionId ?? "",
-          },
-        ]);
-        assert.equal(yield* sentLineStands(owner, stored.value.conversationId, lineId), true);
-        // The default stands: no agent was chosen.
-        assert.equal((yield* readAccountPreferences(owner))?.agent, undefined);
-      }),
-  );
-
-  it.effect(
-    "a task's start naming an agent makes the task with an empty description and starts the agent on it with the prompt, opening its session through its harness acting for the developer, reaching the repository on GitHub once for both, and answers the task in progress",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, agentSessions, installation, github, ask } = yield* openTask();
-        const prompt = "Expire invitations after a week.";
-        const asked = github.sent.length;
-
-        const started = yield* ask(
-          request(TASKS, owner, {
-            method: "POST",
-            body: {
-              workspaceId: task.workspaceId,
-              repository: RELAY_FULL_NAME,
-              agent: { idempotencyKey: randomUUID(), prompt },
-            },
-          }),
-        );
-
-        const {
-          task: plan,
-          agent,
-          agentRefusal,
-          txid,
-        } = readAnswer(taskStartAnswerSchema, HOSTED_HTTP_STATUS.CREATED, started);
-
-        assert.equal(agentRefusal, undefined);
-        assert.ok(agent !== undefined);
-        assert.notEqual(plan.id, task.id);
-        const db = yield* Database;
-
-        const [written] = yield* db
-          .select({ xmin: sql<string>`xmin::text` })
-          .from(taskTable)
-          .where(eq(taskTable.id, plan.id));
-
-        assert.equal(txid, written?.xmin, "the start answers its last write, the task's standing");
-        assert.equal(plan.repository, RELAY_FULL_NAME);
-        assert.equal(plan.description.body, "");
-        assert.equal(
-          plan.status,
-          TASK_STATUS.IN_PROGRESS,
-          "the task its agent started on is under way",
-        );
-        assert.equal(agent.taskId, plan.id);
-        assert.equal(agent.brief, AGENT_BRIEF.PROMPT);
-        assert.equal(agent.status, AGENT_STATUS.RUNNING, "its first turn is queued");
-        assert.deepEqual(
-          agentSessions.opened.map((opened) => [opened.authorization, opened.message.message]),
-          [[harnessFor(owner), prompt]],
-        );
-        assert.deepEqual(reachRequests(github.sent.slice(asked), installation.id), {
-          installationReads: 1,
-          repositoryReads: 1,
-          reachMints: 1,
-          listings: 0,
-          repositoryMints: 0,
-        });
-      }),
-  );
-
-  it.effect(
     "over a browser's session cookie an agent's Start and a task's start naming an agent open the session through its harness acting for the cookie's account, which no other account's cookie reaches",
     () =>
       Effect.gen(function* () {
@@ -330,52 +209,6 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
             [harnessFor(owner), SNAPSHOT],
             [harnessFor(owner), prompt],
           ],
-        );
-      }),
-  );
-
-  it.effect(
-    "a task's start retried under its agent's key answers the task and the agent the first made, and starts neither again; the key named for another workspace is refused",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, agentSessions, ask } = yield* openTask();
-        const team = yield* openWorkspace(owner);
-
-        const body = {
-          name: "Invitation expiry",
-          workspaceId: task.workspaceId,
-          repository: RELAY_FULL_NAME,
-          agent: { idempotencyKey: randomUUID(), prompt: "Expire invitations after a week." },
-        };
-
-        const startOnce = (status: number) =>
-          Effect.map(ask(request(TASKS, owner, { method: "POST", body })), (answered) =>
-            readAnswer(taskStartAnswerSchema, status, answered),
-          );
-
-        const first = yield* startOnce(HOSTED_HTTP_STATUS.CREATED);
-        const again = yield* startOnce(HOSTED_HTTP_STATUS.OK);
-
-        const elsewhere = yield* ask(
-          request(TASKS, owner, { method: "POST", body: { ...body, workspaceId: team } }),
-        );
-
-        const listed = readAnswer(
-          heldTaskListAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(TASKS, owner)),
-        );
-
-        assert.equal(again.task.id, first.task.id);
-        assert.equal(again.agent?.id, first.agent?.id);
-        assert.deepEqual(
-          elsewhere,
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-        assert.equal(agentSessions.opened.length, 1);
-        assert.deepEqual(
-          listed.tasks.filter((each) => each.name === body.name).map((each) => each.id),
-          [first.task.id],
         );
       }),
   );

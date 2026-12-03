@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
-import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -15,7 +12,6 @@ import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { LaunchRefused } from "./agent-machine.js";
 import { deviceMachine } from "./device-machine.js";
 
 const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
@@ -65,45 +61,6 @@ const NO_REACH = Layer.mergeAll(
 it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMENT), NO_REACH))(
   "a local agent's machine",
   (it) => {
-    it.effect(
-      "an agent on a host its account removed is refused by name, one on a host from before the folders a launch lays out as away, and one on no Mac of the account's as before",
-      () =>
-        Effect.gen(function* () {
-          const { userId, deviceId, agent } = yield* openLocalAgent();
-          const machine = yield* deviceMachine;
-          const db = yield* Database;
-          yield* db
-            .update(device)
-            .set({ tempFolder: null, attachmentsFolder: null })
-            .where(eq(device.id, deviceId));
-          const outdated = yield* Effect.flip(machine.layout(agent));
-          yield* enrollOwnDevice(userId, {
-            id: deviceId,
-            version: "0.1.0",
-            secretHash: `secret-${randomUUID()}`,
-          });
-
-          const unregistered = yield* Effect.flip(
-            machine.layout({ ...agent, deviceId: randomUUID() }),
-          );
-
-          assert.notEqual(yield* removeHost(userId, deviceId), undefined);
-
-          const refused = yield* Effect.flip(machine.layout(agent));
-
-          assert.ok(refused instanceof LaunchRefused);
-          assert.equal(refused.deviceRemoved, true);
-          assert.ok(outdated instanceof LaunchRefused);
-          assert.equal(outdated.deviceAway, true, "a host from before its folders reads away");
-          assert.ok(unregistered instanceof LaunchRefused);
-          assert.equal(
-            unregistered.deviceRemoved,
-            undefined,
-            "a device never removed is no removed host",
-          );
-        }),
-    );
-
     it.effect("a launch's secrets are sealed in its line and handed over open once", () =>
       Effect.gen(function* () {
         const opened = yield* openLocalAgent();

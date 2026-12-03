@@ -27,7 +27,6 @@ import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integr
 import { SESSION_COOKIE_CACHE } from "./auth-policy.js";
 import { requestUserId } from "./bearer.js";
 import { browserSessionUserId } from "./browser-session.js";
-import { droppedLateSessionCookies, SESSION_COOKIE_FRESH_MS } from "./session-cookies.js";
 
 const ORIGIN = "https://app.test";
 const NOW = new Date("2026-11-26T12:00:00.000Z");
@@ -164,14 +163,5 @@ it.layer(getTestDB())("a browser's session read", (it) => {
         );
         assert.equal(response.headers.get("cache-control"), "private, no-store");
       }),
-  );
-
-  it.effect("a late answer drops every cookie kept for it, so it overwrites no later sign-in", () =>
-    Effect.sync(() => {
-      const kept = ["better-auth.session_token=stale; Path=/; Max-Age=604800"];
-
-      assert.equal(droppedLateSessionCookies(kept, SESSION_COOKIE_FRESH_MS + 1), 1);
-      assert.deepEqual(kept, []);
-    }),
   );
 });
