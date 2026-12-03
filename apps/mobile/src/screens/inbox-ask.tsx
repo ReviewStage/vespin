@@ -115,10 +115,8 @@ import {
   takePastedText,
   takePictures,
 } from "../use-attached-pictures.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
-import { useComposerMentions } from "../use-mention-offer.js";
-import { useMentionPills } from "../use-mention-pills.js";
-import { usePillField } from "../use-pill-field.js";
 import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
 
@@ -785,7 +783,6 @@ export function ThreadComposer({
 
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
   const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
-  const pillField = usePillField(draft.note, onNote, { attached: pictures, detach });
   const dictated = useDictation(draft.note, onNote);
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
@@ -795,8 +792,11 @@ export function ThreadComposer({
     place.taskId === undefined ? undefined : { taskId: place.taskId },
   );
 
-  const mentions = useComposerMentions({ ...place, agentId: item.agentId }, pillField.mentions);
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
+  const pills = useComposerPills(
+    { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
+    { ...place, agentId: item.agentId },
+    skills === undefined,
+  );
 
   const asks = skills === undefined && controlsStand(item) && !asNew;
 

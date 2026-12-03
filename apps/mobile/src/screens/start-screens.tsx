@@ -93,11 +93,9 @@ import {
 } from "../tasks/use-start.js";
 import { useTaskPlacing } from "../tasks/use-tasks.js";
 import { type KeptPictures, useAttachedPictures } from "../use-attached-pictures.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
 import { DISCARD_WORDS, type KeptWords, useKeptWords } from "../use-kept-words.js";
-import { useComposerMentions } from "../use-mention-offer.js";
-import { useMentionPills } from "../use-mention-pills.js";
-import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { type NewAgentTalk, useNewAgentTalk } from "../voice-call.js";
@@ -716,14 +714,11 @@ export function NewAgentScreen({
   const starting = sheet.starting || closing.starting;
   const skills = useSkillOffer(prompt, setPrompt, { taskId: taskId });
 
-  const pillField = usePillField(prompt, setPrompt, pictures);
-
-  const mentions = useComposerMentions(
+  const pills = useComposerPills(
+    { words: prompt, onWords: setPrompt, pictures },
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
-    pillField.mentions,
+    skills === undefined,
   );
-
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
 
   const startSuggested = async (
     suggestion: OpenedSuggestion["suggestion"],
@@ -1197,14 +1192,11 @@ export function NewTaskScreen({
         : { workspaceId, repository: skillsRepository },
   );
 
-  const pillField = usePillField(prompt, setPrompt, pictures);
-
-  const mentions = useComposerMentions(
+  const pills = useComposerPills(
+    { words: prompt, onWords: setPrompt, pictures },
     { workspaceId, taskId: undefined, repository: skillsRepository },
-    pillField.mentions,
+    skills === undefined,
   );
-
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
 
   const unreached =
     tree !== undefined
