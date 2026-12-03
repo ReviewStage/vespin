@@ -163,7 +163,7 @@ export function useChosenInbox(
 function countedOf(
   counted: readonly InboxGroup<InboxAnyHolder>[],
   listed: readonly InboxGroup<InboxAnyHolder>[],
-  drawn: readonly { readonly items: readonly { readonly id: string }[] }[],
+  drawn: readonly InboxGroup<InboxAnyHolder>[],
 ): readonly InboxGroup<InboxAnyHolder>[] {
   if (counted === listed) return drawn;
   const ids = new Set(counted.flatMap(({ items }) => items.map(({ id }) => id)));
@@ -198,7 +198,7 @@ const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 /** Whether any item the kept older rows hold stands in `drawn`, the chosen workspace's groups. */
 function holdsDrawn(
   older: AppInboxItems | undefined,
-  drawn: readonly InboxGroup<InboxAnyHolder>[],
+  drawn: readonly { readonly items: readonly { readonly id: string }[] }[],
 ): boolean {
   if (older === undefined) return false;
   const ids = new Set(drawn.flatMap(({ items }) => items.map(({ id }) => id)));
