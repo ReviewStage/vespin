@@ -31,6 +31,7 @@ import {
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
 import { agentPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
+import { automation } from "@repo/database/schemas/automation";
 import { device } from "@repo/database/schemas/device";
 import { memory } from "@repo/database/schemas/memory";
 import { messages } from "@repo/database/schemas/storage";
@@ -3253,6 +3254,55 @@ test("list_automations, create_automation, update_automation, and delete_automat
   assert.equal(
     automationChanges.filter((each) => "action" in each && each.action === "delete").length,
     1,
+  );
+});
+
+test("a teammate's turn on a member's coding agent acts as the teammate: the automation it makes is theirs, and a save to the workspace's cloud setup is refused, as the teammate manages no setup though the agent's starter does", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const teammate = agents.teammates.userId;
+  await database.run(openRunningTurn(agents.caller, [{ member: teammate }]));
+
+  const made = await call(
+    AGENT_TOOL.CREATE_AUTOMATION,
+    {
+      name: "Nightly sweep",
+      prompt: "Sweep the flaky tests.",
+      trigger: { kind: "schedule", cron: "0 2 * * *", timezone: "UTC" },
+      repositories: [RELAY_FULL_NAME],
+      model: OPUS,
+      effort: "high",
+      scope: "personal",
+      archiveSuccessful: false,
+      slackDelivery: false,
+      runsOn: IN_THE_CLOUD,
+    },
+    "call-teammates-automation",
+  );
+
+  assert.ok(isRecord(made.automation) && isWireString(made.automation.id), JSON.stringify(made));
+  const automationId = made.automation.id;
+
+  const [creator] = await database.run(
+    Database.use((db) =>
+      db
+        .select({ userId: automation.userId })
+        .from(automation)
+        .where(eq(automation.id, automationId)),
+    ),
+  );
+
+  assert.equal(creator?.userId, teammate);
+  assert.deepEqual(
+    await call(AGENT_TOOL.EDIT_SANDBOX_SETUP, { target: "setup", script: "pnpm install" }),
+    {
+      status: ACTION_RESULT_STATUS.REJECTED,
+      reason:
+        "Not saved: only an owner or an admin of the workspace saves its cloud setup, and the " +
+        "developer you work for this turn is neither. Give them what you would save, to save in " +
+        "Settings › Cloud environment.",
+    },
   );
 });
 

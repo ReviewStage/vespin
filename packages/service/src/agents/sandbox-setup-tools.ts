@@ -26,13 +26,13 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const SETUP_TOOL_REFUSAL = {
   UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
-  NOT_FOUND: "Not run: the member who started you is no longer in your workspace.",
+  NOT_FOUND: "Not run: the developer you work for this turn is no longer in your workspace.",
   NOT_PERMITTED:
     "Not saved: only an owner or an admin of the workspace saves its cloud setup, and the " +
-    "member who started you is neither. Give them what you would save, to save in Settings › " +
+    "developer you work for this turn is neither. Give them what you would save, to save in Settings › " +
     "Cloud environment.",
   NO_ACTION:
-    "Not saved: your repository has no run action of that id, or the member who started you " +
+    "Not saved: your repository has no run action of that id, or the developer you work for this turn " +
     `is no longer in your workspace; ${AGENT_TOOL.READ_SANDBOX_SETUP} lists its actions.`,
   UNAVAILABLE:
     "Not run: the service could not reach the workspace's cloud setup just now. The call may be " +
@@ -81,7 +81,7 @@ export const EDIT_SANDBOX_SETUP_TOOL = {
   name: AGENT_TOOL.EDIT_SANDBOX_SETUP,
   description:
     "Save the workspace's install script or your repository's setup script, as an owner or " +
-    "an admin would in Settings › Cloud environment, for the member who started you; it is " +
+    "an admin would in Settings › Cloud environment, for the developer you work for this turn; it is " +
     "refused where they are neither. The script replaces the one that stood whole, so read it " +
     `first with ${AGENT_TOOL.READ_SANDBOX_SETUP}; an empty script removes it. Sandboxes ` +
     "already running keep what they ran; each new one runs what is saved. Answers `accepted` " +
@@ -93,7 +93,7 @@ export const EDIT_RUN_ACTION_TOOL = {
   name: AGENT_TOOL.EDIT_RUN_ACTION,
   description:
     "Add, change, move, or remove one of your repository's run actions, as an owner or an " +
-    "admin would in Settings › Cloud environment, for the member who started you; it is " +
+    "admin would in Settings › Cloud environment, for the developer you work for this turn; it is " +
     "refused where they are neither. A run action is a command a member runs from the Run " +
     "menu of the repository's cloud agents, such as its dev server, each only when pressed. " +
     "The service edits the list as it stands, and an action keeps its id as it changes. " +

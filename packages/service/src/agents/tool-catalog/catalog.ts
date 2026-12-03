@@ -46,6 +46,7 @@ import {
   type AgentCall,
   ARCHIVE_AGENT_TOOL,
   agentToolRejected,
+  askingMember,
   CODER_READ_AGENT_TOOL,
   LIST_AGENTS_TOOL,
   LIST_MODELS_TOOL,
@@ -444,11 +445,14 @@ function setupTool<const Name extends string>(
       return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
     }
 
-    const { userId, organizationId, repository } = standing.agent.value;
+    const agent = standing.agent.value;
+    const { organizationId, repository } = agent;
 
     if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
 
-    return run({ userId, workspaceId: organizationId, repository }, input);
+    return Effect.flatMap(askingMember({ kind: AGENT_CALLER.AGENT, agent }), (userId) =>
+      run({ userId, workspaceId: organizationId, repository }, input),
+    );
   };
 
   return served(spec, door, { gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX] });

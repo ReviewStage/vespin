@@ -1468,12 +1468,13 @@ export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
 }
 
+/** The member a tool acts as: whoever's line opened the calling agent's turn, of any kind, or its starter where no member's did. Its keys, payer, device, and connections stay its starter's. */
 export function askingMember(
   caller: AgentCaller,
 ): Effect.Effect<string, StoreFailure, DatabaseServices> {
   const agent = callerAgent(caller);
 
-  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
+  if (agent === undefined) return Effect.succeed(callerUserId(caller));
 
   return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
 }
