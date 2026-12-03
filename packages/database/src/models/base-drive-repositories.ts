@@ -1,11 +1,3 @@
-/**
- * base-drive-repositories.ts -- the workspace an installation connects, and a workspace's first owner, each for a fill of its drive.
- *
- * Each workspace's drive (`packages/service/src/agents/workspace-drive.ts`)
- * is filled under the account of the workspace's first owner, whose firewall
- * the fill's sandbox writes under.
- */
-
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { and, asc, eq } from "drizzle-orm";
 import { type Option, Schema } from "effect";
@@ -20,7 +12,6 @@ const BaseDriveWorkspaceSchema = Schema.Struct({
   userId: Schema.String,
 });
 
-/** A workspace an active GitHub installation connects, and the account of its first owner, whose firewall a fill's sandbox writes under. */
 export type BaseDriveWorkspace = typeof BaseDriveWorkspaceSchema.Type;
 
 const findBaseDriveWorkspaceOfInstallation = SqlSchema.findOneOption({
@@ -43,11 +34,6 @@ const findBaseDriveWorkspaceOfInstallation = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The workspace an installation is linked to, with its first owner, whatever
- * the installation's status, so a drive is emptied of an uninstalled
- * installation's repositories; none where it is linked to none.
- */
 export function baseDriveWorkspaceOfInstallation(
   installationId: number,
 ): AgentStoreEffect<Option.Option<BaseDriveWorkspace>> {
@@ -70,7 +56,6 @@ const findWorkspaceDriveOwner = SqlSchema.findOneOption({
     ),
 });
 
-/** The workspace with its first owner; none where it has no owner, as a workspace being deleted. */
 export function workspaceDriveOwner(
   organizationId: string,
 ): AgentStoreEffect<Option.Option<BaseDriveWorkspace>> {
