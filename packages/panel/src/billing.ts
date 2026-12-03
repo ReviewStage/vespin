@@ -39,6 +39,8 @@ export function billingMembersQuery(workspaceId: string) {
     queryKey: [QUERY_ROOT.WORKSPACE_BILLING_MEMBERS, workspaceId],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_MEMBERS, { workspaceId }),
     retry: false,
+    // Note that it reads again on regained focus as the status does, so the rows by member advance with the total above them.
+    refetchOnWindowFocus: true,
   });
 }
 

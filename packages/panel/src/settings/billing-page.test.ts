@@ -196,7 +196,7 @@ test("a press after a failed refresh opens Stripe for the workspace pressed, tho
   ]);
 });
 
-test("a member reads their own usage alone and never asks for the status the service refuses them", async () => {
+test("a member reads their own row alone, though the read holds every member's, and never asks for the status", async () => {
   const sent: string[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
@@ -206,7 +206,14 @@ test("a member reads their own usage alone and never asks for the status the ser
         request.kind === ACT_KIND.WORKSPACE_BILLING_MEMBERS
           ? {
               status: FAKE_ANSWER.DONE,
-              value: { live: true, members: [{ userId: "user-theo", amountMicroUsd: 1_800_000 }] },
+              // Every member's rows, as a read made while the reader still managed the workspace holds them.
+              value: {
+                live: true,
+                members: [
+                  { userId: "user-maya", amountMicroUsd: 6_100_000 },
+                  { userId: "user-theo", amountMicroUsd: 1_800_000 },
+                ],
+              },
             }
           : { status: FAKE_ANSWER.DONE, value: undefined },
       );
@@ -218,7 +225,9 @@ test("a member reads their own usage alone and never asks for the status the ser
   const root = createRoot(container);
   roots.push(root);
   const workspace: Workspace = { ...ACME, role: WORKSPACE_ROLE.MEMBER };
-  act(() => root.render(withQueryClient(createElement(BillingPage, { workspace }))));
+  act(() =>
+    root.render(withQueryClient(createElement(BillingPage, { workspace, readerId: "user-theo" }))),
+  );
   await vi.waitFor(() => assert.match(container.textContent ?? "", /Your usage.*\$1\.80/));
 
   assert.doesNotMatch(container.textContent ?? "", /Set up billing|Manage billing|Included/);

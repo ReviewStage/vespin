@@ -51,7 +51,9 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * so the totals match the ledger; what is left of the included allowance
  * and what is owed past it come from the same read. The usage by member is
  * the same month of the same ledger totalled by member, so its rows add up
- * to the total above them; a member reads their own row of it alone.
+ * to the total above them; a member reads their own row of it alone. A
+ * member's amount is theirs, not the app's words, so session replay masks
+ * it (`ReplayMask`) under the page's unmask.
  */
 
 /** The words the page says. */
@@ -128,9 +130,14 @@ const OWN_ROW_SKELETON: SettingsRowSkeletonLayout = {
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
 };
 
-/** The total of the rows the usage by member answers, in micro-dollars. */
-function membersTotal(usage: BillingMemberUsageAnswer): number {
-  return usage.members.reduce((sum, each) => sum + each.amountMicroUsd, 0);
+/**
+ * The reader's own row of the usage by member, in micro-dollars, nothing
+ * where they used none. Note that it picks the reader's row rather than
+ * summing what was answered, because a read made while the reader still
+ * managed the workspace holds every member's rows under the same key.
+ */
+function ownTotal(usage: BillingMemberUsageAnswer, readerId: string | undefined): number {
+  return usage.members.find((each) => each.userId === readerId)?.amountMicroUsd ?? 0;
 }
 
 /** A row of the usage by member's face and name. */
@@ -234,7 +241,11 @@ function MemberUsageSection({
                 }
                 label={name}
               >
-                {() => <SettingsRowValue>{dollarsOf(row.amountMicroUsd)}</SettingsRowValue>}
+                {() => (
+                  <SettingsRowValue>
+                    <ReplayMask>{dollarsOf(row.amountMicroUsd)}</ReplayMask>
+                  </SettingsRowValue>
+                )}
               </SettingsRow>
             </Fragment>
           );
@@ -245,7 +256,13 @@ function MemberUsageSection({
 }
 
 /** Settings › Billing for a member who does not manage the workspace: their own usage this month alone. */
-function OwnBillingPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
+function OwnBillingPage({
+  workspace,
+  readerId,
+}: {
+  workspace: Workspace;
+  readerId: string | undefined;
+}): React.JSX.Element {
   const usage = useQuery(billingMembersQuery(workspace.id));
 
   if (usage.data === undefined && usage.isError) {
@@ -267,12 +284,16 @@ function OwnBillingPage({ workspace }: { workspace: Workspace }): React.JSX.Elem
     );
   }
 
-  const total = membersTotal(usage.data);
+  const total = ownTotal(usage.data, readerId);
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.BILLING_OWN)} caption={WORDS.OWN_CAPTION}>
       <SettingsRow label={WORDS.OWN_CLOUD_AGENTS}>
-        {() => <SettingsRowValue>{dollarsOf(total)}</SettingsRowValue>}
+        {() => (
+          <SettingsRowValue>
+            <ReplayMask>{dollarsOf(total)}</ReplayMask>
+          </SettingsRowValue>
+        )}
       </SettingsRow>
     </SettingsSection>
   );
@@ -406,7 +427,7 @@ export function BillingPage({
   return managesWorkspace(workspace) ? (
     <ManagedBillingPage key={workspace.id} workspace={workspace} readerId={readerId} />
   ) : (
-    <OwnBillingPage key={workspace.id} workspace={workspace} />
+    <OwnBillingPage key={workspace.id} workspace={workspace} readerId={readerId} />
   );
 }
 
