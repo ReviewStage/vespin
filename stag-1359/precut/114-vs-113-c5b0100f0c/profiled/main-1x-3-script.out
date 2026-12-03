@@ -1,0 +1,25 @@
+seeding a busy account at 1x
+
+> @repo/busy-account@0.24.0 seed /Users/deanstratakos/vespin-ipad-agent/repo/tools/busy-account
+> tsx seed.ts --out /var/folders/02/3d6brh9d6ss5g3whvb48sq1w0000gn/T/tmp.GOxeP2hnXp --scale 1
+
+/Users/deanstratakos/vespin-ipad-agent/repo/packages/sync/src/read-keeping.ts:47
+  return "ephemeral" in declared ? undefined : declared;
+         ^
+
+TypeError: Cannot use 'in' operator to search for 'ephemeral' in undefined
+    at keptOf (/Users/deanstratakos/vespin-ipad-agent/repo/packages/sync/src/read-keeping.ts:47:10)
+    at <anonymous> (/Users/deanstratakos/vespin-ipad-agent/repo/packages/sync/src/entity-pool.ts:1355:24)
+    at <anonymous> (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/effect.ts:1526:83)
+    at ~effect/Utils/internal (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/Utils.ts:198:14)
+    at ContImpl.mapCont (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/effect.ts:1526:64)
+    at FiberImpl.succeedWith (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/effect.ts:710:30)
+    at ContImpl.mapCont (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/effect.ts:1526:16)
+    at ExitPrimitive.~effect/Effect/evaluate (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/core.ts:565:30)
+    at FiberImpl.runLoop (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/effect.ts:653:41)
+    at FiberImpl.evaluate (/Users/deanstratakos/vespin-ipad-agent/repo/node_modules/.pnpm/effect@4.0.4/node_modules/effect/src/internal/effect.ts:594:23)
+
+Node.js v24.21.0
+/Users/deanstratakos/vespin-ipad-agent/repo/tools/busy-account:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @repo/busy-account@0.24.0 seed: `tsx seed.ts --out /var/folders/02/3d6brh9d6ss5g3whvb48sq1w0000gn/T/tmp.GOxeP2hnXp --scale 1`
+Exit status 1
