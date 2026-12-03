@@ -819,6 +819,66 @@ export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
   };
 }
 
+/** The replies that landed on a card since the feed laid it: how many, and the first of them, which New stands over. */
+export interface FeedFresh {
+  readonly count: number;
+  readonly first: { readonly id: string; readonly at: number };
+}
+
+interface FreshMessage {
+  readonly id: string;
+  readonly at: number;
+  readonly own: boolean;
+}
+
+function freshMessages<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  readerId: string | undefined,
+): readonly FreshMessage[] {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return entry.item.digest.tail.map((message) => ({
+        id: message.id,
+        at: message.createdAt,
+        own: message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId,
+      }));
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.thread.replies.map((reply) => ({
+        id: reply.id,
+        at: reply.createdAt,
+        own: reply.authorUserId === readerId,
+      }));
+    default:
+      return [];
+  }
+}
+
+/**
+ * The replies someone else sent on `entry` since `laid` holds it was laid:
+ * none where it was not laid, as a thread that arrived since is new as a
+ * whole, or where none came. A task's thread is read from its preview, so
+ * at most its latest few count.
+ */
+export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  laid: FeedLaid,
+  readerId: string | undefined,
+): FeedFresh | undefined {
+  const since = laid.activity.get(entry.key);
+
+  if (since === undefined || entry.activityAt <= since) return undefined;
+  const landed = freshMessages(entry, readerId).filter((each) => each.at > since && !each.own);
+
+  const first = landed.reduce<FreshMessage | undefined>(
+    (earliest, each) => (earliest === undefined || each.at < earliest.at ? each : earliest),
+    undefined,
+  );
+
+  return first === undefined
+    ? undefined
+    : { count: landed.length, first: { id: first.id, at: first.at } };
+}
+
 /** How many threads the Inbox's tab counts: those that need the reader or are unread. */
 export function feedInboxCount(entries: readonly FeedStanding[]): number {
   return entries.filter((entry) => sectionNow(entry) !== undefined).length;

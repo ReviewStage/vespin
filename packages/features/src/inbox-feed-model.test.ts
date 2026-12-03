@@ -2,14 +2,25 @@
 
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
+  FEED_ENTRY,
   FEED_NEED,
   FEED_NOTHING_LAID,
   FEED_VIEW,
   type FeedNeed,
+  type FeedTaskThread,
+  feedFresh,
   feedLaidRead,
   feedLay,
 } from "./inbox-feed-model.js";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+  type InboxMessage,
+} from "./inbox-wire.js";
 
 const ASKED: FeedNeed = FEED_NEED.ASK;
 
@@ -122,4 +133,65 @@ test("a read card a link asks for stands in New only while it is asked for, and 
   assert.deepEqual(keys(asked.fresh), ["linked"]);
   assert.equal(asked.updates, 0);
   assert.deepEqual(keys(feedLay(read, asked.laid, FEED_VIEW.INBOX).fresh), []);
+});
+
+const READER = "user-reader";
+
+function message(id: string, at: number, own: boolean): InboxMessage {
+  return own
+    ? {
+        id,
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Reader" },
+        text: "Mine.",
+        createdAt: at,
+      }
+    : { id, author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Theirs.", createdAt: at };
+}
+
+function taskThread(thread: readonly InboxMessage[]): FeedTaskThread<undefined, InboxRow> {
+  const updatedAt = Math.max(...thread.map((each) => each.createdAt));
+
+  const item: InboxItem = {
+    id: "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11",
+    agentId: "7a2d3b5f-2c0e-4d8f-8b63-4e9f1a5c8d22",
+    key: "thread",
+    revision: thread.length,
+    version: INBOX_WIRE_VERSION,
+    title: "A thread",
+    needsReply: false,
+    status: INBOX_STATUS.OPEN,
+    thread,
+    postedAt: 1,
+    updatedAt,
+  };
+
+  return {
+    kind: FEED_ENTRY.TASK_THREAD,
+    key: item.id,
+    activityAt: updatedAt,
+    unread: true,
+    due: false,
+    holder: undefined,
+    item: inboxRowOf(item),
+  };
+}
+
+test("the replies counted new on a card are those someone else sent since the feed laid it, New standing over the first", () => {
+  const before = taskThread([message("1", 10, false)]);
+  const { laid } = feedLay([before], FEED_NOTHING_LAID, FEED_VIEW.INBOX);
+
+  const after = taskThread([
+    message("1", 10, false),
+    message("2", 20, false),
+    message("3", 30, true),
+    message("4", 40, false),
+  ]);
+
+  assert.deepEqual(feedFresh(after, laid, READER), { count: 2, first: { id: "2", at: 20 } });
+  assert.equal(feedFresh(after, FEED_NOTHING_LAID, READER), undefined);
+  assert.equal(
+    feedFresh(taskThread([message("1", 10, false), message("5", 50, true)]), laid, READER),
+    undefined,
+  );
 });

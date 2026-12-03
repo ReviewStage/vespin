@@ -46,6 +46,8 @@ function aboutWords(words: string, subject: string | undefined): string {
 
 const PART_SELECTOR = "[data-place-part], [data-message-id]";
 
+const NEW_RULE_SELECTOR = ".ui-new-messages-rule";
+
 function partKeyOf(part: HTMLElement): string | undefined {
   return part.dataset.placePart ?? part.dataset.messageId;
 }
@@ -319,6 +321,134 @@ export function useNewAbove({
   }, [scroller]);
 
   return { count: counted.size, onShow };
+}
+
+/** The changed places out of view, the nearest first, each way, and what moves the list to one. */
+export interface ChangedAround {
+  readonly above: readonly string[];
+  readonly below: readonly string[];
+  /** Stands the list on the place `key` names: on its New line where it draws one, else on its top. */
+  readonly onShow: (key: string) => void;
+}
+
+const NO_CHANGED: readonly string[] = [];
+
+/** How far into the view a place's top must stand to be seen, so one whose edge alone shows still counts as out of view. */
+const SEEN_INSET = 24;
+
+/** How many frames a move to a place seeks it again, as places above it draw their own heights. */
+const SHOW_SEEKS = 6;
+
+const SHOW_SEEK_MS = 120;
+
+function sameKeys(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((key, at) => key === other[at]);
+}
+
+function placeOf(box: HTMLElement, key: string): HTMLElement | undefined {
+  return placesIn(box).find((each) => placeKeyOf(each) === key);
+}
+
+/**
+ * Which of `changed`, places of a list in `scroller` that something new
+ * landed on, stand out of view above it and below it, the nearest first,
+ * as the reader scrolls and the list draws. A changed place that comes into
+ * view is told to `onSeen` once, so the reader's own look settles it.
+ */
+export function useChangedAround({
+  scroller,
+  changed,
+  onSeen,
+}: {
+  scroller: RefObject<HTMLElement | null>;
+  changed: readonly string[];
+  onSeen: (key: string) => void;
+}): ChangedAround {
+  const [around, setAround] = useState<{
+    readonly above: readonly string[];
+    readonly below: readonly string[];
+  }>({ above: NO_CHANGED, below: NO_CHANGED });
+
+  const seen = useRef(onSeen);
+
+  useLayoutEffect(() => {
+    seen.current = onSeen;
+  });
+
+  const measure = useCallback(() => {
+    const box = scroller.current;
+
+    if (box === null) return;
+    const { top, bottom } = box.getBoundingClientRect();
+    const above: { key: string; at: number }[] = [];
+    const below: { key: string; at: number }[] = [];
+
+    for (const key of changed) {
+      const place = placeOf(box, key);
+
+      if (place === undefined) continue;
+      const at = place.getBoundingClientRect();
+
+      if (at.bottom < top + SEEN_INSET) above.push({ key, at: at.top });
+      else if (at.top > bottom - SEEN_INSET) below.push({ key, at: at.top });
+      else seen.current(key);
+    }
+
+    const next = {
+      above: above.toSorted((a, b) => b.at - a.at).map((each) => each.key),
+      below: below.toSorted((a, b) => a.at - b.at).map((each) => each.key),
+    };
+
+    setAround((was) =>
+      sameKeys(was.above, next.above) && sameKeys(was.below, next.below) ? was : next,
+    );
+  }, [scroller, changed]);
+
+  useLayoutEffect(measure);
+
+  useEffect(() => {
+    const box = scroller.current;
+
+    if (box === null || changed.length === 0) return undefined;
+    box.addEventListener("scroll", measure, { passive: true });
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(box, { box: "border-box" });
+
+    return () => {
+      box.removeEventListener("scroll", measure);
+      sizes.disconnect();
+    };
+  }, [scroller, changed, measure]);
+
+  const onShow = useCallback(
+    (key: string) => {
+      const box = scroller.current;
+
+      if (box === null) return;
+
+      const seek = (left: number) => {
+        const place = placeOf(box, key);
+
+        if (place === undefined) return;
+        const frame = box.getBoundingClientRect();
+        const rule = place.querySelector<HTMLElement>(NEW_RULE_SELECTOR);
+        const head = place.getBoundingClientRect().top - frame.top - SEEN_INSET;
+
+        // Note that the New line stands at the view's middle, so what came before it shows above, unless that would hide the place's own head.
+        const line =
+          rule === null ? head : rule.getBoundingClientRect().top - frame.top - frame.height / 2;
+
+        box.scrollTop += Math.max(head, line);
+
+        if (left > 0) window.setTimeout(() => seek(left - 1), SHOW_SEEK_MS);
+      };
+
+      seek(SHOW_SEEKS);
+    },
+    [scroller],
+  );
+
+  return { ...around, onShow };
 }
 
 export const NEW_ITEMS_TOWARD = {
