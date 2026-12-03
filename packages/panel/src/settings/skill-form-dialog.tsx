@@ -41,13 +41,17 @@ import {
   ChoiceBar,
   ChoiceList,
   DIALOG_SIZE,
+  DIALOG_TONE,
   Dialog,
+  DialogActions,
   ErrorState,
   type FieldControl,
   FormField,
   GAP,
   Inline,
   LabeledRule,
+  SETTINGS_ROW_STATE,
+  SettingsRowStateLine,
   SpinnerRegion,
   Stack,
   TEXT_FIELD_FONT,
@@ -161,9 +165,12 @@ function FormLine({ text, attention }: { text: string; attention: boolean }): Re
   useAnnounceShown(attention ? ANNOUNCE.ALERT : ANNOUNCE.POLITE, text);
 
   return (
-    <span className="settings-state" data-state={attention ? "attention" : "plain"}>
+    <SettingsRowStateLine
+      block
+      state={attention ? SETTINGS_ROW_STATE.ATTENTION : SETTINGS_ROW_STATE.PLAIN}
+    >
       <ReplayMask>{text}</ReplayMask>
-    </span>
+    </SettingsRowStateLine>
   );
 }
 
@@ -444,22 +451,17 @@ export function SkillFormDialog({
         ) : undefined
       }
       actions={
-        <>
-          <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
-            <ReplayUnmask>Cancel</ReplayUnmask>
-          </Button>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            disabled={!sendable}
-            busy={busy}
-            busyLabel={editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING}
-            onClick={send}
-          >
-            <ReplayUnmask>
-              {editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE}
-            </ReplayUnmask>
-          </Button>
-        </>
+        <DialogActions
+          onCancel={onClose}
+          act={{
+            verb: editing === undefined ? SKILLS_LINE.CREATE : SKILLS_LINE.SAVE,
+            tone: DIALOG_TONE.PRIMARY,
+            running: editing === undefined ? SKILLS_LINE.CREATING : SKILLS_LINE.SAVING,
+            busy,
+            disabled: !sendable,
+            onPress: send,
+          }}
+        />
       }
     >
       {unread ? (

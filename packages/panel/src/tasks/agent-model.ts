@@ -504,18 +504,30 @@ export function unrunnableModel(
   return model === undefined ? undefined : modelConnectFailure(model);
 }
 
-const START_PLAN_REFUSAL = {
-  [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]: "Your plan is signed out. Connect it again.",
-  [AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE]:
-    "Your plan isn't eligible to run this agent. Choose your API key.",
-} as const;
-
-const START_PLAN_REFUSAL_ALONE = {
-  [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]:
-    "Your plan is signed out. Connect it again in Settings to start an agent.",
-  [AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE]:
+const START_PLAN_INELIGIBLE = {
+  INLINE: "Your plan isn't eligible to run this agent. Choose your API key.",
+  ALONE:
     "Your plan isn't eligible to run this agent. Choose your API key in Settings to start one.",
 } as const;
+
+/** The one way a signed-out plan is said, naming its provider's plan where the payer is known. */
+function planSignedOutWords(payer: AgentPayer | undefined, purpose = ""): string {
+  const plan = planPayer(payer) ? PAYER_WORDS[payer] : "plan";
+
+  return `Your ${plan} is signed out. Connect it again in Settings${purpose}.`;
+}
+
+function startPlanRefusal(failure: AgentCallFailure): string {
+  return failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT
+    ? planSignedOutWords(undefined)
+    : START_PLAN_INELIGIBLE.INLINE;
+}
+
+function startPlanRefusalAlone(failure: AgentCallFailure): string {
+  return failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT
+    ? planSignedOutWords(undefined, " to start an agent")
+    : START_PLAN_INELIGIBLE.ALONE;
+}
 
 const KEY_UNREADABLE_NOTE = "Your saved API key can't be read. Save it again.";
 
@@ -531,7 +543,7 @@ function settingsFailure(
     case AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT:
     case AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE:
       return action === ACTION.START
-        ? { reason: FAILURE_REASON.CONNECT_AGENTS, text: START_PLAN_REFUSAL[refused.failure] }
+        ? { reason: FAILURE_REASON.CONNECT_AGENTS, text: startPlanRefusal(refused.failure) }
         : undefined;
     default:
       return undefined;
@@ -563,10 +575,6 @@ export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | und
     : planPayerOfHarness(runtime);
 }
 
-const CLAUDE_PLAN_REFUSAL = {
-  SIGNED_OUT: "Signed out of Claude. Connect your Claude plan again in Settings.",
-} as const;
-
 function limitResetsWords(resetsAt: number): string {
   return `${LIMIT_REACHED_WORDS} · Resets ${dayAndTimeText(resetsAt)}`;
 }
@@ -576,11 +584,8 @@ function planRefusalWords(refused: RefusedCall, payer: AgentPayer | undefined): 
     return refused.resetsAt === undefined ? undefined : limitResetsWords(refused.resetsAt);
   }
 
-  if (
-    refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT &&
-    payer === AGENT_PAYER.CLAUDE_SUBSCRIPTION
-  ) {
-    return CLAUDE_PLAN_REFUSAL.SIGNED_OUT;
+  if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT && planPayer(payer)) {
+    return planSignedOutWords(payer);
   }
 
   return undefined;
@@ -634,7 +639,7 @@ export function continueFailureNote(refused: RefusedCall, taskId: string | null)
       return { ...note, text: keyUnreadableWords(ACTION.START) };
     case AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT:
     case AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE:
-      return { ...note, text: START_PLAN_REFUSAL_ALONE[refused.failure] };
+      return { ...note, text: startPlanRefusalAlone(refused.failure) };
     default:
       return note;
   }

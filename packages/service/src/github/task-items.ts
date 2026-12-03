@@ -12,6 +12,7 @@
  */
 
 import { markdownTree } from "@repo/features/markdown-tree";
+import { TASK_ITEM_OPENING } from "@repo/features/task-item-box";
 
 /** What ticking an item came to: the words with it ticked, the item already standing as asked, or the words' items not those the reader saw. */
 export const TASK_TICK = {
@@ -28,9 +29,6 @@ export type TaskTick =
 /** A node of the parsed words, as the walk reads it. */
 type TreeNode = ReturnType<typeof markdownTree>["children"][number];
 
-/** An item's opening as written, from its list marker to its box's mark, which is the first group. */
-const ITEM_BOX = /^(?:[-+*]|\d{1,9}[.)])[ \t]+\[([ xX])\]/u;
-
 /** Where each task item's mark stands in the words, in order, and whether it is ticked. */
 function taskMarks(body: string): readonly { readonly at: number; readonly ticked: boolean }[] {
   const marks: { at: number; ticked: boolean }[] = [];
@@ -41,7 +39,7 @@ function taskMarks(body: string): readonly { readonly at: number; readonly ticke
     const ticked = node.type === "listItem" ? node.checked : undefined;
 
     if ((ticked === true || ticked === false) && start !== undefined) {
-      const box = ITEM_BOX.exec(body.slice(start));
+      const box = TASK_ITEM_OPENING.exec(body.slice(start));
 
       // Note that the mark is the one character before the box's closing bracket.
       if (box !== null) marks.push({ at: start + box[0].length - 2, ticked });

@@ -13,10 +13,11 @@ import {
   INVITATION_EXPIRES_IN_MS,
   INVITATION_ROLE,
   invitationAcceptUrl,
+  isInvitableEmail,
   type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option } from "effect";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -29,14 +30,6 @@ import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
 
 const PENDING_INVITATION_LIMIT = 100;
-
-const isPluginInvitableEmail = Schema.is(
-  Schema.String.check(
-    Schema.isPattern(
-      /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+.-]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/,
-    ),
-  ),
-);
 
 const INVITER_UNKNOWN = "A teammate";
 
@@ -146,7 +139,7 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
 
   const email = input.email.toLowerCase();
 
-  if (!isPluginInvitableEmail(email)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!isInvitableEmail(email)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const now = yield* Clock.currentTimeMillis;
 
   if (yield* hostedStoreOrUnavailable(isWorkspaceMemberAddress(workspace.id, email))) {

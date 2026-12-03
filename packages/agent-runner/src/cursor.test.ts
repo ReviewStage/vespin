@@ -202,7 +202,7 @@ function messagesOf(events: readonly RunnerEvent[]) {
   return events.map(({ message: posted }) => posted);
 }
 
-const TRANSCRIPTS_MAX_BODY_BYTES = 4.5 * 1024 * 1024;
+const TRANSCRIPTS_MAX_BODY_BYTES = 4_500_000;
 
 function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   const appended: { readonly key: unknown; readonly entries: readonly unknown[] }[] = [];

@@ -34,6 +34,7 @@
     "./keyboard-modality": "./src/keyboard-modality.js",
     "./last-sign-in": "./src/last-sign-in.js",
     "./live-reads": "./src/live-reads.js",
+    "./panel-root": "./src/panel-root.js",
     "./panel-router": "./src/panel-router.js",
     "./panel-spans": "./src/panel-spans.js",
     "./places/link-places": "./src/places/link-places.js",

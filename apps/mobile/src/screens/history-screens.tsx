@@ -12,7 +12,11 @@ import {
 } from "@repo/features/link-grammar";
 import { providerOf } from "@repo/features/model-label";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { DESCRIPTION_ACTOR, type DescriptionLastEdit } from "@repo/features/task-wire";
+import {
+  DESCRIPTION_ACTOR,
+  type DescriptionLastEdit,
+  HISTORY_READ,
+} from "@repo/features/task-wire";
 import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -57,12 +61,7 @@ import {
   type DescriptionPictures,
   useDescriptionPictures,
 } from "../tasks/use-description-pictures.js";
-import {
-  HISTORY_READ,
-  useNewestVersion,
-  useTaskHistory,
-  useTaskVersion,
-} from "../tasks/use-history.js";
+import { useNewestVersion, useTaskHistory, useTaskVersion } from "../tasks/use-history.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
@@ -383,7 +382,15 @@ function Version({
   const navigation = useNavigation();
   const openLink = useOpenLink(useTaskOverview(taskId)?.task.workspaceId);
   const restoreVersion = useRestoreVersion(taskId);
-  const version = useTaskVersion(taskId, seq);
+  const overview = useTaskOverview(taskId);
+
+  const version = useTaskVersion(
+    taskId,
+    seq,
+    overview?.document?.lastEdit?.at,
+    overview?.task.name,
+  );
+
   const [restoring, setRestoring] = useState(false);
   const standing = useNewestVersion(taskId);
   const current = (standing.seq ?? newest) === seq;

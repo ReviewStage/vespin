@@ -1,4 +1,4 @@
-import { AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
   AUTOMATION_RUN_REASON,
@@ -50,7 +50,7 @@ import { agentTable } from "../schemas/agent.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { conversations } from "../schemas/storage.js";
-import { noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
+import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import { isWorkspaceMember, roleAmong } from "./workspace-store.js";
@@ -580,6 +580,8 @@ const HistoryRowSchema = Schema.Struct({
   agentConversationId: Schema.NullOr(Schema.String),
   agentTitle: Schema.NullOr(Schema.String),
   agentCreatedAt: Schema.NullOr(InstantColumnSchema),
+  /** What the agent was handed as its first message, which its status reads before its first turn; blank where the run started none. */
+  agentBrief: Schema.Literals(Object.values(AGENT_BRIEF)),
   /** The account the agent runs as, whose keys its turns spend. */
   agentUserId: Schema.NullOr(Schema.String),
 });
@@ -603,6 +605,7 @@ const HISTORY_COLUMNS = {
   agentConversationId: agentTable.conversationId,
   agentTitle: agentTable.title,
   agentCreatedAt: agentTable.createdAt,
+  agentBrief: AGENT_BRIEF_OF_ROW,
   agentUserId: agentTable.userId,
 };
 

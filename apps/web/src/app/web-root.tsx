@@ -34,14 +34,13 @@ import type { TaskListCollections } from "@repo/host/task-list-following";
 import { installActPort, installAppBridge } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
-import { LiveReadSubscription } from "@repo/panel/live-reads";
+import { PanelRoot } from "@repo/panel/panel-root";
 import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
-import { QueryProvider, queryClient } from "@repo/panel/query-client";
+import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
-import { TaskListCollectionsProvider } from "@repo/panel/task-list-collections";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
-import { ErrorBoundary, RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
+import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -179,15 +178,10 @@ export async function mountWebApp(
   const router = createPanelRouter(tabHistory, queryClient);
   const root = createRoot(rootElement, { onCaughtError: reportCaught });
   root.render(
-    <ErrorBoundary failure={TAB_FAILED} room={RELOAD_ROOM.WINDOW} onReload={reloadTab}>
-      <QueryProvider>
-        <TaskListCollectionsProvider collections={taskList}>
-          <LiveReadSubscription />
-          <WebAppearance />
-          <PanelRouterProvider router={router} />
-        </TaskListCollectionsProvider>
-      </QueryProvider>
-    </ErrorBoundary>,
+    <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
+      <WebAppearance />
+      <PanelRouterProvider router={router} />
+    </PanelRoot>,
   );
   // The account's choice of the Mac app is read after the first paint, once per fresh load, and never awaited.
   runtime.runFork(

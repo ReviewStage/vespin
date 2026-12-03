@@ -13,6 +13,9 @@ export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
 
 export const GITHUB_PURPOSE = "Agents work in your repositories and open pull requests.";
 
+/** What setup's Connect an agent says under its title, the plans named as the connect banner names them. */
+export const AGENT_PURPOSE = "Connect your Claude or Codex plan, or an API key.";
+
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
     case SETUP_AUDIENCE.TEAM:

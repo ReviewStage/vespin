@@ -35,11 +35,11 @@ import { useInboxPresses } from "./inbox-writes.js";
  * there for one moment, opening on tomorrow at 9 AM, which only its Remind
  * me confirms. The item's row offers them in a
  * Remind me submenu, and H opens them on the chosen row; an item with a
- * reminder already offers Clear reminder at the submenu's foot, as Mail's
+ * reminder already offers Remove reminder at the submenu's foot, as Mail's
  * Remind Me does, the row saying when it comes due rather than the menu.
  * The times and their words are `@repo/features/inbox-remind-times`, which
  * the iOS app's Remind me sheet offers too. Several items chosen together
- * are offered the same times, set on every one, and Clear reminders where
+ * are offered the same times, set on every one, and Remove reminders where
  * any holds one, answered by one toast whose
  * Undo, as ⌘Z, puts each back as it stood. A message of a thread offers
  * its own (`messageRemindEntries`): Remind me about this sets the thread's
@@ -111,7 +111,7 @@ function timeActions(onAt: (at: number) => void): MenuAction[] {
   }));
 }
 
-/** Clear reminder, on an item with a reminder already; nothing on one without. */
+/** Remove reminder, on an item with a reminder already; nothing on one without. */
 function clearReminderActions(item: InboxFields, onRemind: InboxReminder): MenuAction[] {
   return hasReminder(item)
     ? [{ label: REMIND_WORDS.CLEAR, icon: <InboxIcon />, onSelect: () => onRemind(item, null) }]
@@ -122,7 +122,7 @@ function clearReminderActions(item: InboxFields, onRemind: InboxReminder): MenuA
  * An item's menu's reminder entry: Remind me, a submenu of the times and,
  * where the menu's surface holds a picker, a time of the reader's own,
  * printing H where H sets `subject`'s, on any item, open or settled, as H
- * sets a reminder on any; and at its foot Clear reminder, on an item with a
+ * sets a reminder on any; and at its foot Remove reminder, on an item with a
  * reminder already, whose time its row says (`InboxItemMarks`).
  */
 export function remindEntries(
@@ -253,7 +253,7 @@ export type InboxRemindMany = (items: readonly InboxFields[], until: number | nu
 /**
  * The Remind me menu of several items chosen together: the times, set on
  * every one; a time of the reader's own where the surface holds a picker;
- * and Clear reminders where any of them holds one.
+ * and Remove reminders where any of them holds one.
  */
 export function remindManyGroups(
   items: readonly InboxFields[],

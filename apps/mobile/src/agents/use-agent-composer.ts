@@ -35,7 +35,7 @@ import {
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { agentStillWriting } from "@repo/features/task-agents-model";
+import { agentStillWriting, controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -254,12 +254,12 @@ export function useAgentComposer(
 
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentStillWriting(status);
-  const starter = agent?.startedBy;
 
-  const controlsQueue =
-    agent?.runtime !== undefined && (starter === undefined || starter.userId === readerId);
+  const reachesQueue =
+    agent?.runtime !== undefined &&
+    controlsQueue({ starterId: agent.startedBy?.userId, machine: agent.machine }, readerId);
 
-  const sendQueues = suggested === undefined && writing && enterQueues && controlsQueue;
+  const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 
   const chat =
     suggested === undefined && (thread !== undefined || agent?.kind === AGENT_KIND.MANAGER);
@@ -858,10 +858,10 @@ export function useAgentComposer(
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
-    steer: controlsQueue
+    steer: reachesQueue
       ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
       : undefined,
-    remove: controlsQueue ? setDeleting : undefined,
+    remove: reachesQueue ? setDeleting : undefined,
     removing: {
       title: QUEUE_DELETE_QUESTION.TITLE,
       message: QUEUE_DELETE_QUESTION.BODY,
@@ -875,13 +875,13 @@ export function useAgentComposer(
       },
       onDismiss: () => setDeleting(undefined),
     },
-    move: controlsQueue && held.length > 1 ? move : undefined,
+    move: reachesQueue && held.length > 1 ? move : undefined,
     resume:
-      controlsQueue && paused !== undefined
+      reachesQueue && paused !== undefined
         ? () => void change({ change: QUEUE_CHANGE.RESUME })
         : undefined,
-    edit: controlsQueue ? edit : undefined,
-    cancelEdit: controlsQueue
+    edit: reachesQueue ? edit : undefined,
+    cancelEdit: reachesQueue
       ? (id) => {
           if (editing?.id === id) return cancelEditOf(editing);
           void change({ change: QUEUE_CHANGE.HOLD, messageId: id, held: false });

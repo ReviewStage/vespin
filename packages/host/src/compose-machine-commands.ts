@@ -1,4 +1,5 @@
 import { type HostedMachineCommandClient, MACHINE_COMMAND_CALL_FAILURE } from "@repo/features";
+import { base64Bytes } from "@repo/features/agent-wire";
 import type { DeviceArch, DeviceMachine, DevicePlatform } from "@repo/features/device-agent-wire";
 import { MACHINE_ASKS_READ, machineAsksOfLiveRows } from "@repo/features/machine-ask-live";
 import {
@@ -468,12 +469,6 @@ interface RecordingOwner {
 interface CursorHolder {
   readonly userId: string;
   readonly agentId: string | undefined;
-}
-
-function base64Bytes(base64: string): number {
-  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-
-  return (base64.length / 4) * 3 - padding;
 }
 
 const CANNOT_RUN: MachineCommandRefusal = {

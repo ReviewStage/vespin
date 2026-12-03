@@ -33,6 +33,7 @@ import {
   type ProviderKeyProvider,
   type ProviderKeyRejection,
   type ProviderKeySummary,
+  planLimitResetsAt,
   planStanding,
   SUBSCRIPTION_KIND_PROVIDER,
   type SubscriptionKeySummary,
@@ -130,6 +131,7 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
 
     const status = readable ? planStanding(row, now) : PROVIDER_KEY_STATUS.UNREADABLE;
+    const limitResetsAt = readable ? planLimitResetsAt(row, now) : undefined;
 
     const summary: ProviderKeySummary = {
       provider: row.provider,
@@ -140,9 +142,7 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
       id: row.id,
       position: row.position,
       ...(row.label === null ? undefined : { label: row.label }),
-      ...(status === PROVIDER_KEY_STATUS.LIMIT_REACHED && row.limitResetsAt !== null
-        ? { limitResetsAt: row.limitResetsAt.getTime() }
-        : undefined),
+      ...(limitResetsAt === undefined ? undefined : { limitResetsAt }),
     };
 
     return { summary, row, usage: usageOf(row, now) };

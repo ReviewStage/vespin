@@ -1,6 +1,11 @@
 import { agentFailureWords } from "./agent-failure-words.js";
 import { AGENT_STATUS, type AgentStatus } from "./agent-wire.js";
-import { onceInstant, SCHEDULE_PRESET, scheduleNextRuns } from "./automation-schedule.js";
+import {
+  SCHEDULE_KIND,
+  type ScheduleDraft,
+  scheduleDraftOfTrigger,
+} from "./automation-draft-model.js";
+import { onceInstant, scheduleNextRuns } from "./automation-schedule.js";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
@@ -280,12 +285,6 @@ const MONTH_NAMES = [
   "Dec",
 ] as const;
 
-const ONCE_AT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u;
-
-function cronNumber(field: string | undefined): number | undefined {
-  return field !== undefined && /^\d+$/u.test(field) ? Number(field) : undefined;
-}
-
 function zoneWords(timezone: string): string {
   if (timezone === "UTC" || timezone === "Etc/UTC") return "UTC";
 
@@ -296,67 +295,48 @@ function zoneWords(timezone: string): string {
   );
 }
 
-const TYPED_CLOCK = /^(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\.?)?$/iu;
-
-export function parseAutomationClock(
-  text: string,
-): { readonly hour: number; readonly minute: number } | undefined {
-  const typed = TYPED_CLOCK.exec(text.trim());
-
-  if (typed === null) return undefined;
-  const [, hourDigits = "", minuteDigits = "0", half] = typed;
-  const spoken = Number(hourDigits);
-  const minute = Number(minuteDigits);
-
-  if (minute > 59) return undefined;
-
-  if (half === undefined) return spoken > 23 ? undefined : { hour: spoken, minute };
-
-  if (spoken < 1 || spoken > 12) return undefined;
-
-  return { hour: (spoken % 12) + (half.toLowerCase() === "p" ? 12 : 0), minute };
+function hourlyText(minute: number, zone: string): string {
+  return minute === 0
+    ? `Every hour${zone}`
+    : `Every hour at :${String(minute).padStart(2, "0")}${zone}`;
 }
 
-function scheduleText(cron: string, timezone: string, reader: string): string {
-  const spelled = cron.trim();
-  const named = timezone === reader ? undefined : zoneWords(timezone);
-  const zone = named === undefined ? "" : ` ${named}`;
-  const cronZone = named === undefined ? "" : `, ${named}`;
-
-  if (spelled === SCHEDULE_PRESET.HOURLY) return "Every hour";
-  const [minuteField, hourField, dayOfMonth, month, dayOfWeek] = spelled.split(/\s+/u);
-  const minute = cronNumber(minuteField);
-  const hour = cronNumber(hourField);
-  const daily = dayOfMonth === "*" && month === "*";
-
-  if (minute === undefined || hour === undefined || !daily) return `${spelled}${cronZone}`;
-  const at = clockText(hour, minute);
-
-  if (dayOfWeek === "*") return `Every day at ${at}${zone}`;
-
-  if (dayOfWeek === "1-5") return `Weekdays at ${at}${zone}`;
-  const day = cronNumber(dayOfWeek);
-  const name = day === undefined ? undefined : WEEKDAY_NAMES[day % 7];
-
-  return name === undefined ? `${spelled}${cronZone}` : `${name} at ${at}${zone}`;
-}
-
-function onceText(at: string, timezone: string, reader: string, now: Date): string {
-  const spelled = ONCE_AT.exec(at);
-  const [, year, month, day, hour, minute] = spelled?.map(Number) ?? [];
+function onceText(at: string, schedule: ScheduleDraft, zone: string, now: Date): string {
+  const [year, month, day] = schedule.date.split("-").map(Number);
   const monthName = month === undefined ? undefined : MONTH_NAMES[month - 1];
 
-  if (monthName === undefined || hour === undefined || minute === undefined) return `Once · ${at}`;
+  if (monthName === undefined) return `Once · ${at}`;
   const thisYear = year === now.getFullYear() ? "" : `, ${year}`;
-  const zone = timezone === reader ? "" : ` ${zoneWords(timezone)}`;
 
-  return `Once · ${monthName} ${day}${thisYear}, ${clockText(hour, minute)}${zone}`;
+  return `Once · ${monthName} ${day}${thisYear}, ${clockText(schedule.hour, schedule.minute)}${zone}`;
 }
 
+/**
+ * A schedule's words, drawn from the editor's own reading of it
+ * (`scheduleDraftOfTrigger`), so the list never names a kind the editor
+ * would not open it as.
+ */
 function scheduleTriggerText(trigger: ScheduleTrigger, reader: string): string {
-  return scheduleRunsOnce(trigger)
-    ? onceText(trigger.at, trigger.timezone, reader, new Date())
-    : scheduleText(trigger.cron, trigger.timezone, reader);
+  const schedule = scheduleDraftOfTrigger(trigger);
+  const named = trigger.timezone === reader ? undefined : zoneWords(trigger.timezone);
+  const zone = named === undefined ? "" : ` ${named}`;
+  const at = clockText(schedule.hour, schedule.minute);
+
+  if (scheduleRunsOnce(trigger)) return onceText(trigger.at, schedule, zone, new Date());
+
+  switch (schedule.kind) {
+    case SCHEDULE_KIND.HOURLY:
+      return hourlyText(schedule.minute, zone);
+    case SCHEDULE_KIND.DAILY:
+      return `Every day at ${at}${zone}`;
+    case SCHEDULE_KIND.WEEKDAYS:
+      return `Weekdays at ${at}${zone}`;
+    case SCHEDULE_KIND.WEEKLY:
+      return `${WEEKDAY_NAMES[schedule.weekday]} at ${at}${zone}`;
+    case SCHEDULE_KIND.ONCE:
+    case SCHEDULE_KIND.CUSTOM:
+      return named === undefined ? schedule.cron : `${schedule.cron}, ${named}`;
+  }
 }
 
 export function automationOwner(automation: AutomationSummary): AutomationScope {

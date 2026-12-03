@@ -19,13 +19,13 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { strandedTaskHome } from "@repo/features/tasks-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import {
+  ANNOUNCE,
   ChoiceList,
   DIALOG_SIZE,
   DIALOG_TONE,
   Dialog,
   DialogActions,
-  type DialogConfirm,
-  ErrorState,
+  ErrorLine,
   SCROLL_SIZE,
   ScrollArea,
   TEXT_TONE,
@@ -33,14 +33,15 @@ import {
   Text,
   useConfirmDialog,
 } from "@repo/ui";
-import { CONFIRM_STAGE, confirmAsked } from "@repo/ui/confirm-state";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
+import { replayMaskedError } from "../settings/marks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 function MoveLine({ parts }: { parts: readonly MovePart[] }): React.JSX.Element {
@@ -104,8 +105,7 @@ function WorkspaceChoices({
 }
 
 function MoveTaskCard({
-  open,
-  confirm,
+  form,
   task,
   from,
   workspaces,
@@ -113,8 +113,7 @@ function MoveTaskCard({
   chosen,
   onChoose,
 }: {
-  open: boolean;
-  confirm: DialogConfirm;
+  form: FormDialog;
   task: TaskSummary;
   from: Workspace | undefined;
   workspaces: readonly Workspace[];
@@ -122,36 +121,27 @@ function MoveTaskCard({
   chosen: Workspace | undefined;
   onChoose: (workspaceId: string) => void;
 }): React.JSX.Element {
-  const { stage, rejection } = confirm;
-  const moving = stage === CONFIRM_STAGE.ACTING;
   const first = useRef<HTMLButtonElement | null>(null);
   const cancel = useRef<HTMLButtonElement | null>(null);
 
-  const dismiss = () => {
-    if (moving) return;
-    confirm.keep();
-    confirm.clear();
-  };
-
   return (
     <Dialog
-      open={open}
+      open={form.open}
       size={DIALOG_SIZE.CONFIRM}
       title={moveTitle(task.name)}
-      busy={moving}
+      busy={form.settling}
+      refused={form.refusal !== undefined}
       initialFocus={chosen === undefined ? cancel : first}
-      onDismiss={dismiss}
+      onDismiss={form.dismiss}
       actions={
         <DialogActions
-          onCancel={dismiss}
+          onCancel={form.dismiss}
           cancelRef={cancel}
           act={{
             verb: moveVerb(chosen),
             tone: DIALOG_TONE.PRIMARY,
             running: TASK_MOVE_WORDS.RUNNING,
-            busy: moving,
-            disabled: chosen === undefined,
-            onPress: () => confirm.run(),
+            ...form.act,
           }}
         />
       }
@@ -163,7 +153,7 @@ function MoveTaskCard({
             personalId={personalId}
             repository={task.repository}
             chosen={chosen}
-            disabled={moving}
+            disabled={form.settling}
             first={first}
             onChoose={onChoose}
           />
@@ -186,11 +176,7 @@ function MoveTaskCard({
               </li>
             </ul>
           )}
-          {rejection !== undefined && !moving ? (
-            <ErrorState failure={rejection.failure}>
-              <ReplayMask>{rejection.words}</ReplayMask>
-            </ErrorState>
-          ) : null}
+          <ErrorLine level={ANNOUNCE.ALERT} error={replayMaskedError(form.refusal)} />
         </ReplayUnmask>
       </div>
     </Dialog>
@@ -244,7 +230,7 @@ export function useMoveTaskDialog(
     confirmFailure(FAILURE_SURFACE.TASK_MOVE),
   );
 
-  const open = confirm.standing && (confirmAsked(confirm.stage) || confirm.rejection !== undefined);
+  const form = useFormDialog(confirm, chosen !== undefined);
 
   return {
     ask: offered
@@ -256,8 +242,7 @@ export function useMoveTaskDialog(
     dialog:
       task !== undefined ? (
         <MoveTaskCard
-          open={open}
-          confirm={confirm}
+          form={form}
           task={task}
           from={tasks.workspaces.find((workspace) => workspace.id === task.workspaceId)}
           workspaces={others}

@@ -368,8 +368,6 @@ function useTasksTitle(): string {
   return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
 }
 
-const TASK_NOT_FOUND = "Task not found";
-
 const READING_TASKS = readingWords(TERM.TASK.many);
 
 const TASKS_UNREAD = readFailedWords(`your ${TERM.TASK.many}`);
@@ -3642,7 +3640,7 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
+  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
@@ -3660,7 +3658,7 @@ function useTaskDetail(
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
     ) : (
-      <TaskMissing taskId={selected} notFound={TASK_NOT_FOUND} />
+      <TaskMissing taskId={selected} />
     );
 
   const acts = taskActs(overview?.task, { newAgent, newSubTask });
@@ -3893,7 +3891,7 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task.id);
+  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
 
   return (
     <>
@@ -3937,7 +3935,7 @@ export function TaskScreen() {
               onHeadUnderBar={setHeadUnder}
             />
           ) : (
-            <TaskMissing taskId={id} workspace={workspace} notFound={TASK_NOT_FOUND} />
+            <TaskMissing taskId={id} workspace={workspace} />
           )}
         </Screen>
       </InlineDock>

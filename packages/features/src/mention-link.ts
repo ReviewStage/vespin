@@ -36,6 +36,7 @@ import {
 } from "./link-grammar.js";
 import { isLinkHome } from "./link-home.js";
 import { LINK_SITE_LIST, linkSiteName, linkSiteOf } from "./link-site.js";
+import { lineInFence } from "./markdown-fence.js";
 import { parsedUrl } from "./parsed-url.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { DESCRIPTION_SECTION_BOUNDS } from "./task-wire.js";
@@ -88,10 +89,6 @@ const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
 const ANCHOR_DROPPED = /[^\p{L}\p{M}\p{N}\p{Pc} -]/gu;
 
 const COMMIT = /^[0-9a-f]{7,40}$/u;
-
-const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/u;
-
-const CLOSING_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/u;
 
 const TICKS = /`+/gu;
 
@@ -483,28 +480,6 @@ function fieldsOf(target: string, repository: string | null) {
   return repositoryFields(target, repository) ?? linkFields(url);
 }
 
-function insideFence(text: string, at: number): boolean {
-  let open: string | undefined;
-  let start = 0;
-
-  for (const line of text.split("\n")) {
-    const end = start + line.length;
-    const fence = FENCE_LINE.exec(line)?.[1];
-
-    if (at >= start && at <= end) return open !== undefined || fence !== undefined;
-    const closing = CLOSING_FENCE_LINE.exec(line)?.[1];
-
-    if (open === undefined) open = fence;
-    else if (closing !== undefined && closing[0] === open[0] && closing.length >= open.length) {
-      open = undefined;
-    }
-
-    start = end + 1;
-  }
-
-  return false;
-}
-
 interface TextStretch {
   readonly start: number;
   readonly end: number;
@@ -589,7 +564,7 @@ function insideIndented(text: string, at: number): boolean {
 }
 
 export function insideCode(text: string, at: number): boolean {
-  return insideFence(text, at) || insideIndented(text, at) || insideSpan(text, at);
+  return lineInFence(text, at) || insideIndented(text, at) || insideSpan(text, at);
 }
 
 function labelEnd(text: string, open: number): number | undefined {

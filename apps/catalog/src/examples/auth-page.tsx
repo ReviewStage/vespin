@@ -89,10 +89,10 @@ function TeamFields(): React.JSX.Element {
 
   return (
     <>
-      <FormField label="Name">
+      <FormField label="Workspace name">
         {(control) => <TextField field={control} value={name} onChange={setName} />}
       </FormField>
-      <FormField label="Add teammates by email" optional>
+      <FormField label="Invite people" optional>
         {(control) => (
           <EmailChipsField
             field={control}
@@ -208,17 +208,13 @@ function AuthPages(): React.JSX.Element {
       >
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthMark />}
-              title={`Continuing to ${PRODUCT_NAME}…`}
-              description="This window will close soon."
-            />
+            <AuthPage mark={<AuthMark />} title="Finishing sign-in…" />
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
               mark={<AuthMark tone={LANDING_TONE.DANGER} />}
-              title={`${PRODUCT_NAME} could not continue`}
-              description="Start sign-in again."
+              title={`${PRODUCT_NAME} could not be reached`}
+              description="Sign in again."
             />
           </div>
         </div>
@@ -282,7 +278,7 @@ function AuthPages(): React.JSX.Element {
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
               mark={<Mark />}
-              title="Create a team workspace"
+              title="New workspace"
               foot={
                 <AuthStepFoot
                   at={2}
