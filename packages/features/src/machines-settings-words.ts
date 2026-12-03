@@ -2,7 +2,7 @@ import { DEVICE_STANDING, type DeviceStanding } from "./agent-wire.js";
 import { DEVICE_SETUP, HOST_UPDATE } from "./device-agent-wire.js";
 import type { HostLine } from "./host-live.js";
 import { PRODUCT_NAME } from "./product-name.js";
-import { type Noun, noneYetWords } from "./words.js";
+import { countWords, type Noun, noneYetWords } from "./words.js";
 
 const MACHINE: Noun = { one: "machine", many: "machines" };
 
@@ -12,6 +12,7 @@ export const MACHINES_WORDS = {
   TITLE: "Your machines",
   NONE: noneYetWords(MACHINE),
   REMOVE: "Remove",
+  REMOVE_MACHINE: "Remove this machine",
   settingsOf: (machine: string) => `${machine}'s settings`,
   REMOVE_FAILED: "Could not remove this machine. Try again.",
   REMOVED_OFFLINE:
@@ -24,16 +25,19 @@ export const MACHINE_SETTINGS_WORDS = {
   CAPTION:
     "Each machine's own settings for agents' terminal commands and apps. A machine takes a change as soon as it's online.",
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
+  RUNS_AGENTS: "Can run agents",
   COMMANDS: "Terminal commands",
   commandsFact: (mode: string) => `Commands: ${mode}`,
   APPS: "Computer use",
   ALLOWED_APPS: "Always-allowed apps",
   APPS_OFF: "Computer use off",
   APPS_ON: "Computer use on",
-  appsAllowed: (count: number) => `${count} ${count === 1 ? "app" : "apps"} always allowed`,
+  appsAllowed: (count: number) =>
+    `${countWords(count, { one: "app", many: "apps" })} always allowed`,
   CHANGE_FAILED: "Could not change this machine. Try again.",
   DEFAULT: "Commands run on",
-  DEFAULT_DETAIL: "Agents use this machine unless you point them at another.",
+  DEFAULT_DETAIL:
+    "Where cloud agents run commands and use apps, unless told to use another machine. It doesn't change where agents run.",
   DEFAULT_FAILED: "Could not change your default machine. Try again.",
 } as const;
 

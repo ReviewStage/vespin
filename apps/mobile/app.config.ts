@@ -449,7 +449,7 @@ const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
 // The version TestFlight lists the build under, beside its number.
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
 // The Sentry project the app reports to and uploads its symbols under: the
 // desktop's, under the one DSN the release secrets hold for both

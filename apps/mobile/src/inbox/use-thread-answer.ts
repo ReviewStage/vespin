@@ -19,7 +19,9 @@ import {
   holderTask,
   holderWorkspaceId,
   type InboxAnyHolder,
+  type InboxOpened,
   knownAsk,
+  nodOnOpen,
 } from "@repo/features/inbox-list-model";
 import { INBOX_PUSH_PRESS, type InboxPushPress } from "@repo/features/inbox-push-wire";
 import {
@@ -63,13 +65,8 @@ import {
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  selectAccount,
-  selectInboxStarts,
-  selectWorkspaceExperiment,
-} from "@repo/host/app-state-reads";
+import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUZZ,
   buzz,
@@ -370,8 +367,8 @@ const NO_STARTS: ReadonlyMap<string, readonly StartSending[]> = new Map();
 /**
  * The thread starts the host holds on their way, by the item each was
  * started from, as that item draws them, Sending at its thread's end, as a
- * reply on its way: with Instant surfaces on, the host keeps a start until
- * the service answers it, across a relaunch too (`inbox-starts.ts`).
+ * reply on its way: the host keeps a start until the service answers it,
+ * across a relaunch too (`inbox-starts.ts`).
  */
 function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
   const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
@@ -612,13 +609,6 @@ export function useThreadAnswer(
   const glance = listed.glance === true;
   const workspaceId = holderWorkspaceId(listed.holder);
 
-  const instantSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: instantSelect });
-
   const onDraft = useCallback(
     (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) =>
       hold(itemId, (was) => ({
@@ -830,18 +820,14 @@ export function useThreadAnswer(
   const acknowledge = () => nod(false);
   const settlesOnOpen = acknowledgedOnOpen(inboxRowOf(item), readerId);
 
-  const noddedOn = useRef<{ readonly id: string; readonly revision: number } | undefined>(
-    undefined,
-  );
+  const opened = useRef<InboxOpened | undefined>(undefined);
 
   useEffect(() => {
     if (readerId === undefined || glance) return;
-    const was = noddedOn.current;
+    const opening = nodOnOpen(opened.current, inboxRowOf(item), readerId, heldNow(itemId).draft);
+    opened.current = opening.opened;
 
-    if (was !== undefined && was.id === itemId && was.revision === item.revision) return;
-    noddedOn.current = { id: itemId, revision: item.revision };
-
-    if (settlesOnOpen && emptyDraft(heldNow(itemId).draft)) nod(true);
+    if (opening.nods) nod(true);
   }, [itemId, item.revision, readerId, glance, settlesOnOpen]);
 
   const setAsNew = useCallback(
@@ -856,9 +842,9 @@ export function useThreadAnswer(
     let startedId: string | undefined;
     let heard = true;
 
-    // Note that with Instant surfaces on, the host draws the start at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`useStartsOut`).
+    // Note that the host draws the start at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`useStartsOut`).
     const from =
-      instant && workspaceId !== undefined
+      workspaceId !== undefined
         ? { itemId, workspaceId, taskId: holderTask(listed.holder)?.id ?? null }
         : undefined;
 
@@ -921,8 +907,8 @@ export function useThreadAnswer(
       });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
-      // Note that an instant start let go of Send as new as the box gave up its words, so a choice made since stands.
-      hold(itemId, ({ started: _sent, ...was }) => (instant ? was : { ...was, asNew: false }));
+      // Note that a start let go of Send as new as the box gave up its words, so a choice made since stands.
+      hold(itemId, ({ started: _sent, ...was }) => was);
       onStarted?.(startedId);
     });
   };
@@ -942,7 +928,7 @@ export function useThreadAnswer(
     hold(itemId, (was) => ({
       ...was,
       draft: { ...was.draft, note: "", attachments: [] },
-      ...(instant ? { asNew: false } : undefined),
+      asNew: false,
     }));
     startUnder(text, attachments, key);
 

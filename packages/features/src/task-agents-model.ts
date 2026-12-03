@@ -12,6 +12,7 @@ import {
 } from "./agent-wire.js";
 import { GITHUB_ACCESS, type GitHubAccess } from "./github-repositories-wire.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * task-agents-model.ts -- a task's coding agents and their pull requests as every reader of them reads them, from the list the window follows live, and the one status its row wears.
@@ -151,6 +152,21 @@ export function agentsOfTask<Agent extends OrderedAgent>(
     .toSorted(workingFirst);
 }
 
+/**
+ * How many of a task's agents are at work, as Done or Canceled asks before
+ * it stops them: those of `listed`, the agents the client holds beside its
+ * list, where it holds them, so the count moves as each stops; else the
+ * count the task's own row carries, as before the agents are read.
+ */
+export function taskAgentsWorking(
+  listed: readonly OrderedAgent[] | undefined,
+  task: { readonly id: string; readonly agents?: Pick<TaskAgentsSummary, "working"> | undefined },
+): number {
+  if (listed === undefined) return task.agents?.working ?? 0;
+
+  return agentsOfTask(listed, task.id).filter((agent) => agentAtWork(agent.status)).length;
+}
+
 /** When an agent last moved, as a row naming it says: when its run began while it works, when its newest turn ended once it has; none where neither is known. */
 export function agentMovedAt(
   agent: Pick<ListedAgent, "status" | "runStartedAt" | "settledAt">,
@@ -273,11 +289,11 @@ export function startedShown(count: number, standing: StartedStanding): string {
 
 /** What a row's count of the agents under it is heard as: "2 agents it started are working", "1 agent it started failed". */
 export function startedHeard(count: number, standing: StartedStanding): string {
-  const agents = count === 1 ? "agent" : "agents";
+  const agents = countWords(count, TERM.AGENT);
 
-  if (standing === STARTED_STANDING.FAILED) return `${count} ${agents} it started failed`;
+  if (standing === STARTED_STANDING.FAILED) return `${agents} it started failed`;
 
-  return `${count} ${agents} it started ${count === 1 ? "is" : "are"} working`;
+  return `${agents} it started ${count === 1 ? "is" : "are"} working`;
 }
 
 /** Whether an agent failed by a fault of its own: failed, and not stopped by its plan's usage limit, which its user expects. */

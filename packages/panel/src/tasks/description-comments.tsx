@@ -25,7 +25,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { IRREVERSIBLE_WORDS } from "@repo/features/words";
+import { countWords, IRREVERSIBLE_WORDS, readingWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -1484,9 +1484,7 @@ function ThreadCard({
                   <WriterMark key={JSON.stringify(writer)} writer={writer} agents={doors.agents} />
                 ))}
               </span>
-              <ReplayUnmask>
-                {replies.length === 1 ? "1 reply" : `${replies.length} replies`}
-              </ReplayUnmask>
+              <ReplayUnmask>{countWords(replies.length, TERM.REPLY)}</ReplayUnmask>
               <span className="comment-time">
                 {" · "}
                 <Time at={replies.at(-1)?.at ?? thread.updatedAt} now={now} />
@@ -2667,7 +2665,7 @@ export function DescriptionCommentLayer({
                   <MessageSquareIcon />
                 </CornerCount>
               }
-              label={`${comments} ${comments === 1 ? "comment" : "comments"}`}
+              label={countWords(comments, TERM.COMMENT)}
               aria-expanded={threads.some((thread) => thread.id === active)}
               onClick={() =>
                 onActive(threads.some((thread) => thread.id === active) ? undefined : first?.id)
@@ -2847,7 +2845,7 @@ const COMMENTS_SKELETON = [
 
 function CommentsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the comments…">
+    <SkeletonRegion label={readingWords("the comments")}>
       {COMMENTS_SKELETON.map((card) => (
         <CommentsRow key={card.author}>
           <CommentCard place={THREAD_PLACE.LIST} open={false}>
@@ -3000,7 +2998,7 @@ const TOGGLE_WORDS = {
 } as const;
 
 function commentCount(threads: number): string {
-  return `${threads} ${threads === 1 ? "comment" : "comments"}`;
+  return countWords(threads, TERM.COMMENT);
 }
 
 export function CommentsToggle(): React.JSX.Element | null {
@@ -3513,7 +3511,7 @@ function PagePin({
       cardAt={cardAt}
       author={author}
       count={comments}
-      label={`${comments} ${comments === 1 ? "comment" : "comments"}`}
+      label={countWords(comments, TERM.COMMENT)}
       open={open}
       stands={stands}
       onPress={onOpen}

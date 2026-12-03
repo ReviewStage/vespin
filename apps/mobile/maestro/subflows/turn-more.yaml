@@ -1,0 +1,29 @@
+# turn-more.yaml -- opens a finished turn's own ⋯, the "More" under its `FOOTER` line and beside its own Share…, held left of the side rail's Back where the window stands one (`SIDE_RAIL`).
+#
+# Note that the page's own ⋯ is "More" too: on the folded Duo it stands in
+# the rail at the window's side, and once the page stands scrolled it stood
+# under the turn's footer and right of its Share… as well, and came first, so
+# the press opened the page's menu (run 47092366571). The rail's Back stands
+# right of every turn's acts, so the turn's ⋯ is the one left of it there.
+appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          below: "${FOOTER}"
+          rightOf: "Share…"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          below: "${FOOTER}"
+          rightOf: "Share…"
+          leftOf:
+            id: "BackButton"

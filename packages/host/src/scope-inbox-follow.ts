@@ -16,13 +16,7 @@ import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT, type RowKind } from "@repo/sync";
 import { Data, Effect, Equal, RcMap, Schema, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppHolderInboxes, NO_HOLDER_INBOXES } from "./app-state.js";
-import {
-  type HeldKeeping,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  turningOf,
-} from "./held-kept.js";
+import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import {
   INBOX_ITEM,
   type InboxChange,
@@ -56,8 +50,7 @@ import {
  * to one draws it from where it stands; every held scope is told whole on
  * the one slice the windows draw (`LIVE_READ.HOLDER_INBOX`).
  *
- * Behind Instant surfaces, in the task's workspace (`bySync`), a follow
- * reads by sync id, as the account's feed does: past the id its items last
+ * A follow reads by sync id, as the account's feed does: past the id its items last
  * stood at, only the items that moved, each laid over those held by id and
  * those gone let go, and whole only where the service says the id is too
  * far behind. Where its items stood (`ScopeInboxCursors`) outlives a follow
@@ -212,7 +205,6 @@ export function keptScopeInboxes(
         }),
         kept.forget(scope),
       ),
-    ...turningOf(kept),
   };
 }
 
@@ -300,8 +292,6 @@ export interface ScopeInboxDependencies {
   readonly pool: EntityPool;
   /** The kind a scope's items stand on: the Inbox's own (`INBOX_ITEM`) unless said otherwise, which a test may name otherwise. */
   readonly kind?: RowKind<PlacedInboxItem, InboxChange>;
-  /** Whether a follow of the scope started now reads by sync id, each answer past the last only what moved (Instant surfaces in its task's workspace); read whole each time it moves otherwise. */
-  readonly bySync?: (scope: InboxScopeKey) => boolean;
   /** Where each scope's items last stood by sync id, which a follow by sync id reads on from and stands as it answers; none holds nothing past a follow. */
   readonly cursors?: ScopeInboxCursors;
 }
@@ -325,7 +315,8 @@ export function scopeInboxes(
         // The account the follow starts for, which every renewal and poll names, so one under another's session is refused as signed out.
         const userId = dependencies.accountId();
         const cursors = dependencies.cursors;
-        const bySync = userId !== undefined && dependencies.bySync?.(scope) === true;
+        // Note that a follow reads by sync id only for an account signed in, since one for nobody reads nothing.
+        const bySync = userId !== undefined;
         // Note that items whose sync id spells no id, as a kept copy written wrong would, are read whole rather than past it.
         const stood = bySync ? cursors?.synced(userId, scope) : undefined;
         const from = stood !== undefined && /^\d+$/.test(stood.at) ? stood : undefined;
@@ -499,7 +490,7 @@ export function holderInboxes(
     /** Whether the account gate stands open, so a follow may read. */
     readonly gate: () => boolean;
     readonly tell: (held: AppHolderInboxes) => void;
-    /** What the slice keeps across a launch (`keptScopeInboxes`, behind Instant surfaces), or nothing, and why. */
+    /** What the slice keeps across a launch (`keptScopeInboxes`), or nothing, and why. */
     readonly kept: HeldKeeping<InboxScopeKey, readonly InboxItem[]>;
   },
 ): Effect.Effect<HeldSlice<InboxScopeKey>, never, Scope.Scope> {

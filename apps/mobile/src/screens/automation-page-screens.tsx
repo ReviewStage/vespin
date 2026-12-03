@@ -572,7 +572,7 @@ export function WorkspaceRunsList({
   tabs,
   search,
 }: {
-  /** The workspace the runs stand in, whose Instant surfaces pages them. */
+  /** The workspace the runs stand in, whose older runs it pages. */
   readonly workspaceId: string;
   readonly read: AutomationsRead<readonly AutomationWorkspaceRun[]>;
   readonly tabs: ListScopes;

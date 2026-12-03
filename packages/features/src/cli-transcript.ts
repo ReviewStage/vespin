@@ -1,4 +1,5 @@
 import {
+  cutText,
   isRecord,
   MESSAGE_ROLE,
   type UnparsedWireValue,
@@ -52,7 +53,7 @@ function subjectOf(input: UnparsedWireValue): string | undefined {
     const value = stringField(input, key)?.trim().split("\n")[0];
 
     if (value !== undefined && value.length > 0) {
-      return value.length > MAX_SUBJECT_CHARS ? `${value.slice(0, MAX_SUBJECT_CHARS)}…` : value;
+      return cutText(value, MAX_SUBJECT_CHARS);
     }
   }
 

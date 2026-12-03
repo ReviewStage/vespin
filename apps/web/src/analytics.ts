@@ -36,16 +36,33 @@ export const SITE_EVENT = {
   DOWNLOAD_PRESS: "site:download_press",
   SIGN_IN_START: "site:sign_in_start",
   SIGN_IN_COMPLETE: "site:sign_in_complete",
+  /** A press of a way into the workspace an invitee just joined, by its `way` (`INVITATION_WAY`). */
+  INVITATION_OPEN_PRESS: "site:invitation_open_press",
 } as const;
 
 export type SiteEvent = (typeof SITE_EVENT)[keyof typeof SITE_EVENT];
 
+/** The ways into a joined workspace the invitation page counts: the Mac app, or the web app. */
+export const INVITATION_WAY = {
+  MAC_APP: "mac_app",
+  BROWSER: "browser",
+} as const;
+
+type InvitationWay = (typeof INVITATION_WAY)[keyof typeof INVITATION_WAY];
+
+/** What a counted event may carry beside its name: a value from one of the site's own fixed sets. */
+interface SiteEventProperties {
+  readonly way?: InvitationWay;
+}
+
 /**
- * The pages of the OAuth sign-in flow, and the hand-off that follows it. Their
- * address carries the desktop's signed authorization request — the state, the
- * PKCE challenge, the redirect, the expiry, and the signature — or the Mac's
- * own state, challenge, and loopback for its session, each a live step of a
- * credential the funnel never needs to count. So no half of this file may
+ * The pages of the OAuth sign-in flow, the hand-off that follows it, and the
+ * invitation page. Their address carries the desktop's signed authorization
+ * request — the state, the PKCE challenge, the redirect, the expiry, and the
+ * signature — or the Mac's own state, challenge, and loopback for its
+ * session, each a live step of a credential the funnel never needs to count,
+ * or an invitation's id and the address it was sent to, and the invitation
+ * page draws the workspace's name and its inviter's. So no half of this file may
  * keep their address whole: the recorder does not run on them
  * (`disable_session_recording` below), and a counted event's every address is
  * cut to its path before it leaves (`sanitizeAnalyticsUrls`). Each is served
@@ -56,6 +73,7 @@ const AUTH_PATH = {
   SIGN_IN: "/sign-in",
   CONSENT: "/consent",
   DESKTOP_SESSION: "/desktop-session",
+  ACCEPT_INVITATION: "/accept-invitation",
 } as const;
 
 const AUTH_PATHS: ReadonlySet<string> = new Set(
@@ -100,7 +118,7 @@ const LOGS_SCRIPT = "/logs.js";
  */
 const COUNTED_SESSION_KEY = "app_site_sign_in_session";
 
-/** Whether the page now loading is one the sign-in flow's address serves. */
+/** Whether the page now loading is one of `AUTH_PATH`'s: the sign-in flow's, or the invitation's. */
 function onAuthPage(): boolean {
   return AUTH_PATHS.has(window.location.pathname);
 }
@@ -245,14 +263,17 @@ export function startSiteAnalytics(): void {
       // rrweb does not read either of these.
       mask_all_text: true,
       mask_all_element_attributes: true,
-      // The sign-in flow's address is a live authorization request, so the
-      // recorder never runs on its pages, and no event or recording on any
-      // page keeps a credential in an address.
+      // The sign-in flow's address is a live authorization request, and the
+      // invitation page's names who was invited where, so the recorder never
+      // runs on those pages, and no event or recording on any page keeps a
+      // credential in an address.
       disable_session_recording: onAuthPage(),
       // A sign-in page leaves the moment its work is done: for the provider, or
-      // for the desktop once its sign-in is counted. So on those pages every
-      // event is posted within the call that captures it, uncompressed, on a
-      // keepalive request the browser finishes after the page has gone. Note
+      // for the desktop once its sign-in is counted; the invitation page
+      // leaves for the app the moment its reader is in the workspace. So on
+      // those pages every event is posted within the call that captures it,
+      // uncompressed, on a keepalive request the browser finishes after the
+      // page has gone. Note
       // that neither half may go: the library gzips an event on a promise
       // that a page already gone never gets to, and what it batches leaves
       // with the page as a beacon of base64 form data, which the capture
@@ -308,8 +329,8 @@ function withClient(use: (posthog: PostHog) => void): void {
   void client?.then((posthog) => posthog && use(posthog)).catch(() => undefined);
 }
 
-export function captureSiteEvent(event: SiteEvent): void {
-  withClient((posthog) => posthog.capture(event));
+export function captureSiteEvent(event: SiteEvent, properties?: SiteEventProperties): void {
+  withClient((posthog) => posthog.capture(event, properties));
 }
 
 /** What a completed sign-in left the browser holding, as Better Auth's `getSession` answers it. */

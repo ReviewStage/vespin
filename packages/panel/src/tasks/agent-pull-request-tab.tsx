@@ -1480,7 +1480,7 @@ interface OverviewParts {
   readonly pullRequest: Part<AgentOverviewPullRequest>;
   readonly checks: Part<AgentOverviewChecks>;
   readonly conversation: Part<AgentOverviewConversation>;
-  /** The conversation's older page, read as the reader nears its top; none where it offers none, as with Instant surfaces off. */
+  /** The conversation's older page, read as the reader nears its top; none where it offers none. */
   readonly older?: ConversationOlder | undefined;
   readonly ask: {
     readonly pullRequest: ReadAgain;
@@ -3034,18 +3034,6 @@ function PullRequestTabBody({
 
   if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
   const overview = landed(parts.pullRequest);
-  const head = overview?.merging?.headSha;
-  const headSeen = useRef(head);
-  const changesNow = useRef(changes);
-  changesNow.current = changes;
-  useEffect(() => {
-    const was = headSeen.current;
-    headSeen.current = head;
-
-    if (was === undefined || head === undefined || was === head) return;
-
-    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
-  }, [head]);
 
   const chapters = useChaptersRead(
     source,

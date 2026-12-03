@@ -25,7 +25,7 @@
  */
 
 import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
-import { Clock, Effect, Option, Schema, type Scope, Semaphore, type Stream } from "effect";
+import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 /** A kept answer as the store names it: its read, the version of what that read keeps, and the key it was held under. */
@@ -35,13 +35,6 @@ interface HeldKeptName {
   readonly key: string;
 }
 
-/**
- * Each time Instant surfaces turns on in a workspace of the account where it
- * was off, the account's workspaces first drawn at a launch among them,
- * heard from the subscription taken in the caller's scope.
- */
-type TurnedOn = Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
-
 /** Where the account keeps its held reads' last answers: the local database where the platform has one, nowhere otherwise. */
 export interface HeldKeptStore {
   /** The JSON of the answer last kept under `name`; none where none was, or it was kept at another version. */
@@ -50,11 +43,7 @@ export interface HeldKeptStore {
   readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
   /** Lets go of what `name`'s read kept for its key, as a thing deleted or refused for good asks. */
   readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
-  /** Each time Instant surfaces turns on; none where the host hears none. */
-  readonly turnedOn?: TurnedOn | undefined;
-  /** Whether every answer kept here is drawn only while Instant surfaces is on (`heldKeptDrawnWhen`). */
-  readonly behindExperiment?: boolean | undefined;
-  /** The JSON kept under `name` whether or not it is drawn now (`heldKeptDrawnWhen`), as a read that rewrites part of a kept answer reads it, noting no load (as the web's store notes one to tell an answer from after another tab let the key go); none takes `loaded`. */
+  /** The JSON kept under `name`, as a read that rewrites part of a kept answer reads it, noting no load (as the web's store notes one to tell an answer from after another tab let the key go); none takes `loaded`. */
   readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
 }
 
@@ -74,15 +63,6 @@ export interface HeldKept<Key, Rows> {
    * keeps at most every few seconds (`heldSlice`).
    */
   readonly shared?: boolean | undefined;
-  /** Each time Instant surfaces turns on, as its store hears it; none where it hears none. Note that it and `behindExperiment` are required, so a wrapper that builds a read's keeping by hand carries them on (`turningOf`) or says it hears none (`NO_TURNING`), rather than dropping them unseen. */
-  readonly turnedOn: TurnedOn | undefined;
-  /**
-   * Whether its kept answers are drawn only while Instant surfaces is on,
-   * in its store or for its keys (`gatedKept`), so a window's hold taken
-   * while it read as off, before the account's workspaces stood, lays the
-   * kept answer once it turns on (`heldSlice`).
-   */
-  readonly behindExperiment: boolean | undefined;
 }
 
 /**
@@ -93,46 +73,49 @@ export interface HeldKept<Key, Rows> {
  */
 export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
 
-/** How a read's kept answers hear Instant surfaces turn on, and whether they are drawn behind it. */
-type Turning = Pick<HeldKept<never, never>, "turnedOn" | "behindExperiment">;
-
-/** How `kept` hears Instant surfaces turn on, and whether its answers are drawn behind it, for a read wrapping it to carry on as its own. */
-export function turningOf(kept: Partial<Turning>): Turning {
-  return { turnedOn: kept.turnedOn, behindExperiment: kept.behindExperiment };
-}
-
-/** What a read keeping its answers apart from any store spreads, as one held in memory or in the settings file does: it hears Instant surfaces turn on nowhere, and nothing it keeps is drawn behind it. */
-export const NO_TURNING: Turning = {
-  turnedOn: undefined,
-  behindExperiment: undefined,
-};
-
 /** The declaration of a read the platform keeps no store for, as a browser tab keeps none of the held reads. */
 export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
 
-/** Whether a workspace experiment is on: in the workspace named, or in any of the account's where none is named, as an account-wide read asks. */
-export type ExperimentOn = (workspaceId?: string) => boolean;
+/**
+ * What the account still reaches, which a kept copy is drawn and written
+ * for (`keptWhile`): everything until the service answers the task list this
+ * session, so a launch draws what it kept at once, then only the workspaces,
+ * tasks, and agents that answer lists.
+ */
+export interface Reaches {
+  readonly workspace: (workspaceId: string) => boolean;
+  readonly task: (taskId: string) => boolean;
+  readonly agent: (agentId: string) => boolean;
+}
+
+/** Reaches everything, as a composer built with no task list does. */
+export const REACHES_ALL: Reaches = { workspace: () => true, task: () => true, agent: () => true };
 
 /**
- * `kept` drawn and written only while `on` says so for a key, as a read
- * kept behind an experiment is: while it is off, nothing kept is laid back
- * and nothing is written, so the read stands as it did before it was kept.
- * Note that a copy is let go whether or not it is on, so a delete or a
- * refusal never leaves one to draw once it is turned on.
+ * `kept` drawn and written only for a key the account still reaches
+ * (`reaches`), so a copy of a workspace, task, or agent it lost is never laid
+ * back from disk, where a read the service no longer answers would leave it
+ * standing. Letting go passes through, so a key lost still lets its copy go.
  */
-export function gatedKept<Key, Rows>(
+export function keptWhile<Key, Rows>(
+  kept: HeldKept<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKept<Key, Rows>;
+export function keptWhile<Key, Rows>(
   kept: HeldKeeping<Key, Rows>,
-  on: (key: Key) => boolean,
+  reaches: (key: Key) => boolean,
+): HeldKeeping<Key, Rows>;
+export function keptWhile<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  reaches: (key: Key) => boolean,
 ): HeldKeeping<Key, Rows> {
   if ("ephemeral" in kept) return kept;
 
   return {
-    loaded: (key) => Effect.suspend(() => (on(key) ? kept.loaded(key) : Effect.undefined)),
-    keep: (key, rows) => Effect.suspend(() => (on(key) ? kept.keep(key, rows) : Effect.void)),
+    loaded: (key) => Effect.suspend(() => (reaches(key) ? kept.loaded(key) : Effect.undefined)),
+    keep: (key, rows) => Effect.suspend(() => (reaches(key) ? kept.keep(key, rows) : Effect.void)),
     forget: kept.forget,
     shared: kept.shared,
-    turnedOn: kept.turnedOn,
-    behindExperiment: true,
   };
 }
 
@@ -246,24 +229,6 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
 }
 
 /**
- * `store` with its kept answers drawn only while `drawn` holds, as the
- * browser tab's are only where its experiment is on; a load while it does
- * not answers none, so the read waits on the service as it did before
- * anything was kept. Note that what is kept and let go goes on either way,
- * since nothing draws it until a load does.
- */
-export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): HeldKeptStore {
-  return {
-    loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
-    kept: store.kept,
-    forgotten: store.forgotten,
-    turnedOn: store.turnedOn,
-    behindExperiment: true,
-    stored: store.stored ?? store.loaded,
-  };
-}
-
-/**
  * A held read kept in `store` under `read` at `version`: each key as
  * `keyOf` names it, each answer as `keptOf` trims it to what is kept and
  * `schema` writes it as JSON, the most recently kept `entries` keys of
@@ -315,8 +280,6 @@ export function keptHeld<Key, Rows, Kept>(
         }),
       ),
     forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),
-    turnedOn: store.turnedOn,
-    behindExperiment: store.behindExperiment,
   };
 }
 
@@ -413,6 +376,5 @@ export function keptNested<Key, Rows>(
           : Object.fromEntries(without(answers, inner)),
       ),
     forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
-    ...turningOf(byOuter),
   };
 }

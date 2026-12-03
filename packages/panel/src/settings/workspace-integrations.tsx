@@ -17,7 +17,6 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -48,8 +47,8 @@ import {
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
-import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
+import { activeGitHubAccounts } from "./github-held-elsewhere.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
@@ -194,20 +193,6 @@ function useConnect(send: () => Promise<void>): Connect {
   };
 }
 
-/**
- * The GitHub accounts connected to the workspace and active, the first
- * linked first: every one a service with several lists, else the one a
- * service from before them names. Note that one suspended or removed on
- * GitHub counts as none, because the store never forgets a removed one and
- * agents reach nothing through it.
- */
-function connectionsOf(workspace: Workspace): readonly ShownConnection[] {
-  const listed =
-    workspace.githubInstallations ?? (workspace.github === null ? [] : [workspace.github]);
-
-  return listed.filter((connection) => connection.active);
-}
-
 /** GitHub's connect, which opens the App's install, or for one installed its page on GitHub, where accounts are added and repositories chosen. */
 function useGitHubConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
@@ -272,7 +257,7 @@ function GitHubLinkRow({
   workspace: Workspace;
   onOpen: () => void;
 }): React.JSX.Element {
-  const connections = connectionsOf(workspace);
+  const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
@@ -307,7 +292,7 @@ function GitHubLinkRow({
  * whose own token is saved.
  */
 function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const connections = connectionsOf(workspace);
+  const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
@@ -408,12 +393,10 @@ function useSlackChannels(
 /**
  * Why the team's channels could not be read, its refusal named in words
  * where the read named one (`slackChannelsFailedWords`), with Try again, where
- * Instant surfaces is on in the workspace and the read failed with nothing
- * kept to draw; none otherwise, as before, where no channels draw.
+ * the read failed with nothing kept to draw; none otherwise.
  */
 function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
-  const instant = useWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES);
-  const held = useHeld(slackChannelsQuery(instant ? workspace.id : undefined));
+  const held = useHeld(slackChannelsQuery(workspace.id));
   const { mutate: retry } = useMutation(slackChannelsRetryMutation());
 
   if (held.standing !== HELD_STANDING.NEVER_FAILED) return null;
@@ -507,8 +490,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
 
   const workspaceId = workspace.id;
 
-  // Note that under Instant surfaces the question goes as Disconnect is pressed, the bot already drawn gone, and a refusal, the bot back, is said in a toast.
-  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
+  // Note that the question goes as Disconnect is pressed, the bot already drawn gone, and a refusal, the bot back, is said in a toast.
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT);
 
   const disconnectAct = useConfirmAct(
@@ -518,7 +500,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
-    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
   );
 
   const disconnect = useConfirmDialog(
@@ -720,8 +702,7 @@ function SentryDisconnects({
     leaving !== undefined &&
     sentry.installations.some((one) => one.installationId === leaving.installationId);
 
-  // Note that under Instant surfaces the question goes as Disconnect is pressed, the installation already drawn gone, and a refusal, the installation back, is said in a toast.
-  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
+  // Note that the question goes as Disconnect is pressed, the installation already drawn gone, and a refusal, the installation back, is said in a toast.
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
 
   const disconnectAct = useConfirmAct(
@@ -734,7 +715,7 @@ function SentryDisconnects({
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
-    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
   );
 
   const disconnect = useConfirmDialog(

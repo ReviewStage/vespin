@@ -224,7 +224,7 @@
     "./testing/workspace-plugin": "./src/testing/workspace-plugin.js"
   },
   "scripts": {
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

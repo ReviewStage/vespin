@@ -26,14 +26,8 @@ export const QUERY_ROOT = {
   /** The admin screens' reads and writes (`admin/admin-queries.ts`), each next keyed by its procedure. */
   ADMIN: "admin",
   HOST_PAIRING: "host-pairing",
-  /** Settings › Cloud environment's Variables: a workspace's variables by name (`settings/environment-variables-section.tsx`). */
-  WORKSPACE_ENVIRONMENT: "workspace-environment",
-  /** Settings › Cloud environment's scripts: a workspace's install script and each repository's setup script (`settings/cloud-setup-sections.tsx`). */
-  WORKSPACE_SANDBOX_SETUP: "workspace-sandbox-setup",
   /** A workspace's cloud sandbox size and the most it may choose (`workspace-sandbox-size.ts`). */
   WORKSPACE_SANDBOX_SIZE: "workspace-sandbox-size",
-  /** A workspace's billing as its owners and admins read it (`billing.ts`). */
-  WORKSPACE_BILLING: "workspace-billing",
   /** A workspace's usage this month by member: every member's to its owners and admins, the reader's own to a member (`billing.ts`). */
   WORKSPACE_BILLING_MEMBERS: "workspace-billing-members",
   /** A UTC month of a workspace's usage by day and member: every member's to its owners and admins, the reader's own to a member (`billing.ts`). */
@@ -46,11 +40,9 @@ export const QUERY_ROOT = {
   WORKSPACE_BILLING_ACTIVITY: "workspace-billing-activity",
   /** The machines of a workspace's members, as the `@` list offers them and a machine's chip names its owner (`tasks/workspace-machines.tsx`). */
   WORKSPACE_MACHINES: "workspace-machines",
-  /** Settings › This Mac's computer use: the Mac's grants and the apps agents use without asking, as the host reads them through the helper. */
-  COMPUTER_USE_STATUS: "computer-use-status",
-  /** Under Instant surfaces, the schedule that asks the host's held computer use again every second while Settings shows it, by the account; it answers nothing drawn (`settings/computer-use-section.tsx`). */
+  /** The schedule that asks the host's held computer use again every second while Settings shows it, by the account; it answers nothing drawn (`settings/computer-use-section.tsx`). */
   COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
-  /** Under Instant surfaces, the schedule that asks the host's held billing again while setup is awaited, by the workspace; it answers nothing drawn (`settings/billing-page.tsx`). */
+  /** The schedule that asks the host's held billing again while setup is awaited, by the workspace; it answers nothing drawn (`settings/billing-page.tsx`). */
   WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
   /** The workspace's agents the composer's `@` list offers for the word typed, by the reader that reads them, where the word stands, and the words (`tasks/mention-picker.tsx`); held only while the list is drawn. */
   MENTION_AGENTS: "mention-agents",
@@ -61,9 +53,6 @@ export const QUERY_ROOT = {
   /** A task's followers' machines, with where each stands, as a follower's card lists them (`tasks/following-chip.tsx`). */
   FOLLOWER_MACHINES: "follower-machines",
   /** A Manager's followers as its Settings › People lists them, by the Manager, each write's answer laid over it (`desktop/manager-people-section.tsx`). */
-  MANAGER_FOLLOWERS: "manager-followers",
-  /** One member's machines as their profile lists them, by the workspace and the member (`desktop/person-page.tsx`). */
-  MEMBER_MACHINES: "member-machines",
   /** The apps the account's own machines always allow, as an agent's `@` lists them off the agent's Mac. */
   MACHINE_ALLOWED_APPS: "machine-allowed-apps",
   /** One app's icon as one of the account's own Macs answered it, by its bundle id, as a chip draws it off the Mac (`tasks/mac-apps.ts`). */
@@ -74,7 +63,6 @@ export const QUERY_ROOT = {
   INSTALLED_SKILL_DRAFT: "installed-skill-draft",
   TASK_NEWEST_REVISION: "task-newest-revision",
   WORKSPACE_AGENTS: "workspace-agents",
-  REPOSITORY_PATHS: "repository-paths",
   AGENT_PART: "agent-part",
   /** The window's one app-state document (`use-app-state.ts`'s `appStateQuery`), read by no id. */
   APP_STATE: "appState",
@@ -107,8 +95,6 @@ export const QUERY_ROOT = {
   PICTURE: "picture",
   /** Slack's names for every emoji, loaded as a Manager chat message's reaction picker first picks one (`tasks/manager-chat-reactions.tsx`). */
   SLACK_EMOJI: "slack-emoji",
-  /** A person's page: how many of their tasks and agents the service counts, their newest read into the task list (`desktop/person-page.tsx`). */
-  PERSON_PAGE: "person-page",
 } as const;
 
 /**
@@ -121,7 +107,6 @@ export const QUERY_ROOT = {
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.WORKSPACE_AGENTS,
   QUERY_ROOT.PAGE_SOURCE,
-  QUERY_ROOT.REPOSITORY_PATHS,
   QUERY_ROOT.AGENT_PART,
   QUERY_ROOT.TASK_NEWEST_REVISION,
   QUERY_ROOT.PULL_REQUEST_CHANGES,
@@ -129,10 +114,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.INSTALLED_SKILL,
   QUERY_ROOT.INSTALLED_SKILL_DRAFT,
   QUERY_ROOT.HOST_PAIRING,
-  QUERY_ROOT.WORKSPACE_ENVIRONMENT,
-  QUERY_ROOT.WORKSPACE_SANDBOX_SETUP,
   QUERY_ROOT.WORKSPACE_SANDBOX_SIZE,
-  QUERY_ROOT.WORKSPACE_BILLING,
   QUERY_ROOT.WORKSPACE_BILLING_MEMBERS,
   QUERY_ROOT.WORKSPACE_BILLING_DAILY,
   QUERY_ROOT.WORKSPACE_BILLING_BREAKDOWN,
@@ -141,8 +123,6 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,
-  QUERY_ROOT.PERSON_PAGE,
-  QUERY_ROOT.MEMBER_MACHINES,
 ]);
 
 /**

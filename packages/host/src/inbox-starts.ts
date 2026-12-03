@@ -1,5 +1,5 @@
 /**
- * inbox-starts.ts -- a new Inbox thread started from an item's box behind Instant surfaces: a write that may wait, kept across a relaunch under its client key, and the starts still out, each drawn beside the item it was pressed from.
+ * inbox-starts.ts -- a new Inbox thread started from an item's box: a write that may wait, kept across a relaunch under its client key, and the starts still out, each drawn beside the item it was pressed from.
  *
  * The service mints a thread's id as it starts it, so a start draws no row
  * of its own before it answers. It stands instead as a line at the end of

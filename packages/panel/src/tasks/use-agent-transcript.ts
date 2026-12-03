@@ -22,6 +22,7 @@ import {
   type AgentUsage,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
+import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -90,11 +91,6 @@ function olderKeyOf(transcript: AgentTranscriptKey) {
     transcript.agentId,
     transcript.callId ?? OWN_TRANSCRIPT,
   ];
-}
-
-/** Whether two keys name the same transcript. */
-function sameTranscript(one: AgentTranscriptKey, other: AgentTranscriptKey): boolean {
-  return one.agentId === other.agentId && one.callId === other.callId;
 }
 
 /** What the tab draws of the transcript. */
@@ -382,25 +378,25 @@ export function useAgentTranscript(input: {
   }, [shown, word, agentId]);
 
   const before = held?.before;
-  // Note that only this transcript's ask, at the page the messages still begin at, stands for it: another tab's, or one a newer page passed, says nothing here.
-  const asked = olderRead.variables;
 
-  const askedHere =
-    asked !== undefined && sameTranscript(asked, transcript) && asked.before === before;
+  // Note that only this transcript's ask, at the page the messages still begin at, stands for it: another tab's, or one a newer page passed, says nothing here; and an older read that landed stays out until the page it laid arrives, so it is never asked for twice (`olderAskedHere`).
+  const standing = olderAskedHere(
+    {
+      pending: olderRead.isPending,
+      threw: olderRead.isError,
+      answer: olderRead.data,
+      of: olderRead.variables,
+    },
+    before === undefined ? undefined : { ...transcript, before },
+  );
 
-  // Note that an older read that landed stays out until the page it laid arrives, so it is never asked for twice.
-  const answer = olderRead.data;
-  const failedAnswer = answer !== undefined && "failure" in answer;
-
-  const loadingOlder =
-    askedHere && (olderRead.isPending || (answer !== undefined && !failedAnswer && answer.landed));
-
-  const olderFailed = askedHere && (olderRead.isError || failedAnswer);
+  const loadingOlder = standing === OLDER_READ.READING;
+  const olderFailed = standing === OLDER_READ.FAILED;
   const { mutate: askOlder } = olderRead;
 
-  // Note that an ask out is read off the mutation cache as well as off the drawn mutation, since a second press in the same tick comes before the mutation's notification has drawn it out.
+  // Note that the press is Try again's as well, which the tab offers once a read failed, so only a read out holds it off; an ask out is read off the mutation cache as well as off the drawn mutation, since a second press in the same tick comes before the mutation's notification has drawn it out, and another surface's ask of this transcript is shared.
   const loadOlder = useCallback(() => {
-    if (before === undefined || loadingOlder) return;
+    if (before === undefined || olderAskHeldOff(standing, true)) return;
 
     const out = queryClient.isMutating({
       mutationKey: olderKeyOf(transcript),
@@ -413,7 +409,7 @@ export function useAgentTranscript(input: {
     });
 
     if (out === 0) askOlder({ ...transcript, before });
-  }, [askOlder, queryClient, transcript, before, loadingOlder]);
+  }, [askOlder, queryClient, transcript, before, standing]);
 
   // Note that a gap is read through the same reader as an older page, which the host lays inside the gap it names (`withGapPage`).
   const readGap = useCallback(

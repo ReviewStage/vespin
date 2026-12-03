@@ -24,8 +24,17 @@ function holdsCaret(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
-/** Whether `event` is a key that moves focus: Tab anywhere, and an arrow outside words being typed. */
-function movesFocus(event: KeyboardEvent): boolean {
+/**
+ * Whether `event` is a key that moves focus: Tab anywhere, and an arrow outside words being typed.
+ * Note that `key` may be missing: Chrome fires a keydown without one when autofill or a
+ * password manager fills a field, though the DOM types say it is a string.
+ */
+function movesFocus(event: {
+  readonly key: string | undefined;
+  readonly target: EventTarget | null;
+}): boolean {
+  if (event.key === undefined) return false;
+
   if (event.key === "Tab") return true;
 
   return event.key.startsWith("Arrow") && !holdsCaret(event.target);

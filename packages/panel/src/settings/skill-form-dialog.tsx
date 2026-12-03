@@ -75,13 +75,7 @@ import { MarkdownMessage } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import {
-  DRAWN_AT_ONCE,
-  rejectedWith,
-  useInstantAccountWrites,
-  useInstantWorkspaceWrites,
-  useRefusalToast,
-} from "./instant-writes.js";
+import { DRAWN_AT_ONCE, rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
@@ -98,8 +92,7 @@ import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
  * says so where it left a skill's scripts out. Pasting a `SKILL.md` into
  * the empty Instructions fills every field at once. Instructions read as written or drawn, Edit and
  * Preview. Create or Save waits for a name by the rule and some
- * instructions, and a refusal is said under the instructions in words;
- * under Instant surfaces in the workspace Save puts the card away at once,
+ * instructions. Save puts the card away at once,
  * the host drawing the skill's new fields, and a refusal is said in a toast.
  * Create does too, the skill standing in the list as Saving… until the
  * service answers (`pending-skills.ts`), and a refusal's toast offers Edit,
@@ -137,7 +130,7 @@ interface Drafting {
 }
 
 /** A skill read whole, asked as View or Edit opens and again on Try again: answered at once on a failure, never tried again on its own. */
-export function installedSkillQueryOptions(skillId: string) {
+function installedSkillQueryOptions(skillId: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.INSTALLED_SKILL, skillId],
     queryFn: () => askAct(ACT_KIND.INSTALLED_SKILLS_READ, { skillId }),
@@ -332,9 +325,6 @@ export function SkillFormDialog({
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
   );
 
-  const instant = useInstantWorkspaceWrites(workspace.id);
-  // Note that a personal skill belongs to no workspace, so its create is drawn at once where Instant surfaces is on in any of the account's, as its save is.
-  const instantAccount = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_ADD);
   const toast = useToast();
 
@@ -467,8 +457,8 @@ export function SkillFormDialog({
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
 
-    // Note that under Instant surfaces the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's.
-    if (instant && editing !== undefined) {
+    // Note that the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's.
+    if (editing !== undefined) {
       onClose();
       void sendUpdate({ skillId: editing.id, form: sent })
         .then(
@@ -485,25 +475,15 @@ export function SkillFormDialog({
       return;
     }
 
-    // Note that a create's skill stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service as before.
-    const createInstant = scope === INSTALLED_SKILL_SCOPE.PERSONAL ? instantAccount : instant;
-
-    if (
-      editing === undefined &&
-      readerId !== undefined &&
-      createInstant &&
-      skillDrawsAtOnce(sent)
-    ) {
+    // Note that a create's skill stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service.
+    if (readerId !== undefined && skillDrawsAtOnce(sent)) {
       createAtOnce(readerId, sent, form);
 
       return;
     }
 
     void writing.run(() =>
-      (editing === undefined
-        ? sendCreate({ workspaceId: workspace.id, scope, form: sent })
-        : sendUpdate({ skillId: editing.id, form: sent })
-      ).then((answer) => {
+      sendCreate({ workspaceId: workspace.id, scope, form: sent }).then((answer) => {
         if ("failure" in answer) return failureLine(answer);
         onWritten(answer.skill);
         onClose();

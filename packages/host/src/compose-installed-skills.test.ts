@@ -16,8 +16,8 @@ import { polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
 import { windowFocus } from "./window-focus.js";
 
-const INSTANT = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
-const OFF = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
+const ACME = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+const OTHER = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
 const NOW = 1_800_000_100_000;
 
 /** A workspace's skill as its read answers it, named `name`. */
@@ -38,8 +38,8 @@ function skillIn(workspaceId: string, id: string, name: string) {
   };
 }
 
-const IN_INSTANT = skillIn(INSTANT, "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6", "release-notes");
-const IN_OFF = skillIn(OFF, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release-notes");
+const IN_ACME = skillIn(ACME, "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6", "release-notes");
+const IN_OTHER = skillIn(OTHER, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release-notes");
 
 const RENAMED: SkillForm = {
   name: "changelog",
@@ -48,7 +48,7 @@ const RENAMED: SkillForm = {
   instructions: "Read the merged pull requests.",
 };
 
-/** The skills composer over a scripted service: one skill in a workspace with Instant surfaces on and one where it is off, each save answered once `answered` is. */
+/** The skills composer over a scripted service: one skill in each of two workspaces, each save answered once `answered` is. */
 const subject = Effect.gen(function* () {
   const events: { kind: string; payload: WireValue }[] = [];
   const live = polledLive(["skills"]);
@@ -83,7 +83,7 @@ const subject = Effect.gen(function* () {
           Deferred.await(answered),
         ),
         Effect.sync(() => {
-          const was = skillId === IN_INSTANT.id ? IN_INSTANT : IN_OFF;
+          const was = skillId === IN_ACME.id ? IN_ACME : IN_OTHER;
 
           return service.refuses
             ? { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }
@@ -105,7 +105,6 @@ const subject = Effect.gen(function* () {
     client,
     pool: yield* entityPool(),
     focus: yield* windowFocus,
-    instant: (workspaceId) => workspaceId === INSTANT,
   }).pipe(Effect.provide(noNetwork));
 
   const shown = (workspaceId: string) => {
@@ -121,9 +120,9 @@ const subject = Effect.gen(function* () {
     });
   };
 
-  live.set({ skills: [IN_INSTANT, IN_OFF] });
-  yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: INSTANT });
-  yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: OFF });
+  live.set({ skills: [IN_ACME, IN_OTHER] });
+  yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: ACME });
+  yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: OTHER });
   yield* settled;
 
   return { acts: skills.acts, live, answered, service, shown };
@@ -132,47 +131,39 @@ const subject = Effect.gen(function* () {
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
 it.effect(
-  "under Instant surfaces in its workspace a skill's save draws its new name and description at once, and a refusal puts the old ones back",
+  "a skill's save draws its new name and description at once, and a refusal puts the old ones back",
   () =>
     Effect.gen(function* () {
       const { acts, live, answered, service, shown } = yield* subject;
       const save = (skillId: string) => acts.INSTALLED_SKILLS_UPDATE({ skillId, form: RENAMED });
 
-      const saving = yield* Effect.forkChild(save(IN_INSTANT.id));
-      const waiting = yield* Effect.forkChild(save(IN_OFF.id));
+      const saving = yield* Effect.forkChild(save(IN_ACME.id));
       yield* settled;
-      const drawn = shown(INSTANT);
-      const offDrawn = shown(OFF);
+      const drawn = shown(ACME);
       yield* Deferred.succeed(answered, undefined);
       yield* Fiber.join(saving);
-      yield* Fiber.join(waiting);
 
       live.set({
         skills: [
-          { ...IN_INSTANT, name: RENAMED.name, description: RENAMED.description },
-          { ...IN_OFF, name: RENAMED.name, description: RENAMED.description },
+          { ...IN_ACME, name: RENAMED.name, description: RENAMED.description },
+          { ...IN_OTHER, name: RENAMED.name, description: RENAMED.description },
         ],
       });
 
       yield* settled;
-      const taken = shown(INSTANT);
+      const taken = shown(ACME);
 
       service.refuses = true;
       yield* acts.INSTALLED_SKILLS_UPDATE({
-        skillId: IN_INSTANT.id,
+        skillId: IN_ACME.id,
         form: { ...RENAMED, name: "release-log", description: "Logs the release." },
       });
 
       yield* settled;
 
       assert.deepEqual(drawn, [[RENAMED.name, RENAMED.description]]);
-      assert.deepEqual(
-        offDrawn,
-        [[IN_OFF.name, IN_OFF.description]],
-        "a workspace with Instant surfaces off waits on the service",
-      );
       assert.deepEqual(taken, [[RENAMED.name, RENAMED.description]]);
-      assert.deepEqual(shown(INSTANT), [[RENAMED.name, RENAMED.description]], "a refusal goes");
+      assert.deepEqual(shown(ACME), [[RENAMED.name, RENAMED.description]], "a refusal goes");
     }),
 );
 
@@ -184,20 +175,20 @@ it.effect(
       const guarded = "Signs in with password: hunter2hunter2";
 
       const first = yield* Effect.forkChild(
-        acts.INSTALLED_SKILLS_UPDATE({ skillId: IN_INSTANT.id, form: RENAMED }),
+        acts.INSTALLED_SKILLS_UPDATE({ skillId: IN_ACME.id, form: RENAMED }),
       );
 
       yield* settled;
 
       const second = yield* Effect.forkChild(
         acts.INSTALLED_SKILLS_UPDATE({
-          skillId: IN_INSTANT.id,
+          skillId: IN_ACME.id,
           form: { ...RENAMED, description: guarded },
         }),
       );
 
       yield* settled;
-      const drawn = shown(INSTANT);
+      const drawn = shown(ACME);
       const askedBefore = [...service.asked];
       yield* Deferred.succeed(answered, undefined);
       yield* Fiber.join(first);

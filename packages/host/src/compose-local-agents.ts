@@ -8,12 +8,14 @@ import type {
 } from "@repo/features";
 import { DEVICE_BEAT } from "@repo/features/agent-wire";
 import {
-  CHECKOUT_IDENTITY_SCRIPT,
+  CHECKOUT_IDENTITY_EXIT,
+  CHECKOUT_IDENTITY_KEPT_SCRIPT,
   type CheckoutIdentity,
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
 import { CHECKOUT_RESTORE_SCRIPT, checkoutRestoreEnv } from "@repo/features/checkout-restore";
 import {
+  DEVICE_AGENT_BOUNDS,
   DEVICE_AGENT_LINE_KIND,
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
@@ -97,7 +99,7 @@ const REREAD = Duration.seconds(2);
 
 const KILL_GRACE = Duration.seconds(3);
 
-const WORKTREE_DEADLINE = Duration.minutes(25);
+const WORKTREE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.WORKTREE_MS);
 
 const RESTORE_DEADLINE = Duration.minutes(2);
 
@@ -501,12 +503,19 @@ export function composeLocalAgents(
             return Number(finished.value) === 0;
           }).pipe(Effect.orElseSucceed(() => false));
 
-        const identitySet = (layout: DeviceAgentLayout, identity: CheckoutIdentity) => {
+        // Note that the checkout keeps the identity it was made with, the one its launch carries set only where it holds none.
+        const identityKept = (
+          layout: DeviceAgentLayout,
+          identity: CheckoutIdentity | undefined,
+        ) => {
           const run = agentOnBox(
             {
               command: "/bin/bash",
-              args: ["-c", CHECKOUT_IDENTITY_SCRIPT],
-              env: { ...shellVariables, ...checkoutIdentityEnv(identity) },
+              args: ["-c", CHECKOUT_IDENTITY_KEPT_SCRIPT],
+              env: {
+                ...shellVariables,
+                ...(identity === undefined ? undefined : checkoutIdentityEnv(identity)),
+              },
             },
             platform.clis.paths.gh,
           );
@@ -525,8 +534,8 @@ export function composeLocalAgents(
               (handle) => handle.exitCode,
             ),
           ).pipe(
-            Effect.map((code) => Number(code) === 0),
-            Effect.orElseSucceed(() => false),
+            Effect.map(Number),
+            Effect.orElseSucceed(() => undefined),
           );
         };
 
@@ -607,7 +616,7 @@ export function composeLocalAgents(
               agentId,
               layout,
               repository,
-              payload.value.startBranch,
+              payload.value.startBranch ?? payload.value.defaultBranch ?? null,
               stepReported(agentScope, line.id, DEVICE_LAUNCH_STEP.FETCHING),
             );
 
@@ -624,13 +633,15 @@ export function composeLocalAgents(
 
             const runnerScope = yield* Scope.fork(agentScope);
 
-            if (
-              withRepository &&
-              identity !== undefined &&
-              !(yield* identitySet(layout, identity))
-            ) {
+            const kept = withRepository ? yield* identityKept(layout, identity) : undefined;
+
+            if (withRepository && kept !== 0) {
               yield* Scope.close(runnerScope, Exit.void);
-              report("a local agent's commit identity could not be set in its repository");
+              report(
+                kept === CHECKOUT_IDENTITY_EXIT.UNSET
+                  ? "a local agent's repository holds no commit identity and its launch carried none, so its launch was not started"
+                  : "a local agent's commit identity could not be set in its repository",
+              );
 
               return yield* notStarted(line.id);
             }

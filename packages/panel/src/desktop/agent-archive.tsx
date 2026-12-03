@@ -17,12 +17,11 @@ import { useState } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { useInstantAgentWrites, useRefusalToast } from "../settings/instant-writes.js";
+import { useRefusalToast } from "../settings/instant-writes.js";
 import { SHORTCUT_SUBJECT, shortcutSubject } from "../shortcut-target.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useToast } from "../toast.js";
 import type { MenuAction } from "./action-menu.js";
-import { useRefusalHeard } from "./use-refusal-heard.js";
 
 export const SUMMARY_GLYPH =
   "task-summary-glyph flex flex-none text-muted-foreground [&_.state-glyph]:[--state-glyph-size:var(--spacing-control-icon)] [&_svg]:size-control-icon";
@@ -74,26 +73,17 @@ export function useAgentArchive(
 ): AgentArchive {
   const press = useArchivePress(agents);
 
-  const heard = useRefusalHeard(shown, {
-    surface: FAILURE_SURFACE.AGENT_ARCHIVE,
-    about: { agentId: agent.id },
-  });
-
   const archiving = useMutation(agents.archiveAgent);
-  // Note that under Instant surfaces the question goes as Stop and archive is pressed, the agent already drawn archived, and a refusal, the agent back, is said in a toast.
-  const atOnce = useInstantAgentWrites([agent]);
+  // Note that the question goes as Stop and archive is pressed, the agent already drawn archived, and a refusal, the agent back, is said in a toast.
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_ARCHIVE, { agentId: agent.id });
 
   const confirmAct = useConfirmAct(
     archiving,
     {
-      send: () =>
-        archiving
-          .mutateAsync({ agentId: agent.id, archived: true, asked: true })
-          .then(atOnce ? sameAnswer : heard),
+      send: () => archiving.mutateAsync({ agentId: agent.id, archived: true, asked: true }),
       answered: sameAnswer,
     },
-    { on: atOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
+    { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: refusalToast },
   );
 
   const confirm = useConfirmDialog(

@@ -16,7 +16,7 @@
  * takes asks for `ROTATE_AFTER`; the next ask after that goes over HTTP
  * while the next socket opens the same way, and the old one is closed
  * `DRAIN` later, once the asks it holds have been answered, all inside the
- * service function's 800 s bound, so a rotation fails no poll and holds
+ * service function's limit (`FUNCTION_DURATION_LIMIT_SECONDS`), so a rotation fails no poll and holds
  * none. Where no socket answers, the polls go over HTTP:
  *
  * - an open refused, reaching nothing, or not done within `OPEN_WITHIN`
@@ -36,8 +36,10 @@
 
 import { type CallCredential, readServiceAnswer, webSocketOrigin } from "@repo/features";
 import { type ClientIdentity, clientHeaders } from "@repo/features/client-identity";
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import {
   LIVE_POLL,
+  LIVE_READ_HOLD,
   LIVE_SOCKET,
   type LiveSocketAnswer,
   type LiveSocketAsk,
@@ -54,12 +56,20 @@ import {
   HttpClientResponse,
 } from "effect/http";
 
+/** How long a socket no longer taking asks stays open for the ones it holds: past the service's hold (`LIVE_READ_HOLD`). */
+const DRAIN = Duration.sum(LIVE_READ_HOLD, Duration.seconds(15));
+
+/** The room the socket's function keeps past a socket's asks and its `DRAIN`, for its close and the clocks between host and service. */
+const FUNCTION_ROOM = Duration.seconds(40);
+
 /** How long each socket and each ask is given, by what bounds it. */
 const LIVE_SOCKET_BOUNDS = {
-  /** How long a socket takes new asks; with `DRAIN` after it, inside the service function's 800 s bound. */
-  ROTATE_AFTER: Duration.minutes(12),
-  /** How long a socket no longer taking asks stays open for the ones it holds: past the service's 25 s hold. */
-  DRAIN: Duration.seconds(40),
+  /** How long a socket takes new asks: with `DRAIN` and `FUNCTION_ROOM` after it, inside the service function's limit (12 min). */
+  ROTATE_AFTER: Duration.subtract(
+    Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS),
+    Duration.sum(DRAIN, FUNCTION_ROOM),
+  ),
+  DRAIN,
   /** How long an open may take before it is taken as reaching nothing, so a handshake that hangs holds the next open off for no longer. */
   OPEN_WITHIN: Duration.seconds(10),
   /** How long asks go over HTTP after an open was refused or reached nothing. */
@@ -69,11 +79,11 @@ const LIVE_SOCKET_BOUNDS = {
    * stalled, each shorter than the account call's deadline it travels under
    * (`@repo/features/hosted-link`), or the deadline ends the ask first and
    * the socket is never taken as stalled: a held read's past the service's
-   * 25 s hold and inside its 35 s held deadline, any other's inside the
-   * usual 10 s.
+   * hold (`LIVE_READ_HOLD`) and inside its held deadline, the hold and 10 s,
+   * any other's inside the usual 10 s.
    */
   ANSWER_WITHIN: {
-    HELD: Duration.seconds(30),
+    HELD: Duration.sum(LIVE_READ_HOLD, Duration.seconds(5)),
     USUAL: Duration.seconds(8),
   },
 } as const;

@@ -49,6 +49,7 @@ import {
   harnessNameOf,
   runtimeChoiceRefusalWords,
   runtimeModels,
+  usageLimitAgentOf,
 } from "@repo/features/agent-runtime-models";
 import { modesOf, runtimeTakesMode } from "@repo/features/agent-runtime-modes";
 import { agentAtWork } from "@repo/features/agent-status";
@@ -99,11 +100,17 @@ import {
   taskPrioritySchema,
   taskStatusSchema,
 } from "@repo/features/task-wire";
+import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
+import {
+  USAGE_LIMIT_PART,
+  type UsageLimitNotice,
+  UsageLimitNoticeSchema,
+} from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
 import { Clock, Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -127,6 +134,7 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
+  providerModelOf,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -1291,8 +1299,41 @@ const ENTRY_WORDS = {
   SAID: "Said",
 } as const;
 
+const decodeUsageLimit = Schema.decodeUnknownOption(UsageLimitNoticeSchema);
+
 function cut(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
+}
+
+/**
+ * What a usage-limit notice says to an agent reading another: the limit the
+ * panel's card names, then the payer the turn went on with, the instant it
+ * resumes, or that it waits on a message. Note that the reset is an instant
+ * rather than the card's clock time, because the reader is a model in no
+ * time zone of the member's.
+ */
+function usageLimitWords(notice: UsageLimitNotice): string {
+  const next =
+    notice.moved !== undefined
+      ? `continuing on ${notice.moved.to}`
+      : notice.resetsAt === null
+        ? "send a message to continue"
+        : `resumes at ${new Date(notice.resetsAt).toISOString()}`;
+
+  return `${usageLimitTitle(notice)}; ${next}`;
+}
+
+/**
+ * What an agent whose open turn is held for its usage limit's reset says
+ * beside its status, so a reader takes it for waiting, not for stalled:
+ * the limit of the harness its model runs on, as the notice its runner
+ * wrote names it, and when it resumes.
+ */
+function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
+  if (turn?.waitsUntil == null) return undefined;
+  const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
+
+  return usageLimitWords({ agent: limited, resetsAt: turn.waitsUntil.getTime() });
 }
 
 interface EntryWords {
@@ -1307,6 +1348,13 @@ function journalEntriesOf(journal: StoredUIMessage): EntryWords[] {
     }
 
     if (isStoredToolPart(part)) return [{ text: callEntry(part), callId: part.toolCallId }];
+
+    if (part.type === USAGE_LIMIT_PART) {
+      return Option.match(decodeUsageLimit(part.data), {
+        onNone: () => [],
+        onSome: (notice) => [{ text: usageLimitWords(notice) }],
+      });
+    }
 
     return [];
   });
@@ -1338,6 +1386,7 @@ interface AgentReading {
   readonly effort: string;
   readonly status: AgentStatus;
   readonly failureReason?: AgentFailure;
+  readonly waiting?: string;
   readonly repository: string | null;
   readonly branch: string | null;
   readonly activity: string | null;
@@ -1360,6 +1409,7 @@ const standingsOf = (agents: readonly Agent[]) =>
       return {
         status,
         failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
+        waiting: status === AGENT_STATUS.RUNNING ? heldWords(agent, standing.turn) : undefined,
       };
     };
   });
@@ -1378,6 +1428,7 @@ const readAgentReading = (
   standing: {
     readonly status: AgentStatus;
     readonly failureReason: AgentFailure | undefined;
+    readonly waiting: string | undefined;
   },
   newest: StoredMessageRecord | undefined,
   offered: readonly OfferedModel[],
@@ -1401,6 +1452,7 @@ const readAgentReading = (
     ...(standing.failureReason === undefined
       ? undefined
       : { failureReason: standing.failureReason }),
+    ...(standing.waiting === undefined ? undefined : { waiting: standing.waiting }),
     repository: agent.repository,
     branch: agent.branch,
     activity: activity ?? null,

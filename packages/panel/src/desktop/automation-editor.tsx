@@ -769,7 +769,7 @@ const SKELETON_ACTS = { STATUS: "34px", RUN_NOW: "100px", SAVE: "56px" } as cons
 
 const ICON_PRESS_WIDTH = "var(--ui-control-height)";
 
-const READING_AUTOMATION = "Reading the automation…";
+const READING_AUTOMATION = readingWords("the automation");
 
 const NEW_AUTOMATION = "New automation";
 
@@ -2529,7 +2529,7 @@ export function AutomationEditor({
       ? Promise.resolve<AutomationView>({ failure: AUTOMATION_CALL_FAILURE.NOT_FOUND })
       : writes.toggle(automation.id, enabled);
 
-  const deletion = useAutomationDeletion(automation?.id, workspace?.id, (automationId) =>
+  const deletion = useAutomationDeletion(automation?.id, (automationId) =>
     placeLeave.pass(() => onDeleted(automationId)),
   );
 

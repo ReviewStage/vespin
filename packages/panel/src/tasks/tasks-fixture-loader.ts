@@ -12,6 +12,7 @@
  */
 
 import { ACT_KIND } from "@repo/host/acts";
+import type { PortActKind, PortActPayload } from "@repo/host/contract";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { fixtureMoved } from "./fixture-moves.js";
@@ -34,6 +35,28 @@ type TasksFixture = {
   | "fixturePlace"
   | "fixtureOpensTasks"
 >;
+
+/** The Inbox items a fixture run's reader marked read or unread, each by its id, kept for the window's life as a live window's marks are kept by the service. */
+const readMarks = new Map<string, boolean>();
+
+/** Keeps the read marks a fixture run's act carries, answering whether it marked any. */
+function keepReadMarks(kind: PortActKind, payload: PortActPayload<PortActKind>): boolean {
+  if (kind === ACT_KIND.AGENTS_INBOX_READ_STATE) {
+    // SAFETY: the act port pairs each kind with its own payload, and the kind is the read mark's.
+    const { itemId, unread } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_READ_STATE>;
+    readMarks.set(itemId, unread);
+
+    return true;
+  }
+
+  if (kind !== ACT_KIND.AGENTS_INBOX_READ_ALL) return false;
+  // SAFETY: as above, the kind is the mark of every item.
+  const { itemIds } = payload as PortActPayload<typeof ACT_KIND.AGENTS_INBOX_READ_ALL>;
+
+  for (const itemId of itemIds) readMarks.set(itemId, false);
+
+  return true;
+}
 
 /** A list a fixture run stages. */
 type StagedList = NonNullable<ReturnType<TasksFixture["fixtureTasksView"]>>;
@@ -77,6 +100,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
     fixtureActAnswer: (run, kind, payload) => {
       const staged = inbox.inboxActAnswer(run.profile, kind, payload);
 
+      // Note that an Inbox item marked read or unread stays so, as the service keeps it, so the feed draws the mark the reader made.
+      if (staged !== undefined && keepReadMarks(kind, payload)) fixtureMoved();
+
       // Note that a reaction or an edit the Inbox's Manager chat keeps, and a page of older items read, or a search's found items, moves its stage, so the window stages its document again to draw it.
       if (
         staged !== undefined &&
@@ -91,7 +117,10 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       return staged ?? tasks.fixtureActAnswer(run, kind, payload);
     },
     fixtureAppState: (state) =>
-      inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+      inbox.inboxReadMarksAppState(
+        inbox.inboxAppState(tasks.fixtureAppState(state), tasks.FIXTURE_WORKSPACE_IDS),
+        readMarks,
+      ),
     fixtureReader: (run) => inbox.inboxReader(run.profile),
   };
 }

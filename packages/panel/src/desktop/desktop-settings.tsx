@@ -98,7 +98,8 @@ function pageDescription(view: SettingsView): ReactNode {
     case SETTINGS_VIEW.HOSTS:
       return (
         <ReplayUnmask>
-          Run agents on your own Mac or Linux server instead of the cloud.
+          Each agent runs where you pick when you start it: the cloud, or one of these machines.
+          Cloud agents may also run commands and use apps on them, as each allows.
         </ReplayUnmask>
       );
     case SETTINGS_VIEW.THIS_MAC:

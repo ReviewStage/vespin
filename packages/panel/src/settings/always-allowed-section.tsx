@@ -45,13 +45,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
-import { refusedShown } from "../failure-report.js";
 import { allowedCommandsQuery, allowedCommandsRetryMutation } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentActor } from "../tasks/agent-model.js";
 import { pressWrite, type RowDoors, type UndoWrite } from "../undo-stack.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -270,11 +269,10 @@ interface CommandEdit {
   readonly accountId: string;
 }
 
-/** What a row being written in place is handed: what is typed, why it was refused, whether its save is out, and its keys and presses. */
+/** What a row being written in place is handed: what is typed, why it was refused, and its keys and presses. */
 interface EditDoors {
   readonly typed: string;
   readonly error: ShownError | undefined;
-  readonly saving: boolean;
   readonly canSave: boolean;
   readonly onType: (typed: string) => void;
   readonly onSave: () => void;
@@ -293,7 +291,6 @@ function CommandField({ doors, label }: { doors: EditDoors; label: string }): Re
           autoCorrect={false}
           spellCheck={false}
           placeholder={SECTION.PLACEHOLDER}
-          readOnly={doors.saving}
           invalid={doors.error !== undefined}
           value={doors.typed}
           onChange={doors.onType}
@@ -310,7 +307,7 @@ function CommandEditActions({ doors }: { doors: EditDoors }): React.JSX.Element 
   return (
     <EditActions
       leave={SECTION.CANCEL}
-      saving={doors.saving}
+      saving={false}
       canSave={doors.canSave}
       onLeave={doors.onCancel}
       onSave={doors.onSave}
@@ -406,11 +403,9 @@ function CommandRows({
   onEdit: (edit: CommandEdit | undefined) => void;
 }): React.JSX.Element {
   const { mutateAsync: send } = useMutation(actMutation(ACT_KIND.ALLOWED_COMMANDS_WRITE));
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.ALLOWED_COMMANDS_WRITE);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<ShownError | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
   const [landed, setLanded] = useState<readonly string[] | undefined>(undefined);
   // Note that an Undo reads the commands as they stand when it is pressed, since it lands renders after the removal.
   const latest = useRef(commands);
@@ -427,26 +422,21 @@ function CommandRows({
   const edited =
     editing?.id === undefined ? undefined : commands.find((each) => each.id === editing.id);
 
-  // Note that a save's answer is laid only on the edit that sent it, read as it stands when the answer lands, because a newer edit, another account's among them, may have taken its place.
-  const current = useRef(editing);
-  current.current = editing;
-
   const open = (command: AllowedCommand | undefined) => {
-    if (accountId === undefined || saving) return;
+    if (accountId === undefined) return;
     setProblem(undefined);
     // Note that an edit opens on the command's own words, without the `*` the list shows, since that is what the field takes.
     onEdit({ id: command?.id, typed: command?.prefix.join(" ") ?? "", accountId });
   };
 
   const cancel = () => {
-    if (saving) return;
     setProblem(undefined);
     onEdit(undefined);
   };
 
   // Note that a typed command is checked before anything is sent, so shell syntax is said under the row as the person's own input, never sent.
   const save = () => {
-    if (editing === undefined || saving) return;
+    if (editing === undefined) return;
     const typedPrefix = typedCommandPrefix(editing.typed);
 
     if ("refused" in typedPrefix) {
@@ -457,49 +447,24 @@ function CommandRows({
 
     const { prefix } = typedPrefix;
     const otherwise = edited === undefined ? WRITE_FAILED.ADD : WRITE_FAILED.EDIT;
-    const sent = editing;
 
     const write =
       edited === undefined ? { add: [...prefix] } : { edit: [...edited.prefix], to: [...prefix] };
 
     // Note that the host draws the command as it is asked, so the row closes at once and a refusal, the list put back, is said in a toast.
-    if (instant) {
-      setProblem(undefined);
-      onEdit(undefined);
-      setLanded(prefix);
-      void doors.send(write).then((answer) => {
-        const refusal = writeRefusal(answer, otherwise);
-
-        if (refusal !== undefined) refusalToast(rejectedWith(refusal));
-      });
-
-      return;
-    }
-
-    setSaving(true);
+    setProblem(undefined);
+    onEdit(undefined);
+    setLanded(prefix);
     void doors.send(write).then((answer) => {
-      setSaving(false);
       const refusal = writeRefusal(answer, otherwise);
-      const still = current.current === sent;
 
-      if (refusal !== undefined) {
-        if (still) setProblem(refusedShown(refusal, FAILURE_SURFACE.ALLOWED_COMMANDS_WRITE));
-
-        return;
-      }
-
-      setLanded(prefix);
-
-      if (!still) return;
-      setProblem(undefined);
-      onEdit(undefined);
+      if (refusal !== undefined) refusalToast(rejectedWith(refusal));
     });
   };
 
   const editDoors = (current: CommandEdit): EditDoors => ({
     typed: current.typed,
     error: problem,
-    saving,
     canSave: current.typed.trim() !== "",
     onType: (typed) => {
       setProblem(undefined);

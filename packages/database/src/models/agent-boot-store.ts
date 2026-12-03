@@ -102,6 +102,9 @@ const BootRowSchema = Schema.Struct({
   failure: Schema.NullOr(Schema.Literals(FAILURES)),
 });
 
+/** Where an agent's first launch stands as a read joining its boot record (`agent_boot.phase`) says it: null where none stands. */
+export const BootPhaseColumnSchema = Schema.NullOr(Schema.Literals(PHASES));
+
 const BOOT_COLUMNS = {
   agentId: agentBootTable.agentId,
   attempt: agentBootTable.attempt,

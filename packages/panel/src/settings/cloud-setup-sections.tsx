@@ -24,7 +24,6 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -75,15 +74,9 @@ import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult, sameRepository } from "@repo/wire";
-import {
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { actFailureWords, askAct, sendAct } from "../act.js";
+import { actFailureWords, sendAct } from "../act.js";
 import { useTypedCodeColoring } from "../code-coloring.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { SectionIconWell, sectionGlyph } from "../desktop/section-icon-picker.js";
@@ -91,14 +84,12 @@ import { useRowDrag } from "../desktop/use-row-drag.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure, refusalShown } from "../failure-report.js";
 import { sandboxSetupHeldQuery, sandboxSetupRetryMutation, useHeld } from "../live-reads.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { renameWrite } from "../rename-write.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import type { SettingsSearchInput } from "../settings-search.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
@@ -185,85 +176,8 @@ interface ScriptTarget {
   readonly repository?: string;
 }
 
-/** The workspace's sandbox setup, read as the page opens and on Try again. */
-function setupQuery(workspaceId: string) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_SANDBOX_SETUP, workspaceId],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ, { workspaceId }),
-    retry: false,
-  });
-}
-
-/** What a save wrote: a script, or one repository's run actions. */
-type SetupWrite = { readonly runActionsOf?: undefined } | { readonly runActionsOf: string };
-
-/**
- * Every repository's run actions as the page holds them with an answer laid
- * over them: each repository's list taken from whichever of the two was saved
- * later, by its `updatedAt`, so a late answer never draws back an older list,
- * and the repository a save of run actions wrote gone where its answer holds
- * none.
- */
-function newerRunActions(
-  held: RunActionLists,
-  answered: RunActionLists,
-  saved: string | undefined,
-): RepositoryRunActions[] {
-  const byName = new Map(held.map((list) => [list.repository.toLowerCase(), list]));
-
-  for (const list of answered) {
-    const name = list.repository.toLowerCase();
-    const standing = byName.get(name);
-
-    if (standing === undefined || list.updatedAt >= standing.updatedAt) {
-      byName.set(name, list);
-    }
-  }
-
-  if (saved !== undefined && !answered.some((list) => sameRepository(list.repository, saved))) {
-    byName.delete(saved.toLowerCase());
-  }
-
-  // Note that the lists stand in the order of their names, as the service answers them.
-  return [...byName.entries()]
-    .sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0))
-    .map(([, list]) => list);
-}
-
-/**
- * A save's answer drawn over the page, a read still under way canceled first
- * so its older setup cannot land over it. Note that its run actions are laid
- * over the page's rather than replacing them (`newerRunActions`), because an
- * answer from a save sent earlier can land after one sent later, and the next
- * save of run actions writes a repository's whole list as the page holds it,
- * so an older list drawn back would be saved back.
- */
-async function drawAnswer(
-  queries: QueryClient,
-  workspaceId: string,
-  answer: WorkspaceSandboxSetupAnswer,
-  write: SetupWrite,
-): Promise<void> {
-  const { queryKey } = setupQuery(workspaceId);
-  await queries.cancelQueries({ queryKey, exact: true });
-  queries.setQueryData(queryKey, (held) => {
-    if (held === undefined) return answer;
-
-    const runActions = newerRunActions(
-      held.runActions ?? [],
-      answer.runActions ?? [],
-      write.runActionsOf,
-    );
-
-    // A script's save takes the scripts from its answer; a save of run actions leaves them as the page holds them.
-    return write.runActionsOf === undefined ? { ...answer, runActions } : { ...held, runActions };
-  });
-}
-
-/** A save of the script named, an empty one removing it, its answer drawn over the page at once. */
+/** A save of the script named, an empty one removing it, which the host draws over the setup it holds the moment it is asked. */
 function useSaveScript(workspaceId: string) {
-  const queries = useQueryClient();
-
   return useMutation({
     mutationFn: ({ target, script }: { target: ScriptTarget; script: string }) =>
       target.repository === undefined
@@ -273,7 +187,6 @@ function useSaveScript(workspaceId: string) {
             repository: target.repository,
             script,
           }),
-    onSuccess: (answer) => drawAnswer(queries, workspaceId, answer, {}),
   });
 }
 
@@ -284,7 +197,7 @@ function ScriptEditor({
   onChange,
   placeholder,
   editable,
-  busy,
+  busy = false,
   autoFocus,
   changed,
   onSave,
@@ -297,8 +210,8 @@ function ScriptEditor({
   placeholder: string | undefined;
   /** Whether the reader may change it: an owner or admin. */
   editable: boolean;
-  /** Whether a save of it is out, which holds it still. */
-  busy: boolean;
+  /** Whether a save it must wait on is out, which holds it still. */
+  busy?: boolean;
   /** Whether the caret lands in it as it is drawn, as in a setup script just added. */
   autoFocus?: boolean;
   /** Whether it holds an edit not yet saved, which its border says. */
@@ -434,9 +347,7 @@ function ScriptRow({
 }): React.JSX.Element {
   const [edited, setEdited] = useState<string | undefined>(undefined);
   const saving = useSaveScript(workspaceId);
-  // Note that under Instant surfaces the host draws a save the moment it is asked, so the row stands busy on none; a refusal takes it back, and the edit, kept until the save settles, stands again with why under the row.
-  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const busy = saving.isPending && !instant;
+  // Note that the host draws a save the moment it is asked, so the row stands busy on none; a refusal takes it back, and the edit, kept until the save settles, stands again with why under the row.
   const { repository } = target;
 
   // An edit the saved script now agrees with, its own save's or another's, is let go.
@@ -444,7 +355,7 @@ function ScriptRow({
   const shown = edited ?? script;
   const changed = edited !== undefined && edited !== script;
 
-  // Note that under Instant surfaces the question goes as Delete is pressed, the host drawing the script gone; a refusal brings it back and is said under the row, as a save's is.
+  // Note that the question goes as Delete is pressed, the host drawing the script gone; a refusal brings it back and is said under the row, as a save's is.
   const removeAct = useConfirmAct(
     saving,
     {
@@ -457,7 +368,7 @@ function ScriptRow({
       answered: () => ACCEPTED,
       failed: rejected,
     },
-    { on: instant, answered: () => ACCEPTED, said: saidUnderTheRow },
+    { answered: () => ACCEPTED, said: saidUnderTheRow },
   );
 
   const removal = useConfirmDialog(
@@ -477,7 +388,7 @@ function ScriptRow({
   const editing = changed || added !== undefined;
   const leave = added === undefined ? discard : added.onCancel;
   // Note that ⌘S and ⌘↩ answer only what the row's Save would: an edit that may be saved or deletes, with no save already out.
-  const saveKey = editing && (savable(shown) || emptied) && !busy ? save : undefined;
+  const saveKey = editing && (savable(shown) || emptied) ? save : undefined;
 
   // Note that a run older than the save ran another script, so it asks for no fix.
   const lastRun =
@@ -542,7 +453,7 @@ function ScriptRow({
           control: editing ? (
             <EditActions
               leave={added === undefined ? "Discard" : "Cancel"}
-              saving={busy}
+              saving={false}
               canSave={savable(shown)}
               onLeave={leave}
               onSave={save}
@@ -565,11 +476,10 @@ function ScriptRow({
                     : PLACEHOLDER.SETUP
               }
               editable={manages}
-              busy={busy}
               autoFocus={added !== undefined}
               changed={changed}
               onSave={saveKey}
-              onLeave={editing && !busy ? leave : undefined}
+              onLeave={editing ? leave : undefined}
             />
           ),
         }}
@@ -815,15 +725,11 @@ function runActionSavable(draft: RunActionDraft): boolean {
 
 /**
  * A save of a repository's whole list of run actions, an empty one removing
- * it, its answer drawn over the page at once. Note that the section holds
- * one for every row, and each control stands still while it is out, because
- * a save writes the whole list as its control last read it, so a second
- * press under the first would write over the first's change.
+ * it, which the host draws over the setup it holds the moment it is asked,
+ * so the rows go on taking changes while one is out (`runActionsHeld`).
+ * Note that the section holds one for every row.
  */
 function useSaveRunActions(workspaceId: string) {
-  const queries = useQueryClient();
-  // Note that under Instant surfaces the host draws each save the moment it is asked, so the rows go on taking changes while one is out (`runActionsHeld`).
-  const atOnce = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
   // Note that the lists out are held here rather than read off the mutation, whose state a rename's or a discard's reset lets go while its saves are still out.
   const [out, setOut] = useState<readonly OutRunActions[]>([]);
 
@@ -860,8 +766,6 @@ function useSaveRunActions(workspaceId: string) {
             (before.find((each) => sameRepository(each.repository, repository))?.saves ?? 0) + 1,
         },
       ]),
-    onSuccess: (answer, { repository }) =>
-      drawAnswer(queries, workspaceId, answer, { runActionsOf: repository }),
     onSettled: (_answer, _error, { repository }) =>
       setOut((before) =>
         before.flatMap((each) =>
@@ -874,7 +778,7 @@ function useSaveRunActions(workspaceId: string) {
       ),
   });
 
-  return { ...mutation, atOnce, out };
+  return { ...mutation, out };
 }
 
 /** A repository's newest list asked for while any of its saves is out, and how many are. */
@@ -884,7 +788,7 @@ interface OutRunActions {
   readonly saves: number;
 }
 
-/** The section's one save of a repository's run actions, whether the host draws each at once, and the lists out. */
+/** The section's one save of a repository's run actions, and the lists out. */
 type RunActionSave = ReturnType<typeof useSaveRunActions>;
 
 /**
@@ -895,26 +799,16 @@ function pendingRunActions(
   saving: RunActionSave,
   repository: string,
 ): readonly RunActionWritten[] | undefined {
-  const { isPending, variables } = saving;
-
-  if (saving.atOnce) {
-    return saving.out.find((each) => sameRepository(each.repository, repository))?.actions;
-  }
-
-  return isPending && variables !== undefined && sameRepository(variables.repository, repository)
-    ? variables.actions
-    : undefined;
+  return saving.out.find((each) => sameRepository(each.repository, repository))?.actions;
 }
 
 /**
- * Whether `repository`'s rows wait out the save that is out. Every one does
- * where saves are not drawn at once. Where they are, each save builds on
- * the newest list its repository's saves out ask for, so only one adding an
- * action the service has not named yet holds them, since a later list
- * could only name it again as new.
+ * Whether `repository`'s rows wait out the save that is out. Each save
+ * builds on the newest list its repository's saves out ask for, so only one
+ * adding an action the service has not named yet holds them, since a later
+ * list could only name it again as new.
  */
 function runActionsHeld(saving: RunActionSave, repository: string): boolean {
-  if (!saving.atOnce) return saving.isPending;
   const pending = pendingRunActions(saving, repository);
 
   return pending !== undefined && pending.some((each) => each.id === undefined);
@@ -1120,7 +1014,7 @@ function RunActionRow({
   // Note that ⌘S and ⌘↩ answer only what the row's Save would: an edit that may be saved, with no save already out.
   const saveKey = canSave && !busy ? save : undefined;
 
-  // Note that under Instant surfaces the question goes as Delete is pressed, the host drawing the action gone; a refusal brings it back and is said under the repository's row, as every save's is.
+  // Note that the question goes as Delete is pressed, the host drawing the action gone; a refusal brings it back and is said under the repository's row, as every save's is.
   const removeAct = useConfirmAct(
     saving,
     {
@@ -1132,7 +1026,7 @@ function RunActionRow({
       answered: () => ACCEPTED,
       failed: rejected,
     },
-    { on: saving.atOnce, answered: () => ACCEPTED, said: saidUnderTheRow },
+    { answered: () => ACCEPTED, said: saidUnderTheRow },
   );
 
   const removal = useConfirmDialog(
@@ -1607,31 +1501,20 @@ interface SandboxSetupRead {
 }
 
 /**
- * The workspace's sandbox setup: under Instant surfaces the host's held
- * read of it (`LIVE_READ.WORKSPACE_SANDBOX_SETUP`), drawn at once from what
- * the device kept and asked again as a teammate saves it, every save drawn
- * over it the moment it is asked; otherwise read as the page opens.
+ * The workspace's sandbox setup: the host's held read of it
+ * (`LIVE_READ.WORKSPACE_SANDBOX_SETUP`), drawn at once from what the device
+ * kept and asked again as a teammate saves it, every save drawn over it the
+ * moment it is asked.
  */
 function useSandboxSetup(workspaceId: string): SandboxSetupRead {
-  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const asked = useQuery({ ...setupQuery(workspaceId), enabled: !instant });
-  const held = useHeld(sandboxSetupHeldQuery(instant ? workspaceId : undefined));
+  const held = useHeld(sandboxSetupHeldQuery(workspaceId));
   const { mutate: retryHeld } = useMutation(sandboxSetupRetryMutation());
 
-  if (instant) {
-    return {
-      answer: heldValue(held),
-      failed: held.standing === HELD_STANDING.NEVER_FAILED,
-      error: held,
-      retry: () => retryHeld({ workspaceId }),
-    };
-  }
-
   return {
-    answer: asked.data,
-    failed: asked.isError,
-    error: asked.error,
-    retry: () => void asked.refetch(),
+    answer: heldValue(held),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    error: held,
+    retry: () => retryHeld({ workspaceId }),
   };
 }
 

@@ -174,6 +174,7 @@ const harnessesOf = (userId: string) =>
       eventsUrl: `${RIG_ORIGIN}/api/agents/runner/events`,
       linesUrl: `${RIG_ORIGIN}/api/agents/runner-lines`,
       mcpUrl: `${RIG_ORIGIN}/api/agents/mcp`,
+      mcpToolTimeoutSeconds: 800,
       transcriptsUrl: `${RIG_ORIGIN}/api/agents/runner-transcripts`,
       picturesUrl: `${RIG_ORIGIN}/api/agents/runner-pictures`,
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,

@@ -36,6 +36,8 @@
   --opacity-disabled: var(--ui-disabled-opacity);
   /* How far a message that did not go fades (`opacity-unsent`). */
   --opacity-unsent: var(--ui-unsent-opacity);
+  /* How far a card read since its list was laid fades (`opacity-read`). */
+  --opacity-read: var(--ui-read-opacity);
 
   /* The controls' own roles (`profiles.css`), which a button, a toggle, and
      a tab are drawn at in every profile; and a button's look, which its
@@ -451,6 +453,8 @@
   --text-section--line-height: var(--ui-type-section-leading);
   --text-hover-card-code: var(--ui-hover-card-code-size);
   --font-sans: var(--ui-font-sans);
+  /* An emoji drawn alone in a box that centers it: its own color faces first, so its line box takes their metrics and not the UI face's, whose baseline would seat the glyph high or low. */
+  --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ease-motion-exit: var(--ui-motion-exit);
   --ease-pane: var(--ui-motion-pane);
 
@@ -742,6 +746,9 @@
   /* A channel message's words: past its picture's gutter and the gap after
      it, where a fold or a rule under a message lines up with them. */
   --spacing-channel-text: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
+  /* A thread's replies row under a channel message (`ThreadReplies`): its
+     hover box stops here however wide the channel runs, as Slack's does. */
+  --container-thread-replies: 600px; /* off-scale: Slack's replies bar */
   --spacing-avatar-page: var(--ui-space-48); /* a page head's disc */
   --spacing-avatar-masthead: 56px; /* off-scale: a masthead's disc */
   --spacing-avatar-portrait: var(--ui-space-64); /* a portrait's disc */

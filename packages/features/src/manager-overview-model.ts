@@ -13,6 +13,7 @@ import {
   TASK_STATUS,
   type TaskStatus,
   type TaskSummary,
+  taskFinishedAt,
 } from "./task-wire.js";
 
 const WEEK_MILLIS = 7 * 24 * 60 * 60 * 1000;
@@ -97,10 +98,6 @@ function statusOf(task: TaskSummary): TaskStatus {
   return task.status ?? TASK_STATUS.TODO;
 }
 
-function finishedAt(task: TaskSummary): number {
-  return task.completedAt ?? task.updatedAt;
-}
-
 export function managerOverview({
   managerId,
   tasks,
@@ -159,7 +156,7 @@ export function managerOverview({
     ],
     openTasks: theirs.filter((task) => OPEN_TASK.has(statusOf(task))),
     doneThisWeek: theirs.filter(
-      (task) => task.status === TASK_STATUS.DONE && now - finishedAt(task) <= WEEK_MILLIS,
+      (task) => task.status === TASK_STATUS.DONE && now - taskFinishedAt(task) <= WEEK_MILLIS,
     ),
     working: atWork.length,
     openPullRequests: open.length,

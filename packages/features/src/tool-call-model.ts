@@ -1,3 +1,4 @@
+import { parseMcpToolName } from "@repo/agent-runner/protocol";
 import { isRecord, isWireNumber, isWireString, type WireValue } from "@repo/wire";
 import { Option, Predicate, Schema } from "effect";
 import {
@@ -62,6 +63,7 @@ import {
   moreFiles,
   pageName,
 } from "./turn-rows.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * tool-call-model.ts -- what a coding agent's tool call says on its one row, and what its body shows, decided from the part's own input and output.
@@ -625,7 +627,9 @@ function descriptionEditSummary(input: WireValue | undefined): string {
 
       return count === 0 ? [] : [`${count} ${verb}`];
     })
-    .concat(pictures === 0 ? [] : [`${pictures} ${pictures === 1 ? "picture" : "pictures"} added`])
+    .concat(
+      pictures === 0 ? [] : [`${countWords(pictures, { one: "picture", many: "pictures" })} added`],
+    )
     .join(", ");
 }
 
@@ -1303,35 +1307,18 @@ function remoteToolView(
   };
 }
 
-/** How Claude Code names a tool of an MCP server: `mcp__<server>__<tool>`, the server up to the first `__` after its first character. */
-const CLAUDE_CODE_MCP = { LEAD: "mcp__", SEPARATOR: "__" } as const;
-
 /** How Codex's MCP calls are named by `native-tool-calls.ts`: the server, a dot, and the tool. */
 const CODEX_MCP = /^([^.]+)\.(.+)$/u;
-
-/**
- * A Claude Code MCP tool's name split into its server and its tool, as
- * `/^mcp__(.+?)__(.+)$/` would split it, but read in one pass, since that
- * pattern backtracks for a long while over a name of many `__`; none for
- * any other name.
- */
-function claudeCodeMcpParts(tool: string): readonly [string, string] | undefined {
-  const { LEAD, SEPARATOR } = CLAUDE_CODE_MCP;
-
-  if (!tool.startsWith(LEAD)) return undefined;
-  const rest = tool.slice(LEAD.length);
-  const at = rest.indexOf(SEPARATOR, 1);
-  const name = at === -1 ? "" : rest.slice(at + SEPARATOR.length);
-
-  return at === -1 || name === "" ? undefined : [rest.slice(0, at), name];
-}
 
 /** A call of a tool of an MCP server a native harness made, as it names it: the server by the name its card gives and the tool's own name; nothing for any other tool. */
 function nativeMcpCall(
   tool: string,
 ): { readonly server: string; readonly connection: string; readonly name: string } | undefined {
   const codex = CODEX_MCP.exec(tool);
-  const [connection, name] = claudeCodeMcpParts(tool) ?? [codex?.[1], codex?.[2]];
+  const claude = parseMcpToolName(tool);
+
+  const [connection, name] =
+    claude === undefined ? [codex?.[1], codex?.[2]] : [claude.server, claude.tool];
 
   return connection === undefined || name === undefined
     ? undefined
@@ -1466,7 +1453,7 @@ function memoryItem(memory: string): string {
 
 /** How many memories a search answered and what it asked: "3 memories about “invitations”", or the count alone for a search with no query. */
 function recalledSubject(count: number, query: string): string {
-  const memories = `${count} ${count === 1 ? "memory" : "memories"}`;
+  const memories = countWords(count, TERM.MEMORY);
 
   return query === "" ? memories : `${memories} about “${query}”`;
 }

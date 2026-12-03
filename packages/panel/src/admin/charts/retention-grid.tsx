@@ -1,6 +1,7 @@
 import type { AdminMetrics, AdminRetentionCell } from "@repo/features/admin-answer-wire";
 import { formatCount, formatPercent } from "@repo/features/number-format";
 import { formatDayTick } from "@repo/features/time-format";
+import { countWords } from "@repo/features/words";
 import {
   SCROLL_AXIS,
   SCROLL_OVERSCROLL,
@@ -77,9 +78,7 @@ function RetentionCell({ cell }: { cell: AdminRetentionCell }): React.JSX.Elemen
 
   const percent = formatPercent(cell.share);
 
-  const title = `${formatCount(cell.activeAccounts)} ${
-    cell.activeAccounts === 1 ? "account" : "accounts"
-  } active${cell.inProgress ? " so far this week" : ""}`;
+  const title = `${countWords(cell.activeAccounts, { one: "account", many: "accounts" }, { grouped: true })} active${cell.inProgress ? " so far this week" : ""}`;
 
   if (cell.share === 0) {
     return (

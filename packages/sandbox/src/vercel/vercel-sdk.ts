@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
+import { cutText, EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { getVercelOidcToken } from "@vercel/oidc";
 import {
@@ -292,7 +292,7 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
 }
 
 function clipped(line: string): string {
-  return line.length > DETAIL_CHARS ? `${line.slice(0, DETAIL_CHARS - 1)}…` : line;
+  return cutText(line, DETAIL_CHARS);
 }
 
 const CAUSE_DEPTH = 3;

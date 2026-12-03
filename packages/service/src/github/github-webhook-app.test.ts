@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
+import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   createAgent,
@@ -9,9 +11,11 @@ import {
   updateAgentBranch,
 } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { account, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, openRunningTurn, startTask } from "@repo/database/testing";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { AGENT_PAYER, type AgentPullRequest } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
@@ -21,6 +25,7 @@ import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { WorkspaceDriveFills } from "../agents/workspace-drive.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import type { keptAfterResponse } from "../http/after-response.js";
@@ -37,6 +42,7 @@ import {
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { agentWakeOf, wakeAgents } from "./agent-wakes.js";
 import { GitHubApp } from "./github-app.js";
 import { LINK_OUTCOME } from "./github-installations.js";
 import { githubWebhookApp } from "./github-webhook-app.js";
@@ -545,6 +551,57 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
         );
 
         assert.deepEqual(started, []);
+      }),
+  );
+  it.effect(
+    "a review our App posts while an agent's first launch still boots waits in its queue behind the boot rather than being dropped, and one posted while its first turn runs is not told",
+    () =>
+      Effect.gen(function* () {
+        const pull = { state: "open", merged: false, conclusion: "success" } as const;
+        const { github, ref, agent } = yield* openAgent({ ...pull });
+        const now = yield* Clock.currentTimeMillis;
+        yield* beginAgentBoot(agent.id, new Date(now), undefined);
+        const appLogin = `${GITHUB_FIXTURE.SLUG}[bot]`;
+
+        const reviewed = (id: number) => {
+          const wake = agentWakeOf(
+            "pull_request_review",
+            {
+              action: "submitted",
+              repository,
+              sender: { login: appLogin },
+              review: {
+                id,
+                state: "COMMENTED",
+                body: "The invitation's expiry is read in the wrong zone.",
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41#pullrequestreview-${id}`,
+                submitted_at: "2026-11-13T12:00:00Z",
+              },
+              pull_request: { number: 41, head: { ref } },
+            },
+            now,
+          );
+
+          assert.ok(wake !== undefined);
+
+          return wakeAgents(routedSessions, wake, randomUUID(), appLogin).pipe(
+            Effect.provide(Layer.mergeAll(github.layer, HARNESS.layer)),
+          );
+        };
+
+        assert.equal(yield* reviewed(5_001), 1);
+        assert.equal((yield* agentQueueNow(agent.id)).messages.length, 1);
+
+        // Once its first turn runs, that turn is watching, though the boot still says it hands off.
+        yield* Database.use((db) =>
+          db
+            .update(agentBootTable)
+            .set({ phase: BOOT_PHASE.HANDING_OFF })
+            .where(eq(agentBootTable.agentId, agent.id)),
+        );
+        yield* openRunningTurn(agent, []);
+
+        assert.equal(yield* reviewed(5_002), 0);
       }),
   );
 });

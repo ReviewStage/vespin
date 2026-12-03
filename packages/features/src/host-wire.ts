@@ -8,7 +8,9 @@ import {
   deviceMachineFields,
   HOST_UPDATE_FAILURE_MAX_CHARS,
   hostUpdateSchema,
+  machineSignUpFields,
 } from "./device-agent-wire.js";
+import { HOST_INSTALL_PATH } from "./host-release.js";
 import {
   allowedAppLookSchema,
   appName,
@@ -92,12 +94,6 @@ function secretOf(prefix: string) {
   );
 }
 
-const enrollingMachineFields = {
-  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
-};
-
 export const hostEnrollAnswerSchema = EffectSchema.Struct({
   deviceId: wireUuidSchema,
   deviceSecret: secretOf(HOST_WIRE.DEVICE_SECRET_PREFIX),
@@ -107,16 +103,16 @@ export type HostEnrollAnswer = typeof hostEnrollAnswerSchema.Type;
 
 export const ownDeviceEnrollRequestSchema = EffectSchema.Struct({
   deviceId: wireUuidSchema,
-  name: EffectSchema.optionalKey(enrollingMachineFields.name),
-  platform: EffectSchema.optionalKey(enrollingMachineFields.platform),
-  arch: EffectSchema.optionalKey(enrollingMachineFields.arch),
+  name: EffectSchema.optionalKey(machineSignUpFields.name),
+  platform: EffectSchema.optionalKey(machineSignUpFields.platform),
+  arch: EffectSchema.optionalKey(machineSignUpFields.arch),
   ...deviceMachineFields,
 });
 
 export type OwnDeviceEnrollRequest = typeof ownDeviceEnrollRequestSchema.Type;
 
 export const hostPairingStartRequestSchema = EffectSchema.Struct({
-  ...enrollingMachineFields,
+  ...machineSignUpFields,
   ...deviceMachineFields,
 });
 
@@ -278,6 +274,6 @@ export function hostUpgradeCommand(installScriptUrl: string): string {
   return `curl -fsSL ${installScriptUrl} | sh`;
 }
 
-export const HOST_COMMAND = "~/.local/bin/vespin-host";
+export const HOST_COMMAND = `~/${HOST_INSTALL_PATH.COMMAND_LINK.join("/")}`;
 
 export const HOST_UNINSTALL_COMMAND = `${HOST_COMMAND} uninstall`;

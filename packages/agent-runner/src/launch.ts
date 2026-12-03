@@ -33,14 +33,26 @@ export function runsOnHost(env: Readonly<Record<string, string | undefined>>): b
   return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
 }
 
+// Note that on a host a provider credential reaches the runner only as the service handed it for this one launch, sealed in
+// its launch line, since the host hands its runner no variable of its own of those names: a credential of the account's a
+// machine's own login stood aside for at its limit.
+export function handedOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (
+    runsOnHost(env) &&
+    PROVIDER_CREDENTIALS.some((name) => env[name] !== undefined && env[name] !== "")
+  );
+}
+
+// Note that a credential handed for the launch goes to its own provider alone, so the machine's own LLM gateway, its
+// address and its credentials alike, is set aside for that launch rather than sent it.
 export function harnessEnvOf(
   env: Readonly<Record<string, string | undefined>>,
 ): Readonly<Record<string, string | undefined>> {
-  if (!runsOnHost(env)) return env;
+  if (!handedOnHost(env)) return env;
 
-  const credentials: ReadonlySet<string> = new Set(PROVIDER_CREDENTIALS);
+  const gateway: ReadonlySet<string> = new Set(Object.values(GATEWAY_ENV));
 
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !credentials.has(name)));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !gateway.has(name)));
 }
 
 // Note that `kept` is the credentials a harness leaves in its environment, which may be a workspace variable of that
@@ -55,7 +67,7 @@ export function withheldExcept(kept: readonly ProviderCredential[]): Record<stri
 export function withUserGateway(env: Readonly<Record<string, string | undefined>>) {
   const home = env.HOME;
 
-  if (!runsOnHost(env) || home === undefined || home === "") return env;
+  if (!runsOnHost(env) || handedOnHost(env) || home === undefined || home === "") return env;
   let text: string;
 
   try {

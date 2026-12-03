@@ -21,7 +21,6 @@ export interface TaskHistory {
   readonly read: HeldRead<DescriptionRevisionsAnswer>;
   readonly retry: () => void;
   readonly older: HistoryRead | undefined;
-  readOlder: () => void;
   /** Hears whether the last version drawn stands on the screen, as a list tells its end, and reads the page older than it as it comes, once for each page, a page that failed read again once the reader scrolls away and back. */
   readonly onAtEnd: (atEnd: boolean) => void;
   readonly readerId: string | undefined;
@@ -98,7 +97,6 @@ export function useTaskHistory(taskId: string): TaskHistory {
     read,
     retry: () => void acts[ACT_KIND.TASKS_HISTORY_RETRY]({ taskId }).catch(retryLost),
     older,
-    readOlder,
     onAtEnd,
     readerId,
   };

@@ -166,6 +166,8 @@ export const agentTable = pgTable(
     index("agent_task_created").on(table.taskId, table.createdAt),
     uniqueIndex("agent_conversation").on(table.conversationId),
     index("agent_org_created").on(table.organizationId, table.createdAt),
+    // A member's Managers, found by their workspaces, which every Manager threads look and every Manager list starts from; `agent_org_created` would walk every coding agent there to reach the few Managers. Note that the kind is a column of the index rather than a partial predicate, because a cached statement's generic plan binds the kind as a parameter, which no partial index's predicate matches.
+    index("agent_org_kind").on(table.organizationId, table.kind),
     index("agent_automation_run")
       .on(table.automationRunId)
       .where(sql`${table.automationRunId} is not null`),
