@@ -68,11 +68,8 @@ import {
   chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
-import {
-  MANAGER_CHAT_AUTHOR,
-  MANAGER_CHAT_TOP_PAGE,
-  type ManagerChatLiveMessage,
-} from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { newestChatPage } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
@@ -1137,15 +1134,6 @@ function withThreadAsks(
   return moved ? { ...asks, byMessage } : asks;
 }
 
-/** The chat's own messages its newest page holds, newest first, as its live read answers them (`MANAGER_CHAT_TOP_PAGE`). */
-function newestPageOf(
-  messages: readonly ManagerChatLiveMessage[] | undefined,
-): ReadonlySet<string> {
-  const top = (messages ?? []).filter((message) => message.threadRoot === null);
-
-  return new Set(top.slice(0, MANAGER_CHAT_TOP_PAGE).map((message) => message.id));
-}
-
 /** No messages held, as a chat not read yet holds. */
 const NO_MESSAGES: readonly ManagerChatLiveMessage[] = [];
 
@@ -1504,7 +1492,7 @@ export function ManagerChatTab({
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
-  const live = useMemo(() => newestPageOf(chat?.messages), [chat?.messages]);
+  const live = useMemo(() => newestChatPage(chat?.messages), [chat?.messages]);
   // Where the chat's page keeps it scrolled across visits, where one does.
   const place = useChatPlace();
 

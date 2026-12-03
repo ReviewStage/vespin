@@ -207,6 +207,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -869,6 +870,17 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
+  const managerThreads = useManagerThreads(chatView !== undefined);
+
+  // Note that a row past the chat's newest page counts its thread as the reader's threads say, where the chat is read by its own messages.
+  const readerThreads = useMemo(
+    () => ({
+      agentId: id,
+      live: managerThreads.standing === HELD_STANDING.LIVE,
+      threads: managerThreads.page?.threads ?? [],
+    }),
+    [id, managerThreads.standing, managerThreads.page],
+  );
 
   const chatItems = useMemo(
     () =>
@@ -890,6 +902,7 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
+            readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
                 ? managerGreeting(shown.title, shown.managerRole)
@@ -914,6 +927,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newOverOwn,
       threadReasons,
       askDrawing.asks,
+      readerThreads,
     ],
   );
 
