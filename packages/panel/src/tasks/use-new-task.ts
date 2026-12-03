@@ -100,7 +100,7 @@ export interface NewTaskShown {
 }
 
 /** New task shown nowhere: no read of the models, as a window drawing no Tasks tab stands. */
-export const NEW_TASK_UNSHOWN: NewTaskShown = {
+const NEW_TASK_UNSHOWN: NewTaskShown = {
   modelsRead: { state: MODELS_READ.UNREAD, generation: 0 },
 };
 
