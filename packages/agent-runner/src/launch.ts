@@ -6,6 +6,8 @@ import type { EventSink } from "./events.js";
 import { SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
+  PROVIDER_CREDENTIALS,
+  type ProviderCredential,
   RUNNER_ENV,
   RUNNER_PLACE,
   type RunnerEnd,
@@ -31,22 +33,23 @@ export function runsOnHost(env: Readonly<Record<string, string | undefined>>): b
   return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
 }
 
-const ACCOUNT_CREDENTIALS: readonly string[] = [
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-  RUNNER_ENV.GEMINI_API_KEY,
-];
-
 export function harnessEnvOf(
   env: Readonly<Record<string, string | undefined>>,
 ): Readonly<Record<string, string | undefined>> {
   if (!runsOnHost(env)) return env;
 
-  return Object.fromEntries(
-    Object.entries(env).filter(([name]) => !ACCOUNT_CREDENTIALS.includes(name)),
-  );
+  const credentials: ReadonlySet<string> = new Set(PROVIDER_CREDENTIALS);
+
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !credentials.has(name)));
+}
+
+// Note that `kept` is the credentials a harness leaves in its environment, which may be a workspace variable of that
+// name as often as one the launch handed it, so a harness hides exactly what it hid before and no more. The runner's
+// bearer is no provider's: a harness withholds it itself, or keeps it where its MCP servers read it.
+export function withheldExcept(kept: readonly ProviderCredential[]): Record<string, undefined> {
+  const names = PROVIDER_CREDENTIALS.filter((name) => !kept.includes(name));
+
+  return Object.fromEntries(names.map((name) => [name, undefined]));
 }
 
 export function withUserGateway(env: Readonly<Record<string, string | undefined>>) {
