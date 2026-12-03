@@ -7,9 +7,10 @@ import {
   type WireValue,
   WireValueSchema,
 } from "@repo/wire";
-import { Data, Duration, Effect, Option, Schema } from "effect";
+import { Data, Duration, Effect, Option, Random, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 const PROTOCOL_VERSION = "2025-06-18";
 
@@ -32,6 +33,24 @@ const READ_TIMEOUT = Duration.seconds(10);
 const CALL_TIMEOUT = Duration.minutes(5);
 
 const END_TIMEOUT = Duration.seconds(2);
+
+const TOO_MANY_REQUESTS = 429;
+
+/**
+ * How a request a server refused with 429 is sent again: up to
+ * `RETRIES` more times, each after its `Retry-After` or else a doubling wait
+ * from `FIRST_WAIT`, stretched by up to `SPREAD` so a burst of calls on one
+ * account does not come back in step, and never after a wait past `LONGEST_WAIT`.
+ */
+const RATE_LIMIT = {
+  RETRIES: 4,
+  FIRST_WAIT: Duration.seconds(1),
+  LONGEST_WAIT: Duration.seconds(30),
+  SPREAD: 0.5,
+} as const;
+
+/** The wait an agent is told of when a 429 names none. */
+const RATE_LIMIT_UNNAMED_WAIT = Duration.minutes(1);
 
 const DESCRIPTION_MAX_CHARS = 8000;
 
@@ -61,6 +80,7 @@ export const MCP_TOOLS_FAILURE = {
   REFUSED: "refused",
   REJECTED: "rejected",
   UNREADABLE: "unreadable",
+  RATE_LIMITED: "rate-limited",
 } as const;
 
 export type McpToolsFailureReason = (typeof MCP_TOOLS_FAILURE)[keyof typeof MCP_TOOLS_FAILURE];
@@ -69,6 +89,7 @@ export class McpToolsFailure extends Data.TaggedError("McpToolsFailure")<{
   readonly reason: McpToolsFailureReason;
   readonly code?: number;
   readonly serverMessage?: string;
+  readonly retryAfterSeconds?: number;
   readonly listed?: readonly McpToolSchema[];
 }> {}
 
@@ -186,6 +207,69 @@ const unreachable = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.UNREACHABLE 
 const refused = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.REFUSED });
 const unreadable = new McpToolsFailure({ reason: MCP_TOOLS_FAILURE.UNREADABLE });
 
+function retryAfterOf(
+  response: HttpClientResponse.HttpClientResponse,
+): Duration.Duration | undefined {
+  const header = response.headers["retry-after"];
+  const seconds = Number(header);
+
+  return header !== undefined && Number.isFinite(seconds) && seconds >= 0
+    ? Duration.seconds(Math.ceil(seconds))
+    : undefined;
+}
+
+function rateLimitWait(
+  response: HttpClientResponse.HttpClientResponse,
+  retry: number,
+): Duration.Duration | undefined {
+  const wait = retryAfterOf(response) ?? Duration.times(RATE_LIMIT.FIRST_WAIT, 2 ** retry);
+
+  return Duration.isLessThanOrEqualTo(wait, RATE_LIMIT.LONGEST_WAIT) ? wait : undefined;
+}
+
+function rateLimited(response: HttpClientResponse.HttpClientResponse): McpToolsFailure {
+  const wait = retryAfterOf(response) ?? RATE_LIMIT_UNNAMED_WAIT;
+
+  return new McpToolsFailure({
+    reason: MCP_TOOLS_FAILURE.RATE_LIMITED,
+    retryAfterSeconds: Duration.toSeconds(wait),
+  });
+}
+
+/**
+ * Note that we send a request a server refused with 429 again, because a
+ * provider such as GitHub's MCP server limits one account's requests at once,
+ * and an agent's burst of parallel calls would otherwise read as a dead
+ * service. A 429 means the request was not served, so a tool call is safe to send again.
+ */
+function executePaced(
+  client: HttpClient.HttpClient,
+  request: HttpClientRequest.HttpClientRequest,
+): Effect.Effect<HttpClientResponse.HttpClientResponse, McpToolsFailure> {
+  const attempt = (
+    retry: number,
+  ): Effect.Effect<HttpClientResponse.HttpClientResponse, McpToolsFailure> =>
+    Effect.flatMap(
+      Effect.mapError(client.execute(request), () => unreachable),
+      (response) => {
+        if (response.status !== TOO_MANY_REQUESTS || retry >= RATE_LIMIT.RETRIES) {
+          return Effect.succeed(response);
+        }
+
+        const wait = rateLimitWait(response, retry);
+
+        if (wait === undefined) return Effect.succeed(response);
+
+        return Random.nextBetween(1, 1 + RATE_LIMIT.SPREAD).pipe(
+          Effect.flatMap((spread) => Effect.sleep(Duration.times(wait, spread))),
+          Effect.andThen(attempt(retry + 1)),
+        );
+      },
+    );
+
+  return attempt(0);
+}
+
 function echoesToken(line: string, token: string): boolean {
   if (token.length <= TOKEN_ECHO_CHARS) return line.includes(token);
 
@@ -258,11 +342,13 @@ function inMcpSession<A>(
           }),
         );
 
-        const response = yield* Effect.mapError(client.execute(request), () => unreachable);
+        const response = yield* executePaced(client, request);
 
         if (response.status === 401 || response.status === 403) {
           return yield* refused;
         }
+
+        if (response.status === TOO_MANY_REQUESTS) return yield* rateLimited(response);
 
         if (response.status >= 400) {
           const failed = yield* Effect.mapError(response.text, () => unreachable);
@@ -413,6 +499,9 @@ export const callMcpTool = /* @__PURE__ */ Effect.fn("web/callMcpTool")(function
             ...(failure.code !== undefined ? { code: failure.code } : undefined),
             ...(failure.serverMessage !== undefined
               ? { serverMessage: failure.serverMessage }
+              : undefined),
+            ...(failure.retryAfterSeconds !== undefined
+              ? { retryAfterSeconds: failure.retryAfterSeconds }
               : undefined),
             listed: tools,
           }),

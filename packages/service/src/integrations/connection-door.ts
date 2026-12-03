@@ -4,7 +4,7 @@ import { ledByAnotherAccount } from "@repo/database/models/machine-command-store
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result } from "effect";
@@ -236,9 +236,20 @@ function keepTools(
   );
 }
 
-function sessionFailed(connectionName: string, doing: string, failure: McpToolsFailure): string {
+function sessionFailed(
+  { connectionName, provider }: HandedConnection,
+  doing: string,
+  failure: McpToolsFailure,
+): string {
   if (failure.reason === MCP_TOOLS_FAILURE.REFUSED) {
     return `Authorization failed for "${connectionName}": the service refused the connection's credential.`;
+  }
+
+  if (failure.reason === MCP_TOOLS_FAILURE.RATE_LIMITED) {
+    const wait =
+      failure.retryAfterSeconds === undefined ? "" : ` in ${failure.retryAfterSeconds} s`;
+
+    return `${INTEGRATION_NAME[provider]} rate-limited this account; try again${wait}, with fewer calls at once.`;
   }
 
   const said = failure.serverMessage === undefined ? "" : `: ${failure.serverMessage}`;
@@ -311,7 +322,7 @@ export function listConnectionTools(
     }
 
     yield* Effect.logWarning(
-      `integration server ${name} lists no tools: ${sessionFailed(name, "load tools for", tools.failure)}`,
+      `integration server ${name} lists no tools: ${sessionFailed(connection.value, "load tools for", tools.failure)}`,
     );
 
     return [];
@@ -367,7 +378,7 @@ export function callConnectionTool(
     if (listed !== undefined) yield* keepTools(name, grant.success, listed, from);
 
     if (Result.isFailure(call)) {
-      return Result.fail(refused(sessionFailed(name, "call a tool of", call.failure)));
+      return Result.fail(refused(sessionFailed(connection.value, "call a tool of", call.failure)));
     }
 
     if (!call.success.called) {
