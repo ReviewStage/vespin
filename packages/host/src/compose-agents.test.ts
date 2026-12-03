@@ -33,7 +33,12 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
-import { type AppManagerThreads, type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
+import {
+  type AppAgentFollowers,
+  type AppManagerThreads,
+  type AppTranscript,
+  OWN_TRANSCRIPT,
+} from "./app-state.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
@@ -44,6 +49,7 @@ import {
   AGENT,
   AGENT_ID,
   FOLLOWED,
+  heldInMemory,
   ITEM,
   type ItemsLive,
   LIVE_ANSWERED,
@@ -159,6 +165,157 @@ const SENT_KEY = "a3f1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 /** A message sent to the agent, as the window asks it. */
 const SENT = { agentId: AGENT_ID, text: "Deploy to staging", clientKey: SENT_KEY };
+
+const FOLLOWERS = { workspaceId: WORKSPACE_ID, agentId: AGENT_ID };
+
+const OWNER = { userId: "user-owner", owner: true, machines: true };
+
+const READER = { userId: "user-dana", owner: false, machines: false };
+
+/** The Manager's followers as one telling of their slice holds them. */
+function followersIn(told: WireValue | undefined): AppAgentFollowers[string][string] | undefined {
+  // SAFETY: the held followers are the host's own, told as built.
+  return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
+}
+
+/** The Manager's followers told last, as its Settings draws them. */
+function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
+  return followersIn(told.at(-1));
+}
+
+it.effect(
+  "a follow under Instant surfaces draws the reader among a Manager's held followers at once, and a refusal takes it back",
+  () =>
+    Effect.gen(function* () {
+      const { acts, answerFollow, followers, live } = yield* subject({ instant: true });
+      live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
+      yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER] });
+
+      const refused = yield* Deferred.make<void>();
+      answerFollow({ failure: AGENT_CALL_FAILURE.NOT_FOUND }, Deferred.await(refused));
+      const follow = yield* Effect.forkChild(acts.AGENTS_FOLLOW({ agentId: AGENT_ID }));
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER, READER] });
+
+      yield* Deferred.succeed(refused, undefined);
+      assert.deepEqual(yield* Fiber.join(follow), { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER] });
+    }),
+);
+
+it.effect(
+  "a follow asked while a Manager's kept followers stand, before the service first answers, draws over them at once",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      yield* held.kept(
+        { read: "agent-followers", version: 1, key: AGENT_ID },
+        JSON.stringify([OWNER]),
+        { entries: 1, characters: 1_000 },
+      );
+      const { acts, answerFollow, followers, live } = yield* subject({ instant: true, held });
+      live.followers.refuse({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER], kept: true });
+
+      answerFollow({ failure: AGENT_CALL_FAILURE.NOT_FOUND }, Effect.never);
+      yield* Effect.forkChild(acts.AGENTS_FOLLOW({ agentId: AGENT_ID }));
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER, READER], kept: true });
+    }),
+);
+
+it.effect(
+  "a follow the service took before the Manager's followers first answered stands while their read is down and over a first answer read before it, until a read carries it",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      yield* held.kept(
+        { read: "agent-followers", version: 1, key: AGENT_ID },
+        JSON.stringify([OWNER]),
+        { entries: 1, characters: 1_000 },
+      );
+
+      const { acts, answerFollow, followers, live } = yield* subject({ instant: true, held });
+      live.followers.refuse({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
+      yield* settled;
+      answerFollow({ agentId: AGENT_ID, followers: [OWNER, READER], txid: "7" });
+      yield* acts.AGENTS_FOLLOW({ agentId: AGENT_ID });
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER, READER], kept: true });
+
+      yield* TestClock.adjust("15 seconds");
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER, READER], kept: true });
+
+      live.followers.refuse(undefined);
+      live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
+      yield* TestClock.adjust("5 seconds");
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER, READER] });
+
+      live.followers.set(
+        { followers: [{ userId: READER.userId, machines: false, followedAt: 2 }] },
+        ["7"],
+      );
+      yield* nextPoll;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER, READER] });
+    }),
+);
+
+it.effect("a machines switch of a reader who does not follow the Manager draws them nowhere", () =>
+  Effect.gen(function* () {
+    const { acts, followers, live } = yield* subject({ instant: true });
+    live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
+    yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS);
+    yield* settled;
+    const before = followers().length;
+
+    yield* acts.AGENTS_SET_FOLLOWER_MACHINES({ agentId: AGENT_ID, machines: true });
+    yield* settled;
+    assert.deepEqual(
+      followers()
+        .slice(before)
+        .map(followersIn)
+        .filter((each) => JSON.stringify(each).includes(READER.userId)),
+      [],
+    );
+  }),
+);
+
+it.effect(
+  "a Manager's followers let go are followed no longer once their workspace turns Instant surfaces off, though another keeps it on",
+  () =>
+    Effect.gen(function* () {
+      let on = true;
+
+      const { acts, followers, instantMoved, live } = yield* subject({
+        instant: true,
+        instantIn: (workspaceId) => workspaceId !== WORKSPACE_ID || on,
+      });
+
+      live.followers.set({ owner: [{ userId: OWNER.userId, startedAt: 1 }], followers: [] });
+
+      const window = yield* Scope.make();
+      yield* acts.AGENTS_FOLLOWERS_FOLLOW.hold(FOLLOWERS).pipe(Scope.provide(window));
+      yield* settled;
+      yield* Scope.close(window, Exit.void);
+      yield* settled;
+      assert.deepEqual(followersTold(followers()), { rows: [OWNER] });
+
+      on = false;
+      yield* instantMoved;
+      yield* settled;
+      assert.equal(followersTold(followers()), undefined);
+      assert.equal(live.followers.held(), 0);
+    }),
+);
 
 it.effect(
   "a message the service did not answer stands on its way, never refused, and is sent again under its key once the service answers",

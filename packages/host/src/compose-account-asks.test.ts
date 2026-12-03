@@ -5,10 +5,10 @@ import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, vi } from "vitest";
-import type { HeldKeptStore } from "./held-kept.js";
 
 import {
   GITHUB_TOKEN,
+  heldInMemory,
   KEPT,
   PROVIDER_KEY,
   SAVED_TOKEN,
@@ -121,25 +121,6 @@ it.effect(
       assert.deepEqual(movedUnder, [read, afterSave], "each write's lists move before its token");
     }),
 );
-
-/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
-function heldInMemory(): HeldKeptStore & {
-  readonly json: (read: string, key: string) => string | undefined;
-} {
-  const reads = new Map<string, Map<string, string>>();
-
-  return {
-    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
-    kept: ({ read, key }, json) =>
-      Effect.sync(() => {
-        const keys = reads.get(read) ?? new Map<string, string>();
-        keys.set(key, json);
-        reads.set(read, keys);
-      }),
-    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
-    json: (read, key) => reads.get(read)?.get(key),
-  };
-}
 
 it.effect(
   "the provider keys and the GitHub token are kept across a launch only behind Instant surfaces, and only as their summaries, never the key or the token",

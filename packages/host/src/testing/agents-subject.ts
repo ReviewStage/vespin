@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { CALL_FAULT } from "@repo/features";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { APPROVAL_STATUS_OF_ANSWER } from "@repo/features/agent-approval-wire";
+import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
+import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
@@ -267,6 +269,10 @@ function fakeService() {
       MEMORIES_PARTS,
     ),
     origin: polledLive(["origin"]),
+    followers: polledLive<"owner" | "followers", { readonly failure: string }>([
+      "owner",
+      "followers",
+    ]),
     managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
       CHAT_PARTS,
       noAsks,
@@ -315,6 +321,8 @@ function fakeService() {
   let changeGate: Effect.Effect<void> = Effect.void;
   let queueAnswer: AgentQueueAnswerView = { queue: { messages: [], revision: 1 } };
   let queueGate: Effect.Effect<void> = Effect.void;
+  let followAnswer: AgentFollowersAnswerView = UNANSWERED_CALL;
+  let followGate: Effect.Effect<void> = Effect.void;
   let messageAnswer: AgentMessageAnswerView | undefined;
   let messageSendGate: Effect.Effect<void> = Effect.void;
   let chatAnswer: AgentChatSendAnswerView | undefined;
@@ -471,6 +479,8 @@ function fakeService() {
             if (poll === undefined) asked.push("preferences-live");
 
             return answered(live.preferences);
+          case AGENT_FOLLOWERS_READ.name:
+            return answered(live.followers);
           case AGENT_ORIGIN_READ.name:
             if (poll === undefined) asked.push(`agent-origin-live:${params.id}`);
 
@@ -712,7 +722,12 @@ function fakeService() {
         return { agent: AGENT };
       }),
     followers: () => Effect.succeed(UNANSWERED_CALL),
-    follow: () => Effect.succeed(UNANSWERED_CALL),
+    follow: (agentId, following) =>
+      Effect.map(followGate, () => {
+        asked.push(`follow:${agentId}:${following}`);
+
+        return followAnswer;
+      }),
     setFollowerMachines: () => Effect.succeed(UNANSWERED_CALL),
     changeFollower: () => Effect.succeed(UNANSWERED_CALL),
     answerApproval: (agentId, approvalId, request) =>
@@ -1156,6 +1171,10 @@ function fakeService() {
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
     },
+    answerFollow: (answer: AgentFollowersAnswerView, gate: Effect.Effect<void> = Effect.void) => {
+      followAnswer = answer;
+      followGate = gate;
+    },
     answerQueue: (answer: AgentQueueAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       queueAnswer = answer;
       queueGate = gate;
@@ -1400,6 +1419,25 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 
+/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
+export function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
 export const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
 export const nextPoll = Effect.andThen(
@@ -1596,6 +1634,7 @@ export function subject(
       holdChanges: service.holdChanges,
       holdMessages: service.holdMessages,
       answerQueue: service.answerQueue,
+      answerFollow: service.answerFollow,
       answerMessage: service.answerMessage,
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
@@ -1642,6 +1681,7 @@ export function subject(
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
+      followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
@@ -1657,6 +1697,7 @@ export function subject(
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
+      instantMoved: composer.instantMoved,
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };
