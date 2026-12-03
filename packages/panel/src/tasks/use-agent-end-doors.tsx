@@ -7,10 +7,9 @@ import {
   CONTINUE_LABEL,
   continuedByIds,
   continuedByTitles,
-  endLineOffersContinue,
   endLineReason,
 } from "@repo/features/agent-continue-model";
-import { endLineOffersTryAgain, RETRY_LINE } from "@repo/features/agent-end-line";
+import { END_LINE_PRESS, endLinePress, RETRY_LINE } from "@repo/features/agent-end-line";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -19,7 +18,7 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { type ReactNode, useMemo } from "react";
 import { useToast } from "../toast.js";
 import { TryAgainPress } from "./agent-end-row.js";
-import { endLineOffersOtherModel, offersStop, tabTurnOf } from "./agent-model.js";
+import { offersStop, tabTurnOf } from "./agent-model.js";
 import {
   ContinueAgent,
   ContinuedComposerNote,
@@ -124,33 +123,31 @@ export function useAgentEndDoors({
   // The failed end line holds the press, Continue again once another agent continued this one.
   const { status, failure } = tabTurnOf(agent, composer);
 
-  const ending = {
+  const press = endLinePress({
     status,
     endReason: endLineReason(failure, starter),
     failure,
     continued: continued.length > 0,
     boxClosed: composer.closed !== undefined,
-  };
+  });
 
-  const pressed = endLineOffersContinue(ending);
-  // Where the model refused the turn, the row offers a continue on another model, the box's words going with it.
-  const otherModel = endLineOffersOtherModel(ending);
-  // Where a message carries the agent on, the row offers it as a line of the developer's own, unless the box is an archived task's note.
-  const triesAgain = endLineOffersTryAgain(ending) && control.onUnarchive === undefined;
-
-  const endPress = pressed ? (
-    // Note that once continued, the press carries the box's words, which the continued note hides.
-    <ContinueAgent
-      agentId={agent.id}
-      control={control}
-      carry={continued.length > 0 ? carry : undefined}
-      label={continued.length > 0 ? CONTINUE_AGAIN_LABEL : CONTINUE_LABEL}
-    />
-  ) : otherModel ? (
-    <RefusalContinue agent={agent} control={control} carry={carry} />
-  ) : triesAgain ? (
-    <TryAgainPress onPress={() => control.onRetry(agent.id, RETRY_LINE)} />
-  ) : undefined;
+  // Note that `AgentEndRow` draws a refused key's remedy itself, from the end line's reason, so the key's press is none here;
+  // and a message carrying the agent on is no line of the developer's where the box is an archived task's note.
+  const endPress =
+    press === END_LINE_PRESS.CONTINUE ? (
+      // Note that once continued, the press carries the box's words, which the continued note hides.
+      <ContinueAgent
+        agentId={agent.id}
+        control={control}
+        carry={continued.length > 0 ? carry : undefined}
+        label={continued.length > 0 ? CONTINUE_AGAIN_LABEL : CONTINUE_LABEL}
+      />
+    ) : press === END_LINE_PRESS.OTHER_MODEL ? (
+      // The model refused the turn: a continue on another model, the box's words going with it.
+      <RefusalContinue agent={agent} control={control} carry={carry} />
+    ) : press === END_LINE_PRESS.TRY_AGAIN && control.onUnarchive === undefined ? (
+      <TryAgainPress onPress={() => control.onRetry(agent.id, RETRY_LINE)} />
+    ) : undefined;
 
   return {
     unarchive,
