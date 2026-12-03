@@ -1,11 +1,3 @@
-# clear-of-tabs.yaml -- moves the list up a quarter of the window where the row `ROW` stands no higher than the iPhone's tab bar, so a tap on it lands on the row rather than on a tab.
-#
-# Note that a scroll down stops as soon as the row shows, at the window's
-# foot, under the tab bar, where a tap opens the tab instead. The row is let
-# be where it stands above the bar, as a row found without a scroll does,
-# since moving it would carry it under the bar at the top; and where the
-# tabs are a rail, the iPhone Duo's, the same check moves only a row low on
-# the window. An iPad's tabs float at the window's top and cover no row.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -24,14 +16,6 @@ env:
           start: "50%, 60%"
           end: "50%, 35%"
           duration: 800
-# Note that the row is held above the New task round too where the list
-# floats one, since Maestro's `above` compares top edges: the iPhone's
-# Search stands a point higher than the tabs beside it, so a row whose top
-# stood one point over Search's counted as clear while its middle lay on the
-# DMs tab, which took the press (#12015's run 46893965353, light). The
-# round stands a row over the bar, so a row over its top is clear of the
-# bar; where the check above already moved the row, it stands over the
-# round and this one moves nothing.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -46,12 +30,6 @@ env:
           start: "50%, 60%"
           end: "50%, 35%"
           duration: 800
-# Note that a list scrolled down collapses the bar to its current tab
-# alone, heard as "Collapsed" and with no tab's id (`tab.yaml`), so there the
-# row is measured against that tab, and a bar with neither moves nothing:
-# measured against an id no longer standing, a row near the top was moved
-# up under the title, where its long press opened no menu (inbox.yaml's
-# Remind me, vjnotif, Nov 30).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
