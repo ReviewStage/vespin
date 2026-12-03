@@ -104,12 +104,14 @@ it.effect(
           "user-dana": {
             rows: {
               keys: [
+                KEPT,
                 {
                   provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
                   hint: "sk-ant-…wxyz",
                   addedAt: NOW,
                   status: PROVIDER_KEY_STATUS.UNVERIFIED,
                   statusAt: NOW,
+                  sending: true,
                   id: "made-1",
                   position: 0,
                 },
@@ -117,11 +119,46 @@ it.effect(
             },
           },
         },
-        "the key replaced is drawn unchecked by its hint before the service answers",
+        "the key added is drawn unchecked and sending by its hint before the service answers",
       );
       assert.deepEqual(heard, refused);
       assert.deepEqual(providerKeys().at(-1), { "user-dana": { rows: { keys: [KEPT] } } });
       assert.ok(!JSON.stringify([providerKeys(), heard]).includes(PROVIDER_KEY));
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a key save waiting its turn is never sent once another account has signed in",
+  () =>
+    Effect.gen(function* () {
+      let signedIn = "user-dana";
+      const { acts, client } = yield* subject({ instant: true, accountId: () => signedIn });
+      const answered = yield* Deferred.make<void>();
+      const sentAs: string[] = [];
+
+      vi.spyOn(client, "saveProviderKey").mockImplementation(() =>
+        Effect.andThen(
+          Effect.sync(() => void sentAs.push(signedIn)),
+          Effect.as(Deferred.await(answered), { keys: [KEPT] }),
+        ),
+      );
+
+      const save = acts.PROVIDER_KEYS_SAVE({
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        key: PROVIDER_KEY,
+      });
+
+      const first = yield* Effect.forkChild(save);
+      yield* settled;
+      const second = yield* Effect.forkChild(save);
+      yield* settled;
+      signedIn = "user-eve";
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(first);
+      const heard = yield* Fiber.join(second);
+
+      assert.deepEqual(sentAs, ["user-dana"]);
+      assert.ok("failure" in heard);
     }),
 );
 

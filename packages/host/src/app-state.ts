@@ -364,7 +364,7 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
 /** A pending invitation as the windows draw it, `sending` while an invite drawn at once waits on the service to make it. */
-export type AppWorkspaceInvitation = WorkspaceInvitation & { readonly sending?: true };
+export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
 export type AppWorkspaceInvitations = Readonly<
   Record<string, AppHostRead<readonly AppWorkspaceInvitation[]>>
@@ -407,7 +407,15 @@ export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer
 
 export type AppIntegrationTools = Readonly<Record<string, AppHostRead<IntegrationToolsAnswer>>>;
 
-export type AppProviderKeyList = Pick<ProviderKeysAnswer, "keys" | "subscriptions">;
+/** A row a Settings write drew at once, `sending` until the service's answer replaces it, so nothing acts on it by an id the service never made. */
+export type AppSending<Row> = Row & { readonly sending?: true };
+
+export interface AppProviderKeyList {
+  readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly subscriptions?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
+  >[];
+}
 
 export type AppProviderKeys = Readonly<Record<string, AppHostRead<AppProviderKeyList>>>;
 
@@ -469,7 +477,7 @@ export interface AppGitHubToken {
 export type AppGitHubTokens = Readonly<Record<string, AppHostRead<AppGitHubToken>>>;
 
 export interface AppAllowedCommandList {
-  commands: readonly AllowedCommand[];
+  commands: readonly AppSending<AllowedCommand>[];
 }
 
 export type AppAllowedCommands = Readonly<Record<string, AppHostRead<AppAllowedCommandList>>>;

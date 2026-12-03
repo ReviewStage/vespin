@@ -13,6 +13,7 @@ import {
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
+import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
@@ -24,7 +25,13 @@ import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
 import { declaredWrite, type EntityPool, type WriteDeclaration } from "@repo/sync";
 import { Clock, Duration, Effect, Option, Schedule, type Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
-import { type AccountGateDependencies, type Asked, askedOf, gateOf } from "./account-gate.js";
+import {
+  type AccountGateDependencies,
+  type Asked,
+  askedOf,
+  gateClosed,
+  gateOf,
+} from "./account-gate.js";
 import { soundChosen, soundRenamed } from "./account-preferences-follow.js";
 import {
   type AppAllowedCommandList,
@@ -59,6 +66,7 @@ import { heldMemories, MemoriesKey, memoryForget, memorySave } from "./memory-fo
 import {
   ALLOWED_COMMANDS_KIND,
   allowedCommandWritten,
+  heldToAccount,
   PROVIDER_KEYS_KIND,
   providerKeyRemoved,
   providerKeySaved,
@@ -438,6 +446,9 @@ function writesAnswered(
   };
 }
 
+/** What a write drawn at once answers where another account was signed in by its turn to be sent. */
+const SIGNED_OUT_SINCE = gateClosed(GATE_CLOSED_BY.NO_ACCOUNT);
+
 const COMMANDS_UNANSWERED: AllowedCommandsWriteAnswerView = {
   failure: ALLOWED_COMMANDS_WRITE_FAILURE.UNANSWERED,
 };
@@ -480,18 +491,25 @@ function allowedCommandWrite(
 
 /**
  * A Settings write's handler: drawn at once over the pool through
- * `declaration` where the account's writes are instant, and sent as
- * `waited` sends it, drawn once the service answers, where not.
+ * `declaration` where the account's writes are instant, held to the account
+ * that asked it, and sent as `waited` sends it, drawn once the service
+ * answers, where not.
  */
-function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant">) {
+function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant" | "accountId">) {
   return <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
     waited: (input: Input) => Effect.Effect<Answer>,
-  ) =>
-    (input: Input): Effect.Effect<Answer> =>
+    elsewhere: Answer,
+  ) => {
+    const held = heldToAccount(declaration, dependencies.accountId, elsewhere);
+
+    return (input: Input): Effect.Effect<Answer> =>
       Effect.suspend(() =>
-        dependencies.instant() ? dependencies.pool.write(declaration, input) : waited(input),
+        dependencies.instant()
+          ? dependencies.pool.write(held, { input, accountId: dependencies.accountId() })
+          : waited(input),
       );
+  };
 }
 
 function retriedFor(
@@ -552,8 +570,12 @@ function actsOf(
     });
 
   return {
-    PROVIDER_KEYS_SAVE: instantly(providerKeySaved(keySave, dependencies.kernel), keySave),
-    PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), keyRemove),
+    PROVIDER_KEYS_SAVE: instantly(
+      providerKeySaved(keySave, dependencies.kernel),
+      keySave,
+      SIGNED_OUT_SINCE,
+    ),
+    PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), keyRemove, SIGNED_OUT_SINCE),
     PROVIDER_KEYS_FOR_AGENTS: (change) =>
       Effect.flatMap(asked(client.setProviderKeyForAgents(change)), keysWritten),
     PROVIDER_KEYS_USE_RESET_CREDIT: (spend) =>
@@ -562,7 +584,7 @@ function actsOf(
       Effect.flatMap(asked(client.refreshPlanUsage(refresh)), keysWritten),
     SUBSCRIPTION_RENAME: (rename) =>
       Effect.flatMap(asked(client.renameSubscription(rename)), keysWritten),
-    SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), reorder),
+    SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), reorder, SIGNED_OUT_SINCE),
     CHATGPT_DEVICE_START: (start) => asked(client.startChatGptDeviceLogin(start)),
     CHATGPT_DEVICE_WAIT: ({ loginId, intervalSeconds }) => {
       const interval = Duration.seconds(intervalSeconds);
@@ -598,6 +620,7 @@ function actsOf(
     ALLOWED_COMMANDS_WRITE: instantly(
       allowedCommandWritten(commandWrite, dependencies.kernel),
       commandWrite,
+      SIGNED_OUT_SINCE,
     ),
     MEMORIES_FORGET: declaredWrite(
       pool,

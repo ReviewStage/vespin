@@ -15,6 +15,7 @@ import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppSending } from "@repo/host/app-state";
 import {
   BUTTON_VARIANT,
   Button,
@@ -136,7 +137,7 @@ interface Removed {
 }
 
 /** The commands as the section reads them, for an Undo that lands renders later. */
-type CommandRows = readonly AllowedCommand[];
+type CommandRows = readonly AppSending<AllowedCommand>[];
 
 /** Whether `rows` hold a command of `prefix`. */
 function holds(rows: CommandRows, prefix: readonly string[]): boolean {
@@ -327,7 +328,7 @@ function CommandRow({
   onEdit,
   onRemove,
 }: {
-  command: AllowedCommand;
+  command: AppSending<AllowedCommand>;
   /** The edit of its words, while one stands. */
   edit: EditDoors | undefined;
   /** Whether it was just added or edited here, which lights it once. */
@@ -340,9 +341,9 @@ function CommandRow({
   return (
     <MenuRow
       thing={words}
-      // Note that a row being edited drops its ⋯, as Cancel and Save are all it offers then.
+      // Note that a row being edited drops its ⋯, as Cancel and Save are all it offers then, and so does one drawn at once, until the service has made it.
       actions={
-        edit === undefined
+        edit === undefined && command.sending !== true
           ? [
               { label: SECTION.EDIT, icon: <GLYPH.RENAME />, onSelect: onEdit },
               { label: SECTION.REMOVE, onSelect: onRemove },

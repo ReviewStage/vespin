@@ -15,7 +15,7 @@ import {
   integrationConnectionOf,
 } from "@repo/features/integration-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
-import type { McpClientsView } from "@repo/features/mcp-client-view";
+import { MCP_CLIENTS_CALL_FAILURE, type McpClientsView } from "@repo/features/mcp-client-view";
 import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mcp-client-wire";
 import { declaredWrite, type EntityPool } from "@repo/sync";
 import { Effect, Option, type Scope } from "effect";
@@ -42,7 +42,7 @@ import {
   integrationRename,
 } from "./integrations-follow.js";
 import type { RunMode } from "./run-mode.js";
-import { MCP_CLIENTS_KIND, mcpClientRevoked } from "./settings-writes.js";
+import { heldToAccount, MCP_CLIENTS_KIND, mcpClientRevoked } from "./settings-writes.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type IntegrationsClient = Pick<
@@ -256,7 +256,10 @@ function composed(
       return answer;
     });
 
-  const revoked = mcpClientRevoked(revoke);
+  // Note that a revoke waits its turn behind another on its client, so it is sent only while the account that asked it is still signed in.
+  const revoked = heldToAccount(mcpClientRevoked(revoke), accountId, {
+    failure: MCP_CLIENTS_CALL_FAILURE.UNANSWERED,
+  });
 
   const retried = (read: { readonly retry: (userId: string) => Effect.Effect<void> }) =>
     Effect.suspend(() => {
@@ -304,7 +307,9 @@ function composed(
     }),
     MCP_CLIENTS_REVOKE: ({ clientId }) =>
       Effect.suspend(() =>
-        dependencies.instant() ? pool.write(revoked, clientId) : revoke(clientId),
+        dependencies.instant()
+          ? pool.write(revoked, { input: clientId, accountId: accountId() })
+          : revoke(clientId),
       ),
     INTEGRATIONS_FOLLOW: {
       hold: () => integrationsHold.hold,

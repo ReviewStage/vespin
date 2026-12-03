@@ -39,6 +39,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppSending } from "@repo/host/app-state";
 import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { PortActPayload } from "@repo/host/contract";
 import { EXPERIMENT } from "@repo/settings";
@@ -1102,7 +1103,7 @@ function PlanRow({
   alignWith,
 }: {
   provider: PlanProvider;
-  plan: SubscriptionKeySummary;
+  plan: AppSending<SubscriptionKeySummary>;
   name: string;
   /** Every plan's meter rows on the page, which its meters line up with. */
   alignWith: readonly UsageMeterRow[];
@@ -1157,7 +1158,9 @@ function PlanRow({
             value={rename.asked ?? name}
             label={WORDS.PLAN_NAME}
             editing={rename.editing}
-            onBegin={acts.renamed ? () => renameIn(rename, onClose) : undefined}
+            onBegin={
+              acts.renamed && plan.sending !== true ? () => renameIn(rename, onClose) : undefined
+            }
             maxLength={SUBSCRIPTION_LABEL_MAX_CHARS}
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
@@ -1193,16 +1196,21 @@ function PlanRow({
           </>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        end={() => (
-          <CredentialMenu
-            thing={name}
-            door={door}
-            groups={[
-              ...(own.length === 0 ? [] : [own]),
-              [{ label: WORDS.DISCONNECT, danger: true, onSelect: removal.ask }],
-            ]}
-          />
-        )}
+        // Note that a plan drawn at once offers no act until the service has made it, since it holds no id of the service's yet.
+        end={
+          plan.sending === true
+            ? undefined
+            : () => (
+                <CredentialMenu
+                  thing={name}
+                  door={door}
+                  groups={[
+                    ...(own.length === 0 ? [] : [own]),
+                    [{ label: WORDS.DISCONNECT, danger: true, onSelect: removal.ask }],
+                  ]}
+                />
+              )
+        }
         below={
           open === STEPS.REPLACE
             ? () => (
@@ -1246,7 +1254,7 @@ function KeyRow({
   renames,
 }: {
   provider: SettingsProvider;
-  apiKey: ProviderKeySummary;
+  apiKey: AppSending<ProviderKeySummary>;
   open: typeof STEPS.REPLACE | undefined;
   onOpen: (steps: typeof STEPS.REPLACE) => void;
   onClose: () => void;
@@ -1259,7 +1267,7 @@ function KeyRow({
   const name = apiKeyName(apiKey);
   const words = keyLineWords(provider, apiKey);
   // Note that a key from a service that names no id has nothing to rename it or replace it by.
-  const named = apiKey.id !== undefined;
+  const named = apiKey.id !== undefined && apiKey.sending !== true;
   const rename = useInlineRename(apiKey.id, renames);
   const wasOpen = useRef(open);
   // The focus goes back to the ⋯ as its replace's steps go, wherever their going left it on nothing.
@@ -1291,28 +1299,33 @@ function KeyRow({
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        end={() => (
-          <CredentialMenu
-            thing={name}
-            door={door}
-            groups={[
-              [
-                ...(named
-                  ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }]
-                  : []),
-                { label: WORDS.REPLACE_KEY, onSelect: () => onOpen(STEPS.REPLACE) },
-              ],
-              [
-                {
-                  label: WORDS.DELETE_KEY,
-                  icon: <GLYPH.DELETE />,
-                  danger: true,
-                  onSelect: removal.ask,
-                },
-              ],
-            ]}
-          />
-        )}
+        // Note that a key drawn at once offers no act until the service has made it, since it holds no id of the service's yet.
+        end={
+          apiKey.sending === true
+            ? undefined
+            : () => (
+                <CredentialMenu
+                  thing={name}
+                  door={door}
+                  groups={[
+                    [
+                      ...(named
+                        ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }]
+                        : []),
+                      { label: WORDS.REPLACE_KEY, onSelect: () => onOpen(STEPS.REPLACE) },
+                    ],
+                    [
+                      {
+                        label: WORDS.DELETE_KEY,
+                        icon: <GLYPH.DELETE />,
+                        danger: true,
+                        onSelect: removal.ask,
+                      },
+                    ],
+                  ]}
+                />
+              )
+        }
         below={
           open === STEPS.REPLACE
             ? () => (

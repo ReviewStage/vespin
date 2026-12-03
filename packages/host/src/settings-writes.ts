@@ -30,8 +30,9 @@ import {
   pastedKeyHint,
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
+import type { Refused, WriteDeclaration } from "@repo/sync";
 import { Effect } from "effect";
-import type { AppAllowedCommandList, AppProviderKeyList } from "./app-state.js";
+import type { AppAllowedCommandList, AppProviderKeyList, AppSending } from "./app-state.js";
 import { type FetchedChange, type FetchedWrite, fetchedKind } from "./fetch-beside.js";
 
 /** The account's provider keys and plans, as their fetched read stands beside the pool. */
@@ -45,6 +46,36 @@ export const MCP_CLIENTS_KIND = fetchedKind<McpClientsAnswer>();
 
 /** The one key every command write stands on, so they reach the service in the order asked. */
 const COMMANDS_KEY = "commands";
+
+/** A write as the pool holds it: its input, and the account signed in as it was asked. */
+export interface AskedAs<Input> {
+  readonly input: Input;
+  readonly accountId: string | undefined;
+}
+
+/**
+ * `declaration` held to the account that asked it: sent only while that
+ * account is still the one signed in, and refused as `elsewhere` once
+ * another is, since a write waits its turn behind earlier ones on its keys
+ * and is never carried under another account's credential.
+ */
+export function heldToAccount<Row extends object, Change, Input, Answer>(
+  declaration: WriteDeclaration<Row, Change, Input, Answer>,
+  accountId: () => string | undefined,
+  elsewhere: Answer,
+): WriteDeclaration<Row, Change, AskedAs<Input>, Answer> {
+  return {
+    kind: declaration.kind,
+    keys: ({ input }) => declaration.keys(input),
+    change: ({ input }) => declaration.change(input),
+    send: ({ input, accountId: askedAs }, sent) =>
+      Effect.suspend(() =>
+        askedAs !== undefined && accountId() === askedAs
+          ? declaration.send(input, sent)
+          : Effect.succeed<Refused<Answer, Change>>({ refused: elsewhere }),
+      ),
+  };
+}
 
 /** What a row the service has not made yet is drawn with: the instant, and an id minted for it. */
 export interface MadeNow {
@@ -95,8 +126,11 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
   const at = made.now();
   const id = made.createId();
 
+  // Note that an API key naming no key to replace is added, as the service adds it, and a plan naming none lands on the first of its kind.
+  const apiKey = kind === undefined || kind === PROVIDER_KEY_KIND.API_KEY;
+
   const index = (mine: readonly { readonly id?: string | undefined }[]) =>
-    add === true ? -1 : targetOf(mine, subscriptionId);
+    add === true || (apiKey && subscriptionId === undefined) ? -1 : targetOf(mine, subscriptionId);
 
   const base = {
     provider,
@@ -104,10 +138,11 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
     addedAt: at,
     status: PROVIDER_KEY_STATUS.UNVERIFIED,
     statusAt: at,
+    sending: true as const,
   };
 
   return (rows) => {
-    if (kind === undefined || kind === PROVIDER_KEY_KIND.API_KEY) {
+    if (apiKey) {
       const mine = rows.keys.filter((each) => each.provider === provider);
 
       return {
@@ -116,7 +151,7 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
           rows.keys,
           mine,
           index(mine),
-          (was): ProviderKeySummary => ({
+          (was): AppSending<ProviderKeySummary> => ({
             ...base,
             id: was?.id ?? id,
             position: was?.position ?? lastPlace(rows, provider),
@@ -134,7 +169,7 @@ function savedOver(save: ProviderKeySaveParams, made: MadeNow): FetchedChange<Ap
         plans,
         mine,
         index(mine),
-        (was): SubscriptionKeySummary => ({
+        (was): AppSending<SubscriptionKeySummary> => ({
           ...was,
           ...base,
           kind,
@@ -233,14 +268,14 @@ export function subscriptionsReordered(
 
 /** The commands with `prefix` among them, added under a minted id where none has its words. */
 function commandAdded(
-  commands: readonly AllowedCommand[],
+  commands: readonly AppSending<AllowedCommand>[],
   prefix: readonly string[],
   id: string,
   at: number,
-): readonly AllowedCommand[] {
+): readonly AppSending<AllowedCommand>[] {
   return commands.some((each) => samePrefix(each.prefix, prefix))
     ? commands
-    : [...commands, { id, prefix, agentId: null, addedAt: at }];
+    : [...commands, { id, prefix, agentId: null, addedAt: at, sending: true }];
 }
 
 /** The commands as `write` leaves them. */
