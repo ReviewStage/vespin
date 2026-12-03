@@ -104,6 +104,7 @@
           "packages/ui-native/src/ask-acts-fit-model.ts",
           "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
+          "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
