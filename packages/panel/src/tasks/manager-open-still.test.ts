@@ -909,6 +909,7 @@ test("an agent's log with an older page out leaves the reader's wheel to the gap
     [top, gap.before],
     "the second turn reads the gap, not the page already out",
   );
+});
 
 /**
  * How many replied in each of the Chief of Staff's 30 newest threads, as his
