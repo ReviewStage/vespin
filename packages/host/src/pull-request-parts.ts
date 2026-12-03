@@ -48,6 +48,7 @@
 
 import type { ConversationPaging } from "@repo/features";
 import {
+  AGENT_CALL_FAILURE,
   type AgentPullRequestAnswerView,
   PULL_REQUEST_PART,
   type PullRequestPart,
@@ -106,7 +107,6 @@ import { type HeldFetch, heldFetch } from "./held-fetch.js";
 import {
   gatedKept,
   HELD_KEPT_CHARACTERS_EACH,
-  type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
@@ -176,8 +176,10 @@ export interface AgentPullRequestsDependencies {
   readonly listings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   /** How the slice is told, whole, each time any agent's read moves. */
   readonly tell: (held: AppHeldById<AgentPullRequestAnswerView>) => void;
-  /** What each agent's read keeps across a launch (`keptAgentPublished`, gated by its workspace's Instant surfaces); none keeps nothing. */
-  readonly kept?: HeldKeeping<string, AgentPullRequestAnswerView> | undefined;
+  /** What each agent's read keeps across a launch (`keptAgentPublished`), only where `instantOf` says so; none keeps nothing. */
+  readonly kept?: HeldKept<string, AgentPullRequestAnswerView> | undefined;
+  /** Whether Instant surfaces is on in the workspace of `agentId`'s task, which its read is kept behind, and under which a refusal of the agent takes the place of what it held; off where none is handed. */
+  readonly instantOf?: ((agentId: string) => boolean) | undefined;
 }
 
 /** The reads the windows hold, by what names them, and what the host does for them. */
@@ -204,6 +206,8 @@ export interface RepositoryPullRequestParts
   readonly conversationOlder: (
     params: RepositoryConversationOlderParams,
   ) => Effect.Effect<RepositoryConversationOlderAnswer>;
+  /** Asks a pull request's viewed marks again as GitHub took a mark the member changed, under Instant surfaces in its workspace, so what is kept of them across a launch is the mark as changed. */
+  readonly viewedWritten: (params: RepositoryPullRequestParams) => Effect.Effect<void>;
 }
 
 export interface RepositoryPullRequestPartsDependencies {
@@ -656,6 +660,11 @@ export function keptAgentPublished(
   };
 }
 
+/** Whether an agent's read was refused as the reader may no longer read the agent. */
+function agentDenied(answer: AgentPullRequestAnswerView): boolean {
+  return "failure" in answer && answer.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+}
+
 /** Whether viewed marks are no longer the member's to draw: the pull request refused, or GitHub answering no marks, as one asking the member to sign in again, whose kept copy is let go so a launch never draws marks no read confirms. */
 function viewedDenied(answer: RepositoryPullRequestViewedAnswerView): boolean {
   return (
@@ -790,9 +799,12 @@ export function agentPullRequests(
     const { gate, focus, ask, tell } = dependencies;
     /** Each held agent's pull request's address, as its read last answered it. */
     const urls = new Map<string, string>();
+    const instantOf = (agentId: string) => dependencies.instantOf?.(agentId) === true;
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
-      kept: dependencies.kept ?? NOT_STORED,
+      kept: dependencies.kept === undefined ? NOT_STORED : gatedKept(dependencies.kept, instantOf),
+      // Note that an agent the reader may no longer read lets go of its kept copy, so a launch never draws what it published.
+      denied: agentDenied,
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -803,7 +815,10 @@ export function agentPullRequests(
             urls.set(agentId, answer.pullRequest.url);
           }
 
-          return keptOver(answer, held);
+          // Note that under Instant surfaces a refusal of the agent takes the place of what it held, kept copy among it, as a pull request's refusal does.
+          return instantOf(agentId) && agentDenied(answer)
+            ? Option.some(answer)
+            : keptOver(answer, held);
         }),
       tell,
     });
@@ -1312,6 +1327,14 @@ export function repositoryPullRequestParts(
 
     return {
       conversationOlder,
+      viewedWritten: (params) =>
+        Effect.suspend(() => {
+          const key = repositoryKeyOf(params);
+
+          return instantIn(key.workspaceId)
+            ? viewed.wake((other) => Equal.equals(other, key))
+            : Effect.void;
+        }),
       hold: (params) =>
         Effect.andThen(
           holdMoved(repositoryKeyOf(params)),
