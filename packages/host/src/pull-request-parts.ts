@@ -824,6 +824,11 @@ export function agentPullRequests(
             ? Option.some(answer)
             : keptOver(answer, held);
         }),
+      // Note that under Instant surfaces a failure to answer is weighed again against what stands as it lands, so a kept copy laid while it was out, as Instant surfaces turns on, stands rather than the failure; a refusal of the agent still takes its place.
+      landing: (agentId, answer, held) =>
+        instantOf(agentId) && !agentDenied(answer)
+          ? Option.getOrUndefined(keptOver(answer, held))
+          : answer,
       tell,
     });
 
