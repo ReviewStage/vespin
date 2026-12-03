@@ -392,6 +392,15 @@ const ACCOUNT_ITEMS_ROW_KIND = {
   files: PRODUCT_ROW_KIND.INBOX_FILES,
 } as const satisfies Record<AccountItemsPart, ProductRowKind>;
 
+/** The account inbox with nothing in it, marked kept: what a kept answer withdrawn stands as until the service answers. */
+const NOTHING_KEPT: AgentAccountInboxAnswerView = {
+  items: [],
+  tasks: [],
+  cursor: "",
+  readAt: 0,
+  kept: true,
+};
+
 function inboxTaskIds(answer: AccountInboxAnswer): readonly string[] {
   return [
     ...new Set([
@@ -1910,8 +1919,18 @@ function composed(
 
     if (held === undefined || accountAnswered || accountReader !== userId) return;
 
-    const laid = Stream.runForEach(keptAnswers(held), (answer) =>
-      accountAnswered ? Effect.void : tellAccountInbox({ ...answer, kept: true }),
+    const laying = () => !accountAnswered && dependencies.instantSurfaces?.() === true;
+
+    // Note that the experiment turned off before the service answers withdraws what was laid, as an aged failure's tick finds, so nothing kept stands while it is off.
+    const laid = Effect.andThen(
+      Stream.runForEach(Stream.takeWhile(keptAnswers(held), laying), (answer) =>
+        tellAccountInbox({ ...answer, kept: true }),
+      ),
+      Effect.suspend(() =>
+        accountAnswered || dependencies.instantSurfaces?.() === true
+          ? Effect.void
+          : tellAccountInbox(NOTHING_KEPT),
+      ),
     );
 
     yield* FiberHandle.run(accountLaid, laid, { onlyIfMissing: true });
