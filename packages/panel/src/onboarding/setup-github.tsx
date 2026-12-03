@@ -36,8 +36,15 @@ import {
   WaitingLine,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import {
+  type Mutation,
+  type UseQueryResult,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
@@ -201,56 +208,79 @@ function useManages(workspaceId: string): boolean {
   return workspace === undefined || managesWorkspace(workspace);
 }
 
-/** A tab's checks as the service answers them: the refusal of its rows' latest presses, and the repositories checked that it has not taken yet. */
+/** The acts a tab's check is sent by: the App's, or the member's token's. */
+type CheckKind =
+  | typeof ACT_KIND.WORKSPACE_APP_REPOSITORY_SET
+  | typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET;
+
+/** A check as it was sent, the App's naming `checked` and the token's `added`. */
+type CheckSent = ActVariables<CheckKind>;
+
+/** One repository's latest check as the window's mutations hold it: whether it checks, waits on the service, or was refused, and why. */
+interface CheckStanding {
+  /** The repository, keyed as no case spells the name. */
+  readonly key: string;
+  readonly checked: boolean;
+  readonly pending: boolean;
+  readonly refusal: string | undefined;
+}
+
+/** A tab's checks as the service answers them: the latest refusal still standing, and the repositories checked that it has not taken yet. */
 interface Checks {
   readonly refusal: string | undefined;
   /** Keyed as no case spells the name. */
   readonly unconfirmed: ReadonlySet<string>;
-  /** Sends a press's check as `send` asks, which answers the service's refusal, or nothing where it took it. */
-  readonly run: (
-    fullName: string,
-    checked: boolean,
-    send: () => Promise<string | undefined>,
-  ) => void;
 }
 
-/** `keys` with `key` in it or out of it. */
-function withKey(keys: ReadonlySet<string>, key: string, kept: boolean): ReadonlySet<string> {
-  const next = new Set(keys);
+/** A check sent for `workspaceId`, as the window's mutations hold it; none for another workspace's. */
+function standingOf(
+  mutation: Mutation<unknown, Error, CheckSent>,
+  workspaceId: string,
+): CheckStanding | undefined {
+  const { variables, status, error } = mutation.state;
 
-  if (kept) next.add(key);
-  else next.delete(key);
+  if (variables === undefined || variables.workspaceId !== workspaceId) return undefined;
 
-  return next;
+  return {
+    key: variables.repository.toLowerCase(),
+    checked: "checked" in variables ? variables.checked : variables.added,
+    pending: status === "pending",
+    refusal: status === "error" ? error?.message : undefined,
+  };
 }
 
 /**
- * A tab's checks, held by the step rather than the tab, so a refusal still
- * stands where the tab was drawn again meanwhile. Only a row's latest press
- * settles it, so a late answer to an earlier press neither clears a later
- * refusal nor says its own. Note that a check stands unconfirmed until the
- * service takes it, though the host draws it at once, because Continue must
- * not let setup on over a repository the service may yet refuse.
+ * A tab's checks, read from the window's mutations rather than held by the
+ * step, so a check still out and a refusal still stand where Back drew the
+ * step again meanwhile. Each repository answers for its latest check alone,
+ * so a refusal stands until that repository is pressed again, whatever
+ * another's answer says, and the latest refusal standing is the one said.
+ * Note that a check stands unconfirmed until the service takes it, though
+ * the host draws it at once, because Continue must not let setup on over a
+ * repository the service may yet refuse.
  */
-function useChecks(): Checks {
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
-  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(new Set());
-  const presses = useRef(new Map<string, number>());
+function useChecks(kind: CheckKind, workspaceId: string): Checks {
+  const sent = useMutationState<CheckStanding | undefined, Mutation<unknown, Error, CheckSent>>({
+    filters: { mutationKey: [kind] },
+    select: (mutation) => standingOf(mutation, workspaceId),
+  });
 
-  const run = (fullName: string, checked: boolean, send: () => Promise<string | undefined>) => {
-    const key = fullName.toLowerCase();
-    const at = (presses.current.get(key) ?? 0) + 1;
-    presses.current.set(key, at);
-    setRefusal(undefined);
-    setUnconfirmed((was) => withKey(was, key, checked));
-    void send().then((words) => {
-      if (presses.current.get(key) !== at) return;
-      setUnconfirmed((was) => withKey(was, key, false));
-      setRefusal(words);
-    });
+  // Note that the window's mutations stand in the order they were sent, so the last of each repository's is its latest.
+  const latest = new Map<string, CheckStanding>();
+
+  for (const one of sent) {
+    if (one === undefined) continue;
+    latest.delete(one.key);
+    latest.set(one.key, one);
+  }
+
+  const standing = [...latest.values()];
+  const refused = standing.filter((one) => one.refusal !== undefined);
+
+  return {
+    refusal: refused.at(-1)?.refusal,
+    unconfirmed: new Set(standing.flatMap((one) => (one.pending && one.checked ? [one.key] : []))),
   };
-
-  return { refusal, unconfirmed, run };
 }
 
 /** The repositories of `checked` the service has taken. */
@@ -416,13 +446,10 @@ function AppRepositories({
 
   const manages = useManages(workspaceId);
 
-  const toggle = (repository: string, checked: boolean) =>
-    checks.run(repository, checked, () =>
-      setAppRepository({ workspaceId, repository, checked }).then(
-        () => undefined,
-        (failed: Error) => failed.message,
-      ),
-    );
+  // The refusal stands in the window's mutations, which `checks` reads.
+  const toggle = (repository: string, checked: boolean) => {
+    setAppRepository({ workspaceId, repository, checked }).catch(() => undefined);
+  };
 
   return (
     <RepositoryChecklist
@@ -449,8 +476,10 @@ function TokenRepositoriesTab({
 
   if (!held) return <GitHubTokenPaste onSave={save} />;
 
-  const toggle = (repository: string, checked: boolean) =>
-    checks.run(repository, checked, () => tokens.change(repository, checked));
+  // The refusal stands in the window's mutations, which `checks` reads.
+  const toggle = (repository: string, checked: boolean) => {
+    void tokens.change(repository, checked);
+  };
 
   return <RepositoryChecklist list={list} refusal={checks.refusal} onToggle={toggle} />;
 }
@@ -478,8 +507,8 @@ export function GitHubSetup({
   const app = appChecklist(listing);
   const onApp = new Set(app.rows.map((one) => one.fullName.toLowerCase()));
   const token = tokenChecklist(listing, tokens, onApp);
-  const appChecks = useChecks();
-  const tokenChecks = useChecks();
+  const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
+  const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
   const reached = confirmedOf(app.checked, appChecks) + confirmedOf(token.checked, tokenChecks) > 0;
   useEffect(() => {
     onReached(reached);

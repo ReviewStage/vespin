@@ -122,7 +122,7 @@ function row(container: HTMLElement, name: string): HTMLElement {
   );
 }
 
-test("the App's tab lists the repositories the App reaches, the token's left off, counts the checked ones, and checks one through the App's act, saying a refusal under the list", async () => {
+test("the App's tab lists the repositories the App reaches, the token's left off, counts the checked ones, and checks each through the App's act, a repository's refusal standing until it is pressed again", async () => {
   let unchecked = new Set(["octo/notes"]);
 
   const lists = holdRepositoryLists(handHostReads({}).deliverRepositoryLists, () => ({
@@ -159,17 +159,25 @@ test("the App's tab lists the repositories the App reaches, the token's left off
     ]),
   );
   assert.equal(tab(container, "GitHub App").textContent, "GitHub App1");
-  act(() => row(container, "notes").click());
-  await settle();
-
-  assert.deepEqual(sets, [{ workspaceId: WORKSPACE, repository: "octo/notes", checked: true }]);
-  assert.deepEqual(rows(container), ["tools\u00a0octoPrivate checked", "notes\u00a0octo checked"]);
-  assert.equal(tab(container, "GitHub App").textContent, "GitHub App2");
-
   act(() => row(container, "tools").click());
   await settle();
 
   assert.match(container.textContent ?? "", /Only admins can do this\./u);
+
+  act(() => row(container, "notes").click());
+  await settle();
+
+  assert.deepEqual(sets, [
+    { workspaceId: WORKSPACE, repository: "octo/tools", checked: false },
+    { workspaceId: WORKSPACE, repository: "octo/notes", checked: true },
+  ]);
+  assert.deepEqual(rows(container), ["tools\u00a0octoPrivate checked", "notes\u00a0octo checked"]);
+  assert.equal(tab(container, "GitHub App").textContent, "GitHub App2");
+  assert.match(
+    container.textContent ?? "",
+    /Only admins can do this\./u,
+    "another repository's check taken leaves the refusal standing",
+  );
 });
 
 test("a paste too short to be a token, entered, says GitHub's invalid words on the token's tab until it is edited, and is sent nowhere", async () => {
@@ -312,7 +320,7 @@ function mine(fullName: string): WorkspaceTokenRepository {
   return { fullName, addedBy: "user-octo", addedAt: 2, removable: true };
 }
 
-test("a first repository checked lets setup go on only once the service takes it, though the host draws its check at once", async () => {
+test("a first repository checked lets setup go on only once the service takes it, though the host draws its check at once, through Back and on again", async () => {
   const reads = handHostReads({ tokenRepositories: { [WORKSPACE]: { rows: [] } } });
   holdRepositoryLists(reads.deliverRepositoryLists, () => ({
     repositories: {
@@ -346,10 +354,21 @@ test("a first repository checked lets setup go on only once the service takes it
   assert.deepEqual(rows(container), ["tools\u00a0octo checked"]);
   assert.equal(heard.at(-1), false, "Continue waits on the service");
 
+  // Back and on again draws the step afresh while the check is still out.
+  act(() => roots.pop()?.());
+  const again: boolean[] = [];
+  const container2 = drawStep((reachedNow) => again.push(reachedNow));
+  // The host hands a window opened again the token repositories as they stand now.
+  act(() => reads.deliverTokenRepositories({ [WORKSPACE]: { rows: [mine("octo/tools")] } }));
+  await settle();
+
+  assert.deepEqual(rows(container2), ["tools\u00a0octo checked"]);
+  assert.equal(again.at(-1), false, "the step drawn again still waits on the service");
+
   act(() => take());
   await settle();
 
-  assert.equal(heard.at(-1), true);
+  assert.equal(again.at(-1), true);
 });
 
 test("unchecking the token's last repository after Back keeps the token's tab, which says the refusal as the host puts the check back", async () => {
