@@ -1079,6 +1079,33 @@ function choiceShown(
   });
 }
 
+/**
+ * A choice whose call went unanswered may still have landed, as one the
+ * service took past the client's deadline does. So the agent is read again:
+ * where its page carries the model and effort chosen, the choice answers as
+ * taken with that agent, and otherwise the call's own failure stands.
+ */
+function choiceLanded(
+  answer: AgentAgentAnswer,
+  reread: Effect.Effect<{ readonly agent: AgentPage } | { readonly failure: unknown }>,
+  { model, effort }: Pick<AgentChooseParams, "model" | "effort">,
+): Effect.Effect<AgentAgentAnswer> {
+  if (!("failure" in answer) || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) {
+    return Effect.succeed(answer);
+  }
+
+  return Effect.map(reread, (page) => {
+    if (!("agent" in page) || page.agent.model !== model || page.agent.effort !== effort) {
+      return answer;
+    }
+
+    // Note that a page names no automation as null, where a summary leaves the key out.
+    const { automationId, ...agent } = page.agent;
+
+    return { agent: automationId === null ? agent : { ...agent, automationId } };
+  });
+}
+
 function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
   return keptHeld(store, {
     read: "shownAgent",
@@ -1645,8 +1672,11 @@ function composed(
       contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
     }),
     ({ agentId, ...choice }) =>
-      Effect.tap(asked(client.choose(agentId, choice)), (answer) =>
-        "failure" in answer ? Effect.void : choiceShown(shownAgents, agentId, choice),
+      Effect.tap(
+        Effect.flatMap(asked(client.choose(agentId, choice)), (answer) =>
+          choiceLanded(answer, asked(client.agent(agentId)), choice),
+        ),
+        (answer) => ("failure" in answer ? Effect.void : choiceShown(shownAgents, agentId, choice)),
       ),
   );
 

@@ -43,7 +43,7 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -61,6 +61,7 @@ import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { AGENT as AGENT_KIND } from "./task-list-collections.js";
 import {
   AGENT,
   AGENT_ID,
@@ -2487,4 +2488,44 @@ it.effect(
       );
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a model choice whose call went unanswered stands where the agent read again carries it, since the service may have taken it",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const harness = yield* subject({ pool });
+
+      const rows = yield* pool.stand(AGENT_KIND, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.PENDING),
+      });
+
+      yield* rows.answer([{ ...agentListRow(TASK_ID, 1_000), id: AGENT_ID }]);
+
+      // The service takes the choice but answers past the deadline, so the call reads as unanswered.
+      const choice = { model: "openai/gpt-5.5", effort: "low" };
+      vi.spyOn(harness.client, "choose").mockReturnValue(
+        Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+      );
+      harness.answerAgentPage({
+        agent: {
+          ...AGENT,
+          ...choice,
+          automationId: null,
+          workspaceId: WORKSPACE_ID,
+          repository: null,
+        },
+      });
+
+      const answered = yield* harness.acts.AGENTS_CHOOSE({ agentId: AGENT_ID, ...choice });
+      const row = pool.row(AGENT_KIND, AGENT_ID);
+
+      assert.deepEqual(
+        { failed: "failure" in answered, model: row?.model, effort: row?.effort },
+        { failed: false, model: choice.model, effort: choice.effort },
+      );
+    }),
 );
