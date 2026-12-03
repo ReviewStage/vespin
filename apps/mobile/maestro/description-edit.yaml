@@ -162,7 +162,9 @@ env:
 # the list is found by its last item's words, which the quote words apart,
 # and pressed past its last line's end, so the caret stands after a word: an
 # `@` typed inside one takes the rest of that word with it, as the panel's
-# does.
+# does. The `@` word stands on that second item, never on the item before
+# it, where a press on a list's second item once put the caret, its place
+# read from the item's own words rather than the list's.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -193,6 +195,7 @@ env:
 - inputText: " for "
 - tapOn: "Mention"
 - inputText: "Ad"
+- assertVisible: '(?s).*A withdrawn link grants nothing[^\n]*@Ad.*'
 - assertVisible:
     text: "Ada Lovelace"
     below: "People"
