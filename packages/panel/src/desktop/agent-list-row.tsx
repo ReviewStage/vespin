@@ -28,6 +28,7 @@ import {
   ListRow,
   type ListRowFold,
   type ListRowNest,
+  type ListRowShortcut,
   OneLine,
   RowHint,
   RowHintOptions,
@@ -141,6 +142,7 @@ export function AgentListRow({
   fold,
   started,
   look = AGENT_ROW_LOOK.LIST,
+  shortcut,
   onPress,
   onOpenPullRequest,
 }: {
@@ -163,6 +165,8 @@ export function AgentListRow({
   fold?: ListRowFold | undefined;
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
+  /** The app's key that opens the agent, drawn on the sidebar's row: a Chief of Staff's Home. */
+  shortcut?: ListRowShortcut | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
 }): React.JSX.Element {
@@ -358,6 +362,7 @@ export function AgentListRow({
           muted={settled}
           hint={hint}
           onPress={editing ? undefined : onPress}
+          shortcut={shortcut}
           menu={menu}
           more={more}
           place={place}

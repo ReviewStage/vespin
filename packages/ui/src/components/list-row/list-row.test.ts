@@ -223,6 +223,22 @@ test("the open row is announced as current, and only it", () => {
   expect(container.querySelectorAll("[aria-current]").length).toBe(1);
 });
 
+test("a row that opens from a key says the key on its press, its drawn chord hidden from a reader", () => {
+  const container = draw(
+    createElement(List, {
+      label: "Managers",
+      children: createElement(ListRow, {
+        title: "Chief of Staff",
+        onPress: ignore,
+        shortcut: { chord: createElement("kbd", null, "H"), keys: "Control+Shift+H" },
+      }),
+    }),
+  );
+  const row = button(container, "Chief of Staff");
+  expect(row.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+H");
+  expect(container.querySelector("kbd")?.closest('[aria-hidden="true"]')).not.toBeNull();
+});
+
 test("a row reads as its words, title first, its leading mark hidden from a reader", () => {
   const container = draw(createElement(Members));
   const row = button(container, "Ada Lovelaceada@example.comOwner");
