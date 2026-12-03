@@ -333,25 +333,58 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       }),
   );
 
-  it.effect(
-    "moves an agent whose model runs off its conversation's harness onto the harness its model runs",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent } = yield* accountWith({
-          keys: KEYS,
-          model: GPT,
-          switchOn: true,
-          runtime: CONVERSATION_RUNTIME.GEMINI,
-        });
+  it.effect.each([
+    {
+      name: "moves it onto that harness for its starter",
+      by: "starter",
+      to: CONVERSATION_RUNTIME.CODEX,
+    },
+    {
+      name: "leaves it for an account that may not write to it",
+      by: "another",
+      to: CONVERSATION_RUNTIME.GEMINI,
+    },
+  ] as const)("an agent whose model runs off its conversation's harness: $name", ({ by, to }) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: KEYS,
+        model: GPT,
+        switchOn: true,
+        runtime: CONVERSATION_RUNTIME.GEMINI,
+      });
 
-        const { reached } = yield* harnessesOf(userId);
-        yield* agentOnItsHarness(agent).pipe(Effect.provide(reached));
-        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+      const { reached } = yield* harnessesOf(userId);
+      const account = by === "starter" ? userId : `user-${randomUUID()}`;
+      yield* agentOnItsHarness(account, agent).pipe(Effect.provide(reached));
+      const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
-        assert.deepEqual(
-          [routing.runtime, (yield* agentNow(agent)).model],
-          [CONVERSATION_RUNTIME.CODEX, GPT],
-        );
-      }),
+      assert.deepEqual([routing.runtime, (yield* agentNow(agent)).model], [to, GPT]);
+    }),
+  );
+
+  it.effect("rolls a switch back where the agent was given another model since it was read", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* accountWith({
+        keys: KEYS,
+        model: GPT,
+        switchOn: true,
+        runtime: CONVERSATION_RUNTIME.GEMINI,
+      });
+
+      const { reached } = yield* harnessesOf(userId);
+
+      const switched = yield* Effect.result(
+        switchedAgent(userId, agent, { model: GPT, effort: "high" }, { model: GEMINI }).pipe(
+          Effect.provide(reached),
+        ),
+      );
+
+      const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
+
+      assert.deepEqual(
+        [Result.isFailure(switched), routing.runtime],
+        [true, CONVERSATION_RUNTIME.GEMINI],
+      );
+    }),
   );
 });

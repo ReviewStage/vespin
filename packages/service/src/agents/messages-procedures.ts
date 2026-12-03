@@ -365,7 +365,12 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
         const reached = yield* reachedAgent(context.userId, input.params.id);
-        const agent = yield* hostedStoreOrUnavailable(agentOnItsHarness(reached.agent));
+
+        // An agent whose model runs off its conversation's harness is moved onto it first, since nothing launches it.
+        const agent = yield* hostedStoreOrUnavailable(
+          agentOnItsHarness(context.userId, reached.agent),
+        );
+
         const { retry, channel, delegationId, lines, comment, ...words } = input.body;
 
         const metadata =
@@ -403,7 +408,12 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const reached = yield* reachedAgent(context.userId, input.params.id);
-        const agent = yield* hostedStoreOrUnavailable(agentOnItsHarness(reached.agent));
+
+        // An agent whose model runs off its conversation's harness is moved onto it first, since nothing launches it.
+        const agent = yield* hostedStoreOrUnavailable(
+          agentOnItsHarness(context.userId, reached.agent),
+        );
+
         const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
