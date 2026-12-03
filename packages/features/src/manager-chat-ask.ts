@@ -484,7 +484,10 @@ export function askSeededChat<Page extends ManagerChatPageView>(
  */
 export function threadSeededChat<Page extends ManagerChatPageView>(
   page: Page,
-  thread: Pick<ManagerChatThreadView, "messages" | "root">,
+  thread: {
+    readonly messages: ManagerChatThreadView["messages"];
+    readonly root?: ManagerChatLiveMessage | undefined;
+  },
 ): Page {
   const held = new Set(page.messages.map((message) => message.id));
 
@@ -495,4 +498,33 @@ export function threadSeededChat<Page extends ManagerChatPageView>(
   if (laid.length === 0) return page;
 
   return { ...page, messages: [...page.messages, ...laid].toSorted((a, b) => b.seq - a.seq) };
+}
+
+/** A thread's replies a reader draws and the cursor its next older page is read before. */
+export interface ThreadReplies {
+  readonly messages: readonly ManagerChatLiveMessage[];
+  readonly before?: number | undefined;
+}
+
+/**
+ * A thread's replies as a reader without gaps draws them: those held over
+ * its newest gap, a run with no reply missing, and the cursor its next older
+ * page is read before, that gap's `above`, whose page the host lays into
+ * the gap; the replies held under it stand once the gap closes. Where none
+ * stands, the replies and their cursor as held.
+ */
+export function threadAboveGaps(thread: {
+  readonly messages: readonly ManagerChatLiveMessage[];
+  readonly before?: number | undefined;
+  readonly gaps?: readonly { readonly above: number }[] | undefined;
+}): ThreadReplies {
+  const gaps = thread.gaps ?? [];
+
+  if (gaps.length === 0) return { messages: thread.messages, before: thread.before };
+  const above = Math.max(...gaps.map((gap) => gap.above));
+
+  return {
+    messages: thread.messages.filter((message) => message.seq >= above),
+    before: above,
+  };
 }

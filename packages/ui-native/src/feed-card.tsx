@@ -234,7 +234,14 @@ export function FeedList<Entry>({
           )}
           {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
-              <InsidePageScroll>{empty}</InsidePageScroll>
+              {/* Note that a feed standing empty while older entries may be read is its own end, so they are read until one stands or none are left. */}
+              {onAtEnd === undefined ? (
+                <InsidePageScroll>{empty}</InsidePageScroll>
+              ) : (
+                <RunEnd onAtEnd={onAtEnd}>
+                  <InsidePageScroll>{empty}</InsidePageScroll>
+                </RunEnd>
+              )}
             </HStack>
           ) : (
             <List.ForEach data={entries} keyExtractor={keyOf}>

@@ -1,5 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import {
+  MANAGER_THREADS_PAGE,
+  type ManagerThreadsPageView,
+  type ManagerThreadView,
+} from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectManagerThreads, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
@@ -57,21 +61,29 @@ export function threadRootOf(
   return thread?.rootId;
 }
 
+const NO_THREADS: readonly ManagerThreadView[] = [];
+
+export interface ManagerThreadsPaged {
+  /** The threads a list of them draws: every page read where Instant surfaces is on in its workspace, the newest page alone elsewhere, as before, since the account's threads are held whole across its workspaces and another's older pages may stand among them. */
+  readonly threads: readonly ManagerThreadView[];
+  /** Told whether the list's end stands on the screen, which reads the next older page; none where none is read. */
+  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
+}
+
 /**
- * Tells the account's Manager threads older than the page held to be read
- * as the reader reaches the end of a list of them
- * (`AGENTS_MANAGER_THREADS_OLDER`), which the host lays below the threads
- * it holds, so the counts and reminders read from them reach those threads
- * too. Only where Instant surfaces is on in `workspaceId`, the workspace the
- * list shows; none elsewhere, which reads the newest page alone, as before.
- * Note that each cursor is asked once while the end stands, and one that
- * failed only once the reader leaves the end and reaches it anew, since the
- * end is told again on every draw while it stands.
+ * The account's Manager threads as a list of them in `workspaceId` draws
+ * them, and the read of threads older than those held as the reader
+ * reaches the list's end (`AGENTS_MANAGER_THREADS_OLDER`), which the host
+ * lays below the threads it holds, so the counts and reminders read from
+ * them reach those threads too. Only where Instant surfaces is on in
+ * `workspaceId`. Note that each cursor is asked once while the end stands,
+ * and one that failed only once the reader leaves the end and reaches it
+ * anew, since the end is told again on every draw while it stands.
  */
-export function useManagerThreadsAtEnd(
+export function useManagerThreadsPaged(
   page: ManagerThreadsPageView | undefined,
   workspaceId: string | undefined,
-): ((atEnd: boolean) => void) | undefined {
+): ManagerThreadsPaged {
   const acts = useHostActs();
 
   const instantSelect = useMemo(
@@ -82,6 +94,12 @@ export function useManagerThreadsAtEnd(
   const { data: instant = false } = useQuery({ ...appStateQuery, select: instantSelect });
   const before = instant ? page?.before : undefined;
   const asked = useRef<number | undefined>(undefined);
+
+  const threads = useMemo(() => {
+    const held = page?.threads ?? NO_THREADS;
+
+    return instant ? held : held.slice(0, MANAGER_THREADS_PAGE);
+  }, [page, instant]);
 
   const onAtEnd = useCallback(
     (atEnd: boolean) => {
@@ -100,5 +118,5 @@ export function useManagerThreadsAtEnd(
     [acts, before],
   );
 
-  return before === undefined ? undefined : onAtEnd;
+  return { threads, onAtEnd: before === undefined ? undefined : onAtEnd };
 }

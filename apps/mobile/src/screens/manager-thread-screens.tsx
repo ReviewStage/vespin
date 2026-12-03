@@ -1,7 +1,7 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
-import { askSeededChat, threadSeededChat } from "@repo/features/manager-chat-ask";
+import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -247,25 +247,35 @@ export function ManagerThread({
 
   const instant = useQuery({ ...appStateQuery, select: instantSelect }).data === true;
   // Note that behind Instant surfaces, in the Manager's workspace, a thread whose root the chat's pages do not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root; the chat's own page decides, never the thread laid on it, so the read is not let go once it lands.
-  const heldNamed = askedPage?.messages.find((each) => each.id === named);
+  // Note that the chat as read decides, never an ask's line seeded over it, which may stand in for a root the chat does not hold.
+  const heldNamed = kept?.messages.find((each) => each.id === named);
   const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
 
   const apart =
     instant &&
-    (heldRoot === undefined || askedPage?.messages.some((each) => each.id === heldRoot) !== true);
+    (heldRoot === undefined || kept?.messages.some((each) => each.id === heldRoot) !== true);
 
   const threadHeld = useManagerChatThread(id, apart ? named : undefined);
-  const thread = apart ? heldValue(threadHeld) : undefined;
+  const threadRead = apart ? heldValue(threadHeld) : undefined;
   const retryThread = useManagerChatThreadRetry(id, named);
 
+  // Note that the replies under a gap the thread holds stand only once its page is read, so none are skipped between those drawn (`threadAboveGaps`).
+  const thread = useMemo(
+    () =>
+      threadRead === undefined
+        ? undefined
+        : { ...threadAboveGaps(threadRead), root: threadRead.root },
+    [threadRead],
+  );
+
   const chatPage = useMemo(
-    () => (thread === undefined ? askedPage : threadSeededChat(askedPage ?? NO_CHAT, thread)),
-    [askedPage, thread],
+    () => (thread === undefined ? askedPage : threadSeededChat(kept ?? NO_CHAT, thread)),
+    [askedPage, kept, thread],
   );
 
   const root =
-    seeded?.root ??
     thread?.root?.id ??
+    seeded?.root ??
     chatPage?.messages.find((each) => each.id === named)?.threadRoot ??
     named;
 

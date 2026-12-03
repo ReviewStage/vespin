@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { threadSeededChat } from "./manager-chat-ask.js";
+import { threadAboveGaps, threadSeededChat } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
 function message(id: string, seq: number, threadRoot: string | null, text = id) {
@@ -45,5 +45,22 @@ describe("threadSeededChat", () => {
 
     expect(seeded.messages[1]?.text).toBe("edited");
     expect(seeded.before).toBe(70);
+  });
+
+  // Note that a reader drawing no gaps would skip the replies between a newest page and those kept under it, with no cursor left to read them.
+  it("draws a gapped thread's replies above its newest gap, read on from that gap", () => {
+    const thread = {
+      messages: [
+        message("r-300", 300, "root"),
+        message("r-201", 201, "root"),
+        message("r-5", 5, "root"),
+      ],
+      gaps: [{ above: 201, below: 5 }],
+    };
+
+    const drawn = threadAboveGaps(thread);
+
+    expect(drawn.messages.map((each) => each.id)).toEqual(["r-300", "r-201"]);
+    expect(drawn.before).toBe(201);
   });
 });

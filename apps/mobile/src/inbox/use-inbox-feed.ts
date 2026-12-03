@@ -31,7 +31,7 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
-import { useManagerThreads, useManagerThreadsAtEnd } from "./use-manager-threads.js";
+import { useManagerThreads, useManagerThreadsPaged } from "./use-manager-threads.js";
 
 export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
 
@@ -79,7 +79,8 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const workspaceId = chosen?.id;
   const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
-  const onAtEnd = useManagerThreadsAtEnd(on ? page : undefined, workspaceId);
+  const paged = useManagerThreadsPaged(on ? page : undefined, workspaceId);
+  const { onAtEnd } = paged;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -92,8 +93,8 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const workspaceThreads = useMemo(() => {
     const ids = new Set(managers.map((manager) => manager.id));
 
-    return (page?.threads ?? NO_THREADS).filter((thread) => ids.has(thread.agentId));
-  }, [page, managers]);
+    return paged.threads.filter((thread) => ids.has(thread.agentId));
+  }, [paged.threads, managers]);
 
   const entries = useMemo(
     () =>
