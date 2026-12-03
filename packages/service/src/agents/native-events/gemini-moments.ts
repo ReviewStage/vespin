@@ -63,31 +63,18 @@ const STOP_REFUSAL = "refusal";
 
 const STOP_DONE: ReadonlySet<string> = new Set(["end_turn"]);
 
-/** Where Google's daily quotas (requests per day) reset: "RPD quotas reset at midnight Pacific time" (aistudio.google.com/docs/rate-limits.md). */
 const QUOTA_DAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/Los_Angeles");
 
-/** Google's spend caps run on a rolling 10 minutes, the nearest reset it documents for a limit that reaches us. */
 const ROLLING_LIMIT = Duration.minutes(10);
 
-/** What agy's words for a refused model call say of the key or plan it ran on. */
 type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
 
-/**
- * How agy's words for a refused model call read where they name no limit
- * that lifts, first match wins. Note that we match Google's older wording
- * (`RESOURCE_EXHAUSTED`) and its documented codes (`quota_exceeded`,
- * `rate_limit_exceeded`, `too_many_requests`, `payment_required`,
- * `permission_denied`) alike, because no doc promises the text agy passes on.
- */
 const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: KeyRefusal }> = [
-  // A 429 against a limit of 0 is a tier that cannot run the model at all, such as Neon on the free tier, which no wait lifts.
   { said: /\blimit:\s*0\b/, refusal: { status: PLAN_STATUS.INELIGIBLE } },
-  // A 402 is a depleted Prepay balance, which Google says not to retry, so it names no reset and reads as out of credit.
   {
     said: /payment_required|\b(?:Error|HTTP|code|status)\W{0,3}402\b|credit balance is depleted/i,
     refusal: { status: PLAN_STATUS.LIMIT_REACHED },
   },
-  // A 403 is a key Google refuses: its project unverified or its payment needed, or the key leaked or blocked.
   {
     said: /PERMISSION_DENIED|\b(?:Error|HTTP|code|status)\W{0,3}403\b/i,
     refusal: { status: PLAN_STATUS.INVALID },
@@ -101,15 +88,12 @@ const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: Key
 const LIMITED =
   /RESOURCE_EXHAUSTED|quota_exceeded|rate_limit_exceeded|too_many_requests|\b(?:Error|HTTP|code|status)\W{0,3}429\b|exceeded your current quota/i;
 
-/** Google's `quota_exceeded` is "You have exceeded your daily quota" (aistudio.google.com/docs/api-errors.md), as an older quota id's `PerDay` says. */
 const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
 
-/** Google's `RetryInfo` among a 429's details, "Clients should wait at least this long" (google/rpc/error_details.proto), as `"retryDelay": "56s"`. */
 const RETRY_DELAY = /retryDelay\W{0,4}(\d+(?:\.\d+)?)s/;
 
 const MCP_TOOL_PREFIX = "mcp_";
 
-/** agy's tool that calls a lazily loaded MCP tool, by its server and name (`@repo/agent-runner`'s `agy-mcp.ts`). */
 const CALL_MCP_TOOL = "call_mcp_tool";
 
 const TOOL_SUMMARY = "toolSummary";
@@ -280,12 +264,6 @@ function diffsOf(call: ToolCall): readonly WireValue[] {
   );
 }
 
-/**
- * A lazily loaded MCP tool's call, which agy makes through `call_mcp_tool`,
- * read as the call its eager declaration would have made
- * (`mcp_<server>_<tool>`), so a workspace tool's call reads as one however
- * agy loaded it; none for any other call.
- */
 function lazyMcpCall(call: ToolCall): StoredCall | undefined {
   if ((call.name ?? call.title) !== CALL_MCP_TOOL) return undefined;
   const read = readLazyMcpInput(call.rawInput);
@@ -554,7 +532,6 @@ function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
 
   if (refused !== undefined || !LIMITED.test(detail)) return refused;
 
-  // Note that agy itself waits out a limit that lifts within 4 minutes, so a 429 that reaches us is a daily quota, which lifts at midnight Pacific, or a limit that lifts after the delay Google named, else the nearer documented reset.
   const delay = RETRY_DELAY.exec(detail)?.[1];
 
   return {

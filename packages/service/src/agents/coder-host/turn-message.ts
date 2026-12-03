@@ -1,15 +1,3 @@
-/**
- * turn-message.ts -- a coding agent's turn message composed, on either harness: the spoken turn's words, the time, and the task where it changed.
- *
- * What a turn opens with after the history is the same whichever native
- * harness answers the agent's conversation: the pieces are
- * `turn-context.ts`'s, and this composes them once, so an agent reads the
- * same words on either harness. A harness's sessions hand it ahead of the
- * developer's line in the message
- * written to the runner (`runner-sessions.ts`), with what the conversation's
- * row has handed (`native_handed`, read and written here).
- */
-
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
@@ -54,32 +42,23 @@ import {
   turnKindWords,
 } from "./turn-context.js";
 
-/** The turn opening: its kind, as its request named it, its store id, and the words of the line it opens on, where it carries any. */
 export interface CoderTurn {
   readonly kind: SessionTurn | undefined;
   readonly turnId: string | undefined;
-  /** Whether the line the turn opens on is the developer's words spoken on a call. */
   readonly spoken?: boolean;
   readonly words?: string;
 }
 
-/** A turn's own message, where there is one to hand, and what the session has handed once it is. */
 export interface CoderTurnMessage {
   readonly text: string | undefined;
   readonly handed: TurnHanded;
 }
 
-/** The newest turns read to find the agent's previous one: the turn opening, where the relay queued it already, and the one before. */
 const PREVIOUS_TURN_READ = 2;
 
 const readHanded = Schema.decodeUnknownResult(TurnHandedSchema);
 const writeHanded = Schema.encodeUnknownResult(TurnHandedSchema);
 
-/**
- * When the agent's turn before the one opening started, or nothing for its
- * first turn: the newest of the conversation's turns but the one named,
- * which the relay may have queued already as this one opens.
- */
 const previousTurnStart = (target: ConversationTarget, turnId: string | undefined) =>
   Effect.map(
     turnsBefore(target.userId, target.conversationId, PREVIOUS_TURN_READ, undefined),
@@ -92,29 +71,6 @@ const previousTurnStart = (target: ConversationTarget, turnId: string | undefine
     },
   );
 
-/**
- * The agent's task as the turn's message hands it (`turn-context.ts`), read
- * as the member whose turn this is, and what the session has handed of it
- * once this turn is (`taskKey`), or nothing for an agent whose task is
- * gone. The task is handed where a revision of the description
- * another writer made was saved after the agent's previous turn started,
- * so a save made while that turn ran, which none of its steps may have
- * read, is handed too; or where the rest of it is not what the session
- * last handed; never on a first turn, whose first message the description, or the
- * prompt beside it, already is. Beside it, whether this is the agent's first turn,
- * and the words its memories are found by (`memoriesOf`): the task's name,
- * the line's words, the brief, and the description where it is handed. A read
- * that fails is logged and hands nothing. An agent on no task is handed no
- * task (`tasklessOf`).
- */
-/**
- * The zone the developer's day is read in on this turn: the one its own
- * request named, else the one the account's device last named
- * (`account-time-zone.ts`), so a turn a thread's answer, a wakeup, or an
- * automation opens reads their day as a typed line does; none where neither
- * stands, which reads UTC. A read that fails is logged and reads none, so
- * the turn still opens.
- */
 const developerZone = (admitted: AdmittedConversation) =>
   admitted.timeZone === undefined
     ? readAccountTimeZone(admitted.caller).pipe(
@@ -148,7 +104,6 @@ const taskOf = (
     if (Option.isNone(stored)) return undefined;
     const opening = since === undefined;
 
-    // Note that the line's words go ahead of the description, since a search matches only its first words, and the description only where it is handed.
     const words = [
       stored.value.task.name,
       turn.words ?? "",
@@ -181,10 +136,6 @@ const taskOf = (
     Effect.catch(() => Effect.succeed(undefined)),
   );
 
-/**
- * What an agent on no task is handed in its task's place: nothing, and on
- * its first turn the line's words alone to find its memories by.
- */
 const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
   Effect.map(previousTurnStart(admitted.target, turn.turnId), (since) => ({
     key: undefined,
@@ -193,18 +144,6 @@ const tasklessOf = (admitted: AdmittedConversation, turn: CoderTurn) =>
     words: turn.words ?? "",
   }));
 
-/**
- * The memories of the agent's workspace that the words given find
- * (`matchWorkspaceMemories`), as the turn's message hands them; nothing
- * where none match. They are
- * found as the member who started the agent, so only a workspace they are a
- * member of is searched, and each is logged as recalled by the agent and its
- * turn's line (`recordMemoryRecalls`), as a search's are. A Manager is
- * handed its own memories beside the workspace's (`managerMemories`). A
- * store that fails is logged and hands nothing, as `search_memory` carries
- * on without memory; a recall that cannot be logged hands the memories all
- * the same.
- */
 const memoriesOf = (agent: Agent, words: string) =>
   Effect.gen(function* () {
     const found = yield* matchWorkspaceMemories(
@@ -227,18 +166,10 @@ const memoriesOf = (agent: Agent, words: string) =>
     Effect.catch(() => Effect.succeed(undefined)),
   );
 
-/** How the agent's reply reaches the developer, which its turn's kind words follow: a Manager's by `chat_send`, and every other agent's by its last message. */
 function turnReplyOf(agent: Agent): TurnReply {
   return agent.kind === AGENT_KIND.MANAGER ? TURN_REPLY.SEND_TO_USER : TURN_REPLY.LAST_MESSAGE;
 }
 
-/**
- * Where the agent's question for the developer goes on a typed turn after a
- * spoken one, the only turn whose words name it: a thread where it posts
- * them, its Manager where one started it, and its reply otherwise. Note that
- * its standing is read only for that turn, since every other turn's words
- * name none, and that a Manager's own words name `chat_send` instead.
- */
 const turnAskOf = (
   agent: Agent,
   turn: CoderTurn,
@@ -256,20 +187,6 @@ const turnAskOf = (
   });
 };
 
-/**
- * The message the agent's turn opens with after the history, and what the
- * session has handed once it is: on a spoken turn, the words for a reply
- * read aloud, and after one, the line saying they no longer hold
- * (`turnKindWords`); once, a move to another place since its last turn
- * (`movedWords`) and the size its sandbox was stopped for (`resizedWords`); the developer's time on
- * every turn, in their zone (`developerZone`); the task where `taskOf` hands it; and on the agent's first
- * turn alone, the memories its task's name, brief, and description and the
- * line's words find (`memoriesOf`). Note that a later turn is handed none,
- * because the first turn's still stand in its history, a follow-up on the
- * same task would mostly find them again, and the agent searches itself as
- * it reaches an area they leave out. A read that fails is logged and leaves
- * its part out, so the turn still opens.
- */
 export function coderTurnMessage(
   admitted: AdmittedConversation,
   agent: Agent,
@@ -302,13 +219,6 @@ export function coderTurnMessage(
   });
 }
 
-/**
- * What a native harness's session has handed, as its conversation's row
- * keeps it (`readNativeHanded`); nothing yet where the row holds none or
- * holds what the schema refuses. A read that failed fails, for a caller a
- * lost read would mislead, as one deciding whether a move opens the
- * session afresh (`runner-sessions.ts`).
- */
 export function heldNativeTurnHanded(
   target: ConversationTarget,
 ): Effect.Effect<TurnHanded, StoreFailure, DatabaseServices> {
@@ -320,11 +230,6 @@ export function heldNativeTurnHanded(
   });
 }
 
-/**
- * What a native harness's session has handed, as `heldNativeTurnHanded`
- * reads it, and nothing where a read failed, which is logged, since handing
- * the words again costs a repeat and never a turn.
- */
 export function readNativeTurnHanded(
   target: ConversationTarget,
 ): Effect.Effect<TurnHanded, never, DatabaseServices> {
@@ -334,17 +239,6 @@ export function readNativeTurnHanded(
   );
 }
 
-/**
- * What a native harness's session will have been handed once its runner
- * takes the agent's newest line still waiting for one (`pendingRunnerHanded`);
- * none where no such line carries it, or where it holds what the schema
- * refuses. The next line is composed against it, so a line queued behind
- * another hands only what that one does not. Note that a read that failed
- * fails, unlike the row's (`readNativeTurnHanded`), because a line composed
- * against the row instead, behind one that hands a change, could leave out
- * what undoes that change, and its take would record the row's state as
- * handed though the runner last read the waiting line's.
- */
 export function readPendingTurnHanded(
   target: ConversationTarget,
   agentId: string,
@@ -360,19 +254,12 @@ export function readPendingTurnHanded(
   );
 }
 
-/** What a session has handed as its row keeps it (the JSON `native_handed` holds), for a line to carry until its runner takes it; none where the schema refuses it. */
 export function handedValue(handed: TurnHanded): Option.Option<WireValue> {
   const written = writeHanded(handed);
 
   return Result.isSuccess(written) ? Option.some(written.success) : Option.none();
 }
 
-/**
- * What a native harness's session has handed once a turn's message is,
- * written on its conversation's row for the next message to read. A write
- * that fails is logged, since the message stands, and the next hands the
- * words again.
- */
 export function recordNativeTurnHanded(
   target: ConversationTarget,
   handed: TurnHanded,
@@ -387,11 +274,6 @@ export function recordNativeTurnHanded(
   );
 }
 
-/**
- * What a native harness's session has handed once its harness compacted its
- * history (`handedAfterCompaction`), so the next message hands the call's
- * words and the task again.
- */
 export function compactNativeTurnHanded(
   target: ConversationTarget,
 ): Effect.Effect<void, never, DatabaseServices> {
