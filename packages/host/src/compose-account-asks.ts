@@ -15,6 +15,7 @@ import {
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { looksLikeCredential } from "@repo/features/credential-shape";
 import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
@@ -22,7 +23,6 @@ import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
-import { memoryLooksLikeCredential } from "@repo/features/memory-credential";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -627,7 +627,7 @@ function memorySaved(
   // Note that words that look like a credential are never drawn, since what is drawn goes out to the windows before the service's own check refuses them.
   if (
     save.replaces !== undefined ||
-    memoryLooksLikeCredential(save.text) ||
+    looksLikeCredential(save.text) ||
     !gateOf(dependencies)() ||
     !dependencies.instant(save.workspaceId)
   ) {

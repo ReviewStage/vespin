@@ -23,7 +23,7 @@ import {
   type WorkspaceStoreEffect,
   workspaceOf,
 } from "@repo/database/models/workspace-store";
-import { memoryLooksLikeCredential } from "@repo/features/memory-credential";
+import { looksLikeCredential } from "@repo/features/credential-shape";
 import type { MemorySaveAnswer, MemorySummary } from "@repo/features/memory-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
@@ -320,7 +320,7 @@ export function saveWorkspaceMemory(
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
-    if (memoryLooksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
+    if (looksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
     const outcome = yield* rememberMemory(workspaceId, userId, text, replaces, source, scope);
 
     switch (outcome.kind) {

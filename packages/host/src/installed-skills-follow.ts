@@ -1,3 +1,4 @@
+import { looksLikeCredential } from "@repo/features/credential-shape";
 import { skillHead, skillRefusal } from "@repo/features/installed-skill-check";
 import {
   INSTALLED_SKILLS_READ,
@@ -214,14 +215,18 @@ function formFields(
 
 /**
  * Whether a form may be drawn before the service answers: its `SKILL.md`
- * passes the checks the service makes of it (`skillRefusal`). Note that one
- * holding what looks like a credential is never drawn, since what is drawn
- * goes out to the windows before the service's own check refuses it.
+ * passes the checks the service makes of it (`skillRefusal`), and the fields
+ * drawn look like no credential (`looksLikeCredential`). Note that what is
+ * drawn goes out to the windows before the service answers, so words that
+ * may be a credential wait on it, even where it would refuse the save for
+ * another reason, such as a name another skill holds.
  */
 export function drawsAtOnce(form: SkillForm): boolean {
   const file = skillFileOfForm(form);
+  const { name, description } = formFields(form);
 
   return (
+    !looksLikeCredential(`${name}\n${description}`) &&
     skillRefusal(skillHead(file, ""), [
       { path: INSTALLED_SKILL_MAIN_FILE, bytes: new TextEncoder().encode(file) },
     ]) === undefined

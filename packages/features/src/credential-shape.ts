@@ -1,5 +1,5 @@
 /**
- * memory-credential.ts -- whether a memory's words look like a credential, which the service refuses to keep and the host never draws before the service answers.
+ * credential-shape.ts -- whether words look like a credential: the service refuses to keep a memory of them, and the host never draws them before the service answers.
  */
 
 const CREDENTIAL_PATTERNS: readonly RegExp[] = [
@@ -20,7 +20,7 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
 const OPAQUE_RUN = /[A-Za-z0-9+/=_-]{32,}/gu;
 
 /** Whether `text` holds a provider's credential shape, or a long opaque run mixing cases and digits. */
-export function memoryLooksLikeCredential(text: string): boolean {
+export function looksLikeCredential(text: string): boolean {
   if (CREDENTIAL_PATTERNS.some((pattern) => pattern.test(text))) return true;
 
   return (text.match(OPAQUE_RUN) ?? []).some(
