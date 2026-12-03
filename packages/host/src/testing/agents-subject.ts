@@ -1490,7 +1490,9 @@ export function subject(
     sendsNetwork?: boolean;
     accountId?: () => string | undefined;
     listed?: (txid: string | undefined) => Effect.Effect<void>;
-    agentListed?: (agentId: string) => AgentSummary | undefined;
+    agentListed?: (
+      agentId: string,
+    ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;

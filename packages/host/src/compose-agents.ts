@@ -421,7 +421,10 @@ export interface AgentsDependencies extends AccountGateDependencies {
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
-  agentListed?: (agentId: string) => AgentSummary | undefined;
+  /** The agent the task list holds under `agentId`, with its workspace where the list names it. */
+  agentListed?: (
+    agentId: string,
+  ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
   openedOutside?: (agentId: string) => Effect.Effect<void>;
   inboxNamed?: (
     taskIds: readonly string[],
@@ -572,6 +575,13 @@ function isKeptImage(src: string): boolean {
 /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
 function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean {
   const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
+
+  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+}
+
+/** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, as the task list holds it, which its chat and its threads keep their older pages behind; off where the list holds it not. */
+function managerInstant(dependencies: AgentsDependencies, agentId: string): boolean {
+  const workspaceId = dependencies.agentListed?.(agentId)?.workspaceId;
 
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
 }
@@ -826,6 +836,7 @@ export function composeAgents(
         dependencies.kernel.emit,
         AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
       ),
+      instant: (agentId) => managerInstant(dependencies, agentId),
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -847,6 +858,7 @@ export function composeAgents(
         liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
       ),
       held: dependencies.keptManagerThreads,
+      // Note that the threads are the account's, across every workspace it is in, and belong to none, so they are held behind Instant surfaces on in any of them.
       instant: () => dependencies.instantSurfaces?.() === true,
     });
 
