@@ -127,6 +127,7 @@ export function sidebarAgentGroups<Agent extends GroupedAgent>(input: {
 
   for (const agent of input.agents) {
     if (isManager(agent) || apart.has(agent.id)) continue;
+
     if (!agentIsReaders(agent, taskById, readerId) || !agentStandsOpen(agent, holds)) continue;
     const managerId = managerOfAgent(agent, taskById, managerIds);
 
