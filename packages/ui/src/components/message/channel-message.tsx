@@ -122,10 +122,11 @@ export function ThreadReplies({
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
+  // Note that the row reaches back over its own start padding (`-ms-ui-8` against `px-ui-8`), and edges its hover in a ring drawn inside rather than a border, so its first face stands on the message's words' edge, as Slack's replies do.
   return (
     <ButtonPrimitive
       type="button"
-      className="ui-thread-replies group/thread-bar flex w-full min-w-0 items-center gap-ui-8 rounded-ui-8 border border-transparent bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground cursor-press hover:border-border hover:bg-ground focus-visible:border-border focus-visible:bg-ground"
+      className="ui-thread-replies group/thread-bar -ms-ui-8 flex min-w-0 items-center gap-ui-8 self-stretch rounded-ui-8 border-0 bg-transparent px-ui-8 py-ui-6 text-start font-ui text-caption text-muted-foreground inset-ring inset-ring-transparent cursor-press hover:bg-ground hover:inset-ring-border focus-visible:bg-ground focus-visible:inset-ring-border"
       aria-expanded={open}
       onClick={onOpen}
     >
