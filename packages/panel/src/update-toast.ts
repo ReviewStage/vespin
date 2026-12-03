@@ -47,8 +47,21 @@ const RELOAD_SUBJECT = "update-reload";
 /** What the reload toast says under its words. */
 const RELOAD_DETAIL = "Reload to update.";
 
+/** One ask to reload, as the tab's root makes it: what the toast says, what its Reload does, and whom its going tells. */
+interface ReloadAsk {
+  readonly words: string;
+  readonly reload: () => void;
+  readonly gone: () => void;
+}
+
 /** Whether the window asks the reload whole, in a screen the toast would only repeat. */
 let reloadAskedWhole = false;
+
+/** The ask the reload toast says, while it stands. */
+let standingReload: ReloadAsk | undefined;
+
+/** The ask held back while the window asks the reload whole, said again once it no longer does. */
+let heldReload: ReloadAsk | undefined;
 
 /** Whether the ready toast stands, from its showing until it is gone however it went. */
 const readyStanding = createStore(false);
@@ -93,51 +106,90 @@ function selectReadyVersion(state: AppStateSnapshot): string | undefined {
   return update.latestVersion;
 }
 
-/**
- * Says, in a toast that stands until it is dismissed, that this web tab is
- * older than the build now live, in `words`, with Reload, which `reload`
- * answers. `gone` is told once it is gone however it went, dismissed,
- * reloaded from, or replaced, so the next reason to reload is asked about
- * again. Shown from outside React, by the tab's root. Note that nothing is
- * shown while the window asks the same reload whole (`useReloadAskedWhole`),
- * and `gone` is told at once.
- */
-export function showReloadToast(words: string, reload: () => void, gone: () => void): void {
-  if (reloadAskedWhole) {
-    gone();
-
-    return;
-  }
-
+/** Says `ask` in the reload toast, telling its `gone` once the toast goes, unless it went to be held back. */
+function sayReload(ask: ReloadAsk): void {
+  standingReload = ask;
   showToast({
-    words,
+    words: ask.words,
     detail: RELOAD_DETAIL,
     tone: STATUS_TONE.ATTENTION,
     glyph: UpdateIcon,
     replayUnmasked: true,
     subject: RELOAD_SUBJECT,
     persists: true,
-    action: { label: "Reload", onPress: reload, replayUnmasked: true },
-    onGone: gone,
+    action: { label: "Reload", onPress: ask.reload, replayUnmasked: true },
+    onGone: () => {
+      if (standingReload === ask) standingReload = undefined;
+
+      if (heldReload !== ask) ask.gone();
+    },
   });
 }
 
 /**
- * Holds the reload toast back for as long as the caller stands, withdrawing
- * one already standing, where `whole`: the window gives way to a screen
- * asking the same reload (`UpdateNeeded`), which a toast over it would only
- * repeat.
+ * Says, in a toast that stands until it is dismissed, that this web tab is
+ * older than the build now live, in `words`, with Reload, which `reload`
+ * answers through the tab's own way out. `gone` is told once it is gone
+ * however it went, dismissed, reloaded from, or replaced, so the next reason
+ * to reload is asked about again. Shown from outside React, by the tab's
+ * root. Note that while the window asks the same reload whole
+ * (`useReloadAskedWhole`), the ask is held back and said once it no longer
+ * does, as when Settings is opened over it.
+ */
+export function showReloadToast(words: string, reload: () => void, gone: () => void): void {
+  const ask = { words, reload, gone };
+
+  if (reloadAskedWhole) {
+    heldReload = ask;
+
+    return;
+  }
+
+  sayReload(ask);
+}
+
+/**
+ * Holds the reload toast back for as long as the caller stands, where
+ * `whole`: the window gives way to a screen asking the same reload
+ * (`UpdateNeeded`), which a toast over it would only repeat. One already
+ * standing is withdrawn and held, and whatever was held is said again once
+ * the screen goes while the tab still has reason to reload.
  */
 export function useReloadAskedWhole(whole: boolean): void {
   useEffect(() => {
     if (!whole) return;
     reloadAskedWhole = true;
-    withdrawToast(RELOAD_SUBJECT);
+
+    if (standingReload !== undefined) {
+      heldReload = standingReload;
+      withdrawToast(RELOAD_SUBJECT);
+    }
 
     return () => {
       reloadAskedWhole = false;
+      const held = heldReload;
+      heldReload = undefined;
+
+      if (held !== undefined) sayReload(held);
     };
   }, [whole]);
+}
+
+/**
+ * Reloads the tab the way its reload toast would: through the tab's own way
+ * out, so the panel's question about unsaved work stands before it, where
+ * the tab's root asked; straight away where it asked nothing yet.
+ */
+export function reloadAsAsked(): void {
+  const ask = heldReload ?? standingReload;
+
+  if (ask === undefined) {
+    location.reload();
+
+    return;
+  }
+
+  ask.reload();
 }
 
 /** Says, once for each version, that the app was updated to the version running. */

@@ -3,6 +3,7 @@
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { stayingOnWeb } from "@repo/features/link-open";
 import { BUILD_TOO_OLD_WORDS, VERB } from "@repo/features/words";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import {
@@ -21,7 +22,7 @@ import {
 } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { appPlatform } from "../app-platform.js";
-import { useReloadAskedWhole } from "../update-toast.js";
+import { reloadAsAsked, useReloadAskedWhole } from "../update-toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
@@ -95,14 +96,19 @@ const OPEN_IN_BROWSER: EmptyStateAction = {
 /**
  * The way on where the platform offers no updates, the web app, whose
  * newer build is live once the origin serves it: the window read again,
- * drawn primary since it is the screen's point. Note that the browser's own
- * question about unsaved work stands before it (`apps/web/src/app/page-leave.ts`).
+ * drawn primary since it is the screen's point, through the tab's own way
+ * out, so the question about unsaved work stands before it
+ * (`reloadAsAsked`). Note that it is offered only while the tab is online,
+ * since a reload offline trades the screen for the browser's error page.
  */
 const RELOAD: EmptyStateAction = {
   label: UPDATE_NEEDED_WORDS.RELOAD,
   look: EMPTY_STATE_ACTION_LOOK.PRIMARY,
-  onClick: () => location.reload(),
+  onClick: reloadAsAsked,
 };
+
+/** Whether the window has a connection, as the network watch last found it. */
+const selectOnline = (state: AppStateSnapshot): boolean => state.network.online;
 
 /** Whether the platform updates itself, the desktop, rather than reloading onto the build now live, the web. */
 function useUpdatesOffered(): boolean {
@@ -142,6 +148,7 @@ export function useUpdateNeeded(workspaceId: string | undefined): boolean {
  */
 export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX.Element {
   const offered = useUpdatesOffered();
+  const online = useQuery({ ...appStateQuery, select: selectOnline }).data !== false;
   const row = updateRow(updates.update, updates.build);
 
   const line = offered
@@ -159,7 +166,7 @@ export function UpdateNeeded({ updates }: { updates: UpdateControl }): React.JSX
           icon={<UpdateIcon />}
           title={UPDATE_NEEDED_WORDS.TITLE}
           replayUnmasked
-          action={offered ? updatePress(row, updates) : RELOAD}
+          action={offered ? updatePress(row, updates) : online ? RELOAD : undefined}
           secondary={offered ? OPEN_IN_BROWSER : undefined}
         >
           {line}
