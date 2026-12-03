@@ -1,42 +1,22 @@
-/* settings-page.css -- what a settings page's utilities (`settings-page.tsx`)
-   cannot say: a wide page's measure; an empty state that is the page's
-   content fills the room under the title; and the column's inset narrows under 480px of the page, which is
-   a container of its own (`@container/ui-settings-page`). The frame, the
-   page's scroller, the room under the head, and the sections' gap are
-   utilities; the sections' own heading and card are theirs
-   (`settings-section.tsx`). */
-
 @layer components {
-  /* The page's measure, which its column and an empty state's column read. */
   .ui-settings-page {
     --ui-settings-page-measure: var(--ui-settings-measure);
   }
 
-  /* A page of records compared across a table's columns stands at the wide
-     measure, which caps it so a row's words stay readable in a big window. */
   .ui-settings-page[data-width="wide"] {
     --ui-settings-page-measure: var(--ui-wide-measure);
   }
 
-  /* Note that the column's box, measure, and inset stay here rather than in
-     utilities, because the rules below for an empty state and a narrow page
-     undo them, and a rule in this layer cannot undo a utility. */
   .ui-settings-page-column {
     box-sizing: content-box;
     max-width: var(--ui-settings-page-measure);
     padding: var(--ui-page-inset);
   }
 
-  /* A page in a dialog's card stands its top and foot at the card's own
-     inset, its sides and measure still a page's. Note that a phone's bar
-     over it sets its top in a utility, which outranks this. */
   .ui-settings-page[data-look="dialog"] > .ui-settings-page-column {
     padding-block: var(--ui-dialog-inset);
   }
 
-  /* A page whose content is an empty state gives it the room under the
-     title, the column filling the page's height at its measure, and the
-     state standing in the middle of what the head leaves. */
   .ui-settings-page:has(> .ui-settings-page-column > .ui-settings-page-sections > .ui-empty-state) {
     display: flex;
     flex-direction: column;
@@ -55,8 +35,6 @@
     flex: 1 0 auto;
   }
 
-  /* A container query cannot read a custom property, so the contract's
-     width is written here (`tokens/profiles.css`). */
   @container ui-settings-page (width < 480px) {
     .ui-settings-page-column {
       padding: var(--ui-page-inset-narrow);
