@@ -99,18 +99,18 @@ const findMemberName = SqlSchema.findOneOption({
 
 /**
  * The member's Chief of Staff in the workspace, made blank on the choice
- * given where they have none yet: whether this call made it. Nothing is
+ * given where they have none yet: its id where this call made it. Nothing is
  * made for an account that is not a member, nor where they already have
  * one; a make that lost a race to its twin answers that it made none.
  */
 export function ensureChiefOfStaff(
   membership: WorkspaceMembership,
   choice: ChiefOfStaffChoice,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const { userId, workspaceId } = membership;
 
-    if (Option.isSome(yield* findChiefOfStaffId(membership))) return false;
+    if (Option.isSome(yield* findChiefOfStaffId(membership))) return Option.none();
     const member = yield* findMemberName(userId);
 
     const made = yield* createAgent(userId, {
@@ -143,6 +143,8 @@ export function ensureChiefOfStaff(
       ),
     );
 
-    return Option.isSome(made) && made.value.created;
+    return Option.isSome(made) && made.value.created
+      ? Option.some(made.value.agent.id)
+      : Option.none();
   });
 }
