@@ -1266,14 +1266,14 @@ function DescriptionDocument({
       ? tab
       : undefined;
 
-  const chooseOverview = () => mainTabs.onChoose(MAIN_TAB.OVERVIEW);
   const overview = { column: MAIN_TAB.OVERVIEW, panel: { open: false, tab: undefined } };
 
-  // Back to the task's details from one of its agents: a step back where the details are the step behind, else the details chosen.
+  // Back to the task's details from one of its agents: a step back where the details are the step behind, else the details
+  // chosen, a panel filling the window giving way, since the details draw no panel.
   const backToDetails = () =>
     taskId === undefined
-      ? chooseOverview()
-      : backToOr({ task: { taskId, ...overview } }, chooseOverview);
+      ? showOverview()
+      : backToOr({ task: { taskId, ...overview } }, showOverview);
 
   const back =
     pane === TASK_PANE.OVERVIEW

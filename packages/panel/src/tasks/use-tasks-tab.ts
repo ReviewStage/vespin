@@ -2187,11 +2187,14 @@ export function useTasksTab(input: {
     });
   };
 
-  // A task pressed anywhere, or gone back to from a sidebar row, ⌘K, or Recent, opens on its
-  // details, whose Agents list opens each of its agents, and whose agent's way back returns to
-  // them. In a narrow room the panel shuts over it.
+  // A task pressed or named anywhere, a list's row, a sidebar row, ⌘K, Recent, a chip, a link, or an
+  // Inbox crumb, opens on its details, whose Agents list opens each of its agents, and whose agent's
+  // way back returns to them. A panel filling the window gives way, since the details draw no panel;
+  // one beside them stays open for the agent it was left on, and in a narrow room shuts over them.
   const openOnDetails = (taskId: string) => {
     openUnpinned(taskId);
+
+    if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
 
     if (input.room === SHELL_ROOM.NARROW) sidePanel.onSetOpen(false);
     mainTabs.onShow(taskId, MAIN_TAB.OVERVIEW);
@@ -2321,19 +2324,12 @@ export function useTasksTab(input: {
     showColumnTab(taskId, agentTab(source.agentId));
   };
 
-  // A task named anywhere, by a chip, a link, an Inbox crumb, or a call's row, opens on its
-  // details, as one pressed in a list does, a panel filling the window giving way.
-  const showTaskDetails = (taskId: string) => {
-    if (sidePanel.fullScreen) sidePanel.onToggleFullScreen();
-    openOnDetails(taskId);
-  };
-
   // Each ask is its own, so the same section asked twice scrolls twice.
   const showMention = (mention: DescriptionMention) => {
     const anchor = mention.kind === MENTION_KIND.SECTION ? mention.anchor : undefined;
 
     if (anchor === undefined) {
-      showTaskDetails(mention.taskId);
+      openOnDetails(mention.taskId);
 
       return;
     }
@@ -3515,7 +3511,7 @@ export function useTasksTab(input: {
     onShowFile: (taskId, ref, commit) => arriveAt(taskId, () => showFile(taskId, ref, commit)),
     onShowSource: (taskId, source) => arriveAt(taskId, () => showSource(taskId, source)),
     // A task named by an Inbox item or a call's row opens on its details.
-    onShowTask: (taskId) => arriveAt(taskId, () => showTaskDetails(taskId)),
+    onShowTask: (taskId) => arriveAt(taskId, () => openOnDetails(taskId)),
     onShowMention: arriveOnMention,
     onOpenLink: (link: ReadLink, landed?: () => void) => openLink(link, landed),
     messageReveal,
