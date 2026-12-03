@@ -39,12 +39,17 @@ export function githubHeldElsewhere(
   });
 }
 
+export function githubHeldVerb(held: GitHubHeldElsewhere): string {
+  const { HELD } = GITHUB_HELD_WORDS;
+
+  return held.logins.length === 1 ? HELD.ONE : HELD.MANY;
+}
+
 export function githubHeldWords(held: GitHubHeldElsewhere) {
-  const { HELD, HELD_LINE } = GITHUB_HELD_WORDS;
-  const verb = held.logins.length === 1 ? HELD.ONE : HELD.MANY;
+  const { HELD_LINE } = GITHUB_HELD_WORDS;
 
   return {
-    title: `${andList(held.logins)}${verb}${held.name}`,
+    title: `${andList(held.logins)}${githubHeldVerb(held)}${held.name}`,
     line: `${HELD_LINE.LEAD}${held.name}${HELD_LINE.TAIL}`,
   };
 }

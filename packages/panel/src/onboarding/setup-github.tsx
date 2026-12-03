@@ -3,6 +3,7 @@ import {
   GITHUB_HELD_WORDS,
   type GitHubHeldElsewhere,
   githubHeldElsewhere,
+  githubHeldVerb,
 } from "@repo/features/github-held-elsewhere";
 import {
   GITHUB_ACCESS,
@@ -345,7 +346,7 @@ function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX
       title={
         <>
           <ReplayMask>{andList(held.logins)}</ReplayMask>
-          {held.logins.length === 1 ? GITHUB_HELD_WORDS.HELD.ONE : GITHUB_HELD_WORDS.HELD.MANY}
+          {githubHeldVerb(held)}
           <ReplayMask>{held.name}</ReplayMask>
         </>
       }
