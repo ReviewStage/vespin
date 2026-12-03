@@ -19,9 +19,7 @@ env:
 # The workspace's one button leads the bar, its menu holding the account and
 # Settings (`workspace.yaml`).
 - runFlow:
-    file: subflows/show-sidebar.yaml
-- assertVisible:
-    id: "workspace-switcher"
+    file: subflows/switcher-shown.yaml
 # The scopes stand under the title as the system's segmented control, the
 # panel's own, Questions, Open, All, and Reminders, the account's Open
 # chosen; an iPad's narrow list column stands them as the menu picker, its

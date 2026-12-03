@@ -288,7 +288,7 @@ export function PicturesProvider({
 
   const events = useMemo<PictureEvents>(
     () => ({
-      shown: (uri, cache) => {
+      shown: (uri, cache, loadedAt) => {
         const pictureId = held.byUri.get(uri);
         const askedAt = pictureId === undefined ? undefined : held.askedAt.get(pictureId);
 
@@ -302,7 +302,7 @@ export function PicturesProvider({
             ? PRODUCT_PICTURE_FROM.DOWNLOADED
             : PRODUCT_PICTURE_FROM.KEPT,
           askedAt,
-          { sourcedAt: held.sourcedAt.get(pictureId) },
+          { sourcedAt: held.sourcedAt.get(pictureId), loadedAt },
         );
       },
       // Note that a picture the loader could not read is asked for once more under a renewed header, and stands failed after that.

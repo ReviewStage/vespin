@@ -212,7 +212,7 @@ import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton } from "../settings-button.js";
+import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
 import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
@@ -1559,6 +1559,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const rail = useSideRail();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
   const pageLead = useShowSidebarAct();
 
@@ -1639,6 +1640,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
         <SettingsBarButton switcher={switcher} />
       ) : null}
       <Stack.Toolbar placement="right">
+        {choosing === undefined && held.agent === undefined ? railSwitcher : null}
         {choosing !== undefined ? (
           <Stack.Toolbar.Button variant="plain" onPress={choosing.done.onPress}>
             {choosing.done.label}
@@ -2045,6 +2047,7 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
 
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
@@ -2055,6 +2058,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
       <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
+        {railSwitcher}
         {stackBarMenu(screen.menu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
