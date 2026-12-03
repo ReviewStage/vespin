@@ -1,11 +1,3 @@
-# slow-search.yaml -- draws a list down in slow swipes, at most ten, until `ELEMENT` shows.
-#
-# Note that each swipe is slow and moves about a third of the window, so a
-# list of tall cards, the Inbox feed's, never flings an element past the
-# window between two reads, as `scrollUntilVisible`'s swipes did (run
-# 46845389829). The swipe's points stand written out whole, because Maestro
-# reads a swipe's percentages when it loads the flow, before any `${}` in
-# them is filled in.
 appId: dev.vespin.ios
 ---
 - repeat:
