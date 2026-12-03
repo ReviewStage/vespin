@@ -75,11 +75,17 @@ env:
 # Note that the scroll stops once the line stands anywhere on screen, which
 # on the folded Duo was under the sheet's bar, where the tap went to the bar
 # (run 46763338728); the account's row heads the list, so the list is drawn
-# the rest of the way to its top.
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 70%"
-    duration: 600
+# the rest of the way to its top. Note that a phone's alone is drawn, since
+# an iPad's Settings is a form sheet the drag began inside and put away
+# (run 46871980527, both themes).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 70%"
+          duration: 600
 - waitForAnimationToEnd
 - tapOn: "Signed in with GitHub"
 - waitForAnimationToEnd
