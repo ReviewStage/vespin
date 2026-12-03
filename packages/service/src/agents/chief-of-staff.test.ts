@@ -20,7 +20,7 @@ import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
-import { chiefOfStaffEnsured } from "./chief-of-staff.js";
+import { chiefOfStaffEnsured, chiefsOfStaffEnsured } from "./chief-of-staff.js";
 
 /**
  * chief-of-staff.test.ts -- a member's Chief of Staff, made once their
@@ -32,12 +32,11 @@ import { chiefOfStaffEnsured } from "./chief-of-staff.js";
 
 const HARNESS = recordingHarness();
 
-/** What a make and its introduction reach beside the store: the harness, no GitHub, and the catalog. */
-const SUITE = Layer.mergeAll(
+/** What a make reaches beside the store and its agent sessions: no GitHub, and the catalog. */
+const WITHOUT_SESSIONS = Layer.mergeAll(
   getTestDB(),
   memorySandbox().layer,
   NO_GITHUB,
-  HARNESS.layer,
   modelCatalogOf([
     {
       id: AGENT_DEFAULT_CHOICE.model,
@@ -47,6 +46,9 @@ const SUITE = Layer.mergeAll(
     },
   ]),
 );
+
+/** The same, with the harness standing in for the agent sessions an introduction opens. */
+const SUITE = Layer.merge(WITHOUT_SESSIONS, HARNESS.layer);
 
 /** A new account holding an Anthropic key, as setup's agent step leaves one. */
 const openMember = Effect.gen(function* () {
@@ -131,3 +133,29 @@ it.layer(SUITE)("a member's Chief of Staff", (it) => {
       }),
   );
 });
+
+it.layer(WITHOUT_SESSIONS)(
+  "a member's Chiefs of Staff, asked where no agent sessions stand",
+  (it) => {
+    it.effect(
+      "are made only where they can be introduced, as an ask over the live socket cannot",
+      () =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+          const ada = yield* openMember;
+          yield* openWorkspace(ada);
+          yield* db.insert(accountPreference).values({ userId: ada, setupFinished: true });
+
+          yield* chiefsOfStaffEnsured(ada);
+          assert.deepEqual(
+            yield* modelsOf(ada),
+            [],
+            "none is made where it could not be introduced",
+          );
+
+          yield* chiefsOfStaffEnsured(ada).pipe(Effect.provide(HARNESS.layer));
+          assert.deepEqual(yield* modelsOf(ada), [{ model: AGENT_DEFAULT_CHOICE.model }]);
+        }),
+    );
+  },
+);

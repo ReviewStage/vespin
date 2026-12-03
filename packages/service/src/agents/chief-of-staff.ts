@@ -23,7 +23,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { providerModelOf } from "../providers/model-catalog.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
-import { routedSessions } from "./coder-host/runtime-sessions.js";
+import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const MAKE_RETRY = {
@@ -119,11 +119,16 @@ export function chiefOfStaffEnsured(
 export function chiefsOfStaffEnsured(
   userId: string,
 ): Effect.Effect<void, never, ChiefOfStaffServices> {
+  const ensured = Effect.flatMap(workspacesWithoutChiefOfStaff(userId), (workspaceIds) =>
+    Effect.forEach(workspaceIds, (workspaceId) => chiefOfStaffEnsured({ userId, workspaceId }), {
+      discard: true,
+    }),
+  );
+
+  // Note that a runtime holding no agent sessions, as the live socket's, makes none, since one made there could never be introduced; an ask over HTTP makes it.
   return catchAllButInterrupt(
-    Effect.flatMap(workspacesWithoutChiefOfStaff(userId), (workspaceIds) =>
-      Effect.forEach(workspaceIds, (workspaceId) => chiefOfStaffEnsured({ userId, workspaceId }), {
-        discard: true,
-      }),
+    Effect.flatMap(Effect.serviceOption(NativeAgentSessions), (sessions) =>
+      Option.isNone(sessions) ? Effect.void : ensured,
     ),
     (cause) => Effect.logWarning(`Chiefs of Staff not ensured: ${causeKind(cause)}`),
   );
