@@ -26,7 +26,6 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
-  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -1006,11 +1005,13 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   );
 }
 
-const CHIEF_OF_STAFF_MISSING = {
-  TITLE: "Your Chief of Staff isn't here yet",
-  DETAIL: "It's set up as you join a workspace. Check back in a moment.",
-} as const;
-
+/**
+ * The workspace's root: the reader's Chief of Staff, opened as soon as the
+ * window holds it. Note that until then it draws the Manager page's
+ * skeleton, never an empty state, because a Chief of Staff the loaded list
+ * holds none of is one still being made (setup's Finish lets the app in
+ * before the service makes it), and none can be archived.
+ */
 export function ChiefOfStaffHome({
   tasks,
   away,
@@ -1033,30 +1034,10 @@ export function ChiefOfStaffHome({
     });
   }, [navigate, chiefId, step]);
 
-  const back = away === undefined ? undefined : null;
-  const missing = chief.read && chief.agent === undefined;
-
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
       <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
-        {missing ? (
-          <>
-            {back === undefined ? (
-              <Toolbar />
-            ) : (
-              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-            )}
-            <EmptyState
-              icon={<GLYPH.MANAGER />}
-              title={CHIEF_OF_STAFF_MISSING.TITLE}
-              replayUnmasked
-            >
-              {CHIEF_OF_STAFF_MISSING.DETAIL}
-            </EmptyState>
-          </>
-        ) : (
-          <ManagerPageSkeleton back={back} />
-        )}
+        <ManagerPageSkeleton back={away === undefined ? undefined : null} />
       </Fill>
     </div>
   );
