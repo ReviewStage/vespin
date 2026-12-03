@@ -29,6 +29,7 @@ import {
   type ManagerChatAuthor,
   type ManagerChatLiveMessage,
   type ManagerChatPageView,
+  type ManagerChatThreadSummary,
 } from "./manager-chat-live.js";
 
 const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
@@ -328,6 +329,65 @@ export function chatThreadReplies<
   return {
     count: lines.length,
     lastAt: times.length === 0 ? undefined : Math.max(...times),
+    repliers,
+  };
+}
+
+/**
+ * A thread's replies as the row it stands on summarizes them where its
+ * replies are not read (`ManagerChatThreadSummary`): the summary's count,
+ * time, and repliers, with the answers and resolves given in the Inbox to
+ * the asks it carries beside them, which are no chat rows, each replier
+ * once in the order they first replied, as `chatThreadReplies` counts them
+ * where the replies are read.
+ */
+export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
+  summary: ManagerChatThreadSummary,
+  asks: readonly ChatThreadAsk<Item>[],
+): ChatThreadReplies {
+  const lines = chatThreadLines<
+    {
+      readonly id: string;
+      readonly createdAt: number;
+      readonly authorKind: ManagerChatAuthor;
+      readonly authorUserId: string | null;
+      readonly authorName: string;
+    },
+    Item
+  >([], asks).filter(
+    (line) => line.kind !== CHAT_THREAD_LINE.INBOX || line.message.answers !== undefined,
+  );
+
+  const times = lines.map(chatThreadLineAt);
+
+  const firsts = [
+    ...summary.repliers.map(({ firstAt, ...replier }) => ({ replier, at: firstAt })),
+    ...lines.flatMap((line) => {
+      const replier = replierOf(line);
+
+      return replier === undefined ? [] : [{ replier, at: chatThreadLineAt(line) }];
+    }),
+  ].toSorted((one, other) => one.at - other.at);
+
+  const seen = new Set<string>();
+  const repliers: ChatThreadReplier[] = [];
+
+  for (const { replier } of firsts) {
+    const who =
+      replier.kind === MANAGER_CHAT_AUTHOR.AGENT
+        ? MANAGER_CHAT_AUTHOR.AGENT
+        : (replier.userId ?? replier.name);
+
+    if (seen.has(who)) continue;
+    seen.add(who);
+    repliers.push(replier);
+  }
+
+  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
+
+  return {
+    count: summary.count + lines.length,
+    lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };
 }

@@ -578,6 +578,16 @@ export interface ManagerChatGap {
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
 
+/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its replies, newest first, the older pages read past its newest, any run not read between them a gap, as a chat's, the message it stands on apart (`root`), and the asks standing on them. */
+export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
+  readonly root?: ManagerChatLiveMessage;
+};
+
+/** The threads of Managers' chats the windows hold, by the agent, then by the message each stands on. */
+export type AppManagerChatThreads = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
+>;
+
 export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
 
 export type AppAutomationReads = Pick<
@@ -668,6 +678,7 @@ export interface AppHostReads {
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
   [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
@@ -771,6 +782,7 @@ export interface AppState {
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
+  [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
   [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -903,6 +915,12 @@ export const HOST_READ_SLICE = {
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChat,
+  },
+  [LIVE_READ.MANAGER_CHAT_THREAD]: {
+    keys: READ_KEYS.TWO,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof ManagerChatLiveMessage,
+    rowsAt: "messages" satisfies keyof AppManagerChatThread,
   },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },

@@ -154,6 +154,8 @@ export const LIVE_READ = {
   DESCRIPTION_COMMENTS: "taskComments",
   HISTORY: "taskHistory",
   MANAGER_CHAT: "managerChat",
+  /** One thread of a Manager's chat, by the agent and the message it stands on, held while its tab shows it. */
+  MANAGER_CHAT_THREAD: "managerChatThread",
   MANAGER_THREADS: "managerThreads",
   BROWSER_TABS: "browserTabs",
   REPOSITORY_LISTS: "repositoryLists",
