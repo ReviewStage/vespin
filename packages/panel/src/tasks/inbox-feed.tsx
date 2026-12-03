@@ -80,6 +80,7 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
+import { readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -238,7 +239,7 @@ export const FEED_WORDS = {
   READING: "Reading your inbox…",
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
-  OLDER_NOT_READ: "Couldn't read your earlier Manager threads.",
+  OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
   EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
   READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
   EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,

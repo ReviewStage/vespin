@@ -18,8 +18,8 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
   EmptyState,
+  ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   FILL_ELEMENT,
   Fill,
   NOT_FOUND_THING,
@@ -1393,7 +1393,8 @@ function DescriptionDocument({
                       actions={
                         <>
                           {rename.refused || barRename.refused ? (
-                            <FailureNote
+                            <ErrorState
+                              placement={ERROR_STATE_PLACEMENT.TOOLBAR}
                               failure={failureShown({
                                 surface: FAILURE_SURFACE.TASK_RENAME,
                                 cause: FAILURE_CONDITION.REFUSED,
@@ -1401,7 +1402,7 @@ function DescriptionDocument({
                               })}
                             >
                               {RENAME_FAILED_NOTE}
-                            </FailureNote>
+                            </ErrorState>
                           ) : null}
                           {runPlace === undefined ? null : (
                             <AutomationRunSteps

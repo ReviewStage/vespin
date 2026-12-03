@@ -28,7 +28,7 @@ import {
   CHIP_LOOK,
   CHIP_WIDTH,
   type Crumb,
-  FailureNote,
+  ErrorState,
   GAP,
   Inline,
   type MenuRow,
@@ -473,7 +473,7 @@ function PathLine({
         {menu}
       </div>
       {note === undefined ? null : (
-        <FailureNote
+        <ErrorState
           failure={failureShown({
             surface: FAILURE_SURFACE.REPOSITORY_PIN,
             cause: FAILURE_CONDITION.REFUSED,
@@ -481,7 +481,7 @@ function PathLine({
           })}
         >
           {note}
-        </FailureNote>
+        </ErrorState>
       )}
     </div>
   );
@@ -546,7 +546,7 @@ function RepositoryAsk({
     <div className="plan-task-repository-ask relative" ref={menu.room}>
       {menu.menu}
       {door.note === undefined ? null : (
-        <FailureNote
+        <ErrorState
           failure={failureShown({
             surface: FAILURE_SURFACE.REPOSITORY_PIN,
             cause: FAILURE_CONDITION.REFUSED,
@@ -554,7 +554,7 @@ function RepositoryAsk({
           })}
         >
           {door.note}
-        </FailureNote>
+        </ErrorState>
       )}
     </div>
   );

@@ -172,8 +172,6 @@ export * from "./components/event-notes/event-notes.js";
 
 export * from "./components/facts/facts.js";
 
-export * from "./components/failure-note/failure-note.js";
-
 export * from "./components/feed-card/feed-card.js";
 
 export * from "./components/file-picker/file-picker.js";

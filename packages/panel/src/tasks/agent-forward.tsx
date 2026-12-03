@@ -11,6 +11,7 @@ import {
   type PortForwardingAnswer,
 } from "@repo/features/port-forward-acts";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
+import { readFailedWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind } from "@repo/host/contract";
 import { HOST_CAPABILITY } from "@repo/settings";
@@ -68,7 +69,7 @@ const WORDS = {
   FORWARDING_TO: "Forwarding to",
   WAITING: "Nothing is running yet. Ports show here once the agent starts a server.",
   READING: "Looking for ports…",
-  NOT_READ: "Couldn't read the ports.",
+  NOT_READ: readFailedWords("the ports"),
   STOPPED: "The sandbox is asleep. Ports show here once it runs again.",
   FORWARDING: "Forwarding to this Mac",
   CREATING: "Creating the link",
