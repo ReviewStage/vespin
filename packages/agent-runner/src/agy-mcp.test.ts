@@ -69,15 +69,18 @@ it.effect(
         `Bearer ${BEARER}`,
       ]);
 
-      const answers = written.map((line) => JSON.parse(line));
+      const answers = written
+        .map((line) => JSON.parse(line))
+        .sort((one, other) => one.id - other.id);
 
-      assert.deepEqual(
-        answers.map((answer) => [answer.id, "result" in answer, "error" in answer]),
-        [
-          [1, true, false],
-          [2, false, true],
-        ],
-      );
+      assert.deepEqual(answers, [
+        { jsonrpc: "2.0", id: 1, result: { tools: [] } },
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          error: { code: -32603, message: "The service refused this request (503)" },
+        },
+      ]);
     }),
 );
 

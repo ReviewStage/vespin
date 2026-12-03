@@ -28,11 +28,13 @@ import type { Readable, Writable } from "node:stream";
 import {
   Client,
   type FetchLike,
+  type JSONRPCMessage,
+  SdkHttpError,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
-import { MCP_SERVER, type McpServer } from "./mcp-servers.js";
+import { MCP_SERVER, MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -51,7 +53,9 @@ const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
 
 const JSON_RPC_INTERNAL_ERROR = -32603;
 
-const UNREACHABLE = "The service could not take this request just now";
+const UNREACHABLE = "The service could not be reached";
+
+const UNANSWERED = "The service refused this request";
 
 /** Who the eager listing says it is to our server. */
 const CLIENT_INFO = { name: "vespin-agent-runner", version: "1" } as const;
@@ -68,6 +72,16 @@ const decodeConfig = Schema.decodeUnknownOption(
 export interface RelayCommand {
   readonly command: string;
   readonly script: string;
+}
+
+/** How long the relay, once agy's side closes, waits on calls under way: agy's own bound on one call. */
+const SHUTDOWN_WAIT_MS = MCP_TOOL_TIMEOUT_SECONDS * 1000;
+
+/** The calls under way settled, or the wait past which agy would have given up on them anyway. */
+function settledWithin(inFlight: ReadonlySet<Promise<void>>): Promise<void> {
+  const bound = new Promise<void>((done) => setTimeout(done, SHUTDOWN_WAIT_MS).unref());
+
+  return Promise.race([Promise.allSettled([...inFlight]).then(() => undefined), bound]);
 }
 
 /** The service's MCP endpoint through the MCP SDK's own HTTP transport, under the bearer. */
@@ -89,8 +103,10 @@ export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(functi
   fetch?: FetchLike,
 ) {
   // Note that the listing is bounded whole, so a server that stalls holds agy's launch back no longer than this, every tool then lazy.
-  const listed = yield* Effect.tryPromise(async () => {
+  const listed = yield* Effect.tryPromise(async (signal) => {
     const client = new Client(CLIENT_INFO);
+    // Note that a listing cut off by its bound lets go of its request at once.
+    signal.addEventListener("abort", () => void client.close());
 
     try {
       await client.connect(remoteOf(url, bearer, fetch ?? globalThis.fetch));
@@ -173,24 +189,44 @@ export function runAgyMcpRelay(
   return Effect.callback<void>((resume) => {
     const local = new StdioServerTransport(io.stdin, io.stdout);
     const remote = remoteOf(url, bearer, fetch ?? globalThis.fetch);
+    const inFlight = new Set<Promise<void>>();
+    const answer = (message: JSONRPCMessage) => local.send(message).catch(() => undefined);
 
     local.onmessage = (message) => {
-      remote.send(message).catch(() => {
+      const sent = remote.send(message).catch((cause: unknown) => {
         if (!("method" in message) || !("id" in message)) return;
-        const error = { code: JSON_RPC_INTERNAL_ERROR, message: UNREACHABLE };
-        void local.send({ jsonrpc: "2.0", id: message.id, error });
+
+        const words =
+          cause instanceof SdkHttpError ? `${UNANSWERED} (${cause.status})` : UNREACHABLE;
+
+        return answer({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: JSON_RPC_INTERNAL_ERROR, message: words },
+        });
       });
+
+      const settled = sent.then(() => undefined);
+      inFlight.add(settled);
+      void settled.finally(() => inFlight.delete(settled));
     };
 
-    remote.onmessage = (message) => {
-      void local.send(message);
+    remote.onmessage = (message) => void answer(message);
+
+    // Note that the relay ends however agy's side closes, once every call under way has its answer written.
+    local.onclose = () => {
+      void settledWithin(inFlight)
+        .then(() => remote.close())
+        .finally(() => resume(Effect.void));
     };
 
     io.stdin.once("end", () => {
-      void Promise.allSettled([local.close(), remote.close()]).then(() => resume(Effect.void));
+      void settledWithin(inFlight).then(() => local.close());
     });
 
     void remote.start().then(() => local.start());
+
+    return Effect.promise(() => Promise.allSettled([local.close(), remote.close()]));
   });
 }
 

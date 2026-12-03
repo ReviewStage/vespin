@@ -8,7 +8,8 @@ import {
 
 export const MCP_SERVER = "team";
 
-const MCP_TOOL_TIMEOUT_SECONDS = 800;
+/** How long agy, or any harness, lets one call of our servers run. */
+export const MCP_TOOL_TIMEOUT_SECONDS = 800;
 
 const INTEGRATION_STARTUP_TIMEOUT_SECONDS = 20;
 
