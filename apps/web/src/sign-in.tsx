@@ -84,7 +84,7 @@ function SignIn(): React.JSX.Element {
       footnote={
         provider === undefined
           ? undefined
-          : `You can close this window after ${PRODUCT_NAME} confirms the sign-in.`
+          : `You can close this tab after ${PRODUCT_NAME} confirms the sign-in.`
       }
       providers={provider === undefined ? undefined : [provider]}
       lastUsed={lastUsed}

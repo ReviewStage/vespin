@@ -16,8 +16,8 @@ import { SpinnerRing } from "../spinner/spinner.js";
  * A busy button is the sign-in being opened or waited on, in every button's
  * one busy shape (`busy` and `busyLabel`, `BusyProps`): it keeps the focus a
  * key gave it, so a sign-in that fails can be pressed again from where the
- * reader stands, and refuses its press
- * and is named by `busyLabel` ("Opening Google", "Waiting for browser…") for
+ * reader stands, and refuses its press and is named by `busyLabel`
+ * ("Opening Google", "Waiting for browser") for
  * as long as it is. A control button shows that name to a reader alone,
  * under the Button's ring; a gate button shows it beside a ring standing in
  * the mark's place, and keeps its full strength while the others beside it,

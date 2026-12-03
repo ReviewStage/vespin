@@ -26,7 +26,7 @@ import {
   AuthPage,
   MARK_PROVIDER,
   SIGN_IN_UNFINISHED,
-  SocialSignInChoices,
+  SocialSignInCard,
   TEXT_LINK_LOOK,
   TextLink,
 } from "@repo/ui";
@@ -178,10 +178,10 @@ function viewOf(
 /**
  * The page opens on GitHub's mark, badged once the connect has ended: the
  * title says where the connect stands, the description what to do about it,
- * with a link that offers a refused connect again, the body holds the
- * providers when a sign-in comes first, and the Open link goes back once it
- * ended. A sign-in that cannot start is said in the page's alert region
- * rather than under the choices.
+ * with a link that offers a refused connect again, and the Open link goes
+ * back once it ended. A sign-in that comes first is `@repo/ui`'s one
+ * sign-in card, the one every entry draws, and one that cannot start is
+ * said in its alert region rather than under the choices.
  */
 function ConnectGitHub(): React.JSX.Element {
   const [step] = useState(() => connectStepFromSearch(window.location.search));
@@ -206,25 +206,30 @@ function ConnectGitHub(): React.JSX.Element {
     connecting.mutate(step.intent);
   }, [step, session.isPending, session.data, connecting.mutate]);
 
-  const retry = step.kind === CONNECT_STEP.FAILED ? step.retry : undefined;
+  if (view.kind === VIEW.SIGN_IN) {
+    return (
+      <SocialSignInCard
+        title={view.title}
+        description={view.body}
+        error={
+          signInChoices.failed
+            ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
+            : undefined
+        }
+        lastUsed={signInChoices.lastUsed}
+        pending={signInChoices.pending}
+        onPress={signInChoices.begin}
+      />
+    );
+  }
 
-  const body =
-    view.kind === VIEW.SIGN_IN
-      ? view.body
-      : ended === undefined
-        ? undefined
-        : landingDescription(ended, back);
+  const retry = step.kind === CONNECT_STEP.FAILED ? step.retry : undefined;
+  const body = ended === undefined ? undefined : landingDescription(ended, back);
 
   return (
     <AuthPage
       mark={<AuthMark provider={MARK_PROVIDER.GITHUB} tone={ended?.tone} />}
-      title={
-        view.kind === VIEW.WORKING
-          ? "Connecting GitHub…"
-          : view.kind === VIEW.SIGN_IN
-            ? view.title
-            : view.words.title
-      }
+      title={view.kind === VIEW.WORKING ? "Connecting GitHub…" : view.words.title}
       description={
         body === undefined ? undefined : (
           <>
@@ -240,17 +245,8 @@ function ConnectGitHub(): React.JSX.Element {
           </>
         )
       }
-      error={
-        view.kind === VIEW.SIGN_IN && signInChoices.failed
-          ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
-          : undefined
-      }
       action={open}
-    >
-      {view.kind === VIEW.SIGN_IN ? (
-        <SocialSignInChoices pending={signInChoices.pending} onPress={signInChoices.begin} />
-      ) : null}
-    </AuthPage>
+    />
   );
 }
 
