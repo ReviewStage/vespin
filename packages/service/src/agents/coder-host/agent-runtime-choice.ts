@@ -582,7 +582,7 @@ function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly 
 
     if (!stale && hasRoom(row, now)) break;
 
-    if (stale && !UNUSABLE_SIGN_IN.has(row.status)) toRead.push(row);
+    if (stale && !UNUSABLE_STATUS.has(row.status)) toRead.push(row);
   }
 
   return toRead;
