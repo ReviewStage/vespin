@@ -53,11 +53,11 @@ function useMacAppLink(): string | undefined {
 /**
  * The page is `@repo/ui`'s one sign-in card, the same one the app's gate
  * draws, offering every provider with the one last used here marked. Where
- * the desktop's `state` names the provider its card chose, it starts that
- * sign-in at once, so the card opens with that provider's button opening,
- * and says the window may be closed once the app confirms. Either sign-in
- * resumes the authorization the page was opened for, if any, which goes on
- * to consent.
+ * the desktop's `state` names the provider its card chose, it offers that
+ * provider alone and starts that sign-in at once, because the desktop files
+ * the account under the provider it chose, and says the window may be
+ * closed once the app confirms. Either sign-in resumes the authorization the
+ * page was opened for, if any, which goes on to consent.
  */
 function SignIn(): React.JSX.Element {
   const [provider] = useState(providerHint);
@@ -86,6 +86,7 @@ function SignIn(): React.JSX.Element {
           ? undefined
           : `You can close this window after ${PRODUCT_NAME} confirms the sign-in.`
       }
+      providers={provider === undefined ? undefined : [provider]}
       lastUsed={lastUsed}
       macAppLink={macAppLink}
       pending={pending}
