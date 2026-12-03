@@ -24,9 +24,11 @@ export function agentWarmSayer(): <Answer>(send: () => Promise<Answer>) => void 
   let saying: Promise<void> = Promise.resolve();
 
   return (send) => {
-    saying = saying.then(send).then(
-      () => undefined,
-      () => undefined,
-    );
+    saying = saying
+      .then(() => send())
+      .then(
+        () => undefined,
+        () => undefined,
+      );
   };
 }

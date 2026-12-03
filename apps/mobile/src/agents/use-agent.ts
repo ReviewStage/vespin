@@ -27,7 +27,7 @@ import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analy
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
-import { OLDER_READ, olderReads } from "@repo/features/older-reads";
+import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   isAgentGone,
@@ -993,19 +993,11 @@ function useOlderReads<Before extends string | number>(
       if (before === undefined) return;
 
       reads.ask(agentId, before, again, () =>
-        ask(before).then(
-          (answer) =>
-            "failure" in answer
-              ? OLDER_READ.FAILED
-              : answer.landed
-                ? OLDER_READ.READING
-                : undefined,
-          (cause: unknown) => {
-            refused(what)(cause);
+        ask(before).then(olderAnswerStanding, (cause: unknown) => {
+          refused(what)(cause);
 
-            return OLDER_READ.FAILED;
-          },
-        ),
+          return OLDER_READ.FAILED;
+        }),
       );
     },
     [reads, ask, agentId, before, what],

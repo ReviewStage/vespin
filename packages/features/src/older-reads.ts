@@ -15,10 +15,13 @@
  * (`OLDER_READ.READING`), so it is held off until the cursor moves past it;
  * one the caller is done with leaves nothing (`undefined`), so the cursor
  * may be asked again; and one that failed stands failed. A throw is a
- * failure. It holds no React: each client's hook (the panel's and the iOS
- * app's `use-thread-older.ts`, the iOS app's transcript reads in
- * `use-agent.ts`) keeps one, hands it the host's act to ask by, and draws
- * what it says.
+ * failure. A transcript's answer is read by `olderAnswerStanding`. It holds
+ * no React: each client's hook (the panel's and the iOS app's
+ * `use-thread-older.ts`, the iOS app's transcript reads in `use-agent.ts`)
+ * keeps one, hands it the host's act to ask by, and draws what it says. The
+ * panel's transcript keeps its ask on a mutation, so two surfaces showing
+ * one transcript share it, and reads it through `olderAnswerStanding` and
+ * `olderAskHeldOff` alone.
  */
 
 /** Where an older read stands: out, or failed until Try again. */
@@ -28,6 +31,30 @@ export const OLDER_READ = {
 } as const;
 
 export type OlderReadStanding = (typeof OLDER_READ)[keyof typeof OLDER_READ];
+
+/**
+ * Whether an ask standing as `standing` holds off another of the same
+ * subject and cursor: while it is read, and once it failed until Try again
+ * asks it `again`.
+ */
+export function olderAskHeldOff(standing: OlderReadStanding | undefined, again: boolean): boolean {
+  return standing === OLDER_READ.READING || (standing === OLDER_READ.FAILED && !again);
+}
+
+/**
+ * Where a transcript's older read stands once the host answered it: failed
+ * where the service did not answer; still out where the page landed, until
+ * the cursor moves past it, so it is never asked twice; and nothing where
+ * it did not land, as once the messages moved, so the cursor may be asked
+ * again.
+ */
+export function olderAnswerStanding(
+  answer: { readonly landed: boolean } | { readonly failure: unknown },
+): OlderReadStanding | undefined {
+  if ("failure" in answer) return OLDER_READ.FAILED;
+
+  return answer.landed ? OLDER_READ.READING : undefined;
+}
 
 /** The surface's ask: its subject, such as the thread or the agent, the cursor it reads below, and where it stands. */
 export interface OlderRead<Before> {
@@ -73,7 +100,7 @@ export function olderReads<Before>(): OlderReads<Before> {
   return {
     ask: (subject, before, again, read) => {
       // Note that the ask is read off `out`, never a drawn copy, since a second press in the same tick comes before the first is drawn.
-      if (asks(subject, before) && (out?.standing === OLDER_READ.READING || !again)) return;
+      if (asks(subject, before) && olderAskHeldOff(out?.standing, again)) return;
       const asking: OlderRead<Before> = { subject, before, standing: OLDER_READ.READING };
       set(asking);
 

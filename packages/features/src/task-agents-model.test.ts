@@ -47,7 +47,6 @@ test("Done counts the task's agents at work off the agents held, and off its row
     taskId,
     status,
     createdAt: 1,
-    archivedAt: undefined,
   });
 
   const listed = [

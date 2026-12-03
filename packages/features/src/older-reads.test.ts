@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { OLDER_READ, type OlderReadStanding, olderReads } from "./older-reads.js";
+import {
+  OLDER_READ,
+  type OlderReadStanding,
+  olderAnswerStanding,
+  olderReads,
+} from "./older-reads.js";
 
 /** A read the test answers by hand, counting how many times it was asked. */
 function heldRead() {
@@ -62,4 +67,10 @@ test("a read that throws stands failed", async () => {
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(reads.standing("thread", "m50"), OLDER_READ.FAILED);
+});
+
+test("a transcript's page that landed stays out, one that did not frees the cursor, and one the service did not answer stands failed", () => {
+  assert.equal(olderAnswerStanding({ landed: true }), OLDER_READ.READING);
+  assert.equal(olderAnswerStanding({ landed: false }), undefined);
+  assert.equal(olderAnswerStanding({ failure: "unanswered" }), OLDER_READ.FAILED);
 });
