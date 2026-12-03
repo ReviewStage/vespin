@@ -2,14 +2,23 @@ import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
+import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
-import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
+import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import type { AppDescriptionComments } from "./app-state.js";
+import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -349,3 +358,124 @@ function historyRow(seq: number, at: number) {
     restoredAt: null,
   };
 }
+
+/** A comments read's answer: each part's rows, and where it stands by sync id. */
+function commentsAnswer(
+  rows: Readonly<Record<"threads" | "entries" | "files", readonly unknown[]>>,
+  sync: { readonly past?: string; readonly next: string },
+) {
+  const part = (carried: readonly unknown[]): SealedLiveQueryWire => ({
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: 0,
+    rows: carried,
+    sync,
+  });
+
+  return {
+    url: LIVE_POLL_URL,
+    queries: { threads: part(rows.threads), entries: part(rows.entries), files: part(rows.files) },
+  };
+}
+
+it.effect(
+  "a comment followed by sync id that moved keeps only the files the service answers it with, never one it held before",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const pool = yield* entityPool();
+        const told: AppDescriptionComments[] = [];
+        const thread = "0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11";
+        const entry = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+        const threadRow = {
+          id: thread,
+          scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
+          quote: "invites a teammate",
+          anchorFrom: 17,
+          anchorTo: 35,
+          section: "Goal",
+          pageId: null,
+          pageVersion: null,
+          pageElement: null,
+          status: DESCRIPTION_COMMENT_STATUS.OPEN,
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        };
+
+        const entryRow = (words: string, editedAt: number | null) => ({
+          id: entry,
+          threadId: thread,
+          seq: 1,
+          kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+          actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+          userId: "u-ada",
+          userName: "Ada Lovelace",
+          agentId: null,
+          words,
+          askedActor: null,
+          askedAgentId: null,
+          createdAt: 1,
+          editedAt,
+        });
+
+        const fileRow = (attachmentId: string, position: number) => ({
+          attachmentId,
+          entryId: entry,
+          name: `${attachmentId}.txt`,
+          mediaType: "text/plain",
+          position,
+        });
+
+        const reads = yield* descriptionCommentReads({
+          pool,
+          seal: (_follow, _userId, poll, _after, sync) =>
+            Effect.suspend(() => {
+              if (!poll) {
+                return Effect.succeed(
+                  commentsAnswer(
+                    {
+                      threads: [threadRow],
+                      entries: [entryRow("See both files.", null)],
+                      files: [fileRow("expiry", 0), fileRow("flow", 1)],
+                    },
+                    { next: "10" },
+                  ),
+                );
+              }
+
+              // The comment is edited to keep one of its files: the service answers it and every file it still carries, and names no file gone.
+              return sync === "10"
+                ? Effect.succeed(
+                    commentsAnswer(
+                      {
+                        threads: [{ ...threadRow, revision: 2 }],
+                        entries: [entryRow("See the expiry.", 2)],
+                        files: [fileRow("expiry", 0)],
+                      },
+                      { past: "10", next: "11" },
+                    ),
+                  )
+                : Effect.never;
+            }),
+          bySync: () => true,
+          accountId: () => "u-ada",
+          gate: () => true,
+          tell: (held) => void told.push(held),
+        });
+
+        yield* reads.hold(new CommentSubjectKey({ taskId: INVITES, pageId: undefined }));
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+
+        const [drawn] = told.at(-1)?.[COMMENT_SUBJECT.DESCRIPTION][INVITES]?.rows ?? [];
+        const [comment] = drawn?.entries ?? [];
+        assert.equal(comment?.words, "See the expiry.");
+        assert.deepEqual(
+          comment?.files?.map((file) => file.attachmentId),
+          ["expiry"],
+        );
+      }),
+    ),
+);

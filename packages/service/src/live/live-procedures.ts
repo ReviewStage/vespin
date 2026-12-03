@@ -785,6 +785,17 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
   return new Set(rows.map((row) => String(row.id)));
 });
 
+/** Whether what a window moved took the reader's admission to a delta read's rows away where no `whole` table names it (`lost`): a row its statement finds; never for a read that binds none or a window that moved nothing. */
+const admissionLost = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends AnyLiveRead>(
+  delta: NonNullable<BoundLiveRead<Read>["delta"]>,
+  params: LiveReadParams<Read>,
+  rows: DeltaStanding["window"]["rows"],
+): Effect.fn.Return<boolean, HostedRefusal, SqlClient.SqlClient> {
+  if (delta.lost === undefined || rows.length === 0) return false;
+
+  return (yield* withheldKeys(delta.lost(params, syncMovedOf(rows)))).size > 0;
+});
+
 /**
  * A bound live read's parts in delta mode (`delta`), for a reader that
  * names the sync id it holds every row at. Each look reads the settled id
@@ -809,10 +820,10 @@ const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
  * a reader that names no id, whose id is below the oldest the log kept or
  * past the settled one, that is more than `SYNC_LOG.MOST` rows behind, or
  * whose admission to the rows moved (a `whole` table's row naming its
- * account), or that may hold the first page of a read that binds pages for
- * its whole answer (`FirstPagesHealedAt`), in pages where it is
- * `paged` and the read binds them
- * (`pagedParts`). Otherwise each part is its statement narrowed to what moved,
+ * account, or a row its `lost` statement finds), or that may hold the
+ * first page of a read that binds pages for its whole answer
+ * (`FirstPagesHealedAt`), in pages where it is `paged` and the read binds
+ * them (`pagedParts`). Otherwise each part is its statement narrowed to what moved,
  * with the reader's id it was read past and the id to read past next, the
  * ids of its own rows a write the reader's topics reach moved that the
  * narrowed read no longer finds (`gone`), and the txids of the writes its
@@ -844,38 +855,44 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
   /** The txids of the windows held past, which the answer carries, since it is read past them too. */
   const passed = new Set<string>();
 
-  const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> =
-    hostedStoreOrUnavailable(
-      Effect.gen(function* () {
-        const { settled, behind } = yield* syncStanding();
+  const looked: Effect.Effect<DeltaStanding, HostedRefusal, DatabaseServices> = Effect.gen(
+    function* () {
+      const { settled, behind, window } = yield* hostedStoreOrUnavailable(
+        Effect.gen(function* () {
+          const standing = yield* syncStanding();
 
-        const window = yield* readSyncWindow({
-          past: from ?? settled,
-          settled,
-          tables: query.reads.map((table) => table.name),
-          anyTopic: delta.anyTopic.map((table) => table.name),
-          topics: reached,
-        });
+          const window = yield* readSyncWindow({
+            past: from ?? standing.settled,
+            settled: standing.settled,
+            tables: query.reads.map((table) => table.name),
+            anyTopic: delta.anyTopic.map((table) => table.name),
+            topics: reached,
+          });
 
-        const admissionMoved = window.rows.some(
+          return { ...standing, window };
+        }),
+      );
+
+      const admissionMoved =
+        window.rows.some(
           (row) =>
             row.reached &&
             whole.has(row.table) &&
             row.topics.some(([kind, id]) => kind === TOPIC.ACCOUNT && accounts.has(id)),
-        );
+        ) || (yield* admissionLost(delta, params, window.rows));
 
-        const because = wholeBecause({
-          from,
-          settled,
-          floor: window.floor,
-          rows: window.rows.length,
-          admissionMoved,
-          firstPageHeld,
-        });
+      const because = wholeBecause({
+        from,
+        settled,
+        floor: window.floor,
+        rows: window.rows.length,
+        admissionMoved,
+        firstPageHeld,
+      });
 
-        return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
-      }),
-    );
+      return { settled, heldBack: behind > 0, window, whole: because !== undefined, because };
+    },
+  );
 
   const look: Effect.Effect<DeltaLook<PartOf<Read>>, HostedRefusal, DatabaseServices> = Effect.gen(
     function* () {
@@ -1060,7 +1077,8 @@ function boundParts<Read extends AnyLiveRead>(
   // SAFETY: a declaration names its held and older parts among its own (`LiveReadDeclaration`).
   const older = olderParts as readonly PartOf<Read>[] | undefined;
   const sync = asked[LIVE_POLL.SYNC];
-  const page = asked[LIVE_POLL.PAGE];
+  // Note that a read whose whole answer comes in no pages takes `page` as its own param, as a task's comments name the page they are on, so only one that binds pages reads it as a page.
+  const page = read.delta?.page === undefined ? undefined : asked[LIVE_POLL.PAGE];
 
   const client = presentedClient(request.headers)?.platform ?? UNNAMED_CLIENT;
 

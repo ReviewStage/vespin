@@ -8,7 +8,12 @@ import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
-import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
+import {
+  actOnDescriptionCommentThread,
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentOutcome,
+  startDescriptionCommentThread,
+} from "@repo/database/models/description-comments";
 import {
   notePullRequestsMoved,
   PULL_REQUEST_MOVE,
@@ -37,6 +42,7 @@ import { writePage } from "@repo/database/models/task-pages";
 import { createTask, deleteTask } from "@repo/database/models/task-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -45,6 +51,7 @@ import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
+  leaveWorkspace,
   openChiefOfStaff,
   openTaskAgent,
   openWorkspace,
@@ -66,8 +73,12 @@ import { TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
-import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
+import {
+  DESCRIPTION_COMMENT_ACTION,
+  DESCRIPTION_COMMENT_ACTOR,
+} from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { INBOX_ITEMS_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
@@ -83,6 +94,7 @@ import {
   LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_USER_QUERY,
+  liveDigestOf,
 } from "@repo/features/live-wire";
 import {
   MACHINE_COMMANDS_READ,
@@ -120,7 +132,19 @@ import {
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
 import { eq, sql } from "drizzle-orm";
-import { Clock, Duration, Effect, Fiber, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -395,6 +419,8 @@ const askTask = (options: {
   readonly poll?: boolean;
   /** The digest the reader last saw, which holds the poll until the rows move past it. */
   readonly after?: string;
+  /** The sync id a delta reader holds every row at. */
+  readonly sync?: string;
   /** The client the live statements run on; the test's database's own where left out. */
   readonly sql?: SqlClient.SqlClient;
 }) =>
@@ -423,6 +449,8 @@ const askTask = (options: {
     if (options.poll === true) url.searchParams.set(LIVE_POLL.QUERY, LIVE_POLL.ON);
 
     if (options.after !== undefined) url.searchParams.set(LIVE_POLL.AFTER, options.after);
+
+    if (options.sync !== undefined) url.searchParams.set(LIVE_POLL.SYNC, options.sync);
 
     const response = yield* hostedAnswer(
       { live: procedures },
@@ -866,6 +894,8 @@ const askTranscript = (options: {
   readonly poll?: boolean;
   /** The digest the reader last saw, which holds the poll until the rows move past it. */
   readonly after?: string;
+  /** The sync id a delta reader holds every row at. */
+  readonly sync?: string;
   /** Where the reader holds the newest messages, past which its cursor parts are answered. */
   readonly cursor?: string;
 }) =>
@@ -1950,8 +1980,9 @@ const askHeld = (
       }),
     );
 
-    assert.equal(response.status, HOSTED_HTTP_STATUS.OK);
-    const body: unknown = JSON.parse(yield* Effect.promise(() => response.text()));
+    const text = yield* Effect.promise(() => response.text());
+    assert.equal(response.status, HOSTED_HTTP_STATUS.OK, text);
+    const body: unknown = JSON.parse(text);
 
     return body;
   });
@@ -2230,6 +2261,285 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.ok(!clientKeysOf(moved.messages).includes(clientKey), "the message is withdrawn");
         assert.ok(clientKeysOf(moved.messages).length > 0, "the item's thread comes whole");
         assert.equal(moved.items.sync?.past, past);
+      }),
+  );
+});
+
+/** A page's comments asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on `hub` where one is named, its parts decoded. */
+const askComments = (
+  bearer: string,
+  taskId: string,
+  pageId: string,
+  sync?: string,
+  hub?: SyncService,
+) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/task-comments?id=${taskId}&page=${pageId}`, sync, hub),
+    (body) => Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(body).queries,
+  );
+
+/** The thread an outcome answered, failing the test where it answered none. */
+function commentThreadOf(outcome: DescriptionCommentOutcome) {
+  assert.ok(
+    outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE && "thread" in outcome.answer,
+    JSON.stringify(outcome),
+  );
+
+  return outcome.answer.thread;
+}
+
+/** A task with a page an agent showed on it, in the member's own test workspace. */
+const taskWithPages = (userId: string, titles: readonly string[]) =>
+  Effect.gen(function* () {
+    const started = yield* startTask(userId, { name: "Teammate invitations" });
+    const agentId = yield* openTaskAgent(userId, started.workspaceId, started.id);
+
+    const pages = yield* Effect.forEach(titles, (title) =>
+      Effect.map(
+        writePage(
+          userId,
+          taskPageOwner(started.id),
+          { title, html: "<p>12 sent</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId },
+        ),
+        (shown) => Option.getOrThrow(shown).id,
+      ),
+    );
+
+    return { taskId: started.id, workspaceId: started.workspaceId, pages };
+  });
+
+/** A thread the member starts on the page's first version; its id. */
+const startOnPage = (userId: string, taskId: string, pageId: string, words: string) =>
+  Effect.map(
+    startDescriptionCommentThread({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId }, taskId, {
+      clientKey: randomUUID(),
+      page: { id: pageId, version: 1 },
+      words,
+    }),
+    (outcome) => commentThreadOf(outcome).id,
+  );
+
+it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
+  it.effect(
+    "a reader past its sync id is answered the thread a reply moved and a deleted thread gone, nothing of another page's, while one naming no sync id is answered every thread whole as before",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+
+        const {
+          taskId,
+          pages: [shown, other],
+        } = yield* taskWithPages(dana, ["Invite funnel", "Expiry"]);
+
+        assert.ok(shown !== undefined && other !== undefined);
+        const answered = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+        const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
+
+        const path = "/api/live/task-comments";
+
+        // A released build asks as it did while the read was a snapshot: its page named, polled, past the digest it last saw where it saw one, and no sync id.
+        const askReleased = (after?: string) =>
+          Effect.gen(function* () {
+            const asked = yield* askTask({
+              bearer: dana,
+              taskId,
+              path,
+              page: shown,
+              poll: true,
+              ...(after === undefined ? undefined : { after }),
+            });
+
+            assert.equal(asked.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(asked.body));
+            const { queries } = Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(asked.body);
+
+            for (const part of Object.values(queries)) {
+              assert.equal(part.sync, undefined, "a released build is answered no sync id");
+              assert.equal(part.gone, undefined, "nor any row gone");
+            }
+
+            return queries;
+          });
+
+        const released = yield* askReleased();
+        assert.deepEqual(idsOf(released.threads), [answered, deleted].toSorted());
+
+        const db = yield* Database;
+
+        // A file of the task's own, on no comment, as a picture on its plan or an agent's inbox file is.
+        const [picture] = yield* db
+          .insert(attachment)
+          .values({
+            taskId,
+            contentType: "image/png",
+            bytes: new Uint8Array([1, 2, 3]),
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        assert.ok(picture !== undefined);
+        const whole = yield* askComments(dana, taskId, shown, "");
+        assert.deepEqual(idsOf(whole.threads), [answered, deleted].toSorted());
+        const past = whole.threads.sync?.next;
+        assert.ok(past !== undefined && whole.threads.sync?.past === undefined);
+
+        const reply = commentThreadOf(
+          yield* actOnDescriptionCommentThread(
+            { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+            taskId,
+            answered,
+            {
+              action: DESCRIPTION_COMMENT_ACTION.REPLY,
+              clientKey: randomUUID(),
+              words: "Weekly, please.",
+            },
+          ),
+        ).entries.at(-1);
+
+        yield* actOnDescriptionCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+          taskId,
+          deleted,
+          { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD },
+        );
+        const elsewhere = yield* startOnPage(dana, taskId, other, "Seven days?");
+        yield* db.delete(attachment).where(eq(attachment.id, picture.id));
+        const moved = yield* askComments(dana, taskId, shown, past);
+        assert.equal(moved.files.gone, undefined, "no file is answered gone, whosever it was");
+        const releasedAgain = yield* askReleased(liveDigestOf(released));
+        assert.deepEqual(idsOf(releasedAgain.threads), [answered], "answered every thread whole");
+        assert.equal(releasedAgain.entries.rows?.length, 2, "the first comment and the reply");
+
+        assert.equal(moved.threads.sync?.past, past);
+        assert.deepEqual(idsOf(moved.threads), [answered]);
+        assert.deepEqual(idsOf(moved.entries), [reply?.id]);
+        assert.deepEqual(moved.threads.gone, [deleted]);
+        assert.equal(moved.entries.gone?.length, 1, "the deleted thread's one comment is gone");
+        assert.ok(
+          !Object.values(moved).some((part) =>
+            [...idsOf(part), ...(part.gone ?? [])].includes(elsewhere),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id who left the workspace, or whom the task's GitHub access shuts out, is refused rather than answered the comments, while the task's owner is answered past its id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const fay = yield* openUser;
+
+        const {
+          taskId,
+          workspaceId,
+          pages: [shown],
+        } = yield* taskWithPages(dana, ["Invite funnel"]);
+
+        assert.ok(shown !== undefined);
+        yield* joinWorkspace(workspaceId, eli);
+        yield* joinWorkspace(workspaceId, fay);
+        const thread = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+
+        const pastOf = (bearer: string) =>
+          Effect.gen(function* () {
+            const whole = yield* askComments(bearer, taskId, shown, "");
+            assert.deepEqual(idsOf(whole.threads), [thread]);
+
+            return whole.threads.sync?.next ?? assert.fail("no sync id");
+          });
+
+        const danaPast = yield* pastOf(dana);
+        const eliPast = yield* pastOf(eli);
+        const fayPast = yield* pastOf(fay);
+        yield* leaveWorkspace(workspaceId, fay);
+        // The task moves onto its starter's own GitHub token, which the teammate has none of.
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+        const path = "/api/live/task-comments";
+
+        for (const [bearer, sync] of [
+          [fay, fayPast],
+          [eli, eliPast],
+        ] as const) {
+          assert.deepEqual(
+            yield* askTask({ bearer, taskId, path, page: shown, poll: true, sync }),
+            { status: HOSTED_HTTP_STATUS.NOT_FOUND, body: { error: HOSTED_API_ERROR.NOT_FOUND } },
+          );
+        }
+
+        const owner = yield* Effect.forkChild(askComments(dana, taskId, shown, danaPast));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const kept = yield* Fiber.join(owner);
+        assert.equal(kept.threads.sync?.past, danaPast, "answered past its id, not whole");
+        assert.deepEqual(idsOf(kept.threads), []);
+      }),
+  );
+
+  it.effect(
+    "a held reader whom the task's GitHub access shuts out in the window its threads move is answered whole, with no thread, comment, or id gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+
+        const {
+          taskId,
+          workspaceId,
+          pages: [shown],
+        } = yield* taskWithPages(dana, ["Invite funnel"]);
+
+        assert.ok(shown !== undefined);
+        yield* joinWorkspace(workspaceId, eli);
+        const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
+        const whole = yield* askComments(eli, taskId, shown, "");
+        const past = whole.threads.sync?.next ?? assert.fail("no sync id");
+        // A hub that says when the held read waits after a look, and wakes it only when told.
+        const waiting = yield* Queue.unbounded<void>();
+        const wake = yield* Deferred.make<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(
+                Queue.offer(waiting, undefined),
+                Effect.as(Deferred.await(wake), []),
+              ),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const held = yield* Effect.forkChild(askComments(eli, taskId, shown, past, hub));
+        yield* Queue.take(waiting);
+        // The task moves onto its starter's own GitHub token, which the teammate has none of, and its threads move with it.
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+        const added = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+
+        yield* actOnDescriptionCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+          taskId,
+          deleted,
+          { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD },
+        );
+        yield* Deferred.succeed(wake, undefined);
+        const answered = yield* Fiber.join(held);
+
+        assert.equal(answered.threads.sync?.past, undefined, "answered whole");
+
+        for (const part of Object.values(answered)) {
+          assert.deepEqual([...idsOf(part), ...(part.gone ?? [])], [], JSON.stringify(part));
+        }
+
+        assert.ok(!JSON.stringify(answered).includes(added));
       }),
   );
 });

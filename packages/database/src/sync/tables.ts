@@ -19,7 +19,8 @@
  * A table a delta read reads is logged too (`log`), its every write, or,
  * for one rewritten in place more often than any delta read reads it, its
  * rows' arrival and removal alone (`LOG.ROWS`): the task list's tables and
- * the inbox items' (`@repo/service`'s `tasksRead`, `inboxItemsRead`), each
+ * the inbox items', and a task's comments' (`@repo/service`'s `tasksRead`,
+ * `inboxItemsRead`, `taskCommentsRead`), each
  * declared logged once for every read that follows it by deltas.
  */
 
@@ -653,9 +654,10 @@ const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
   ignore: [deviceAgentRequest.bytes],
 });
 
-/** A comment thread on a task's plan, on the task's topic. */
+/** A comment thread on a task's plan, on the task's topic, logged for the comments' delta read (`@repo/service`'s `taskCommentsRead`). */
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
   topics: [{ kind: TOPIC.TASK, column: descriptionCommentThread.taskId }],
+  log: LOG.EVERY,
 });
 
 /**
@@ -665,6 +667,7 @@ export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentTh
  */
 export const descriptionCommentSync = defineSyncTable(descriptionComment, {
   topics: [{ kind: TOPIC.TASK, column: descriptionComment.taskId }],
+  log: LOG.EVERY,
 });
 
 /**

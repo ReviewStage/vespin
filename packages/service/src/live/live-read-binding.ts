@@ -38,7 +38,8 @@
  * write the reader's topics reach moved, and the narrowed read no longer
  * finds, is answered gone. A write to one of its `whole`
  * tables that names the reader's account, what admits it to the rows,
- * answers it whole, as a reader too far behind is; one that names no sync
+ * answers it whole, as a write its `lost` statement finds took that away
+ * does, and as a reader too far behind is; one that names no sync
  * id is answered as a snapshot's reader is. Every table such a read reads
  * is logged. Where it binds pages (`page`), a whole answer to a build that
  * reads them comes a few parents at a time, newest first (`./live-pages.ts`).
@@ -68,7 +69,7 @@ import {
   type LiveReadParams,
   ORDER,
 } from "@repo/features/live-read";
-import type { SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
   asc,
   type Column,
@@ -297,6 +298,14 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     moved: SyncMoved,
   ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
+  /**
+   * Where what moved can take the reader's admission to the rows away with
+   * no row of a `whole` table naming its account, such as the task a read
+   * is of, whose access is its own: a statement selecting, as `id`, a row
+   * that says it did, which answers the read whole; none where nothing
+   * moved that could.
+   */
+  lost?(params: LiveReadParams<Read>, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
   /** The read's statements, each narrowed to the rows what moved could move. */
   statements(params: LiveReadParams<Read>, moved: SyncMoved): PartStatements<Read>;
   /** How its whole answer comes in pages to a build that reads them (`./live-pages.ts`); in one answer where left out. */
@@ -354,6 +363,7 @@ interface BoundDelta<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     moved: SyncMoved,
   ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
+  lost?(params: LiveReadParams<Read>, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
   statements(
     params: LiveReadParams<Read>,
     moved: SyncMoved,
@@ -433,9 +443,10 @@ function ownParts<Read extends AnyLiveRead>(
  * Sync wakes under the declaration's name, params, and mode. Fails where it
  * reads no table, since nothing could wake it, where its mode and its
  * cursor or delta binding disagree, where it serves a param it binds
- * nowhere, and where it answers deltas but reads a table the log does not
+ * nowhere, where it answers deltas but reads a table the log does not
  * see, since a write to one the log never saw would move a row no delta
- * carries.
+ * carries, and where it names a param under the key a delta reader asks
+ * its sync id by, or, where its whole answer comes in pages, its page by.
  */
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
@@ -455,6 +466,15 @@ export function bindLiveRead<
     throw new Error(
       `the live read ${read.name} answers deltas but reads ${unlogged.name}, which no log row records`,
     );
+  }
+
+  const asks = (key: string) => Object.hasOwn(read.params, key);
+
+  if (
+    binding.delta !== undefined &&
+    (asks(LIVE_POLL.SYNC) || (binding.delta.page !== undefined && asks(LIVE_POLL.PAGE)))
+  ) {
+    throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
   }
 
   const served = Object.values(read.params).includes(LIVE_PARAM.SERVED);
