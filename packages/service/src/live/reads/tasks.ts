@@ -1,7 +1,10 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
-import { PULL_REQUEST_OF_AGENT_BRANCH } from "@repo/database/models/agent-store";
+import {
+  AGENT_RUN_AUTOMATION,
+  PULL_REQUEST_OF_AGENT_BRANCH,
+} from "@repo/database/models/agent-store";
 import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
@@ -411,7 +414,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         automationId: agentTable.automationId,
         automationName: sql<string | null>`${agentTable.automationOrigin} ->> 'name'`,
         runId: agentTable.automationRunId,
-        runAutomationId: outerJoined(automationRun.automationId),
+        runAutomationId: AGENT_RUN_AUTOMATION,
         archivedBy: agentTable.archivedBy,
         archiverName: outerJoined(archiver.name),
         disabledServers: agentTable.disabledServers,
@@ -475,7 +478,6 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
           and(eq(agentRead.agentId, agentTable.id), eq(agentRead.userId, userId)),
         )
         .leftJoin(starter, eq(starter.id, agentTable.userId))
-        .leftJoin(automationRun, eq(automationRun.id, agentTable.automationRunId))
         .leftJoin(archiver, eq(archiver.id, sql`${agentTable.archivedBy} ->> 'userId'`))
         .leftJoin(conversations, eq(conversations.id, agentTable.conversationId))
         .leftJoin(

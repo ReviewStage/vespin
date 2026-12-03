@@ -15,7 +15,7 @@ import {
   PULL_REQUEST_STATE,
   pullRequestAuthorOf,
 } from "@repo/features/agent-wire";
-import { standingFailures } from "@repo/features/task-agents-model";
+import { newestStarted, standingFailures } from "@repo/features/task-agents-model";
 import {
   type HeldTaskSummary,
   RELEASED_CLIENT_TASK_LINES,
@@ -38,6 +38,7 @@ const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
 ]);
 
 interface ReadAgent {
+  readonly id: string;
   readonly line: TaskAgentLine;
   readonly failure: AgentFailure | undefined;
   readonly createdAt: number;
@@ -63,6 +64,7 @@ function agentLine(
     : turn?.settledAt?.getTime();
 
   return {
+    id: agent.id,
     line: {
       id: agent.id,
       title: agent.title,
@@ -92,7 +94,7 @@ const PULL_REQUEST_RANK = {
 
 function summaryOf(read: readonly ReadAgent[]): NonNullable<HeldTaskSummary["agents"]> {
   const agents = read.filter((agent) => !agent.archived);
-  const newest = [...agents].sort((a, b) => b.createdAt - a.createdAt);
+  const newest = agents.toSorted(newestStarted);
   const working = newest.filter((agent) => WORKING_STATUSES.has(agent.line.status));
   const resting = newest.filter((agent) => !WORKING_STATUSES.has(agent.line.status));
   const pullRequests = new Map<string, TaskPullRequestLine>();
