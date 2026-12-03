@@ -1,4 +1,4 @@
-# pull-request-files.yaml -- a pull request's Files changed: opened from its page's Files changed row, one list of its files in the tree's order, each with its letter, lines, and folder under its name, scrolled mid-list under the bar's search field, a search by path narrowing them, and a file's diff on its own screen, stepping to the next file, the 5,000-line generated file shown from its fold, a review thread under its line opened whole, and a comment on a line from its long press.
+# pull-request-files.yaml -- a pull request's Files changed: opened from its page's Files changed row, one list of its files in the tree's order, each with its letter, lines, and folder under its name, scrolled mid-list under the bar's search field, a search by path narrowing them, and a file's diff on its own screen, split old beside new on a landscape iPad, stepping to the next file, the 5,000-line generated file shown from its fold, a review thread under its line opened whole, and a comment on a line from its long press.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -91,6 +91,20 @@ env:
     timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-diff
+# On an iPad turned landscape the diff's pane is wide enough to split, so the
+# old side stands beside the new, then the iPad turns back.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: ".*fresh expiry.*"
+          timeout: 10000
+      - takeScreenshot: pull-request-diff-split
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd
 # Viewed in the ⋯ marks the file viewed on GitHub.
 - runFlow: subflows/more.yaml
 - tapOn: "Viewed"
