@@ -145,6 +145,31 @@ export function reactionOfEmoji(index: SlackEmojiIndex, emoji: string): SlackEmo
 
 export const MANAGER_CHAT_PAGE = 50;
 
+/**
+ * How a reader asks the chat paged (`MANAGER_CHAT_READ`'s `paging`): by the
+ * chat's own messages (`TOP`), each page `MANAGER_CHAT_TOP_PAGE` of them and
+ * none of the replies in their threads, each carrying its thread's summary
+ * (`ManagerChatThreadSummary`), as a channel opens on its own messages and
+ * reads a thread's replies as the thread opens (`MANAGER_CHAT_THREAD_READ`).
+ * A reader that names none, as a released one, is answered
+ * `MANAGER_CHAT_PAGE` messages a page, replies among them.
+ */
+export const MANAGER_CHAT_PAGING = {
+  QUERY: "paging",
+  TOP: "top",
+} as const;
+
+export type ManagerChatPaging = typeof MANAGER_CHAT_PAGING.TOP;
+
+/** How many of the chat's own messages a page paged by them holds, enough to fill a tall window. */
+export const MANAGER_CHAT_TOP_PAGE = 30;
+
+/** How many messages of a thread a page of its read holds, newest first, its root among them on the oldest page. */
+export const MANAGER_CHAT_THREAD_PAGE = 100;
+
+/** How many of a thread's repliers its summary names, in the order they first replied. */
+export const MANAGER_CHAT_THREAD_REPLIERS = 8;
+
 export const managerChatAttachmentSchema = EffectSchema.Union([
   EffectSchema.Struct({
     id: EffectSchema.String,
@@ -207,8 +232,32 @@ export const managerChatMessageRowFields = {
   reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 };
 
+/**
+ * A message's thread summary as the chat's own messages paged by them carry
+ * it, its repliers as lists of one length, as the reactions come; null on
+ * every other page, of the chat or of a thread, and left out by a service
+ * before it.
+ */
+const managerChatThreadSummaryFields = {
+  replyCount: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  lastReplyAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  replierKinds: EffectSchema.optionalKey(
+    EffectSchema.NullOr(
+      EffectSchema.Array(
+        literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.PERSON),
+      ),
+    ),
+  ),
+  replierUserIds: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.NullOr(EffectSchema.String))),
+  ),
+  replierNames: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
+  ),
+};
+
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct(managerChatMessageRowFields),
+  row: EffectSchema.Struct({ ...managerChatMessageRowFields, ...managerChatThreadSummaryFields }),
   key: "id",
   order: [["seq", ORDER.DESC]],
 });
@@ -219,7 +268,13 @@ export const MANAGER_CHAT_READ = liveRead({
   params: {
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    [MANAGER_CHAT_PAGING.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  query: {
+    [MANAGER_CHAT_PAGING.QUERY]: EffectSchema.optionalKey(
+      EffectSchema.Literal(MANAGER_CHAT_PAGING.TOP),
+    ),
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
@@ -234,10 +289,56 @@ export const MANAGER_CHAT_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
+/**
+ * One thread of a Manager's chat, read as it opens: its root and its
+ * replies, newest first, `MANAGER_CHAT_THREAD_PAGE` a page before the `seq`
+ * the read names, the root on the oldest page, with the asks standing on
+ * them, as the chat's own read carries its messages' (`MANAGER_CHAT_READ`).
+ */
+export const MANAGER_CHAT_THREAD_READ = liveRead({
+  name: "managerChatThread",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_THREAD,
+  params: {
+    id: LIVE_PARAM.ID,
+    root: LIVE_PARAM.TEXT,
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.SNAPSHOT,
+  parts: {
+    messages: MESSAGES,
+    askItems: SCOPE_INBOX_PARTS.items,
+    askMessages: SCOPE_INBOX_PARTS.messages,
+    askFiles: SCOPE_INBOX_PARTS.files,
+  },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
 type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 
-export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists> & {
+/** A message's row as any read delivers it, its thread summary where the read carries one. */
+type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
+  Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
+
+/** One who replied in a thread, as its summary names them: the Manager, or a person by their account and name. */
+export type ManagerChatReplier =
+  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
+  | {
+      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
+      readonly userId: string | null;
+      readonly name: string;
+    };
+
+/** A message's thread as the chat's page paged by its own messages carries it: how many replied in it, when last, and who, in the order they first replied, the first `MANAGER_CHAT_THREAD_REPLIERS` of them. */
+export interface ManagerChatThreadSummary {
+  readonly count: number;
+  readonly lastAt: number | null;
+  readonly repliers: readonly ManagerChatReplier[];
+}
+
+export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists | ThreadLists> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
+  readonly thread?: ManagerChatThreadSummary;
 };
 
 export interface ManagerChatPageView {
@@ -246,6 +347,24 @@ export interface ManagerChatPageView {
   /** The Inbox items standing on the page's messages, each keyed by the message's id, read with them; none from a service before them. */
   readonly asks?: readonly InboxItem[];
 }
+
+const managerChatReplierSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.AGENT),
+    name: EffectSchema.String,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.PERSON),
+    userId: EffectSchema.NullOr(EffectSchema.String),
+    name: EffectSchema.String,
+  }),
+]);
+
+const managerChatThreadSummarySchema = EffectSchema.Struct({
+  count: countedNumber,
+  lastAt: EffectSchema.NullOr(countedNumber),
+  repliers: EffectSchema.Array(managerChatReplierSchema),
+});
 
 export const managerChatLiveMessageSchema = EffectSchema.Struct(
   managerChatMessageRowFields,
@@ -259,6 +378,7 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
     "reactorNames",
   ]),
   reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
+  thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
 }));
 
 export const managerChatPageViewSchema = EffectSchema.Struct({
@@ -266,6 +386,14 @@ export const managerChatPageViewSchema = EffectSchema.Struct({
   before: EffectSchema.optionalKey(countedNumber),
   asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
 });
+
+/** The fields a message's thread summary comes in, which `managerChatMessageOf` folds into `thread`. */
+type ThreadLists =
+  | "replyCount"
+  | "lastReplyAt"
+  | "replierKinds"
+  | "replierUserIds"
+  | "replierNames";
 
 type ReactionLists =
   | "reactionKinds"
@@ -292,9 +420,33 @@ function giversOf(
   return givers;
 }
 
-export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
+/** The thread summary a row's lists say, each replier at its place in all three; none where the row carries no count, as only a page paged by the chat's own messages does. */
+function threadSummaryOf({
+  replyCount,
+  lastReplyAt,
+  replierKinds,
+  replierUserIds,
+  replierNames,
+}: Partial<Pick<ManagerChatLiveRow, ThreadLists>>): ManagerChatThreadSummary | undefined {
+  if (replyCount === undefined || replyCount === null) return undefined;
+
+  const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
+    const name = replierNames?.[at] ?? "";
+
+    return kind === MANAGER_CHAT_AUTHOR.AGENT
+      ? { kind, name }
+      : { kind, userId: replierUserIds?.[at] ?? null, name };
+  });
+
+  return { count: replyCount, lastAt: lastReplyAt ?? null, repliers };
+}
+
+export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists> & { readonly reactions?: readonly ManagerChatReactionCount[] } {
+): Omit<Row, ReactionLists | ThreadLists> & {
+  readonly reactions?: readonly ManagerChatReactionCount[];
+  readonly thread?: ManagerChatThreadSummary;
+} {
   const {
     reactionKinds,
     reactionCounts,
@@ -302,8 +454,23 @@ export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
     reactionEmoji,
     reactorKinds,
     reactorNames,
-    ...message
+    replyCount,
+    lastReplyAt,
+    replierKinds,
+    replierUserIds,
+    replierNames,
+    ...rest
   } = row;
+
+  const thread = threadSummaryOf({
+    ...(replyCount === undefined ? undefined : { replyCount }),
+    ...(lastReplyAt === undefined ? undefined : { lastReplyAt }),
+    ...(replierKinds === undefined ? undefined : { replierKinds }),
+    ...(replierUserIds === undefined ? undefined : { replierUserIds }),
+    ...(replierNames === undefined ? undefined : { replierNames }),
+  });
+
+  const message = thread === undefined ? rest : { ...rest, thread };
 
   if (reactionKinds === undefined) return message;
   const givers = giversOf(reactorKinds, reactorNames);
@@ -360,9 +527,14 @@ export function withEditPress<Message extends ManagerChatLiveMessage>(
   return messages.with(at, { ...message, text, editedAt });
 }
 
-export function managerChatPageOf(rows: typeof MANAGER_CHAT_READ.rows.Type): ManagerChatPageView {
+/** The page a delivery's rows stand for, as it was asked paged (`paging`): `MANAGER_CHAT_TOP_PAGE` of the chat's own messages where it was paged by them, else `MANAGER_CHAT_PAGE` messages, one row past it naming where the next older page stands. */
+export function managerChatPageOf(
+  rows: typeof MANAGER_CHAT_READ.rows.Type,
+  paging?: ManagerChatPaging,
+): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(managerChatMessageOf);
+  const length = paging === MANAGER_CHAT_PAGING.TOP ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE;
+  const messages = ordered.slice(0, length).map(managerChatMessageOf);
   const oldest = messages.at(-1);
 
   const asks =
@@ -376,9 +548,7 @@ export function managerChatPageOf(rows: typeof MANAGER_CHAT_READ.rows.Type): Man
 
   return {
     messages,
-    ...(ordered.length > MANAGER_CHAT_PAGE && oldest !== undefined
-      ? { before: oldest.seq }
-      : undefined),
+    ...(ordered.length > length && oldest !== undefined ? { before: oldest.seq } : undefined),
     ...(asks === undefined ? undefined : { asks }),
   };
 }

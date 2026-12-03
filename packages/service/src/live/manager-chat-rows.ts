@@ -2,7 +2,7 @@
  * manager-chat-rows.ts -- a Manager chat message's columns as a live read selects them: its fields, its instants, and its reactions as lists of one length.
  *
  * Every live read that delivers a chat message's row (`MANAGER_CHAT_READ`,
- * `MANAGER_THREADS_READ`) selects it through these, over the message table
+ * `MANAGER_CHAT_THREAD_READ`, `MANAGER_THREADS_READ`) selects it through these, over the message table
  * under its own name, so each row reads alike wherever it is delivered.
  * Each message carries its reactions as lists of one length, each kind
  * given, 👍 and 👎 first and the rest as first given, how many gave it,
@@ -22,11 +22,15 @@ import { user } from "@repo/database/schemas/auth";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import {
+  MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
   MANAGER_CHAT_REACTION_NAMES,
+  MANAGER_CHAT_THREAD_REPLIERS,
   type ManagerChatAttachment,
+  type ManagerChatAuthor,
 } from "@repo/features/manager-chat-live";
 import { sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 /** The kinds of reaction offered first, in the order a message carries them first, written into the statement as SQL, which an order takes no array parameter for. */
 const REACTION_ORDER = sql`array[${sql.join(
@@ -135,5 +139,88 @@ export function managerChatMessageColumns(userId: string) {
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
     },
     instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
+  } as const;
+}
+
+/** The replies of a message's thread, as its summary reads them beside the message itself, under the name its columns are read by. */
+const reply = alias(managerChatMessage, "reply");
+
+/** The replies' table under that name, as a statement written in SQL reads it. */
+const REPLIES = sql`${managerChatMessage} as ${sql.identifier("reply")}`;
+
+/** The lists a thread's repliers are delivered in, by the column of its grouped read each takes. */
+const REPLIER_LIST = {
+  KINDS: "kind",
+  USER_IDS: "user_id",
+  NAMES: "name",
+} as const;
+
+/**
+ * One list of the repliers in the message's thread, a replier's `field` at
+ * each place: the kind they wrote as, their account, or the name they wrote
+ * under, the Manager once whatever it was titled and each person once, the
+ * first `MANAGER_CHAT_THREAD_REPLIERS` in the order they first replied, so
+ * the three lists line up. It reads the `(agent_id, thread_root)` index.
+ */
+function replierListOf<Value>(field: (typeof REPLIER_LIST)[keyof typeof REPLIER_LIST]) {
+  return sql<Value[]>`array(
+    select ${sql.identifier(field)}
+    from (
+      select
+        min(${reply.authorKind}) as kind,
+        min(${reply.authorUserId}) as user_id,
+        min(${reply.authorName}) as name,
+        min(${reply.seq}) as first
+      from ${REPLIES}
+      where ${reply.agentId} = ${managerChatMessage.agentId}
+        and ${reply.threadRoot} = ${managerChatMessage.id}
+      group by case
+        when ${reply.authorKind} = ${MANAGER_CHAT_AUTHOR.AGENT} then ''
+        else coalesce(${reply.authorUserId}, ${reply.authorName})
+      end
+      order by first
+      limit ${sql.raw(String(MANAGER_CHAT_THREAD_REPLIERS))}
+    ) as replier
+    order by replier.first
+  )`;
+}
+
+/**
+ * A message's thread summary as its row declares it
+ * (`ManagerChatThreadSummary`): how many replied in its thread, when last,
+ * and who, where the page carries one (`summarized`), as the chat's own
+ * messages paged by them do, and null on every other.
+ */
+export function managerChatThreadColumns(summarized: boolean) {
+  if (!summarized) {
+    return {
+      columns: {
+        replyCount: sql<number | null>`null::int`,
+        replierKinds: sql<ManagerChatAuthor[] | null>`null::text[]`,
+        replierUserIds: sql<(string | null)[] | null>`null::text[]`,
+        replierNames: sql<string[] | null>`null::text[]`,
+      },
+      instants: { lastReplyAt: sql<Date | null>`null::timestamptz` },
+    } as const;
+  }
+
+  return {
+    columns: {
+      replyCount: sql<number | null>`(
+        select count(*)::int from ${REPLIES}
+        where ${reply.agentId} = ${managerChatMessage.agentId}
+          and ${reply.threadRoot} = ${managerChatMessage.id}
+      )`,
+      replierKinds: replierListOf<ManagerChatAuthor>(REPLIER_LIST.KINDS),
+      replierUserIds: replierListOf<string | null>(REPLIER_LIST.USER_IDS),
+      replierNames: replierListOf<string>(REPLIER_LIST.NAMES),
+    },
+    instants: {
+      lastReplyAt: sql<Date | null>`(
+        select max(${reply.createdAt}) from ${REPLIES}
+        where ${reply.agentId} = ${managerChatMessage.agentId}
+          and ${reply.threadRoot} = ${managerChatMessage.id}
+      )`,
+    },
   } as const;
 }
