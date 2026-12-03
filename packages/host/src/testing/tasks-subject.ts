@@ -900,7 +900,7 @@ export function fakeService(tasks: Task[]): FakeService {
               return Effect.map(
                 Effect.andThen(
                   polled ? Effect.void : service.environmentGate,
-                  asked(live.environment, polled, after),
+                  Effect.suspend(() => asked(live.environment, polled, after)),
                 ),
                 (answer) => ({
                   ...answer,

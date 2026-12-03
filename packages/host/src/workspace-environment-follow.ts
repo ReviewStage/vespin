@@ -451,11 +451,14 @@ export function workspaceEnvironmentReads(
     });
 
     /** Waits until the workspace's read carries what `until` asks of its rows, at once where no read stands for it. */
+    // Note that rows the service has not answered yet, the kept copy seeded in their place, carry nothing, so a write over them waits for the read's first answer, as a delete of a variable a save still out drew does.
     const carried = (workspaceId: string, until: (rows: readonly EnvironmentRow[]) => boolean) =>
       Effect.suspend(() => {
         const follow = Option.getOrUndefined(MutableHashMap.get(standing, workspaceId));
 
-        return follow === undefined ? Effect.void : follow.waits.carried(until);
+        return follow === undefined
+          ? Effect.void
+          : follow.waits.carried((rows) => follow.answers() > 0 && until(rows));
       });
 
     /** A write's answer as the pool reads it: standing until `until` holds of the read, then leaving the rows as the read answered them; or refused, which takes back what it drew. */

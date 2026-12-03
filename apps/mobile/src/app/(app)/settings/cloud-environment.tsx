@@ -285,6 +285,9 @@ function CloudEnvironmentPage({
       )
     : queriedRead(askedEnvironment);
 
+  // Note that under Instant surfaces Add waits for the follow's first answer this session, since its save writes over a variable of the name it checks against the list shown, and a kept list may miss one a teammate added since; a delete draws at once over the kept rows.
+  const adds = manages && (!instant || heldVariables.standing === HELD_STANDING.LIVE);
+
   const askedSetup = useQuery({
     queryKey: cloudSetupKey(accountId, workspaceId),
     queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]({ workspaceId }),
@@ -403,7 +406,7 @@ function CloudEnvironmentPage({
                 .join(" ")
             }
             add={
-              manages && saved !== undefined
+              adds && saved !== undefined
                 ? {
                     label: VARIABLE_WORDS.ADD,
                     acts: [
