@@ -51,19 +51,22 @@ export function useChatThreadReasons(
     );
 
     for (const root of roots) {
+      const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
+
+      // Note that the reader's threads hold the replies asks stand on as they are now, which an older page's summary read before them names none of.
       const messages = [
         root,
         ...(view.threads.get(root) ?? []).map((line) => line.message.id),
         ...(asked.get(root) ?? []),
+        ...[...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map(({ id }) => id),
       ];
 
-      const asks = messages.flatMap((id) => {
+      const asks = [...new Set(messages)].flatMap((id) => {
         const item = byMessage.get(id);
 
         return item === undefined ? [] : [item];
       });
 
-      const thread = page?.threads.find((each) => each.agentId === agentId && each.rootId === root);
       const reason = managerThreadReason(thread, asks, readerId, now);
 
       if (reason !== undefined) reasons.set(root, reason);

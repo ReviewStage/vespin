@@ -37,8 +37,11 @@ interface CountedReply {
   readonly authorName: string;
 }
 
-/** The thread as the reader's threads read says it now: how many replied, and when last. */
-type ReaderThreadCount = Pick<ManagerThreadView, "replyCount" | "lastActivityAt">;
+/** The thread as the reader's threads read says it now: how many replied, when last, and the replies it holds, among them every one an ask stands on (`askedEarlier`), by id. */
+type ReaderThreadCount = Pick<ManagerThreadView, "replyCount" | "lastActivityAt"> & {
+  readonly replies: readonly Pick<ManagerThreadView["replies"][number], "id">[];
+  readonly askedEarlier: readonly Pick<ManagerThreadView["askedEarlier"][number], "id">[];
+};
 
 /** What follows a row's thread now, beside the page the row was read on. */
 export interface ThreadFollowing {
@@ -47,17 +50,27 @@ export interface ThreadFollowing {
   /** The thread's row of the reader's threads, answered live this session, where their newest page holds it (`newestReaderThread`). */
   readonly thread?: ReaderThreadCount | undefined;
   /** The thread's root as its own read summarizes it while the thread stands open, answered live this session: the whole thread's word however few of its replies the read holds. */
-  readonly open?: Pick<ManagerChatThreadSummary, "count" | "lastAt"> | undefined;
+  readonly open?: Pick<ManagerChatThreadSummary, "count" | "lastAt" | "asked"> | undefined;
 }
 
-/** The count and time of a thread the reads following it say now, or `summary`'s where none says more (`fresherThreadSummary`). */
-function freshCount(
+/** The count, time, and replies asks may stand on of a thread, as the reads following it say now, or `summary`'s where none says more (`fresherThreadSummary`). */
+function freshParts(
   summary: ManagerChatThreadSummary,
   { thread, open }: ThreadFollowing,
-): Pick<ManagerChatThreadSummary, "count" | "lastAt"> {
-  if (thread !== undefined) return { count: thread.replyCount, lastAt: thread.lastActivityAt };
+): Pick<ManagerChatThreadSummary, "count" | "lastAt" | "asked"> {
+  if (thread !== undefined) {
+    const held = [...thread.askedEarlier, ...thread.replies].map(({ id }) => id);
 
-  return open ?? summary;
+    return {
+      count: thread.replyCount,
+      lastAt: thread.lastActivityAt,
+      asked: [...new Set([...summary.asked, ...held])],
+    };
+  }
+
+  if (open === undefined) return summary;
+
+  return { ...open, asked: [...new Set([...summary.asked, ...open.asked])] };
 }
 
 /** The chat's own messages its newest page holds, by id, as its live read answers them anew (`MANAGER_CHAT_TOP_PAGE`), from its messages held, newest first. */
@@ -83,7 +96,10 @@ export function newestReaderThread<
  * `summary` as fresh as `following` says it now: as it stands on a row the
  * chat's newest page holds; else as the reader's threads count it, where
  * they hold it; else as the thread's own read summarizes its root while it
- * stands open. Note that a read is weighed by when it answered,
+ * stands open, the replies asks may stand on that either names joining the
+ * row's own (`asked`), so an ask a reply carried since the row's page was
+ * read marks the row and its Inbox answer counts. Note that a read is
+ * weighed by when it answered,
  * never by its replies' times, which a rewind moves back, so a caller hands
  * only reads answered live this session, never what a launch kept. The
  * same summary comes back where nothing moved, so a row memoized on it
@@ -94,11 +110,14 @@ export function fresherThreadSummary(
   following: ThreadFollowing,
 ): ManagerChatThreadSummary {
   if (following.live) return summary;
-  const fresh = freshCount(summary, following);
+  const fresh = freshParts(summary, following);
 
-  return fresh.count === summary.count && fresh.lastAt === summary.lastAt
+  // Note that the replies asks may stand on only grow on the summary's, so the same count of them names the same replies.
+  return fresh.count === summary.count &&
+    fresh.lastAt === summary.lastAt &&
+    fresh.asked.length === summary.asked.length
     ? summary
-    : { ...summary, count: fresh.count, lastAt: fresh.lastAt };
+    : { ...summary, ...fresh };
 }
 
 /**

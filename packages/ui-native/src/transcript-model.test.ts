@@ -65,8 +65,26 @@ function said(seq: number, count = 0, asked: readonly string[] = []): ManagerCha
   return count === 0 && asked.length === 0 ? message : { ...message, thread };
 }
 
+/** An ask on the chat's message `messageId`, answered in the Inbox by a teammate who never replied in the chat. */
+function answerOn(messageId: string): ChatThreadAsk<{ readonly id: string; readonly key: string }> {
+  return {
+    item: { id: "item-1", key: messageId },
+    thread: [
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000001",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: ANSWERER,
+        text: "Ship it.",
+        answers: { ask: "0b0e0f0a-0000-4000-8000-000000000002", reply: INBOX_REPLY.CHOSE },
+        createdAt: 300_900,
+      },
+    ],
+    resolves: [],
+  };
+}
+
 /** The reader's Manager threads read, answered live or kept from a launch, counting the Manager's thread on `seq`th message `count` replies. */
-function readerThreads(live: boolean, seq: number, count: number) {
+function readerThreads(live: boolean, seq: number, count: number, askedOn: readonly string[] = []) {
   return {
     agentId: MANAGER_ID,
     live,
@@ -77,6 +95,8 @@ function readerThreads(live: boolean, seq: number, count: number) {
         latestSeq: 900,
         replyCount: count,
         lastActivityAt: 800_000,
+        replies: [],
+        askedEarlier: askedOn.map((id) => ({ id })),
       },
     ],
   };
@@ -127,20 +147,7 @@ describe("a Manager's chat read by its own messages", () => {
   it("counts an answer given in the Inbox to an ask on a reply the row's summary names, its writer's face after the teammate who replied first", () => {
     const reply = "0000aaaa";
 
-    const answer: ChatThreadAsk<{ readonly id: string; readonly key: string }> = {
-      item: { id: "item-1", key: reply },
-      thread: [
-        {
-          id: "0b0e0f0a-0000-4000-8000-000000000001",
-          author: INBOX_MESSAGE_AUTHOR.MEMBER,
-          member: ANSWERER,
-          text: "Ship it.",
-          answers: { ask: "0b0e0f0a-0000-4000-8000-000000000002", reply: INBOX_REPLY.CHOSE },
-          createdAt: 300_900,
-        },
-      ],
-      resolves: [],
-    };
+    const answer = answerOn(reply);
 
     const rows = rowsOf([said(300, 3, [reply])], [answer]);
     const thread = threadOf(rows, 300);
@@ -164,6 +171,23 @@ describe("a Manager's chat read by its own messages", () => {
       counted(readerThreads(true, 50, 36)),
       counted(readerThreads(false, 50, 37)),
     ]).toEqual(["39 replies", "36 replies", "38 replies"]);
+  });
+
+  it("counts the Inbox answer to an ask an older page's row was read before, where the reader's live threads hold the reply it stands on", () => {
+    const reply = "0000bbbb";
+
+    const messages = [
+      ...CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count)),
+      said(50, 3),
+    ];
+
+    const thread = threadOf(
+      rowsOf(messages, [answerOn(reply)], readerThreads(true, 50, 4, [reply])),
+      50,
+    );
+
+    expect(thread?.replies).toBe(5);
+    expect(thread?.repliers.map(({ name }) => name)).toEqual([TEAMMATE.name, ANSWERER.name]);
   });
 
   it("keeps a newest page's row as the chat's live read says it, whatever the reader's threads count", () => {

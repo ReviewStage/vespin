@@ -907,10 +907,13 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
 interface ReaderThreadsReading {
   readonly agentId: string;
   readonly live: boolean;
-  readonly threads: readonly Pick<
+  readonly threads: readonly (Pick<
     ManagerThreadView,
     "agentId" | "rootId" | "latestSeq" | "replyCount" | "lastActivityAt"
-  >[];
+  > & {
+    readonly replies: readonly { readonly id: string }[];
+    readonly askedEarlier: readonly { readonly id: string }[];
+  })[];
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
