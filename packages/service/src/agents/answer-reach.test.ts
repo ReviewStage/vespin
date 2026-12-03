@@ -6,7 +6,13 @@ import { getTestDB } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { type AnswerReach, answers, answersWhere, type GitHubReached } from "./answer-reach.js";
+import {
+  type AnswerReach,
+  answers,
+  answersWhere,
+  type GitHubReached,
+  REACHED_ROW,
+} from "./answer-reach.js";
 
 const OWN_AGENT = randomUUID();
 const OWN_TASK = randomUUID();
@@ -20,8 +26,9 @@ const REACH: AnswerReach = {
 
 const ON_APP: AnswerReach = { ownAgentId: OWN_AGENT, ownTaskId: null, scope: undefined };
 
-/** A token row of another member's repository, which the scope alone could admit. */
+/** A token task of another member's repository, which the scope alone could admit. */
 const theirs = (ownerId: string | null, repository: string | null): GitHubReached => ({
+  kind: REACHED_ROW.TASK,
   id: OTHER,
   githubAccess: GITHUB_ACCESS.TOKEN,
   ownerId,
@@ -32,11 +39,34 @@ const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean
   [
     "a row on the App",
     ON_APP,
-    { id: OTHER, githubAccess: GITHUB_ACCESS.APP, ownerId: null, repository: null },
+    {
+      kind: REACHED_ROW.TASK,
+      id: OTHER,
+      githubAccess: GITHUB_ACCESS.APP,
+      ownerId: null,
+      repository: null,
+    },
     true,
   ],
-  ["its own agent", REACH, { ...theirs("someone", "acme/other"), id: OWN_AGENT }, true],
+  [
+    "its own agent",
+    REACH,
+    { ...theirs("someone", "acme/other"), kind: REACHED_ROW.AGENT, id: OWN_AGENT },
+    true,
+  ],
   ["its own task", REACH, { ...theirs("someone", "acme/other"), id: OWN_TASK }, true],
+  [
+    "a task under its own agent's id",
+    REACH,
+    { ...theirs("someone", "acme/other"), id: OWN_AGENT },
+    false,
+  ],
+  [
+    "an agent under its own task's id",
+    REACH,
+    { ...theirs("someone", "acme/other"), kind: REACHED_ROW.AGENT, id: OWN_TASK },
+    false,
+  ],
   ["the same owner's repository, in any case", REACH, theirs("owner", "Acme/Web"), true],
   ["the same owner's other repository", REACH, theirs("owner", "acme/other"), false],
   ["another owner's same repository", REACH, theirs("someone", "acme/web"), false],
@@ -50,6 +80,7 @@ const answeredInSql = (reach: AnswerReach, row: GitHubReached) =>
     const db = yield* Database;
 
     const condition = answersWhere(reach, {
+      kind: row.kind,
       id: sql`${row.id}::text`,
       githubAccess: sql`${row.githubAccess}::text`,
       ownerId: sql`${row.ownerId}::text`,

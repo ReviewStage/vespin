@@ -125,7 +125,7 @@ import {
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { type AnswerReach, answersWhere } from "../agents/answer-reach.js";
+import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
 import {
   type AttachmentUploads,
@@ -1115,6 +1115,7 @@ function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
       and(
         eq(task.id, taskId),
         answersWhere(posters, {
+          kind: REACHED_ROW.TASK,
           id: task.id,
           githubAccess: task.githubAccess,
           ownerId: task.userId,
@@ -1128,6 +1129,7 @@ function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
 
 function postedBy(posters: AnswerReach): SQL {
   const poster = answersWhere(posters, {
+    kind: REACHED_ROW.AGENT,
     id: agentTable.id,
     githubAccess: agentTable.githubAccess,
     ownerId: agentTable.userId,
