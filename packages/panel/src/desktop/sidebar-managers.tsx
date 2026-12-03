@@ -114,7 +114,7 @@ function NewManagerCard({
 }: {
   tasks: SidebarTasksControl;
   asking: RefObject<() => void>;
-  onOpen: (agentId: string) => void;
+  onOpen: (agentId: string, home?: string) => void;
 }): React.JSX.Element {
   const newManager = useNewManagerDialog({ tasks, onOpen });
   asking.current = newManager.ask;
@@ -175,7 +175,7 @@ export function SidebarManagers({
   newSection:
     | { readonly ref: RefObject<HTMLButtonElement | null>; readonly onAsk: () => void }
     | undefined;
-  onOpen: (agentId: string) => void;
+  onOpen: (agentId: string, home?: string) => void;
 }): React.JSX.Element | null {
   const { listed, managers, sorted, sorting } = tops;
   const askNewManager = useRef<() => void>(() => undefined);

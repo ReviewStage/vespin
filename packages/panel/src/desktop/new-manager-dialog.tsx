@@ -356,10 +356,18 @@ export function useNewManagerDialog({
   tasks,
   onOpen,
 }: {
-  tasks: Pick<TasksControl, "newTask" | "workspace" | "signedIn">;
-  onOpen: (agentId: string) => void;
+  tasks: Pick<TasksControl, "newTask" | "workspace" | "workspaces" | "signedIn">;
+  /** Opens the Manager made, under the workspace it was made in, by its slug or id. */
+  onOpen: (agentId: string, home: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
+  // A workspace's step in an address, its slug where it has one, so a Manager made opens under the workspace it was made in.
+  const homeOf = (id: string) => {
+    const made = tasks.workspaces.find((each) => each.id === id);
+
+    return made?.slug ?? id;
+  };
+
   // The workspace a refused create went to, which its Edit reopens the form in, whatever workspace stands now; none for a form asked afresh.
   const [sentIn, setSentIn] = useState<string | undefined>(undefined);
   const workspaceId = sentIn ?? tasks.workspace?.id;
@@ -429,7 +437,7 @@ export function useNewManagerDialog({
       .then((answer) => {
         if ("agent" in answer) {
           managerMade(idempotencyKey, answer.agent.id);
-          onOpen(answer.agent.id);
+          onOpen(answer.agent.id, homeOf(request.workspaceId));
 
           return;
         }
@@ -489,7 +497,7 @@ export function useNewManagerDialog({
       const answer = await askAct(ACT_KIND.AGENTS_CREATE_MANAGER, request);
 
       if (!("agent" in answer)) return refused(createFailureWords(answer.failure));
-      onOpen(answer.agent.id);
+      onOpen(answer.agent.id, homeOf(workspaceId));
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED };
     },
