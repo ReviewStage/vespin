@@ -49,6 +49,7 @@ import {
   resumeAgentQueue,
   takeQueuedMessage,
 } from "../agent-queue-store.js";
+import { writeAgentRunnerRecord } from "../agent-runner-record.js";
 import { createAgent, recordAgentRunnerToken } from "../agent-store.js";
 import { ATTACHMENT_BODY } from "../attachment-body.js";
 import {
@@ -988,6 +989,16 @@ it.layer(getTestDB())(
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);
+          // The next launch is recorded in the agent's mode, as a sandbox's is before its runner reads.
+          yield* writeAgentRunnerRecord(owner.userId, randomUUID(), {
+            agentId: owner.agentId,
+            sandboxName: "agent-next",
+            firstSequence: LAUNCH.NEXT,
+            fingerprint: null,
+            permissionMode: null,
+            sandboxSessionId: "sbs_next",
+            commandId: "cmd_next",
+          });
           assert.deepEqual(yield* textsPast(owner.userId, owner.agentId, LAUNCH.NEXT), ["theirs"]);
         }),
       );

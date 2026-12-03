@@ -773,6 +773,16 @@ function pastWarmWindow(turnRunning: boolean, lastEndedAt: Date | undefined, now
   return now - lastEndedAt.getTime() > Duration.toMillis(CODER.RUNNER_WARM);
 }
 
+/**
+ * Whether a runner was launched in another permission mode than the agent's
+ * now, full access where its mark names none, as one launched before modes
+ * were recorded. Such a runner is handed no line queued for whichever launch
+ * runs (`runnerLinesPast`), so it never takes a message sent on the newer mode.
+ */
+function onAnotherMode(mark: RunnerMark, agent: Agent) {
+  return (mark.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS) !== permissionModeOf(agent);
+}
+
 /** The place a runner's handle names, without the runner. */
 function placeOfHandle(handle: RunnerHandle): MachinePlace {
   return {
@@ -2749,7 +2759,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * is one the runner is not reading, whatever its command's exit says, so
      * the runner is let go and launched again, once: the delivery is then
      * acknowledged, and a relaunch that takes nothing either is the pickup
-     * deadline's to fail.
+     * deadline's to fail. A runner launched in another permission mode than
+     * the agent's is handed no line queued for whichever launch runs
+     * (`runnerLinesPast`), so it is let go at once where no turn runs, and
+     * awaited, never let go, while its turn finishes in the mode it has.
      */
     const deliveredHolding = (sessionId: string, agent: Agent) =>
       Effect.gen(function* () {
@@ -2767,12 +2780,20 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const runner = found.value.agentId === agent.id ? found.value.runner : undefined;
 
         if (runner !== undefined) {
-          const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
+          if (onAnotherMode(runner.mark, agent)) {
+            const { conversationId } = agent;
+            const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
 
-          if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
-          yield* Effect.logWarning(
-            `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace, and was launched again`,
-          );
+            if (turn?.status === TURN_STATUS.RUNNING) return TURN_HANDOVER.AWAITED;
+          } else {
+            const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
+
+            if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
+            yield* Effect.logWarning(
+              `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace, and was launched again`,
+            );
+          }
+
           yield* letGo(found.value, agent.id, runner.handle);
         }
 
@@ -2938,11 +2959,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         // launched again first (`staleWarm`), rather than being queued for it at once.
         const recorded = Option.isSome(found) ? found.value.runner : undefined;
 
-        if (
-          recorded !== undefined &&
-          (recorded.mark.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS) !==
-            permissionModeOf(agent)
-        ) {
+        if (recorded !== undefined && onAnotherMode(recorded.mark, agent)) {
           return yield* holdingRunner(
             agent.id,
             sendHolding(sessionId, message, layout, sent, handsOn),

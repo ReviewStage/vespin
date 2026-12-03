@@ -42,7 +42,18 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Clock, Duration, Effect, Layer, Logger, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import type { HttpClient } from "effect/http";
 import { afterEach, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
@@ -54,12 +65,15 @@ import {
   githubReaching,
   type InstallationFixture,
 } from "../../testing/github-app-fake.js";
+import { sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchLines,
   launchRead,
   readClaudeCodeConfig,
   runnerSandboxApi,
+  runnerTook,
+  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
@@ -787,6 +801,70 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const visible = JSON.stringify([api.commands, api.runs, api.sandboxes]);
         assert.equal(visible.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN), false);
         assert.equal(visible.includes(writeHeader), false);
+      }),
+  );
+
+  it.effect(
+    "a message sent under Ask while a warm launch on full access holds the lease is never handed to that launch, and goes to one that asks",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const sequence = { next: 1 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        // The sandbox stops idle with its runner, so the chat's warm call launches one with no
+        // message, on full access, held as its command starts, before any runner is recorded.
+        api.idleStop();
+        sequence.next = 2;
+        const started = Promise.withResolvers<void>();
+        const held = Promise.withResolvers<void>();
+
+        api.hooks.onStart = async () => {
+          started.resolve();
+          await held.promise;
+        };
+
+        const warming = yield* Effect.forkChild(
+          sessions.warm(opened.sessionId, agent.conversationId),
+        );
+
+        yield* Effect.promise(() => started.promise);
+        // The member asks for approvals, then sends while the warm launch still holds the lease.
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        api.hooks.onStart = undefined;
+        held.resolve();
+        yield* Fiber.join(warming);
+        const warm = api.commands[1];
+        assert.ok(warm !== undefined);
+        assert.equal(stdinRead(warm, readClaudeCodeConfig).config.permissionMode, undefined);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+
+        // The turn's delivery lets the warm runner go and hands the message to a launch that asks.
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[2];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
       }),
   );
 });

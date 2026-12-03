@@ -14,7 +14,8 @@
  * A launch reads its own lines past its cursor, and beside them the
  * agent's message lines an earlier launch was written but never said it
  * took, so a launch that ended before it took a message hands it to the
- * next, while the turn the message awaits still waits on it. A line acknowledged is never
+ * next, while the turn the message awaits still waits on it and the launch
+ * runs in the agent's permission mode as it stands. A line acknowledged is never
  * handed again; what an earlier launch was written of any other kind (a
  * stop, a model change, a retire) was that launch's alone, and the next
  * launch drops it as it starts, with the messages none took and none will
@@ -23,6 +24,7 @@
  * more.
  */
 
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { TURN_OPEN, type WireValue, WireValueSchema } from "@repo/wire";
 import {
   and,
@@ -44,6 +46,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { messages, turns } from "../schemas/storage.js";
 
@@ -176,6 +179,35 @@ function awaitsOpenTurn() {
   );
 }
 
+/**
+ * That the launch named is recorded in the permission mode the agent's row
+ * names now (`agent-runner-record.ts`), as a sandbox's launch is before its
+ * runner reads anything, full access where either names none. A message
+ * line not written for this launch was queued with no runner in view, as
+ * while a launch prepared on an earlier mode held the lease, so only a
+ * launch on the mode that stands may take it: the next turn runs in the mode
+ * the member chose last. Note that it is read in the same statement as the
+ * lines, so a line sent once a change committed is never handed past it.
+ */
+function launchOnAgentMode(launch: number) {
+  const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
+
+  return exists(
+    queryBuilder
+      .select({ id: agentRunnerRecord.agentId })
+      .from(agentRunnerRecord)
+      .innerJoin(agentTable, eq(agentTable.id, agentRunnerRecord.agentId))
+      .where(
+        and(
+          eq(agentRunnerRecord.userId, runnerLine.userId),
+          eq(agentRunnerRecord.agentId, runnerLine.agentId),
+          eq(agentRunnerRecord.firstSequence, launch),
+          sql`coalesce(${agentRunnerRecord.permissionMode}, ${full}) = coalesce(${agentTable.permissionMode}, ${full})`,
+        ),
+      ),
+  );
+}
+
 /** That the agent's row still records the bearer of this digest, which a stop or a newer launch retires. */
 function bearerStands(runnerTokenHash: string) {
   return exists(
@@ -215,7 +247,12 @@ const findLinesPast = SqlSchema.findAll({
             or(isNull(runnerLine.lineId), isNull(runnerLine.acceptedAt)),
             or(
               eq(runnerLine.launch, launch),
-              and(lt(runnerLine.launch, launch), isNotNull(runnerLine.lineId), awaitsOpenTurn()),
+              and(
+                lt(runnerLine.launch, launch),
+                isNotNull(runnerLine.lineId),
+                awaitsOpenTurn(),
+                launchOnAgentMode(launch),
+              ),
             ),
           ),
         )
@@ -443,7 +480,8 @@ export function queueRunnerLine(
  * The account's agent's lines the launch named is handed past its cursor,
  * in order, at most `limit`: those written for the launch, and the message
  * lines an earlier launch was written and never acknowledged whose turn
- * still waits on them (`awaitsOpenTurn`).
+ * still waits on them (`awaitsOpenTurn`), where the launch is recorded in
+ * the agent's permission mode as it stands (`launchOnAgentMode`).
  */
 export function runnerLinesPast(
   userId: string,
