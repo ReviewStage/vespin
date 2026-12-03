@@ -1,16 +1,3 @@
-/**
- * admin-fixture.ts -- the admin dashboard's synthetic answers, for a fixture run's Admin place and a development tab's `admin.html?fixture=admin`: the fixture's admin signed in, the Overview's metrics staged, and every other read unanswered.
- *
- * A fixture run reaches no service, so the admin screens read these in its
- * place: the app's Admin through its act door (`settings-fixture.ts`), and
- * the web's standalone page through its own doors (`web-admin-doors.tsx`),
- * which signs in no one and holds nothing at the gate under the fixture.
- * Only the Overview's read is staged, its counts scaled to the window asked
- * and its admins left out unless asked for everyone, as the service answers
- * it; every other read is unanswered, which its screen words as its own
- * failure. Every person and count here is invented.
- */
-
 import type { AdminMetrics, AdminRetentionCohort } from "@repo/features/admin-answer-wire";
 import {
   ACTIVITY_FEATURE,
@@ -33,29 +20,24 @@ import {
 import { type AdminReads, adminReadsAnswering } from "./admin-doors.js";
 import type { ViewerAccount } from "./chrome/page-header.js";
 
-/** When the fixture stands, from which every instant here is counted: a fixed one, never the clock, the one the other fixtures stand at. */
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** The fixture's account, signed in and an admin of the service, as `settings-fixture.ts` signs it in. */
 const ACCOUNT_ID = "user-ada";
 
-/** The `days` UTC days up to the fixture's day, oldest first, as YYYY-MM-DD. */
 function trailingDays(days: number): readonly string[] {
   return Array.from({ length: days }, (_, index) =>
     new Date(NOW - (days - 1 - index) * DAY).toISOString().slice(0, 10),
   );
 }
 
-/** A count that rises over the window and dips at weekends, so a chart of it reads as a real one. */
 function wave(index: number, base: number, step: number): number {
   const weekend = index % 7 === 5 || index % 7 === 6;
 
   return Math.round((base + index * step) * (weekend ? 0.4 : 1) + ((index * 7) % 5));
 }
 
-/** Six weekly cohorts, each retained a little less week on week, the newest still accruing. */
 function cohorts(): AdminRetentionCohort[] {
   const weeks = 6;
 
@@ -80,7 +62,6 @@ function cohorts(): AdminRetentionCohort[] {
   });
 }
 
-/** One of the most active accounts, its numbers counted over the window. */
 function topAccount(id: string, name: string, activeDays: number, admin = false) {
   return {
     id,
@@ -96,18 +77,10 @@ function topAccount(id: string, name: string, activeDays: number, admin = false)
   };
 }
 
-/** How many of the fixture's accounts are admins, whom the Overview leaves out unless asked for everyone. */
 const ADMIN_ACCOUNTS = 3;
 
-/** Every other account, more than a quarter's signups add up to, so no window counts more new accounts than there are. */
 const NON_ADMIN_ACCOUNTS = 640;
 
-/**
- * The Overview's numbers over the window the read asks for, the last 30 days
- * where it names none, and over every account or every account but the
- * admins, as its Hide admins asks: a window's counts scaled to its length,
- * and the admins left out of the totals and the most active accounts.
- */
 function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
   const windowDays =
     adminMetricsWindow(query[ADMIN_METRICS_WINDOW_PARAM]) ?? ADMIN_METRICS_WINDOW_DEFAULT;
@@ -115,7 +88,6 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
   const adminsHidden =
     adminMetricsScope(query[ADMIN_METRICS_SCOPE_PARAM]) !== ADMIN_METRICS_SCOPE.ALL;
 
-  // A month's active days scaled to the window, at least one and never more than the window holds.
   const activeIn = (monthly: number) =>
     Math.min(windowDays, Math.max(1, Math.round((monthly * windowDays) / 30)));
 
@@ -131,7 +103,6 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
     [FUNNEL_STEP.MERGED_PR, 14],
   ] as const;
 
-  // The signups are the daily series summed, as the service counts them, so the total and the funnel's base agree with the bars.
   const dailySignups = days.map((day, index) => ({ day, count: wave(index, 1, 0.08) }));
   const signedUp = dailySignups.reduce((sum, day) => sum + day.count, 0);
 
@@ -191,7 +162,6 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
         trend: { days: 7, recent: 1840, prior: 1622 },
       },
       funnel: funnel.map(([step, monthly]) => {
-        // Each step keeps its month's share of the signups, so no step outnumbers the one before it.
         const accounts = Math.round((signedUp * monthly) / 64);
 
         return { step, accounts, share: signedUp === 0 ? null : accounts / signedUp };
@@ -211,18 +181,14 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
   };
 }
 
-/** What a fixture answers an admin read with, as the host's `admin.read` would: the Overview's metrics, and every other read unanswered. */
 export function fixtureAdminRead({ procedure, query }: AdminReadParams): AdminReadAnswer {
   return procedure === ADMIN_READ.METRICS
     ? { answer: adminMetrics(query) }
     : { refused: ADMIN_UNANSWERED };
 }
 
-/** What the web's admin page stands on under a development tab's fixture, in place of the service and the session. */
 export interface AdminFixture {
-  /** The admin screens' reads, staged here, the star landing as asked. */
   readonly reads: AdminReads;
-  /** Who stands signed in at the sidebar's foot: the fixture's account. */
   readonly viewer: ViewerAccount;
 }
 
