@@ -79,7 +79,7 @@ function changeRefused(answer: HostDoneAnswerView): string | undefined {
 
 function appsOnMachine(
   machine: MachineLine,
-  apps: ReadonlyMap<string, AllowedApp> | undefined,
+  apps: ReadonlyMap<string, AllowedApp>,
 ): ReadonlyMap<string, AllowedApp> | undefined {
   const platform = machine.platform ?? DEVICE_PLATFORM.DARWIN;
 
@@ -88,7 +88,7 @@ function appsOnMachine(
 
 export function machineAgentFacts(
   machine: MachineLine,
-  apps: ReadonlyMap<string, AllowedApp> | undefined,
+  apps: ReadonlyMap<string, AllowedApp>,
 ): MachineAgentFacts | undefined {
   const settings = machine.settings;
 
@@ -132,7 +132,7 @@ export function MachineAgentRows({
   apps: appsRead,
 }: {
   machine: MachineLine;
-  apps: ReadonlyMap<string, AllowedApp> | undefined;
+  apps: ReadonlyMap<string, AllowedApp>;
 }): React.JSX.Element | null {
   const commands = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
 
@@ -344,7 +344,7 @@ export function MachineRemoveRow({
 
 export interface MachineSettingsRead {
   readonly machines: readonly MachineLine[] | undefined;
-  readonly appsOf: (id: string) => ReadonlyMap<string, AllowedApp> | undefined;
+  readonly appsOf: (id: string) => ReadonlyMap<string, AllowedApp>;
   readonly failed: boolean;
   readonly error: unknown;
   readonly retry: () => void;
