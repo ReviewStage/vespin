@@ -1,10 +1,10 @@
 /**
- * notification-ask.tsx -- the row heading the Inbox while iOS does not yet let the app notify: why it asks, then the system's own prompt or, after a refusal, iOS's Settings, and Not Now, which the phone remembers.
+ * notification-ask.tsx -- the row heading the Inbox while iOS does not yet let the app notify: why it asks, then the system's own prompt or, after a refusal, iOS's Settings, and Not now, which the phone remembers.
  *
  * The phone asks here, in the list its notifications are about, rather than
  * the moment an account signs in, as Apple's guidance asks: iOS raises its
  * prompt once an install, and a person who refuses it cold has only iOS's
- * Settings left. Not Now lets the row go for the standing it was shown in,
+ * Settings left. Not now lets the row go for the standing it was shown in,
  * so a person who put off the prompt is not asked again, while one who later
  * refuses it in iOS's own prompt is shown the way to Settings once.
  * Settings › Notifications still offers the step either way. A fixture run
@@ -16,7 +16,11 @@ import { changeSignal, GLYPH, PermissionAsk } from "@repo/ui-native";
 import { Predicate } from "effect";
 import { useSyncExternalStore } from "react";
 import { Settings } from "react-native";
-import { NOTIFICATION_STANDING, useNotificationPermission } from "./notification-permission.js";
+import {
+  NOTIFICATION_STANDING,
+  NOTIFICATION_WORDS,
+  useNotificationPermission,
+} from "./notification-permission.js";
 import { useFixtureRun } from "./push-device.js";
 
 /** The defaults key the standing the row was let go in is kept under. */
@@ -27,16 +31,14 @@ const ASK_WORDS = {
   [NOTIFICATION_STANDING.UNASKED]: {
     title: "Know when an agent needs you",
     line: "Get a notification when an agent asks you something or a run fails.",
-    act: "Turn On Notifications",
+    act: NOTIFICATION_WORDS.TURN_ON,
   },
   [NOTIFICATION_STANDING.REFUSED]: {
-    title: "Notifications are off",
+    title: NOTIFICATION_WORDS.OFF,
     line: "Turn them on in Settings to hear when an agent needs you.",
-    act: "Open Settings",
+    act: NOTIFICATION_WORDS.OPEN_SETTINGS,
   },
 } as const;
-
-const NOT_NOW = "Not Now";
 
 /** The standing the row was last let go in; none where it never was. */
 function keptDismissal(): string | undefined {
@@ -83,7 +85,7 @@ export function NotificationAsk() {
       line={words.line}
       act={words.act}
       onAct={allow}
-      dismiss={NOT_NOW}
+      dismiss={NOTIFICATION_WORDS.NOT_NOW}
       onDismiss={() => dismiss(standing)}
     />
   );

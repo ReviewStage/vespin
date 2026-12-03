@@ -1332,20 +1332,22 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         draw: ({
           list,
           taskAgents,
+          agentsListed,
           taskPullRequests,
           agentPullRequests,
           taskAgentPins,
           pendingTasks,
         }) => {
-          const { pendingTasks: _held, ...rest } = view;
-          view = pendingTasks.length === 0 ? rest : { ...rest, pendingTasks };
+          // Note that the list is said drawn only once its agents are, since every reader of `listed` reads a list of no agents as the account having none.
+          const { pendingTasks: _held, listed: _said, ...rest } = view;
+          const standing = agentsListed ? { ...rest, listed: true } : rest;
+          view = pendingTasks.length === 0 ? standing : { ...standing, pendingTasks };
           write({
             tasks: list.tasks,
             taskAgents,
             taskPullRequests,
             agentPullRequests,
             taskAgentPins,
-            listed: true,
           });
           documents.relisted();
           const listing = { taskAgents, agentPullRequests };

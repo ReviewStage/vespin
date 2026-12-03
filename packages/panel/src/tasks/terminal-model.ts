@@ -21,7 +21,7 @@ import {
   type MirrorFailure,
   type MirrorStanding,
 } from "@repo/features/mirror-steps";
-import { SHELL_EXITED_WORDS } from "@repo/features/words";
+import { SHELL_EXITED_WORDS, VERB } from "@repo/features/words";
 
 /** Where a Terminal tab's connection stands. */
 export const TERMINAL_STATE = {
@@ -99,7 +99,7 @@ export interface TerminalLook {
   readonly dim: boolean;
 }
 
-const RETRY = { kind: TERMINAL_ACTION.RETRY, label: "Retry now" } as const;
+const RETRY = { kind: TERMINAL_ACTION.RETRY, label: `${VERB.TRY_AGAIN} now` } as const;
 
 /** What the unreachable bar says, by why. */
 const UNREACHED_WORDS = {

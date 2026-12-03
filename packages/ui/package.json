@@ -52,6 +52,8 @@
     "./image-zoom": "./src/image-zoom.js",
     "./confirm-state": "./src/confirm-state.js",
     "./error-boundary": "./src/components/error-boundary/error-boundary.js",
+    "./boot-frame": "./src/components/boot-frame/lift-boot-frame.js",
+    "./boot/boot-mark.js": "./boot/boot-mark.js",
     "./lazy-boundary": "./src/components/lazy-boundary/lazy-boundary.js",
     "./use-state-with-ref": "./src/use-state-with-ref.js",
     "./use-inline-rename": "./src/use-inline-rename.js",

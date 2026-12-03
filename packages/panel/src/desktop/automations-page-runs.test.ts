@@ -154,7 +154,7 @@ test("with Instant surfaces on, a refused Run now says why", async () => {
   );
 });
 
-test("with Instant surfaces on, a workspace's earlier runs that could not be read say so under the runs with Retry, which asks for them again", async () => {
+test("with Instant surfaces on, a workspace's earlier runs that could not be read say so under the runs with Try again, which asks for them again", async () => {
   world.instant = true;
   world.workspaceRuns = [
     {
@@ -174,7 +174,7 @@ test("with Instant surfaces on, a workspace's earlier runs that could not be rea
   const said = page.textContent?.includes("The earlier runs could not be read.");
   const asked = world.olderRunsAsked;
 
-  act(() => button("Retry").click());
+  act(() => button("Try again").click());
   await settle();
 
   assert.deepEqual(

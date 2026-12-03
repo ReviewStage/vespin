@@ -6,6 +6,7 @@ import {
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import {
   ChannelMessage,
   MessageFailedMark,
@@ -73,7 +74,7 @@ function UndeliveredMark({
               ? []
               : [
                   {
-                    label: UNDELIVERED_WORDS.RETRY,
+                    label: VERB.TRY_AGAIN,
                     icon: <GLYPH.RETRY />,
                     onSelect: () => inbox.onRetryUndelivered(item, reply.key),
                   },

@@ -664,6 +664,7 @@ export function useThreadAnswer(
         text: sent.text,
         answers: sent.answers,
         files: inboxSendingFiles(key, sent.attachments),
+        revision: sent.revision,
         at,
       }),
     }));

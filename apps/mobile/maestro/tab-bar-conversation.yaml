@@ -1,4 +1,4 @@
-# tab-bar-conversation.yaml -- the tab bar stands aside for a conversation in a compact window: none under an agent's page opened at launch, none through a back swipe let go short of halfway, the bar again on the list Back returns to, none under a conversation a link opens over the Activity list standing in Select mode, and none as Back returns to that list.
+# tab-bar-conversation.yaml -- the tab bar stands aside for a conversation in a compact window: none under an agent's page opened at launch, none through a back swipe let go short of halfway, the bar again on the list Back returns to, none under a conversation a link opens over the Inbox list standing in Select mode, and none as Back returns to that list.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -63,17 +63,17 @@ env:
             id: "home-tab"
           timeout: 10000
       - takeScreenshot: tab-bar-list
-      # Select mode on the Activity list hides the bar; a conversation pushed
-      # onto the Activity tab's own stack over it, as a notification pushes
+      # Select mode on the Inbox list hides the bar; a conversation pushed
+      # onto the Inbox tab's own stack over it, as a notification pushes
       # one, takes the list out of front, and the bar stays aside under the
       # conversation rather than standing again as the list's Select mode
-      # stops counting. Note that the link names the Activity tab's group,
+      # stops counting. Note that the link names the Inbox tab's group,
       # since an agent's own route opens on Home's stack
       # (`+native-intent.tsx`), where Back would land on Home's list.
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Activity
+            TAB: Inbox
       - waitForAnimationToEnd:
           timeout: 5000
       - tapOn: "More"
@@ -97,7 +97,7 @@ env:
       - assertNotVisible:
           id: "home-tab"
       - takeScreenshot: tab-bar-select-link
-      # Back returns to the Activity list still in Select mode, known by its
+      # Back returns to the Inbox list still in Select mode, known by its
       # Done, whose own bar stands in the tab bar's place, so the tab bar stays
       # aside through the pop.
       - tapOn:

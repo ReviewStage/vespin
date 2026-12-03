@@ -3,15 +3,12 @@ import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
-  Banner,
   BUTTON_VARIANT,
   Button,
   HarnessMark,
+  NoticeCard,
   PlugIcon,
   STATUS_TONE,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
 } from "@repo/ui";
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -68,7 +65,7 @@ export function ConnectAgentBanner({
     remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
 
   return (
-    <Banner
+    <NoticeCard
       look={card ? BANNER_LOOK.CARD : BANNER_LOOK.INSET}
       tone={card ? STATUS_TONE.ATTENTION : STATUS_TONE.NEUTRAL}
       glyph={<PlugIcon />}
@@ -82,11 +79,8 @@ export function ConnectAgentBanner({
           {`Connect ${harnessNameOf(provider)}`}
         </Button>
       ))}
-    >
-      <Text variant={card ? TEXT_VARIANT.SECTION : TEXT_VARIANT.BODY}>
-        {anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE}
-      </Text>
-      <Text tone={TEXT_TONE.MUTED}>{anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL}</Text>
-    </Banner>
+      title={anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE}
+      line={anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL}
+    />
   );
 }

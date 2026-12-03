@@ -160,7 +160,7 @@ const UNKNOWN_WORKSPACE_PHONE_PLACE = "unknown-workspace";
 
 const NOT_FOUND_TITLE = "Not found";
 
-const GO_HOME = "Go home";
+const BACK_TO_HOME = "Back to home";
 
 function VersionHistoryLoading({
   onExit,
@@ -1073,7 +1073,7 @@ export function UnknownWorkspacePlace(): React.JSX.Element {
             ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
             : {}
         }
-        action={{ label: GO_HOME, onClick: tasks.onLeaveRouted }}
+        action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
       />
     </ReplayUnmask>
   );

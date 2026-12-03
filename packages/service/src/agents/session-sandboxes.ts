@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentSandboxRelease,
   markAgentSandboxReleasing,
+  recordAgentSandboxesUnused,
   releasableAgentSandboxes,
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
@@ -165,6 +166,25 @@ function unusedSince(now: number): Date {
 function sandboxReleaseDue(usedAt: Date, now: number, turnOpen: boolean): boolean {
   return !turnOpen && usedAt.getTime() <= unusedSince(now).getTime();
 }
+
+/**
+ * The agent's LIVE sandboxes read as unused for the release bound as of
+ * `now`, so the next sweep releases each, and the drive it owns, as it
+ * releases one left unused that long: what an automation run's own archive
+ * asks for its agents, which no one comes back to. A failed write is logged
+ * and leaves them to the bound.
+ */
+export const releasedAtNextSweep = (
+  agentId: string,
+  now: number,
+): Effect.Effect<void, never, DatabaseServices> =>
+  recordAgentSandboxesUnused(agentId, unusedSince(now)).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `an archived run agent's sandbox was not marked for release: ${failureKind(failure)}`,
+      ),
+    ),
+  );
 
 const releasedHolding = (sandboxName: string) =>
   Effect.gen(function* () {

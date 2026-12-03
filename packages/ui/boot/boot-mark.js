@@ -1,30 +1,33 @@
 // boot-mark.js -- the loading frame's mark as copper dots: they appear in
 // place as the product's mark, a studio light moves through them by density
-// alone, and they fade out with the frame as the app draws.
+// alone, and they fade out with the frame as the panel draws.
 //
-// app.html's frame holds the mark as an SVG; this classic script, run as the
-// body is parsed (a file, because the page's policy runs no inline script),
-// draws it instead as dots on a canvas over the frame, reading the mark's
-// shape off that SVG. Each dot stands on a grid forty cells across the mark
-// and is lit or not by the landing's 8×8 ordered dither (`@repo/ui`'s
-// landing-paint.ts) over the light the landing's copper ball reflects
-// (`@repo/ui`'s mark-orb.tsx), here off a flat mark seen from close by, so
-// light reads as more dots and shadow as fewer, all in the theme's one
-// copper. The dots appear once the wait has run long enough to notice
-// (`--ui-hint-delay`), each fading in where it stands, in the dither's order,
-// and settling up the last few pixels into place, so the mark never strays
-// more than those few pixels from its own box; the light keeps moving while
-// the tab loads. When
-// the panel draws, `src/app/web-root.tsx` lifts the frame out of the root and
-// sends it `boot-frame-leave`: the dots stop where they stand and fade out
-// with the frame's ground, as one layer, to the app beneath, and the frame
-// removes itself once it has. Note that the dots never travel beyond the
-// mark, because the panel's first screen (a sign-in card, most often) stands
-// in the middle of the window, around it, and may draw at any moment of the
-// dots' arrival. Where motion is held still, as
-// reduced motion and a capture run hold it (`@repo/ui`'s `motionHeld`, read
-// here the same way, off the motion tokens), or where a canvas cannot draw,
-// the SVG mark stands still as before.
+// The frame (`src/components/boot-frame/boot-frame.tsx`, written into the
+// web's app.html and the desktop's renderer index.html) holds the mark as an
+// SVG; this classic script, run as the body is parsed (a file, because both
+// documents' policies run no inline script), draws it instead as dots on a
+// canvas over the frame, reading the mark's shape off that SVG. It is served
+// with the panel's static files (`@repo/panel/build-table`), at `/app/boot/`
+// in a tab and beside the bundle in the desktop's window. Each dot stands on
+// a grid forty cells across the mark and is lit or not by the landing's 8×8
+// ordered dither (`@repo/ui`'s landing-paint.ts) over the light the landing's
+// copper ball reflects (`@repo/ui`'s mark-orb.tsx), here off a flat mark seen
+// from close by, so light reads as more dots and shadow as fewer, all in the
+// theme's one copper. The dots appear once the wait has run long enough to
+// notice (`--ui-hint-delay`), each fading in where it stands, in the dither's
+// order, and settling up the last few pixels into place, so the mark never
+// strays more than those few pixels from its own box; the light keeps moving
+// while the app loads. When the panel draws, its root lifts the frame out of
+// the root element and sends it `boot-frame-leave`
+// (`src/components/boot-frame/lift-boot-frame.ts`): the dots stop where they
+// stand and fade out with the frame's ground, as one layer, to the panel
+// beneath, and the frame removes itself once it has. Note that the dots never
+// travel beyond the mark, because the panel's first screen (a sign-in card,
+// most often) stands in the middle of the window, around it, and may draw at
+// any moment of the dots' arrival. Where motion is held still, as reduced
+// motion and a capture run hold it (`@repo/ui`'s `motionHeld`, read here the
+// same way, off the motion tokens), or where a canvas cannot draw, the SVG
+// mark stands still as before.
 (() => {
   const GRID = { ACROSS: 40, DOT: 0.72, LEAST: 3 };
   const LIGHT = { FLOOR: 0.32, GAIN: 0.72, TURN: 0.55, LEAN: 0.8 };
@@ -37,8 +40,8 @@
     7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
   ].map((rank) => (rank + 0.5) / 64);
 
-  const frame = document.querySelector(".boot-frame");
-  const markPath = frame?.querySelector(".boot-frame-mark path")?.getAttribute("d");
+  const frame = document.querySelector(".ui-boot-frame");
+  const markPath = frame?.querySelector(".ui-boot-frame-mark path")?.getAttribute("d");
 
   if (!frame || !markPath || motionHeld()) return;
   const canvas = document.createElement("canvas");
@@ -103,7 +106,7 @@
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const width = Math.round(frame.clientWidth * ratio);
     const height = Math.round(frame.clientHeight * ratio);
-    const mark = frame.querySelector(".boot-frame-mark");
+    const mark = frame.querySelector(".ui-boot-frame-mark");
     const size = Math.round((mark?.clientWidth || 64) * ratio);
     canvas.width = width;
     canvas.height = height;
@@ -165,7 +168,7 @@
 
   /** Whether `layout` was laid out for the frame and the mark as they stand now. */
   function current(laidOut) {
-    const mark = frame.querySelector(".boot-frame-mark");
+    const mark = frame.querySelector(".ui-boot-frame-mark");
     const ratio = Math.min(2, window.devicePixelRatio || 1);
 
     return (
@@ -239,7 +242,7 @@
     }
   }
 
-  canvas.className = "boot-frame-dots";
+  canvas.className = "ui-boot-frame-dots";
   canvas.setAttribute("aria-hidden", "true");
   frame.appendChild(canvas);
   frame.dataset.bootMark = "live";

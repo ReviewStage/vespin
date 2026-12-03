@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { VERB } from "@repo/features/words";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
@@ -931,7 +932,7 @@ function WorkedLine({
           />
           <IconButton
             icon={<GLYPH.RETRY />}
-            label="Retry"
+            label={VERB.TRY_AGAIN}
             size={BUTTON_SIZE.COMPACT}
             onClick={still}
           />

@@ -22,6 +22,7 @@ import {
   PushRow,
   Screen,
   SettingsForm,
+  TRY_AGAIN_WORDS,
   useColors,
 } from "@repo/ui-native";
 import { setStringAsync } from "expo-clipboard";
@@ -35,7 +36,7 @@ import { useHostActs } from "../host/host-provider.js";
 const WORDS = {
   TITLE: "Codex plan",
   CANCEL: "Cancel",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   /** What the code's section says: where it is entered, and that the page's row copies it first. */
   STEPS:
     "Sign in with your Codex account, select your workspace if prompted, and enter this code. It's copied when the page opens.",

@@ -15,18 +15,26 @@
  *
  * agy expands no variable in an entry's headers, so a header would put the
  * runner's bearer in a file the agent's shell reads. Each entry instead runs
- * this runner as a stdio relay (`AGY_MCP_RELAY_ARG`) that posts every
- * message to the server under the bearer it reads from agy's own environment,
+ * this runner as a stdio relay (`AGY_MCP_RELAY_ARG`), the MCP SDK's stdio and
+ * HTTP transports bridged, which reaches the server under the bearer it reads
+ * from agy's own environment,
  * which the agent's shell is never handed (`AGY_RELAY_BEARER`, unset through
  * agy's `BASH_ENV`).
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Duration, Effect, Option, Redacted, Schema, Stream } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { MCP_SERVER, type McpServer } from "./mcp-servers.js";
+import type { Readable, Writable } from "node:stream";
+import {
+  Client,
+  type FetchLike,
+  type JSONRPCMessage,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { Duration, Effect, Option, Redacted, Schema } from "effect";
+import { MCP_SERVER, MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -45,18 +53,12 @@ const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
 
 const JSON_RPC_INTERNAL_ERROR = -32603;
 
-const ListedToolsSchema = Schema.Struct({
-  result: Schema.Struct({
-    tools: Schema.Array(
-      Schema.Struct({
-        name: Schema.String,
-        _meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-      }),
-    ),
-  }),
-});
+const UNREACHABLE = "The service could not be reached";
 
-const decodeListedTools = Schema.decodeUnknownOption(ListedToolsSchema);
+const UNANSWERED = "The service refused this request";
+
+/** Who the eager listing says it is to our server. */
+const CLIENT_INFO = { name: "vespin-agent-runner", version: "1" } as const;
 
 const decodeConfig = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -66,41 +68,28 @@ const decodeConfig = Schema.decodeUnknownOption(
   ),
 );
 
-/** What the relay reads of a message agy writes: its id and method, by which a request is told from a notification. */
-const MessageHeadSchema = Schema.Struct({
-  id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])),
-  method: Schema.optionalKey(Schema.String),
-});
-
-const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageHeadSchema));
-
 /** How agy runs one relay: the program, its arguments, and the server it relays to. */
 export interface RelayCommand {
   readonly command: string;
   readonly script: string;
 }
 
-/** A message's id where it is a request, which its answer names back. */
-function requestIdOf(message: typeof MessageHeadSchema.Type): string | number | undefined {
-  return message.method === undefined ? undefined : message.id;
+/** How long the relay, once agy's side closes, waits on calls under way: agy's own bound on one call. */
+const SHUTDOWN_WAIT_MS = MCP_TOOL_TIMEOUT_SECONDS * 1000;
+
+/** The calls under way settled, or the wait past which agy would have given up on them anyway. */
+function settledWithin(inFlight: ReadonlySet<Promise<void>>): Promise<void> {
+  const bound = new Promise<void>((done) => setTimeout(done, SHUTDOWN_WAIT_MS).unref());
+
+  return Promise.race([Promise.allSettled([...inFlight]).then(() => undefined), bound]);
 }
 
-/** A failure answered to a request agy made, where the server could not answer it. */
-function failureOf(id: string | number, detail: string): string {
-  return JSON.stringify({
-    jsonrpc: "2.0",
-    id,
-    error: { code: JSON_RPC_INTERNAL_ERROR, message: detail },
+/** The service's MCP endpoint through the MCP SDK's own HTTP transport, under the bearer. */
+function remoteOf(url: string, bearer: Redacted.Redacted, fetch: FetchLike) {
+  return new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${Redacted.value(bearer)}` } },
+    fetch,
   });
-}
-
-/** The service's request carrying one message, under the bearer. */
-function postOf(url: string, bearer: Redacted.Redacted, body: string) {
-  return HttpClientRequest.post(url).pipe(
-    HttpClientRequest.bearerToken(bearer),
-    HttpClientRequest.setHeader("accept", "application/json, text/event-stream"),
-    HttpClientRequest.bodyText(body, "application/json"),
-  );
 }
 
 /**
@@ -111,30 +100,33 @@ function postOf(url: string, bearer: Redacted.Redacted, body: string) {
 export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(function* (
   url: string,
   bearer: Redacted.Redacted,
+  fetch?: FetchLike,
 ) {
-  const client = yield* HttpClient.HttpClient;
-  const list = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  // Note that the listing is bounded whole, so a server that stalls holds agy's launch back no longer than this, every tool then lazy.
+  const listed = yield* Effect.tryPromise(async (signal) => {
+    const client = new Client(CLIENT_INFO);
+    // Note that a listing cut off by its bound lets go of its request at once.
+    signal.addEventListener("abort", () => void client.close());
 
-  // Note that the request and its body are bounded together, so a server that stalls holds agy's launch back no longer than this, every tool then lazy.
-  const listed = yield* client.execute(postOf(url, bearer, list)).pipe(
-    Effect.flatMap((response) => response.json),
-    Effect.map(decodeListedTools),
-    Effect.timeoutOrElse({
-      duration: EAGER_LIST_TIMEOUT,
-      orElse: () => Effect.succeed(Option.none()),
-    }),
-    Effect.orElseSucceed(() => Option.none()),
+    try {
+      await client.connect(remoteOf(url, bearer, fetch ?? globalThis.fetch));
+
+      return (await client.listTools()).tools;
+    } finally {
+      await client.close();
+    }
+  }).pipe(
+    Effect.timeoutOrElse({ duration: EAGER_LIST_TIMEOUT, orElse: () => Effect.succeed(undefined) }),
+    Effect.orElseSucceed(() => undefined),
   );
 
-  if (Option.isNone(listed)) {
+  if (listed === undefined) {
     yield* Effect.logWarning("agent-runner: agy's eager tools could not be listed");
 
     return [];
   }
 
-  return listed.value.result.tools
-    .filter((tool) => tool._meta?.[ALWAYS_LOAD_META] === true)
-    .map((tool) => tool.name);
+  return listed.filter((tool) => tool._meta?.[ALWAYS_LOAD_META] === true).map((tool) => tool.name);
 });
 
 /** One server's entry in agy's `mcp_config.json`: the relay agy runs, its timeout, and the tools it loads eagerly. */
@@ -181,52 +173,62 @@ export function writeAgyMcpConfig(
   });
 }
 
-/** One message agy wrote, posted to the server, its answer the line written back; nothing for a notification. */
-const relayed = (url: string, bearer: Redacted.Redacted, line: string) =>
-  Effect.gen(function* () {
-    const read = decodeMessage(line);
-
-    if (Option.isNone(read)) return undefined;
-    const id = requestIdOf(read.value);
-    const client = yield* HttpClient.HttpClient;
-
-    const answer = yield* client.execute(postOf(url, bearer, line)).pipe(
-      Effect.flatMap((response) =>
-        response.status >= 200 && response.status < 300
-          ? id === undefined
-            ? Effect.succeed(undefined)
-            : Effect.map(response.json, (body) => JSON.stringify(body))
-          : Effect.succeed(
-              id === undefined
-                ? undefined
-                : failureOf(id, `The service answered ${response.status}`),
-            ),
-      ),
-      Effect.orElseSucceed(() =>
-        id === undefined ? undefined : failureOf(id, "The service could not be reached"),
-      ),
-    );
-
-    return answer;
-  });
-
 /**
- * The relay agy runs for one server: every line agy writes on its stdin
- * posted to the server under the bearer, at once and side by side so a long
- * call holds no other back, and each answer written back as a line.
+ * The relay agy runs for one server: the MCP SDK's stdio transport on agy's
+ * side and its HTTP transport on ours, each message passed across as it
+ * comes, so the SDK carries the protocol and a long call holds no other
+ * back. A request the server could not take is answered with an error;
+ * the relay ends once agy closes its stdin.
  */
-export const runAgyMcpRelay = Effect.fn("agent-runner/agyMcp/runAgyMcpRelay")(function* (
+export function runAgyMcpRelay(
   url: string,
   bearer: Redacted.Redacted,
-  lines: Stream.Stream<string>,
-  write: (line: string) => Effect.Effect<void>,
-) {
-  yield* lines.pipe(
-    Stream.filter((line) => line.trim().length > 0),
-    Stream.mapEffect((line) => relayed(url, bearer, line), { concurrency: "unbounded" }),
-    Stream.runForEach((answer) => (answer === undefined ? Effect.void : write(answer))),
-  );
-});
+  io: { readonly stdin: Readable; readonly stdout: Writable },
+  fetch?: FetchLike,
+): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    const local = new StdioServerTransport(io.stdin, io.stdout);
+    const remote = remoteOf(url, bearer, fetch ?? globalThis.fetch);
+    const inFlight = new Set<Promise<void>>();
+    const answer = (message: JSONRPCMessage) => local.send(message).catch(() => undefined);
+
+    local.onmessage = (message) => {
+      const sent = remote.send(message).catch((cause: unknown) => {
+        if (!("method" in message) || !("id" in message)) return;
+
+        const words =
+          cause instanceof SdkHttpError ? `${UNANSWERED} (${cause.status})` : UNREACHABLE;
+
+        return answer({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: JSON_RPC_INTERNAL_ERROR, message: words },
+        });
+      });
+
+      const settled = sent.then(() => undefined);
+      inFlight.add(settled);
+      void settled.finally(() => inFlight.delete(settled));
+    };
+
+    remote.onmessage = (message) => void answer(message);
+
+    // Note that the relay ends however agy's side closes, once every call under way has its answer written.
+    local.onclose = () => {
+      void settledWithin(inFlight)
+        .then(() => remote.close())
+        .finally(() => resume(Effect.void));
+    };
+
+    io.stdin.once("end", () => {
+      void settledWithin(inFlight).then(() => local.close());
+    });
+
+    void remote.start().then(() => local.start());
+
+    return Effect.promise(() => Promise.allSettled([local.close(), remote.close()]));
+  });
+}
 
 /** The bearer the relay reads from agy's environment; none where agy was given none. */
 export function relayBearerOf(

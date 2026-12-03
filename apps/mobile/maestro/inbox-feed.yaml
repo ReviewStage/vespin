@@ -198,7 +198,7 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Merge it, the dialog looks right."
-      BELOW: "Activity"
+      BELOW: "Inbox"
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."

@@ -43,6 +43,7 @@ import {
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { VERB } from "@repo/features/words";
 import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -289,7 +290,7 @@ function UndeliveredReplyRow({
                   ? []
                   : [
                       {
-                        label: UNDELIVERED_WORDS.RETRY,
+                        label: VERB.TRY_AGAIN,
                         icon: <GLYPH.RETRY />,
                         onSelect: doors.onRetry,
                       },
