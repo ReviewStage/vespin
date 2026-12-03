@@ -157,17 +157,11 @@ jobs:
           IMAGE: ${{ steps.stage.outputs.image }}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       # Queue entries with the same context build the same content tag at once, and a tag
-      # another entry pushes again changes under whoever waits on it. So each run pushes,
-      # or points at what the content tag holds, a tag of its own that no other run writes,
-      # waits on that, and only then promotes the exact digest it checked to the content
-      # tag, as vercel/vcr-action's README sets out. `--prefer-index=false` copies the
-      # single-platform manifest as it is, since VCR optimizes no image index.
-      - name: Point this run's tag at the image
-        if: steps.pushed.outputs.found == 'true'
-        run: docker buildx imagetools create --prefer-index=false --tag "$RUN_IMAGE" "$IMAGE"
-        env:
-          IMAGE: ${{ steps.stage.outputs.image }}
-          RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
+      # another entry pushes again changes under whoever waits on it. So each run pushes a
+      # tag of its own that no other run writes, waits on that, and only then promotes the
+      # exact digest it checked to the content tag, as vercel/vcr-action's README sets out.
+      # Note that a content tag found already is one a run promoted after its wait, so it
+      # is ready, and that VCR's optimized digest is an index, which no wait can read again.
       # The login's VCR token lasts about ten minutes, and a cold build can take longer,
       # so build first, then log in again and push with a fresh token.
       - name: Build
@@ -195,6 +189,7 @@ jobs:
           outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
       - name: Wait for Vercel to prepare it
         id: optimized
+        if: steps.pushed.outputs.found != 'true'
         uses: vercel/vcr-action/wait-for-optimized-image@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
         with:
           image: ${{ steps.stage.outputs.run-image }}
