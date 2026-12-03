@@ -464,6 +464,20 @@ env:
 - tapOn:
     text: "grace"
     below: "Conversation.*"
+# Note that the review's last line stands just past the folded Duo's short
+# window, its first lines filling the window's foot, so the page is drawn up
+# in small slow steps, a bounded number of times, until the line shows, and
+# the review's head stays in the window for the long press below (runs
+# 47015603954, 47042226532 and 47092366571, both themes).
+- repeat:
+    times: 4
+    while:
+      notVisible: ".*Treat the seventh day as still open.*"
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 55%"
+          duration: 1200
 - extendedWaitUntil:
     visible: ".*Treat the seventh day as still open.*"
     timeout: 10000
