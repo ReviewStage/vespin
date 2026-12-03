@@ -16,8 +16,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ANNOUNCE,
-  BUTTON_VARIANT,
-  Button,
+  DIALOG_TONE,
   Dialog,
   DialogActions,
   ErrorLine,
@@ -33,7 +32,7 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useCallback, useState } from "react";
@@ -182,28 +181,25 @@ function AskDialog({
       // Note that an answer under way, or the host just made, holds the card until it lands.
       onDismiss={settled ? () => undefined : onClose}
       actions={
-        <>
-          <Button
-            variant={BUTTON_VARIANT.QUIET}
-            disabled={settled}
-            busy={sending === SENDING.DENY}
-            busyLabel={WORDS.DENYING}
-            onClick={() => onAnswer(ANSWER.DENY)}
-          >
-            <ReplayUnmask>{WORDS.DENY}</ReplayUnmask>
-          </Button>
-          <Button
-            variant={BUTTON_VARIANT.PRIMARY}
-            disabled={sending === SENDING.DENY}
-            busy={sending === SENDING.CONNECT}
-            busyLabel={WORDS.CONNECTING}
-            done={connected}
-            onDone={onClose}
-            onClick={() => onAnswer(ANSWER.CONNECT)}
-          >
-            <ReplayUnmask>{WORDS.CONNECT}</ReplayUnmask>
-          </Button>
-        </>
+        <DialogActions
+          onCancel={onClose}
+          other={{
+            verb: WORDS.DENY,
+            onPress: () => onAnswer(ANSWER.DENY),
+            busy: sending === SENDING.DENY,
+            running: WORDS.DENYING,
+          }}
+          act={{
+            verb: WORDS.CONNECT,
+            tone: DIALOG_TONE.PRIMARY,
+            running: WORDS.CONNECTING,
+            onPress: () => onAnswer(ANSWER.CONNECT),
+            busy: sending === SENDING.CONNECT,
+            disabled: sending === SENDING.DENY,
+            landed: connected,
+            onShown: onClose,
+          }}
+        />
       }
     >
       <Stack gap={GAP.CONTROL}>
