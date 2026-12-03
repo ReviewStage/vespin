@@ -102,6 +102,7 @@ export function useSidebarAgents({
   marking,
   staged,
   sectionsShown,
+  chief,
   onOpen,
 }: {
   tasks: SidebarTasksControl & Pins;
@@ -109,6 +110,7 @@ export function useSidebarAgents({
   marking: boolean;
   staged: boolean;
   sectionsShown: boolean;
+  chief: ListedAgent | undefined;
   onOpen: (agent: ListedAgent) => void;
 }): SidebarAgentLists {
   const workspaceId = tasks.workspace?.id;
@@ -161,6 +163,16 @@ export function useSidebarAgents({
     return counted;
   }, [inbox]);
 
+  // Note that the reader's own Chief of Staff heads the list, so the agents under it nest there as under any Manager, though the workspace's Managers leave it out.
+  const managerIds = useMemo(
+    () =>
+      new Set([
+        ...(managers ?? NONE).map((manager) => manager.id),
+        ...(chief === undefined ? [] : [chief.id]),
+      ]),
+    [managers, chief],
+  );
+
   const byManager = useMemo(() => {
     const holds: AgentHolds = {
       unread: (agent) => {
@@ -185,13 +197,25 @@ export function useSidebarAgents({
 
     return sidebarAgentGroups({
       agents,
-      managerIds: new Set((managers ?? NONE).map((manager) => manager.id)),
+      managerIds,
       taskById: groupedTasksOf(looks),
       readerId: me,
       holds,
       apart: new Set([...pinned.map(({ agent }) => agent.id), ...sectioned.agentIds]),
     });
-  }, [agents, managers, looks, me, staged, watched, waits, pullRequests, shown, pinned, sectioned]);
+  }, [
+    agents,
+    managerIds,
+    looks,
+    me,
+    staged,
+    watched,
+    waits,
+    pullRequests,
+    shown,
+    pinned,
+    sectioned,
+  ]);
 
   const groups = useMemo(
     (): SidebarAgentGroups => ({

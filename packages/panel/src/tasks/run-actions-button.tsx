@@ -15,12 +15,12 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
-import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
+import { HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { Badge, PlayIcon, SplitButton, STATUS_TONE, useMenu } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { useAppCommand } from "../app-commands.js";
@@ -39,37 +39,10 @@ import {
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
 
-/**
- * run-actions-button.tsx -- an agent's run actions: its repository's commands, kept in Settings › Cloud environment, each run when pressed, in a Terminal tab of a cloud agent's sandbox or a Local tab on the Mac a local agent runs on.
- *
- * Offered only where the agent's repository has run actions that may run where the agent does
- * (`runActionsIn`), and the panel can reach where it runs: any panel for a
- * cloud agent, and for a local agent only the desktop app on the Mac it
- * runs on, whose host runs the action in the agent's worktree, as the
- * agent's Terminal opens only there (`useRunActions`). Three places offer them, each from that one reading:
- * the Run button at the end of the agents' tab row, beside the panel's
- * own buttons and over the side panel its Terminal tab opens in
- * (`RunActionsButton`); ⌘K, whose open task lists each as Run or Stop
- * (`runPaletteRows`); and a phone's ⋯, which has no room for the button
- * (`runSubmenu`). The button's main part runs the repository's default
- * action, or the list's first where none is the default, or stops it while
- * it runs, as ⌥⌘R does in the desktop app; its chevron drops every action,
- * each with its icon, a run or, while it runs, a stop, under the agent it
- * runs in, and the way to edit them. A press is the only thing that runs one: a stopped sandbox is
- * resumed by the press, as opening its Terminal tab resumes it, and the
- * action's shell is then shown in the side panel's Terminal tab; a local
- * agent's runs through this Mac's host (`macShell.runAction`) and is shown
- * in a Local tab, read-only as a cloud one's is, a Stop ending it on the
- * same terms. Which actions run is read off the agent's shells, each marked
- * with the action it was started for, while the agent is shown.
- */
-
-/** What the button says, in the app's own words, beyond the run actions' own (`RUN_ACTION_WORDS`). */
 const WORDS = {
   ...RUN_ACTION_WORDS,
   EDIT: "Edit run actions…",
@@ -78,44 +51,18 @@ const WORDS = {
   STARTING: "Starting",
 } as const;
 
-/** The keys the button offers on the agent shown, which its menu prints. */
 const RUN_KEYS = [APP_COMMAND.RUN_ACTION] as const;
 
-/** The workspace's sandbox setup, as Settings › Cloud environment reads it, its run actions among it. */
-function sandboxSetupQuery(workspaceId: string, enabled: boolean) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_SANDBOX_SETUP, workspaceId],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ, { workspaceId }),
-    enabled,
-  });
-}
-
-/**
- * The run actions of the agent's repository, as the workspace keeps them,
- * where `reached` says the panel reaches where the
- * agent runs; none otherwise, and while they are read, which `read` says
- * has ended.
- */
 function useRepositoryRunActions(agentId: string, reached: boolean) {
   const place = useRunPlace(agentId);
   const repository = place?.repository ?? null;
   const asks = reached && repository !== null && place !== undefined;
-  // Note that under Instant surfaces the setup is the host's held read, drawn at once from what the device kept and asked again as a teammate saves it.
-  const instant = useWorkspaceExperiment(place?.workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const asked = useQuery(sandboxSetupQuery(place?.workspaceId ?? "", asks && !instant)).data;
-
-  const held = heldValue(
-    useHeld(sandboxSetupHeldQuery(asks && instant ? place?.workspaceId : undefined)),
-  );
-
-  const setup = instant ? held : asked;
-
+  const setup = heldValue(useHeld(sandboxSetupHeldQuery(asks ? place?.workspaceId : undefined)));
   const actions = asks ? repositoryRunActions(setup?.runActions, repository) : [];
 
   return { place, actions, read: setup !== undefined };
 }
 
-/** The agent's workspace and repository as the task list carries them; none where it carries no such agent. */
 function useRunPlace(agentId: string) {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
   const workspaceId = listed?.workspaceId;
@@ -127,7 +74,6 @@ function useRunPlace(agentId: string) {
   );
 }
 
-/** Says a press that did not go through, reporting it beside the act and the agent. */
 function pressFailed(
   kind:
     | typeof ACT_KIND.AGENTS_RUN_ACTION
@@ -145,10 +91,6 @@ function pressFailed(
   });
 }
 
-/**
- * Runs one action: its sandbox resumed first where it is stopped, the
- * action run, and its shell shown; the shells read again either way.
- */
 async function runAction(
   queries: QueryClient,
   agentId: string,
@@ -168,15 +110,10 @@ async function runAction(
   else pressFailed(ACT_KIND.AGENTS_RUN_ACTION, agentId, answer, WORDS.NOT_RUN);
 }
 
-/** The action a run's tab is held on, with the icon it wears as pressed, so it takes nothing typed and wears both. */
 function heldOf(action: HeldAction): HeldAction {
   return { id: action.id, ...(action.icon !== undefined && { icon: action.icon }) };
 }
 
-/**
- * Runs one of a local agent's actions on this Mac, in the agent's worktree,
- * and shows its process in a Local tab; the runs read again either way.
- */
 async function runLocalAction(
   queries: QueryClient,
   agentId: string,
@@ -198,7 +135,6 @@ async function runLocalAction(
   } else pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, answer.failure, WORDS.NOT_RUN);
 }
 
-/** Stops one of a local agent's actions on this Mac, the runs read again after. */
 async function stopLocalAction(
   queries: QueryClient,
   agentId: string,
@@ -219,7 +155,6 @@ async function stopLocalAction(
   }
 }
 
-/** Stops one action's shell, its answer laid over the shells read. */
 async function stopAction(
   queries: QueryClient,
   agentId: string,
@@ -241,15 +176,6 @@ type UseRunActionPressResult = {
   readonly stop: (action: HeldAction) => void;
 };
 
-/**
- * Runs or stops one of an agent's run actions from the tab that shows it,
- * through the presses the Run button makes, the tab already shown, a local
- * agent's (`local`) on this Mac with its label and command as the workspace
- * keeps them now; whether a press is under way, which holds the tab's
- * button; and whether a Run can be pressed, which a local agent's waits on
- * its actions being read, while its Stop, which needs only the action's id,
- * never does.
- */
 export function useRunActionPress(agentId: string, local: boolean): UseRunActionPressResult {
   const queries = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -261,7 +187,6 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
   };
 
   const runLocal = (held: HeldAction) => {
-    // An action since removed, or kept to the cloud since, is no longer run here.
     const action = runActionsIn(actions, RUN_ACTION_PLACE.LOCAL).find(
       (each) => each.id === held.id,
     );
@@ -277,7 +202,6 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
 
   return {
     busy,
-    // Note that a local agent's Run waits on its actions being read, so a press never says an action it has yet to read is gone.
     runnable: !local || read,
     run: (action) =>
       local ? runLocal(action) : pressed(runAction(queries, agentId, action, false, undefined)),
@@ -288,35 +212,22 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
   };
 }
 
-/** One of the agent's run actions as a place offers it: the action, whether it runs now, and the press that runs or stops it. */
 interface OfferedAction {
   readonly action: RunAction;
   readonly runs: boolean;
   readonly onPress: () => void;
 }
 
-/** An agent's run actions as every place that offers them reads them (`useRunActions`). */
 export interface RunOffer {
   readonly agentId: string;
-  /** The actions in the list's order. */
   readonly actions: readonly [OfferedAction, ...OfferedAction[]];
-  /** The one the button's main part and ⌥⌘R press: the default, or the first where none is. */
   readonly primary: OfferedAction;
-  /** Whether a press is still under way, which holds the button and ⌥⌘R. */
   readonly busy: boolean;
-  /** Whether ⌥⌘R answers here: the desktop app, with the agent on screen. */
   readonly keyed: boolean;
-  /** What the keys act on: the agent. */
   readonly subject: ShortcutSubject;
-  /** Opens Settings › Cloud environment on the agent's workspace, where the actions are kept. */
   readonly onEdit: () => void;
 }
 
-/**
- * The agent's run actions, each with whether it runs and its press, where
- * the agent's workspace, place, and repository offer any; none otherwise,
- * and none while no agent is given. Its shells are read while it is shown.
- */
 export function useRunActions(
   agent: Pick<AgentSummary, "id" | "machine" | "mac"> | undefined,
   shown: boolean,
@@ -328,7 +239,6 @@ export function useRunActions(
   const agentId = agent?.id ?? "";
   const local = agent?.machine === AGENT_MACHINE.DEVICE;
 
-  // Note that a local agent's actions run through the host of the Mac it runs on, so only the desktop app there offers them, as it alone offers the agent's Terminal.
   const macShells =
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
       .data === true;
@@ -345,7 +255,6 @@ export function useRunActions(
   const shells = useQuery(shellsQuery(agentId, shown, offered && !local)).data;
   const localRuns = useQuery(localRunsQuery(agentId, shown, offered && local)).data;
 
-  // ⌥⌘R is the desktop's alone (`APP_SHORTCUTS`), so it is offered, and printed, only where the keymap answers it.
   const desktop =
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
     true;
@@ -404,27 +313,22 @@ export function useRunActions(
   };
 }
 
-/** An action's words: its name, or Stop and its name while it runs. */
 function actionLabel({ action, runs }: OfferedAction): string {
   return runActionMenuLabel(action, runs);
 }
 
-/** An action's glyph, its own icon whether or not it runs, so a reader keeps track of which action a Stop ends. */
 function actionGlyph({ action }: OfferedAction): React.JSX.Element {
   return runActionGlyph(action.icon);
 }
 
-/** The actions as a menu lists them, the primary printing ⌥⌘R where it acts on the agent, then the way to edit them. */
 function runItems(offer: RunOffer): MenuAction[][] {
   const items = offer.actions.map((offered): MenuAction => {
     const item: MenuAction = {
       key: offered.action.id,
       label: actionLabel(offered),
-      // While it runs its row keeps its command and wears a spinner at its end.
       detail: offered.action.command,
       busy: offered.runs ? WORDS.RUNNING : undefined,
       icon: actionGlyph(offered),
-      // The default wears the badge its Settings row does.
       tag: offered.action.isDefault === true ? <Badge>{WORDS.DEFAULT}</Badge> : undefined,
       tagWords: offered.action.isDefault === true ? WORDS.DEFAULT : undefined,
       replayMasked: true,
@@ -439,14 +343,12 @@ function runItems(offer: RunOffer): MenuAction[][] {
   return [items, [{ label: WORDS.EDIT, icon: <GLYPH.SETTINGS />, onSelect: offer.onEdit }]];
 }
 
-/** Run ›, the actions as a phone's ⋯ lists them, where no button stands. */
 export function runSubmenu(offer: RunOffer | undefined): MenuSubmenu | undefined {
   if (offer === undefined) return undefined;
 
   return { label: WORDS.SUBMENU, icon: <PlayIcon />, items: runItems(offer).flat() };
 }
 
-/** One action as ⌘K lists it: Run or Stop and its name, its command, and ⌥⌘R on the primary where the key acts. */
 export interface RunPaletteRow {
   readonly id: string;
   readonly label: string;
@@ -456,7 +358,6 @@ export interface RunPaletteRow {
   readonly onPress: () => void;
 }
 
-/** The actions as ⌘K lists them, each worded as the act it is. */
 export function runPaletteRows(offer: RunOffer | undefined): readonly RunPaletteRow[] {
   if (offer === undefined) return [];
 
@@ -470,18 +371,11 @@ export function runPaletteRows(offer: RunOffer | undefined): readonly RunPalette
   }));
 }
 
-/**
- * The Run button: its main part runs the primary action, or stops it while
- * it runs, and its chevron drops every action, with no heading, since the
- * agent's own tab already says which agent they run in; it answers ⌥⌘R on
- * the agent shown in the desktop app. Its words name the agent it acts on.
- */
 export function RunActionsButton({
   offer,
   agentName,
 }: {
   offer: RunOffer;
-  /** The agent the button acts on, as its tab names it, which its hint says. */
   agentName: string;
 }): React.JSX.Element {
   const menu = useMenu(true);

@@ -815,7 +815,7 @@ export function selectWorkspaceExperiment(
 }
 
 /** Whether `experiment` is on in any of `workspaces`, as a write of the account's own, which names none, asks. */
-export function experimentInAnyWorkspace(
+function experimentInAnyWorkspace(
   workspaces: readonly ChoosingWorkspace[],
   experiment: WorkspaceExperiment,
 ): boolean {

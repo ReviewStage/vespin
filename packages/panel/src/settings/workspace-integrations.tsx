@@ -17,7 +17,6 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -48,8 +47,8 @@ import {
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
-import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
+import { activeGitHubAccounts } from "./github-held-elsewhere.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
@@ -66,40 +65,6 @@ import {
   useTokenRepositories,
 } from "./workspace-token-repositories.js";
 
-/**
- * workspace-integrations.tsx -- Settings › Workspace's Workspace connections, a row each for GitHub, Slack, and Sentry, and the page each connected one opens.
- *
- * A connected service's row opens its own page, pressed anywhere
- * (`SettingsLinkRow`), and says what it holds in words: its accounts and
- * how many repositories, its Slack workspace and how many channels, whose
- * alerts start automations. GitHub's row opens its page whatever stands,
- * because the repositories a member adds on their own token stand there
- * with or without the App. A service not connected says what it does and
- * ends in Connect, for an owner or an admin, and asks a member to have one
- * connect it; Slack's and Sentry's then open nothing.
- *
- * Each page holds what the service's row once folded open, and a member
- * reads the same page with nothing on it to press:
- *
- * - GitHub: its row with Manage on GitHub, which opens GitHub's own page,
- *   where accounts are added and the App uninstalled, so the page holds no
- *   Disconnect; then Accounts and repositories, whose head holds Add
- *   repository, every account connected (`workspace-github-accounts.tsx`)
- *   and every owner of a repository added on a token
- *   (`workspace-token-repositories.tsx`).
- * - Slack: its row, then Channels, whose head holds Add channel, the
- *   default repository, and each channel's (`slack-bot-channels.tsx`), and
- *   last Disconnect, which asks first.
- * - Sentry: its installations, and last a Disconnect for each, which asks
- *   first.
- *
- * Slack's and Sentry's rows stand only where the deployment holds the
- * service, as the host holds the workspace's integrations followed live on
- * the service, so an install finished in the browser draws as it lands; a
- * read that did not land says so in the row's place, with Retry.
- */
-
-/** The services Workspace connections lists, in order, each a page of Settings › Workspace's own. */
 const WORKSPACE_SERVICES = [
   INTEGRATION_PROVIDER.GITHUB,
   INTEGRATION_PROVIDER.SLACK,
@@ -108,23 +73,18 @@ const WORKSPACE_SERVICES = [
 
 type WorkspaceService = (typeof WORKSPACE_SERVICES)[number];
 
-/** How many rows Workspace connections stands while it is read, one per service. */
 export const WORKSPACE_SERVICE_COUNT = WORKSPACE_SERVICES.length;
 
-/** What a service not connected says it does, under its name. */
 const DOES = {
   [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",
   [INTEGRATION_PROVIDER.SLACK]: "Start agents from Slack and hear back there",
   [INTEGRATION_PROVIDER.SENTRY]: "Alerts and new issues start automations",
 } as const satisfies Record<WorkspaceService, string>;
 
-/** What a member, who may connect nothing, is told after what a service does. */
 const ASK_TO_CONNECT = "Ask an owner or admin to connect it.";
 
-/** What every service's row presses to connect it, the same word on every row. */
 const CONNECT = "Connect";
 
-/** Each service's own mark, which leads its row as a provider's leads Settings › Integrations'. */
 const MARK = {
   [INTEGRATION_PROVIDER.GITHUB]: (
     <SettingsRowMark>
@@ -143,18 +103,15 @@ const MARK = {
   ),
 } as const satisfies Record<WorkspaceService, ReactNode>;
 
-/** What a page's Disconnect says and asks, Slack's and Sentry's. */
 const DISCONNECT = {
   PRESS: "Disconnect",
   RUNNING: "Disconnecting",
 } as const;
 
-/** A service's line while it is not connected: what it does, and to a member, whom to ask. */
 function unconnectedLine(service: WorkspaceService, manages: boolean): string {
   return manages ? DOES[service] : `${DOES[service]}. ${ASK_TO_CONNECT}`;
 }
 
-/** The outline press that connects a service, busy while the browser is being sent. */
 function ConnectButton({
   running,
   busyLabel,
@@ -176,14 +133,12 @@ function ConnectButton({
   );
 }
 
-/** A connect as a row presses it: whether the browser is still being sent, what refused it, and the press. */
 interface Connect {
   readonly running: boolean;
   readonly refusal: string | undefined;
   readonly connect: () => void;
 }
 
-/** A connect that opens the service's install in the browser, its refusal kept to say under the row. Note that a second press while one is out is taken as none, because an install begun again replaces the first one's intent. */
 function useConnect(send: () => Promise<void>): Connect {
   const opening = useAsyncAction(rejectionWords);
 
@@ -194,39 +149,17 @@ function useConnect(send: () => Promise<void>): Connect {
   };
 }
 
-/**
- * The GitHub accounts connected to the workspace and active, the first
- * linked first: every one a service with several lists, else the one a
- * service from before them names. Note that one suspended or removed on
- * GitHub counts as none, because the store never forgets a removed one and
- * agents reach nothing through it.
- */
-function connectionsOf(workspace: Workspace): readonly ShownConnection[] {
-  const listed =
-    workspace.githubInstallations ?? (workspace.github === null ? [] : [workspace.github]);
-
-  return listed.filter((connection) => connection.active);
-}
-
-/** GitHub's connect, which opens the App's install, or for one installed its page on GitHub, where accounts are added and repositories chosen. */
 function useGitHubConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-/**
- * What GitHub's row says it holds: every account it reaches, the App's
- * and the token repositories' owners, and once the workspace's
- * repositories are read, how many there are; what GitHub does while it
- * holds none.
- */
 function useGitHubLine(
   workspace: Workspace,
   connections: readonly ShownConnection[],
   repositories: TokenRepositories,
 ): string {
-  // Note that the App's repositories are read only where an account is connected, as its rows read them.
   const listing = useQuery(
     repositoryListsQuery(connections.length > 0 ? workspace.id : undefined),
   ).data;
@@ -238,7 +171,6 @@ function useGitHubLine(
   for (const login of accounts?.map((each) => each.login) ?? connections.map((each) => each.login))
     logins.set(login.toLowerCase(), login);
 
-  // Note that the token repositories' owners follow the App's accounts in order of their logins, as their rows stand.
   const owners = (tokenListed ? repositories.listed : [])
     .map((repository) => repository.fullName.slice(0, repository.fullName.indexOf("/")))
     .sort((one, other) => one.localeCompare(other, undefined, { sensitivity: "base" }));
@@ -247,7 +179,6 @@ function useGitHubLine(
     if (!logins.has(login.toLowerCase())) logins.set(login.toLowerCase(), login);
   }
 
-  // Note that the count waits on every list it adds up, so it never counts a part as the whole.
   const counted = !((connections.length > 0 && accounts === undefined) || !tokenListed);
 
   const count =
@@ -260,11 +191,6 @@ function useGitHubLine(
   );
 }
 
-/**
- * GitHub's row in Workspace connections, which opens its page whatever
- * stands, and ends in Connect for an owner or an admin while no account is
- * connected.
- */
 function GitHubLinkRow({
   workspace,
   onOpen,
@@ -272,7 +198,7 @@ function GitHubLinkRow({
   workspace: Workspace;
   onOpen: () => void;
 }): React.JSX.Element {
-  const connections = connectionsOf(workspace);
+  const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
@@ -300,21 +226,14 @@ function GitHubLinkRow({
   );
 }
 
-/**
- * Settings › Workspace › GitHub: GitHub's row, Connect or Manage on GitHub
- * at its end for an owner or an admin, then every account it reaches and
- * the repositories each holds, Add repository at their head for a reader
- * whose own token is saved.
- */
 function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const connections = connectionsOf(workspace);
+  const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
   const [addRefusal, setAddRefusal] = useState<string>();
   const connected = connections.length > 0;
 
-  // Note that the token rows say their read while it is out or failed, so the section stands for those lines too.
   const owns =
     connected ||
     repositories.read !== TOKEN_REPOSITORIES_READ.READY ||
@@ -375,7 +294,6 @@ function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element 
   );
 }
 
-/** The workspace's integrations as the host holds them, Slack's and Sentry's; a read that did not land draws its failure with Retry, said in `failed`'s words. */
 function useIntegrationsRead(workspace: Workspace) {
   const read = useQuery(workspaceIntegrationsQuery(workspace.id));
   const retry = useMutation(workspaceIntegrationsRetryMutation());
@@ -388,14 +306,12 @@ function useIntegrationsRead(workspace: Workspace) {
   };
 }
 
-/** Slack's connect, which opens Slack's Add to Slack in the browser. */
 function useSlackConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_INSTALL));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-/** The team's channels the bot may be in, which Slack lists to an owner or an admin of a connected bot alone. */
 function useSlackChannels(
   workspace: Workspace,
   slack: WorkspaceSlack,
@@ -405,15 +321,8 @@ function useSlackChannels(
   return useQuery(slackChannelsQuery(listed ? workspace.id : undefined)).data;
 }
 
-/**
- * Why the team's channels could not be read, its refusal named in words
- * where the read named one (`slackChannelsFailedWords`), with Try again, where
- * Instant surfaces is on in the workspace and the read failed with nothing
- * kept to draw; none otherwise, as before, where no channels draw.
- */
 function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
-  const instant = useWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES);
-  const held = useHeld(slackChannelsQuery(instant ? workspace.id : undefined));
+  const held = useHeld(slackChannelsQuery(workspace.id));
   const { mutate: retry } = useMutation(slackChannelsRetryMutation());
 
   if (held.standing !== HELD_STANDING.NEVER_FAILED) return null;
@@ -429,7 +338,6 @@ function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX
   );
 }
 
-/** What a connected bot's row says: its Slack workspace, and to one Slack lists them to, how many channels the bot is in. */
 function slackLine(
   team: NonNullable<WorkspaceSlack["team"]>,
   channels: readonly SlackListedChannel[] | undefined,
@@ -444,7 +352,6 @@ function slackLine(
   );
 }
 
-/** Slack's row while the bot is not connected: what it does, and Connect for an owner or an admin. */
 function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSlackConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -471,7 +378,6 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 }
 
-/** Slack's row in Workspace connections: the connected bot's, which opens its page, else its Connect. */
 function SlackLinkRow({
   workspace,
   slack,
@@ -495,11 +401,6 @@ function SlackLinkRow({
   );
 }
 
-/**
- * Slack's Disconnect, an owner's or an admin's, which asks first: the bot
- * stops writing to the workspace's members, and stays installed in Slack,
- * which the question says.
- */
 function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const { mutateAsync: sendWorkspaceSlackBotDisconnect, ...slackLeaving } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_DISCONNECT),
@@ -507,8 +408,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
 
   const workspaceId = workspace.id;
 
-  // Note that under Instant surfaces the question goes as Disconnect is pressed, the bot already drawn gone, and a refusal, the bot back, is said in a toast.
-  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT);
 
   const disconnectAct = useConfirmAct(
@@ -518,7 +417,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
-    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
   );
 
   const disconnect = useConfirmDialog(
@@ -561,12 +460,6 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
   );
 }
 
-/**
- * Settings › Workspace › Slack: the bot's row, then to an owner or an
- * admin its channels, Add channel at their head once Slack has listed the
- * team's channels, and last Disconnect. A bot not connected stands as its
- * row with Connect, as a link landing here before the install does.
- */
 function SlackPage({
   workspace,
   slack,
@@ -624,14 +517,12 @@ function SlackPage({
   );
 }
 
-/** Sentry's connect, which opens Sentry's install page in the browser. */
 function useSentryConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_SENTRY_INSTALL));
 
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-/** What a connected Sentry's row says: whose alerts start automations, by the organizations Sentry names. */
 function sentryLine(sentry: WorkspaceSentry): ReactNode {
   const accounts = sentry.installations.flatMap((one) =>
     one.account === undefined ? [] : [one.account],
@@ -646,7 +537,6 @@ function sentryLine(sentry: WorkspaceSentry): ReactNode {
   );
 }
 
-/** Sentry's row while none is installed: what it does, and Connect for an owner or an admin. */
 function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const installing = useSentryConnect(workspace.id);
   const manages = managesWorkspace(workspace);
@@ -671,7 +561,6 @@ function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
   );
 }
 
-/** Sentry's row in Workspace connections: an installed one's, which opens its page, else its Connect. */
 function SentryLinkRow({
   workspace,
   sentry,
@@ -693,14 +582,6 @@ function SentryLinkRow({
   );
 }
 
-/**
- * Sentry's Disconnects, an owner's or an admin's, one for each
- * installation, each asking first: its alerts stop firing this workspace's
- * automations, and the integration stays installed on Sentry until the
- * organization removes it there, which the question says. A lone
- * installation's says only Disconnect Sentry, since none other stands to
- * tell it from.
- */
 function SentryDisconnects({
   workspace,
   sentry,
@@ -715,13 +596,10 @@ function SentryDisconnects({
   const workspaceId = workspace.id;
   const [leaving, setLeaving] = useState<WorkspaceSentryInstallation>();
 
-  // Note that the question stands only while its installation is still listed, so a read that drops it dismisses it.
   const stillListed =
     leaving !== undefined &&
     sentry.installations.some((one) => one.installationId === leaving.installationId);
 
-  // Note that under Instant surfaces the question goes as Disconnect is pressed, the installation already drawn gone, and a refusal, the installation back, is said in a toast.
-  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
 
   const disconnectAct = useConfirmAct(
@@ -734,7 +612,7 @@ function SentryDisconnects({
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
-    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
   );
 
   const disconnect = useConfirmDialog(
@@ -793,7 +671,6 @@ function SentryDisconnects({
   );
 }
 
-/** Settings › Workspace › Sentry: each installation, then to an owner or an admin a Disconnect for each; Connect while none stands. */
 function SentryPage({
   workspace,
   sentry,
@@ -834,7 +711,6 @@ function SentryPage({
   );
 }
 
-/** What a page says of a service this deployment does not hold, as a link written for another deployment lands on it. */
 function UnavailableRow({ service }: { service: WorkspaceService }): React.JSX.Element {
   return (
     <SettingsSection>
@@ -847,7 +723,6 @@ function UnavailableRow({ service }: { service: WorkspaceService }): React.JSX.E
   );
 }
 
-/** What Slack's or Sentry's row or page draws once the workspace's integrations are read, or the read's failure in its place, or nothing while it is out. */
 function IntegrationsRead({
   workspace,
   failedLine,
@@ -878,7 +753,6 @@ function IntegrationsRead({
   return children(read.data);
 }
 
-/** Workspace connections' rows, GitHub's, Slack's, and Sentry's, each opening its page through `onOpen`. */
 export function WorkspaceConnectionRows({
   workspace,
   onOpen,
@@ -923,7 +797,6 @@ export function WorkspaceConnectionRows({
   );
 }
 
-/** Settings › Workspace's page for `service`, GitHub's, Slack's, or Sentry's, as above. */
 export function WorkspaceIntegrationPage({
   workspace,
   service,
@@ -945,7 +818,6 @@ export function WorkspaceIntegrationPage({
             !slack.configured ? (
               <UnavailableRow service={INTEGRATION_PROVIDER.SLACK} />
             ) : (
-              // Keyed to the team, so what one team's Add channel was refused with never stands under another's.
               <SlackPage key={slack.team?.id} workspace={workspace} slack={slack} />
             )
           }

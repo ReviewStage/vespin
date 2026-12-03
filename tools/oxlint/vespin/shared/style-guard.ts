@@ -16,6 +16,7 @@ const STYLE_RULE = {
   BAR_CORNER: "bar-corner",
   GRID_COLUMNS: "grid-columns",
   EDGE_CLIP: "edge-clip",
+  EDGE_RING: "edge-ring",
   FOLD_MOTION: "fold-motion",
 } as const;
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
@@ -91,6 +92,11 @@ export const STYLE_RULES: Readonly<
   [STYLE_RULE.EDGE_CLIP]: {
     refuses:
       "a box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip): Chromium clips a layer it composites apart, a playing video's among them, at the box's outer corner and paints it over the border's curve, so the box keeps its border and `@repo/ui`'s `EdgeClip` clips inside it",
+    backlog: true,
+  },
+  [STYLE_RULE.EDGE_RING]: {
+    refuses:
+      "a card's or a sheet's edge (`--ui-color-card-edge`, or its theme alias `--color-card-edge`) drawn past its box, as a box-shadow ring that is not `inset`, an outline, or a `ring-*`/`shadow-*`/`outline-*` utility: it falls on whatever stands beside the box, and a neighbor painted after it covers it (the Settings list's ground cut the sheet's left edge off on the web), so the edge is a border inside the box, as `@repo/ui`'s `Card` draws it. A stylesheet counts one per selector the rule names, so a box joining a counted rule is refused too",
     backlog: true,
   },
   [STYLE_RULE.FOLD_MOTION]: {
@@ -679,6 +685,26 @@ function edgeClipBlock(block: CssBlock): string | undefined {
   return `${selectorOf(block)} { ${edge.property}; ${corner.property}; ${clip.property}: ${clip.value.trim()} }`;
 }
 
+const CARD_EDGE = /--(?:ui-)?color-card-edge(?![\w-])/u;
+const RING_PROPERTY = /^(?:-webkit-)?box-shadow$/u;
+const OUTLINE_PROPERTY = /^outline(?:-color)?$/u;
+const OUTSIDE_EDGE_UTILITY = /^(?:ring|shadow|outline)-/u;
+
+/** Whether a declaration draws the card's edge past its box: a box-shadow layer that is not `inset`, or an outline. */
+function drawsEdgeOutside({ property, value }: CssDeclaration): boolean {
+  if (OUTLINE_PROPERTY.test(property)) return CARD_EDGE.test(value);
+  if (!RING_PROPERTY.test(property)) return false;
+  return splitTopLevel(value, /,/u).some(
+    (layer) => CARD_EDGE.test(layer) && !/\binset\b/u.test(layer),
+  );
+}
+
+/** Each selector of a block that draws the card's edge past its box, one apiece, so a box added to a counted rule still grows its file's count. */
+function edgeRingSelectors(block: CssBlock): readonly string[] {
+  if (!block.declarations.some(drawsEdgeOutside)) return [];
+  return splitTopLevel(selectorOf(block), /,/u);
+}
+
 function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | undefined {
   const { property, value } = declaration;
   const bare = bareValue(value);
@@ -879,6 +905,14 @@ function classViolations(
   if (edge !== undefined) violations.push({ rule: STYLE_RULE.EDGE_CLIP, line, excerpt: edge });
   for (const token of tokens) {
     if (HAS_VARIANT.test(token)) violations.push({ rule: STYLE_RULE.HAS, line, excerpt: token });
+    const utility = utilityOf(token);
+    if (
+      OUTSIDE_EDGE_UTILITY.test(utility) &&
+      /card-edge/u.test(utility) &&
+      !/inset/u.test(utility)
+    ) {
+      violations.push({ rule: STYLE_RULE.EDGE_RING, line, excerpt: token });
+    }
     const rule = classRuleOf(token, names);
     if (rule !== undefined) violations.push({ rule, line, excerpt: token });
     const rounded = RADIUS_UTILITY.exec(utilityOf(token));
@@ -969,6 +1003,9 @@ export function styleViolations(
       const edge = edgeClipBlock(block);
       if (edge !== undefined) {
         violations.push({ rule: STYLE_RULE.EDGE_CLIP, line: block.line, excerpt: edge });
+      }
+      for (const selector of edgeRingSelectors(block)) {
+        violations.push({ rule: STYLE_RULE.EDGE_RING, line: block.line, excerpt: selector });
       }
       const grid = autoColumnGrid(block);
       if (grid !== undefined) {

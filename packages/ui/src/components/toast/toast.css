@@ -1,40 +1,10 @@
-/* toast.css -- the window's passing notices: up to three cards stacked in its
-   bottom-right corner, the window's step in from its corner, newest in
-   front. At rest they stand collapsed, as a deck: the newest whole, and each
-   older one tucked behind it at its height, a step smaller and peeking a
-   step above it, its words faded. Under the pointer or focus the deck
-   fans out, each card whole at its own height, newest at the foot, a gap
-   between each. The stack is an overlay alone: it stands in its corner
-   whatever docks at the window's foot under it, a composer or a phone's
-   places bar, and moves nothing under it.
-
-   The stack, the card, its glyph, words, and × disc are drawn in Tailwind
-   utilities over the theme (`toast.tsx`, `toast-stack.tsx`,
-   `toast-actions.tsx`). What stays here is what those cannot say: where the
-   stack stands, which reads the window's keyboard inset; where each card
-   stands in it and how it arrives, moves, and leaves, which read Base UI's
-   custom properties (`--toast-index`, `--toast-offset-y`, `--toast-height`,
-   `--toast-frontmost-height`, `--toast-swipe-movement-x`) and states
-   (`data-expanded`, `data-behind`, `data-starting-style`,
-   `data-ending-style`, `data-swipe-direction`, `data-limited`); and what
-   takes the pointer, which reads the screen's hover.
-
-   Note that the place and motion are the slot's, Base UI's root, never the
-   card's, because the card is a `Card`, positioned by its own utility,
-   which a rule in this layer cannot outrank. */
-
 @layer components {
-  /* The stack's corner, a step in from the window's, above the on-screen
-     keyboard while it is up. */
   .ui-toast-stack {
     right: var(--ui-space-16);
     bottom: calc(var(--ui-space-16) + var(--ui-keyboard-inset));
     width: min(340px, calc(var(--ui-stage-width) - 2 * var(--ui-space-16)));
   }
 
-  /* On a phone the stack keeps off the notch and the home indicator, since
-     it is fixed to the page rather than the stage. The room is the document
-     root's, because the stack is portaled out of the shell. */
   :root[data-ui-room="narrow"] .ui-toast-stack {
     right: calc(var(--ui-space-8) + env(safe-area-inset-right, 0px));
     bottom: calc(
@@ -53,13 +23,6 @@
     );
   }
 
-  /* Each toast's slot stands at the stack's foot, older ones painted under
-     newer ones. At rest it is the newest one's height, tucked a peek higher
-     and a step smaller for each newer one, shrunk toward its foot so its
-     top edge shows that peek above the one in front. It glides on the
-     spring to wherever a change puts it: one arriving in front, one
-     leaving, or the deck fanning out. While it is dragged Base UI writes
-     its transform itself and plays nothing, so it stays under the finger. */
   .ui-toast {
     --ui-toast-peek: var(--ui-space-8);
     --ui-toast-scale: calc(1 - var(--toast-index, 0) * 0.05);
@@ -89,8 +52,6 @@
       opacity var(--ui-duration-quick) var(--ui-motion-exit);
   }
 
-  /* Fanned out, each stands whole at its own height, raised by the toasts
-     newer than it and a gap for each, as Base UI measures them. */
   .ui-toast[data-expanded] {
     --ui-toast-scale: 1;
     --ui-toast-rise: calc(
@@ -100,8 +61,6 @@
     height: var(--toast-height, auto);
   }
 
-  /* The gap under a fanned-out toast still holds the pointer, so crossing
-     from one card to the next never folds the deck back up. */
   .ui-toast[data-expanded]::after {
     position: absolute;
     top: 100%;
@@ -111,18 +70,10 @@
     content: "";
   }
 
-  /* The card fills its slot, at rest a newer one's height. */
   .ui-toast-card {
     height: 100%;
   }
 
-  /* A toast tucked behind a newer one shows its card alone, its words and
-     controls faded out of sight and out of the pointer's way, until the
-     deck fans out. They come back once the deck has fanned out, never while
-     it does: a tap on the strip a card peeks by is what fans it out on a
-     touch screen, and the click that ends that tap must find the card
-     moved from under the finger, not its ×, which a touch screen shows at
-     rest, or a toast would be dismissed unread. They go once faded. */
   .ui-toast-row {
     transition:
       opacity var(--ui-duration-quick) var(--ui-motion-exit) var(--ui-duration-fast),
@@ -137,14 +88,12 @@
       visibility 0s var(--ui-duration-quick);
   }
 
-  /* It rises in from a step below where it stands, fading in. */
   .ui-toast[data-starting-style] {
     opacity: 0;
     transform: translateY(calc(var(--ui-toast-rise) + var(--ui-space-12)))
       scale(var(--ui-toast-scale));
   }
 
-  /* It leaves first, fading a step toward the window's edge. */
   .ui-toast[data-ending-style] {
     opacity: 0;
     transform: translateX(var(--ui-space-8)) translateY(var(--ui-toast-rise))
@@ -154,8 +103,6 @@
       transform var(--ui-duration-exit) var(--ui-motion-exit);
   }
 
-  /* One swiped away goes on off the side it was sent to, from where the
-     drag let go of it, rather than back past where it stood. */
   .ui-toast[data-ending-style][data-swipe-direction="right"] {
     transform: translateX(calc(var(--toast-swipe-movement-x, 0px) + 100% + var(--ui-space-16)))
       translateY(var(--ui-toast-rise)) scale(var(--ui-toast-scale));
@@ -166,17 +113,11 @@
       translateY(var(--ui-toast-rise)) scale(var(--ui-toast-scale));
   }
 
-  /* One past the stack's room waits aside, hidden and so out of the
-     pointer's way, until a newer one leaves and it stands again. */
   .ui-toast[data-limited] {
     opacity: 0;
     visibility: hidden;
   }
 
-  /* A toast shows its × as a disc over its top-left corner
-     under the pointer or focus, as a Mac's own notifications do, so it takes
-     no room in the row. At rest it lets the pointer through, so the part of
-     it past the card's edge never stands in the way of what is under it. */
   .ui-toast-dismiss {
     opacity: 0;
     transform: scale(0.85);
@@ -200,8 +141,6 @@
     }
   }
 
-  /* A screen with no hover shows the × at rest, since no pointer rests on
-     the card to bring it. */
   @media (hover: none) {
     .ui-toast-dismiss {
       opacity: 1;
@@ -210,11 +149,6 @@
     }
   }
 
-  /* A close takes a finger's press up and down alone on a coarse pointer,
-     never sideways, because beside it stand the words it would close, and a
-     tap meant for a toast's words that lands near its end must not close
-     it. This reaches into `@repo/ui`'s Button through its `ui-button`
-     class, its contract with a sheet that restyles it. */
   @media (pointer: coarse) {
     .ui-toast-dismiss .ui-button::before {
       width: 100%;

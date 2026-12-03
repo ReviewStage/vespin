@@ -196,6 +196,7 @@
     "./storage/attachment-keeps": "./src/storage/attachment-keeps.js",
     "./slack/manager-face-picture-app": "./src/slack/manager-face-picture-app.js",
     "./slack/slack-events-app": "./src/slack/slack-events-app.js",
+    "./slack/slack-inbound-bounds": "./src/slack/slack-inbound-bounds.js",
     "./slack/slack-install-app": "./src/slack/slack-install-app.js",
     "./triggers/trigger-ingress-app": "./src/triggers/trigger-ingress-app.js",
     "./terminal/production": "./src/terminal/production.js",
@@ -264,6 +265,7 @@
     "effect": "catalog:",
     "pg": "catalog:",
     "request-filtering-agent": "3.3.1",
+    "undici": "8.14.0",
     "ws": "catalog:"
   },
   "devDependencies": {

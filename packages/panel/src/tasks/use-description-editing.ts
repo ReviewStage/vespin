@@ -43,46 +43,20 @@ import {
 import type { DescriptionEditMutation } from "./description-edit-mutation.js";
 import { conflictWords, type EditPlace } from "./edit-ref.js";
 
-/**
- * use-description-editing.ts -- the open task's one editor: whether its text is open, which block the keyboard stands on, and its saves as the developer pauses.
- *
- * The words save a beat after the developer stops typing and again as the
- * editor closes, and the editor waits for that save before it goes
- * (`description-edit-model.ts` decides every save), and each save the service
- * answers saved moves `saves`, which the byline's Saved tick confirms.
- * Another task opening takes the
- * editor with it, and words not yet saved go to the task they were typed in.
- * Words that save refused, or that wait on a conflict, are kept rather than
- * lost: a toast that stands until it is dismissed says so, its action saving
- * them through that task's door, and coming back to the task opens the
- * editor on them again. Unsaved words live in this window's memory alone and
- * are never written to disk, and are the account's that wrote them: another
- * signing in lets go of them (`useDescriptionWordsOwner`), so no Retry or
- * return saves them as an account that did not write them. The editor itself is `description-document-editor.tsx`.
- */
-
-/** How long the developer pauses before what they typed is saved. */
 const SAVE_PAUSE = Duration.seconds(1);
 
-/** How words are saved once their task is left: through a mutation of that task's own, which outlives the editor. */
 type LeftSave = (request: DescriptionEditRequest) => Promise<TasksEditAnswer>;
 
-/** The words each task was left with that did not save, by the task's id, until they save or the developer comes back to them. */
 const leftUnsavedStore = createStore<ReadonlyMap<string, DocumentEditor>>(new Map());
 
-/** The account signed in as the window's owner hook last drew it, whose change lets go of the words tasks were left with. */
 const wordsOwnerStore = createStore<SignedInAccount | undefined>(undefined);
 
-/** The tasks whose open editor holds words the service does not hold yet, while it does. */
 const openUnsavedStore = createStore<readonly string[]>([]);
 
-/** Each leaving save still out, one mark apiece, so a task left twice stays marked until both answer. */
 const savingLeftStore = createStore<readonly symbol[]>([]);
 
-/** The titles being typed in, each by its own id, from the first word typed until the rename it asks for answers. */
 const titlesUnsavedStore = createStore<readonly string[]>([]);
 
-/** `key` marked in `marks` as holding words not saved, or not. */
 function mark<Key>(marks: Store<readonly Key[]>, key: Key, unsaved: boolean): void {
   marks.setState((held) => {
     const others = held.filter((standing) => standing !== key);
@@ -91,13 +65,11 @@ function mark<Key>(marks: Store<readonly Key[]>, key: Key, unsaved: boolean): vo
   });
 }
 
-/** What the toast over words a task was left with says, and its action, by whether they wait on a conflict. */
 const LEFT_UNSAVED = {
   WORDS: "Your description edits could not be saved.",
   KEEP_MINE,
 } as const;
 
-/** What a task's words are saved through once it is left: its id, the account that wrote them and the one signed in as it asks, its save, who its conflict is named for, and where they are kept and said. */
 interface LeftTask {
   readonly taskId: string;
   readonly owner: SignedInAccount | undefined;
@@ -107,7 +79,6 @@ interface LeftTask {
   readonly toast: (notice: ToastNotice) => void;
 }
 
-/** The words left unsaved in `taskId` taken back, so nothing else saves them. */
 function takeLeft(taskId: string): DocumentEditor | undefined {
   const held = leftUnsavedStore.state;
   const kept = held.get(taskId);
@@ -120,24 +91,13 @@ function takeLeft(taskId: string): DocumentEditor | undefined {
   return kept;
 }
 
-/** A save's answer where it refused the words, for the toast to report; none where it saved them. */
 function failureOf<Answered extends object>(answered: Answered): Answered | undefined {
   return "failure" in answered ? answered : undefined;
 }
 
-/**
- * The editor as its task was left, kept where its words still did not save,
- * and said in a toast that stands until dismissed, whose action saves them
- * again from what is kept then: a Retry, or a Keep mine over a conflict.
- * `cause` is the answer or error the last save came to, which the toast
- * reports.
- */
 function keepLeft(left: LeftTask, now: DocumentEditor, saving: symbol, cause?: unknown): void {
   const { taskId } = left;
 
-  // Note that a save answered after another account signed in keeps nothing
-  // and lets go of nothing kept, because its words are no longer the account's
-  // signed in and what is kept for the task now is the next account's.
   if (!sameAccount(left.signedIn(), left.owner)) {
     mark(savingLeftStore, saving, false);
 
@@ -163,7 +123,6 @@ function keepLeft(left: LeftTask, now: DocumentEditor, saving: symbol, cause?: u
   };
 
   left.toast({
-    // Note that a conflict's detail names who wrote over the section, so it stays masked.
     replayUnmasked: !conflict,
     words: LEFT_UNSAVED.WORDS,
     ...(conflict && { detail: conflictWords(state.by, left.place).note }),
@@ -190,19 +149,12 @@ function keepLeft(left: LeftTask, now: DocumentEditor, saving: symbol, cause?: u
   });
 }
 
-/**
- * Saves the words of a task left through its save, keeping them where that
- * save does not land; they are unsaved work under `saving`, its own mark,
- * until it answers. `cause` is what the save before it came to, where one
- * did, kept for the toast where there is nothing to send again.
- */
 function saveLeft(
   left: LeftTask,
   now: DocumentEditor,
   saving = Symbol(left.taskId),
   cause?: unknown,
 ): void {
-  // Note that words are never sent once another account has signed in, because they would save as it.
   if (!sameAccount(left.signedIn(), left.owner)) {
     mark(savingLeftStore, saving, false);
 
@@ -225,68 +177,42 @@ function saveLeft(
   );
 }
 
-/** The blocks of the document that are no section of its text. */
 export const EDITOR_PLACE = {
-  /** The title over the text: a block the keyboard selects. */
   TITLE: "title",
-  /** An empty description's one block, its placeholder, which stands where its first section will. */
   EMPTY: "empty",
 } as const;
 
-/** A block of the document the keyboard selects: a section, by its unit's id, the title, or an empty description's placeholder. */
 export type EditorHost = number | (typeof EDITOR_PLACE)[keyof typeof EDITOR_PLACE];
 
-/** The undo history an editor of a task left as it closed, by the task it was left on. */
 interface KeptHistory {
   readonly taskId: string;
   readonly history: EditorHistory;
 }
 
-/** The document's one editor, the block the keyboard stands on, and their doors. */
 export interface DescriptionEditing {
   readonly editor: DocumentEditor | undefined;
-  /** Where the editor's caret went as it opened; the start of the text without one. */
   readonly placement: DescriptionEditorPlacement | undefined;
   readonly open: (placement?: DescriptionEditorPlacement) => void;
-  /** Words typed, and where the editor's comment threads stand in them, where it carries any. */
   readonly typeText: (text: string, anchors?: DescriptionCommentAnchors) => void;
-  /** Ends the edit; `select` is the block the keyboard goes back to once the editor has gone. */
   readonly close: (select?: EditorHost) => void;
-  /** The block to take the keyboard back once the editor has gone, until it has. */
   readonly selecting: EditorHost | undefined;
   readonly selected: () => void;
-  /** The block the keyboard last selected, which is the document's one Tab stop. */
   readonly cursor: EditorHost | undefined;
   readonly select: (host: EditorHost) => void;
-  /** An open editor's way to hand over words it still holds, which the document calls before it saves what is left; none once it goes. */
   readonly holdWords: (handOver: (() => void) | undefined) => void;
-  /** The open editor came to hold words it has not handed over yet, which are unsaved until they are. */
   readonly holdingWords: () => void;
-  /** The base and words once the open editor has taken the app's part of a save's merged answer. */
   readonly rebase: (base: string, text: string) => void;
   readonly keepMine: () => void;
   readonly takeTheirs: () => void;
-  /** What a standing conflict says, naming who wrote the text it met; none while there is none. */
   readonly conflict: ConflictWords | undefined;
   readonly retry: () => void;
-  /** How many of this task's saves the service answered saved, which a Saved tick confirms each of. */
   readonly saves: number;
-  /** The undo history the editor left as it last closed, which it opens with again; none where the text has changed since, or none was left. */
   readonly history: EditorHistory | undefined;
-  /** The step through that history the editor takes as it opens, ⌘Z's or ⇧⌘Z's in the drawn text; none for any other opening. */
   readonly step: HistoryStep | undefined;
-  /** Keeps the undo history an editor of this task left as it closed. */
   readonly keepHistory: (history: EditorHistory) => void;
-  /** Opens the editor a step back or forward through the history it left, as ⌘Z and ⇧⌘Z do in the drawn text. */
   readonly stepHistory: (step: HistoryStep) => void;
 }
 
-/**
- * Whether any description holds words the service does not: typed and not yet
- * saved, a save still out, or words a task was left with that its save
- * refused. A shell asks before a way out of the app while they stand, since
- * no way out of the app saves them.
- */
 export function useDescriptionWordsUnsaved(): boolean {
   const open = useSelector(openUnsavedStore, (held) => held.length > 0);
   const saving = useSelector(savingLeftStore, (held) => held.length > 0);
@@ -296,15 +222,6 @@ export function useDescriptionWordsUnsaved(): boolean {
   return open || saving || left || titles;
 }
 
-/**
- * Tells the descriptions' words which account is signed in: once another
- * signs in, the words its tasks were left with go, and the toasts over them,
- * because they are the words of the account that wrote them and a Retry or a
- * return would save them as the next. The window calls it once; it reads
- * the account from main's document. Note that the words outlive the hook,
- * as they did the window's registry, so the window drawing itself again as
- * the same account keeps them.
- */
 export function useDescriptionWordsOwner(): void {
   const account = useQuery({ ...appStateQuery, select: selectSignedIn }).data;
   const withdrawToast = useWithdrawToast();
@@ -319,24 +236,12 @@ export function useDescriptionWordsOwner(): void {
   }, [withdrawToast, account]);
 }
 
-/**
- * Marks a title's words as unsaved work, or not, for as long as the title
- * stands and after: words typed stay unsaved until the rename they ask for
- * answers, which may be after the title has gone.
- */
 export function useMarkTitleUnsaved(): (unsaved: boolean) => void {
   const key = useId();
 
   return useCallback((unsaved: boolean) => mark(titlesUnsavedStore, key, unsaved), [key]);
 }
 
-/**
- * The editor over the open description's text as `text` holds it; none can open
- * without one, and a conflict names its writer for the reader `place`
- * holds. Note that a save's answer lands only on the editor it was sent
- * from: each opening is counted, and an answer for an earlier one is
- * dropped.
- */
 export function useDescriptionEditing(
   taskId: string,
   text: string | undefined,
@@ -344,43 +249,29 @@ export function useDescriptionEditing(
   place: EditPlace,
 ): DescriptionEditing {
   const queryClient = useQueryClient();
-  // Note that only the save's call is held, because nothing here reads where a save stands, and a mutation followed
-  // would draw the description that holds it again as it mounts, and as each save goes and lands.
   const { mutateAsync: save } = useMutationCalls(edit);
   const [editor, setEditor] = useState<DocumentEditor | undefined>(undefined);
   const [placement, setPlacement] = useState<DescriptionEditorPlacement | undefined>(undefined);
   const [selecting, setSelecting] = useState<EditorHost | undefined>(undefined);
   const [cursor, setCursor] = useState<EditorHost | undefined>(undefined);
   const [saves, setSaves] = useState(0);
-  // Whether the open editor holds words typed since its last hand-over.
   const [holding, setHolding] = useState(false);
-  // The history the last editor left, and the step the next one opens taking through it.
   const [closedWith, setClosedWith] = useState<KeptHistory | undefined>(undefined);
   const [step, setStep] = useState<HistoryStep | undefined>(undefined);
   const owner = useQuery({ ...appStateQuery, select: selectSignedIn }).data;
-  // Note that whose words are sent is read from main's document as it stands
-  // at the send, never as a render drew it, so no order of draws sends them as another.
   const signedInNow = () => selectSignedIn(queryClient.getQueryData(appStateQuery.queryKey));
-  // The account signed in as the open editor opened, whose words it holds.
   const wroteAs = useRef(owner);
   const toast = useToast();
   const withdrawToast = useWithdrawToast();
-  // The open editor's words not yet handed over, which a task leaving must save too.
   const heldWords = useRef<(() => void) | undefined>(undefined);
-  // The pause before a save, which each change starts over, and the stamp of the change it last ran out on.
   const pause = useWait();
   const pausedOn = useCreateStore<number | undefined>(undefined);
   const pausedAt = useSelector(pausedOn);
-  // Note that these are refs, because a save's answer and the pause's end
-  // read them as they land, which no render stands between.
   const latest = useRef(editor);
   latest.current = editor;
   const stamp = useRef(0);
   const opening = useRef(0);
-  // The save out, which words typed after it wait on as a task is left.
   const flight = useRef<Promise<TasksEditAnswer> | undefined>(undefined);
-  // The writes of the task last drawn, moved on after each commit, so a
-  // cleanup as another task opens still holds the writes of the one it leaves.
   const writes = useRef(edit);
   const drawnPlace = useRef(place);
   useEffect(() => {
@@ -388,8 +279,6 @@ export function useDescriptionEditing(
     drawnPlace.current = place;
   });
 
-  // Note that the save out is reserved on the ref before anything renders,
-  // so a pause and a close landing in one flush start one save, not two.
   const send = () => {
     const held = latest.current;
 
@@ -415,9 +304,6 @@ export function useDescriptionEditing(
     );
   };
 
-  /** The words changed: the editor holds them, and the pause before their save starts over. */
-  // Note that the ref moves with the words, so a close in the same tick as an
-  // editor's last hand-over saves those words rather than the ones before.
   const changed = (next: (now: DocumentEditor) => DocumentEditor) => {
     if (latest.current === undefined) return;
     latest.current = next(latest.current);
@@ -432,8 +318,6 @@ export function useDescriptionEditing(
     );
   };
 
-  // Words the service does not hold yet are marked for as long as they stand
-  // open here; once the task is left, the words kept in its place say so.
   const unsaved = editor !== undefined && (holding || editor.draft !== editor.base);
   useEffect(() => {
     if (!unsaved) return;
@@ -442,9 +326,6 @@ export function useDescriptionEditing(
     return () => mark(openUnsavedStore, taskId, false);
   }, [taskId, unsaved]);
 
-  // Another account signing in closes an editor open on the last one's words,
-  // which are never saved as it; a save's answer still out lands on no editor.
-  // The same account read anew, its id among it, is what the editor holds.
   useEffect(() => {
     if (sameAccount(wroteAs.current, owner)) {
       wroteAs.current = owner;
@@ -452,7 +333,6 @@ export function useDescriptionEditing(
       return;
     }
 
-    // Note that the history goes too, since what it would take back was typed as the last account.
     setClosedWith(undefined);
 
     if (latest.current === undefined) return;
@@ -462,12 +342,10 @@ export function useDescriptionEditing(
     setHolding(false);
   }, [owner]);
 
-  // A pause that ran out on the newest keystroke saves what stands.
   useEffect(() => {
     if (pausedAt === stamp.current) send();
   });
 
-  // An editor asked to close saves what is left, then goes once nothing is.
   useEffect(() => {
     if (editor === undefined || !editor.closing) return;
 
@@ -475,11 +353,6 @@ export function useDescriptionEditing(
     else send();
   });
 
-  // Another task opened, or the document gone, takes the editor with it, and
-  // words not yet saved are sent through the writes of the task they were
-  // typed in. Note that the cleanup is what sends them, because it still
-  // holds that task's writes and runs before the document can go. A task
-  // opening that was left with words unsaved opens its editor on them.
   useEffect(() => {
     opening.current += 1;
     const kept = text === undefined ? undefined : takeLeft(taskId);
@@ -490,7 +363,6 @@ export function useDescriptionEditing(
     setEditor(kept);
     setSelecting(undefined);
     setCursor(undefined);
-    // Note that the history the last task's editor left goes with it, so ⌘Z never reaches into another task's text.
     setClosedWith(undefined);
     setStep(undefined);
 
@@ -499,7 +371,6 @@ export function useDescriptionEditing(
       const held = latest.current;
 
       if (held === undefined) return;
-      // Note that words left save through a mutation of the task they were typed in, which outlives this editor and runs in that plan's order.
       const leaving = new MutationObserver(queryClient, writes.current);
 
       const left: LeftTask = {
@@ -517,8 +388,6 @@ export function useDescriptionEditing(
         return;
       }
 
-      // Note that words typed while a save was out go once it lands, from
-      // what it saved, and are unsaved work while they wait on it.
       const saving = Symbol(taskId);
       mark(savingLeftStore, saving, true);
       flight.current?.then(
@@ -540,7 +409,6 @@ export function useDescriptionEditing(
     setStep(undefined);
   };
 
-  // The history is the editor's to open with only on the text it ended on, so a change made since, by anyone, drops it rather than take a step against other words.
   const history =
     closedWith !== undefined && closedWith.taskId === taskId && closedWith.history.markdown === text
       ? closedWith.history
@@ -554,8 +422,6 @@ export function useDescriptionEditing(
       setHolding(false);
       changed((now) => editorTyped(now, words, anchors));
     },
-    // The save starts with the close, not a render later, since the close may
-    // be focus leaving for another task that takes the document with it.
     close: (select) => {
       if (latest.current === undefined) return;
 
@@ -593,7 +459,6 @@ export function useDescriptionEditing(
     saves,
     history,
     step,
-    // Note that a history an editor leaves as it closes on another account signing in is dropped, since what it would take back was typed as the last one.
     keepHistory: (left) => {
       if (sameAccount(signedInNow(), wroteAs.current)) setClosedWith({ taskId, history: left });
     },

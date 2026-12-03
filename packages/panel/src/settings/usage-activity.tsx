@@ -1,22 +1,8 @@
-/**
- * usage-activity.tsx -- Settings › Billing's Activity: the coding agents started and the pull requests they merged in the picked month.
- *
- * All of it is the month Usage by day picked (`billing.activity`): an agent
- * counts in the month it was started in and a pull request in the month
- * GitHub says it merged in, both exact. Activity says the month's totals;
- * Activity by member, to an owner or admin, and Activity by repository say
- * each one's share, a pull request linked to agents of two members counting
- * under each of them and once in the totals. Only what is still on record
- * counts, which the caption says: an agent deleted with its task takes its
- * pull requests with it. Any other member reads their own work alone.
- * Names and counts are a member's own, so session replay masks them.
- */
-
 import type { BillingActivityAnswer } from "@repo/features/billing-wire";
 import { formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -32,7 +18,6 @@ import { billingActivityQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/** The words the sections say. */
 const WORDS = {
   caption: (month: string) =>
     `Coding agents started, and pull requests agents merged, in ${month}. Deleted agents and their pull requests aren't counted.`,
@@ -46,33 +31,28 @@ const WORDS = {
   READ_FAILED: "Activity could not be read.",
 } as const;
 
-/** A row while the month's work is read: its words and its counts. */
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: false,
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
 };
 
-/** One row's counts of work. */
 interface ActivityCounts {
   readonly agentsStarted: number;
   readonly pullRequestsMerged: number;
 }
 
-/** A row's counts as words: its agents started and pull requests merged. */
 function countsWords(counts: ActivityCounts): string {
-  const agents = `${formatCount(counts.agentsStarted)} ${counts.agentsStarted === 1 ? "agent" : "agents"}`;
+  const agents = countWords(counts.agentsStarted, TERM.AGENT, { grouped: true });
 
   return `${agents} · ${formatCount(counts.pullRequestsMerged)} merged`;
 }
 
-/** The rows, the most pull requests merged first, then the most agents started. */
 function busiestFirst<Row extends ActivityCounts>(rows: readonly Row[]): readonly Row[] {
   return rows.toSorted(
     (a, b) => b.pullRequestsMerged - a.pullRequestsMerged || b.agentsStarted - a.agentsStarted,
   );
 }
 
-/** A row of a breakdown of work: its name, and its counts, both masked as a member's own. */
 function ActivityRow({
   label,
   counts,
@@ -91,7 +71,6 @@ function ActivityRow({
   );
 }
 
-/** A section's line where the month has no work in it. */
 function NoActivityRow(): React.JSX.Element {
   return (
     <SettingsRow label={WORDS.NONE}>
@@ -100,7 +79,6 @@ function NoActivityRow(): React.JSX.Element {
   );
 }
 
-/** Activity: the month's coding agents started and pull requests merged, in all. */
 function TotalsSection({ answer }: { answer: BillingActivityAnswer }): React.JSX.Element {
   return (
     <SettingsSection
@@ -125,7 +103,6 @@ function TotalsSection({ answer }: { answer: BillingActivityAnswer }): React.JSX
   );
 }
 
-/** Activity by member, for an owner or admin: each member's month, the busiest first. */
 function MembersSection({
   answer,
   nameOf,
@@ -153,7 +130,6 @@ function MembersSection({
   );
 }
 
-/** Activity by repository: each repository's month, the busiest first, and agents started on none last. */
 function RepositoriesSection({ answer }: { answer: BillingActivityAnswer }): React.JSX.Element {
   const rows = busiestFirst(answer.repositories).toSorted(
     (a, b) => Number(a.repository === null) - Number(b.repository === null),
@@ -177,12 +153,6 @@ function RepositoriesSection({ answer }: { answer: BillingActivityAnswer }): Rea
   );
 }
 
-/**
- * Activity, Activity by member to an owner or admin, and Activity by
- * repository over the month Usage by day is drawing. `nameOf` names a
- * member to an owner or admin; a member's work is all their own, so it is
- * left out.
- */
 export function UsageActivitySections({
   workspaceId,
   month,

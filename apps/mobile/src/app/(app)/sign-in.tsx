@@ -1,5 +1,3 @@
-// sign-in.tsx -- the sign-in screen: the Keel mark on the brand's ground and a way in through Google and through GitHub at its foot, each in the system's authentication session.
-
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountProvider } from "@repo/credentials/snapshot";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
@@ -13,21 +11,11 @@ import { useHostActs } from "../../host/host-provider.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../screen-boundary.js";
 
-/** The ways in, in the web's order, each with the provider's mark as the web's buttons carry it. */
 const WAYS_IN = [
   { provider: ACCOUNT_PROVIDER.GOOGLE, mark: PROVIDER_MARK_ASSET.GOOGLE },
   { provider: ACCOUNT_PROVIDER.GITHUB, mark: PROVIDER_MARK_ASSET.GITHUB },
 ] as const;
 
-/**
- * Each press asks the host to sign in through that provider, which shows the
- * provider's page in the system's sheet; the screen gives way to the Inbox
- * once the account lands (`_layout.tsx`'s guard). A sheet closed by hand is
- * an ordinary end and says nothing; any other end says why in the web's
- * words. Every end without an account is reported (`crash-reports.ts`), a
- * closed sheet among them, since a sheet that never caught its return closes
- * the same way.
- */
 export default function SignInScreen() {
   const acts = useHostActs();
   const [opening, setOpening] = useState<AccountProvider | undefined>(undefined);

@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { countWords } from "@repo/features/words";
 import { Duration, Effect } from "effect";
 import { Reporter } from "../effect/seams.js";
 import { forgetRunnerGroups, keptRunnerGroups } from "../local-agent-state.js";
@@ -29,7 +30,7 @@ export const hostRunnersLeftStopped = Effect.fnUntraced(function* (
 
   if (alive.length > 0) {
     report(
-      `${PRODUCT_NAME} host: ending ${alive.length} agent runner${alive.length === 1 ? "" : "s"} a daemon before this one left running.`,
+      `${PRODUCT_NAME} host: ending ${countWords(alive.length, { one: "agent runner", many: "agent runners" })} a daemon before this one left running.`,
     );
 
     for (const group of alive) signaled(group, "SIGTERM");

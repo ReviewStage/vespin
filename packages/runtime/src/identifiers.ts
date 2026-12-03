@@ -1,17 +1,5 @@
 import { isWireString, type UnparsedWireValue } from "@repo/wire";
 
-/**
- * The identities the runtime keeps apart, each a string with one meaning.
- * On the wire and in the database they are plain strings; in code each is a
- * branded string that only its own constructor can make, so an agent cannot
- * be handed where a conversation's address is expected without passing
- * through the boundary that says which it is. The constructors validate the
- * one thing every identifier shares — a non-empty string — and refuse
- * anything else.
- *
- * - An agent owns a workspace, a configuration, and a memory.
- * - A session key is a logical conversation's stable address.
- */
 declare const identifierBrand: unique symbol;
 
 type Identifier<Brand extends string> = string & { readonly [identifierBrand]: Brand };
@@ -34,5 +22,4 @@ function identifier<Brand extends string>(kind: Brand, value: string): Identifie
 const agentId = (value: string): AgentId => identifier("agent", value);
 export const sessionKey = (value: string): SessionKey => identifier("session-key", value);
 
-/** The one agent this build configures. */
 export const DEFAULT_AGENT_ID: AgentId = agentId("main");

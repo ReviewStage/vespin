@@ -1,11 +1,3 @@
-# setup.yaml -- a new account's setup on the phone: an account owed setup lands on the survey in the tabs' place, skips it, picks Just me on Welcome, goes on, and reaches Connect an agent.
-#
-# Launched on the host's Inbox fixture with `-setupOwed true`, which stands
-# the account as one that started setup on another device and never
-# finished it (`fixture-host.ts`'s `withSetupOwed`), so the gate owes setup
-# and it resumes at the survey, its first step. The fixture's account holds
-# no plan or key, so Connect an agent offers only its ways to add one, and no
-# server is reached.
 appId: dev.vespin.ios
 ---
 - launchApp:

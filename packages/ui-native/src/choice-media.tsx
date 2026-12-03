@@ -1,5 +1,3 @@
-// choice-media.tsx -- what one option of a decide ask carries, under its row on the choice card: every picture, recording, sound clip, page, and address as an equal tile with its caption, in React Native views SwiftUI hosts.
-
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
@@ -15,7 +13,6 @@ import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
-/** What a piece of an option's media is drawn as: a picture, a recording in the system's player, a sound clip in its strip, a page the agent showed, or a live address. */
 export const CHOICE_MEDIA = {
   PICTURE: "picture",
   VIDEO: "video",
@@ -26,34 +23,24 @@ export const CHOICE_MEDIA = {
 
 export type ChoiceMediaKind = (typeof CHOICE_MEDIA)[keyof typeof CHOICE_MEDIA];
 
-/** One piece of an option's media: what it is, its caption, the file it is drawn from where it is one, and what opens it where it is a page or an address. */
 export type ChoiceMedia = {
   readonly kind: ChoiceMediaKind;
-  /** Its caption, a page's title, or an address's words, under its tile. */
   readonly title: string;
-  /** The caption its agent gave it, which a picture's viewer stands over its foot; none where it gave none, as `title` then names its kind. */
   readonly caption?: string | undefined;
-  /** What a picture, a recording, or a sound clip is drawn from: a file, or a picture or a recording kept by its id that it reads where it is drawn (`PictureByIdProvider`); none while its bytes are on their way, and `null` where they could not be read. */
   readonly source?: PictureRef | null | undefined;
-  /** Reads a picture, a recording, or a sound clip whose bytes could not be read again. */
   readonly onRetry?: (() => void) | undefined;
-  /** Opens a page or an address, or a recording the system's player cannot read. */
   readonly onOpen?: (() => void) | undefined;
 };
 
-/** Every tile's shape, a window's, as the panel's thumbs are: 16 by 10. */
 const TILE_ASPECT = 16 / 10;
 
-/** The glyph a page's or an address's tile stands as, the panel's own, since neither has a picture of its own here. */
 const TILE_SYMBOL: Partial<Record<ChoiceMediaKind, Glyph>> = {
   [CHOICE_MEDIA.PAGE]: GLYPH.PAGE,
   [CHOICE_MEDIA.LINK]: GLYPH.OPEN_EXTERNALLY,
 };
 
-/** What a page's tile is heard to do, since it opens in the app rather than Safari. */
 const OPENS_PAGE = "Opens the page";
 
-/** The word a page's and an address's tile is named by, before its caption. */
 const TILE_WORD: Partial<Record<ChoiceMediaKind, string>> = {
   [CHOICE_MEDIA.PAGE]: "Page",
   [CHOICE_MEDIA.LINK]: "Link",
@@ -68,7 +55,6 @@ const styles = StyleSheet.create({
     paddingBottom: SPACE.ROW,
   },
   tile: { width: "48%", gap: SPACE.TIGHT },
-  // Note that at an accessibility size a tile takes the row's width, one to a row, so its picture and caption stay legible.
   wholeTile: { width: "100%", gap: SPACE.TIGHT },
   symbol: {
     width: "100%",
@@ -79,7 +65,6 @@ const styles = StyleSheet.create({
   },
 });
 
-/** A page's or an address's tile: its symbol on the well, opening it on a press. */
 function SymbolTile({ piece }: { readonly piece: ChoiceMedia }) {
   const colors = useColors();
   const symbol = TILE_SYMBOL[piece.kind];
@@ -99,13 +84,11 @@ function SymbolTile({ piece }: { readonly piece: ChoiceMedia }) {
   );
 }
 
-/** One piece as its tile: a picture opening full screen, a recording in the system's player, a sound clip in its strip, or a page's or an address's symbol, its caption under it. */
 function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
   const colors = useColors();
   const large = useAccessibilitySize();
 
   return (
-    // Note that a sound clip's strip takes the row's width, since half of a phone's leaves its bar no room beside its time.
     <View style={large || piece.kind === CHOICE_MEDIA.AUDIO ? styles.wholeTile : styles.tile}>
       {piece.kind === CHOICE_MEDIA.PICTURE ? (
         <Picture
@@ -143,20 +126,9 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
   );
 }
 
-/**
- * An option's media, one tile each of one size, two to a row, or one at an
- * accessibility size with its whole caption, wrapping under: as the panel draws them, so a choice between designs reads the
- * same on a phone. A picture stands whole in its tile and opens full screen
- * on a press, as a message's does; a recording plays in the system's
- * player, full screen from its controls; a sound clip plays in its strip,
- * which stands no taller than it needs; a page and an address stand as
- * their symbol and open on a press. Each caption is one line, cut short
- * where it runs long, and each tile is heard by its whole caption.
- */
 export function ChoiceMediaTiles({ media }: { readonly media: readonly ChoiceMedia[] }) {
   return (
     <View style={styles.tiles}>
-      {/* Note that a tile is keyed by its place, because an option may carry the same page or address twice and its list never reorders. */}
       {media.map((piece, index) => (
         <ChoiceMediaTile key={index} piece={piece} />
       ))}

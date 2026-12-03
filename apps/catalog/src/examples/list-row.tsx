@@ -1,9 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
   Chip,
   ChipName,
+  commandKeyshortcuts,
   GAP,
   IconButton,
   INLINE_REF_LOOK,
@@ -29,6 +31,7 @@ import {
   PencilIcon,
   ProgressCount,
   RowCount,
+  Shortcut,
   STATUS_TONE,
   Switch,
   TEXT_TONE,
@@ -40,18 +43,6 @@ import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-/**
- * list-row.tsx -- a list's rows with their metadata and acts lined up, the
- * one open now, unread rows, what a row belongs to on a line of its own,
- * rows that open nothing, rows in a card,
- * a row a finger's height on a coarse pointer, compact and dense, compact
- * and dense rows with their metadata, a count, and a chip on the title's
- * line, rows whose acts show on hover, rows that go deeper, rows nested under a row that
- * folds them, rows whose menu their ⋯, a right-click, and the menu key
- * open, a rail's rows counting what each holds on their last line, and
- * long words in a narrow column.
- */
 
 const MEMBERS = [
   { id: "ada", name: "Ada Lovelace", email: "ada@example.com", role: "Owner" },
@@ -85,7 +76,6 @@ const AUTOMATIONS = [
   { id: "review", name: "Code review", trigger: "When a pull request is opened", next: "On event" },
 ] as const;
 
-/** Rows edge to edge in a card, each with a switch beside its press. */
 function Automations(): React.JSX.Element {
   const [on, setOn] = useState<Record<string, boolean>>({ sweep: true, review: false });
 
@@ -111,7 +101,6 @@ function Automations(): React.JSX.Element {
   );
 }
 
-/** The same rows under heads naming their columns, each head standing over its column with room kept for the switch. */
 function HeadedAutomations(): React.JSX.Element {
   const [on, setOn] = useState<Record<string, boolean>>({ sweep: true, review: false });
 
@@ -140,7 +129,6 @@ function HeadedAutomations(): React.JSX.Element {
   );
 }
 
-/** Rows whose metadata names a thing that opens on its own press, standing beside the row's press, the rest of it still opening the row. */
 function MetadataPresses(): React.JSX.Element {
   const [opened, setOpened] = useState("Nothing opened yet");
 
@@ -170,7 +158,6 @@ function MetadataPresses(): React.JSX.Element {
   );
 }
 
-/** Rows of three lines, as a phone's Automations list draws them: the next run over how the newest run went, its time and a chevron at the end. */
 function ThreeLineRows(): React.JSX.Element {
   return (
     <List label="Automations on a phone">
@@ -191,7 +178,6 @@ function ThreeLineRows(): React.JSX.Element {
 
 const ignore = (): void => undefined;
 
-/** One task's menu, which its row's ⋯, right-click, and menu key all open. */
 function taskMenu(name: string): readonly (readonly MenuEntry[])[] {
   return [
     [{ label: `Rename ${name}`, icon: <PencilIcon />, onSelect: ignore }],
@@ -204,7 +190,6 @@ const TASKS = [
   { id: "release", name: "Ship the spring release", updated: "1d" },
 ] as const;
 
-/** Rows whose menu is one definition, opened by its ⋯, a right-click, or the menu key. */
 function TaskRows({ density }: { density: ListDensity }): React.JSX.Element {
   return (
     <List label="Tasks" density={density}>
@@ -221,7 +206,6 @@ function TaskRows({ density }: { density: ListDensity }): React.JSX.Element {
   );
 }
 
-/** A task and the child tasks nested under it, two levels deep, each level folded until opened. */
 const NESTED = [
   { id: "launch", name: "Launch child tasks", parent: undefined, updated: "1h" },
   { id: "schema", name: "Tasks gain a parent", parent: "launch", updated: "2h" },
@@ -229,7 +213,6 @@ const NESTED = [
   { id: "sidebar", name: "Nest them in the sidebar", parent: "launch", updated: "4h" },
 ] as const;
 
-/** Rows nested under the rows that fold them, opened and folded as their chevrons are pressed. */
 function NestedRows(): React.JSX.Element {
   const [opened, setOpened] = useState<readonly string[]>(["launch"]);
 
@@ -285,7 +268,6 @@ function NestedRows(): React.JSX.Element {
   );
 }
 
-/** Rows as an Inbox beside its page draws them: the open one, an unread one, a done one, and a plain one. */
 const INBOX_TINT_ROWS = [
   {
     title: "Review the migration plan",
@@ -325,7 +307,6 @@ const INBOX_TINT_ROWS = [
   },
 ] as const;
 
-/** Follow-ups a reader ticks to send, one ticked. */
 function TickedRows(): React.JSX.Element {
   const [ticked, setTicked] = useState<readonly string[]>(["resend"]);
 
@@ -449,6 +430,26 @@ function ListRows(): React.JSX.Element {
                 thing: "Inbox item",
                 groups: [[{ label: "Mark as unread", onSelect: ignore }]],
               }}
+            />
+          </List>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="list-row-shortcut"
+        title="A row a key opens from anywhere, its chord beside the ⋯ while it is pointed at or focused"
+      >
+        <div className="catalog-column">
+          <List label="Chief of Staff">
+            <ListRow
+              title="Chief of Staff"
+              meta="4d"
+              ink={LIST_ROW_INK.SIDEBAR}
+              shortcut={{
+                chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
+                keys: commandKeyshortcuts(APP_COMMAND.HOME),
+              }}
+              onPress={() => undefined}
+              menu={{ thing: "Agent", groups: [[{ label: "Mark as unread", onSelect: ignore }]] }}
             />
           </List>
         </div>

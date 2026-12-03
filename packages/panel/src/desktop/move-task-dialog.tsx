@@ -39,7 +39,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { useInstantWorkspaceWrites, useRefusalToast } from "../settings/instant-writes.js";
+import { useRefusalToast } from "../settings/instant-writes.js";
 import { replayMaskedError } from "../settings/marks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
@@ -215,8 +215,7 @@ export function useMoveTaskDialog(
       ? { status: ACTION_RESULT_STATUS.ACCEPTED }
       : { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.REFUSED };
 
-  // Note that under Instant surfaces in the task's workspace the question goes as Move is pressed, the task already drawn moved, and a refusal, the task back, is said in a toast.
-  const moveAtOnce = useInstantWorkspaceWrites(task?.workspaceId);
+  // Note that the question goes as Move is pressed, the task already drawn moved, and a refusal, the task back, is said in a toast.
   const moveRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_MOVE);
 
   const moveAct = useConfirmAct(
@@ -233,7 +232,6 @@ export function useMoveTaskDialog(
           : undefined,
     },
     {
-      on: moveAtOnce,
       answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : moveAnswered(sent)),
       said: moveRefusalToast,
     },

@@ -85,7 +85,7 @@ const automationRunsViewSchema = answerView(automationsContract.runs, {
 
 export type AutomationRunsView = typeof automationRunsViewSchema.Type;
 
-/** An automation's runs older than its window holds, asked of the host as a reader scrolls past them, in the workspace the automation stands in, whose Instant surfaces gates it. */
+/** An automation's runs older than its window holds, asked of the host as a reader scrolls past them, in the workspace the automation stands in. */
 export const automationRunsOlderParamsSchema = EffectSchema.Struct({
   automationId: wireUuidSchema,
   workspaceId: EffectSchema.NonEmptyString,
@@ -107,7 +107,7 @@ const automationWorkspaceRunsViewSchema = answerView(automationsContract.workspa
 
 export type AutomationWorkspaceRunsView = typeof automationWorkspaceRunsViewSchema.Type;
 
-/** A workspace's runs older than its Runs tab holds, asked of the host as a reader scrolls past them, gated by the workspace's own Instant surfaces. */
+/** A workspace's runs older than its Runs tab holds, asked of the host as a reader scrolls past them. */
 export const automationWorkspaceRunsOlderParamsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NonEmptyString,
 });

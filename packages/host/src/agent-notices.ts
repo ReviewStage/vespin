@@ -24,6 +24,7 @@ import {
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { countWords, TERM } from "@repo/features/words";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
 import { Clock, Context, Duration, Effect, FiberHandle, type Scope, Stream } from "effect";
@@ -217,7 +218,7 @@ function sameTasks(one: readonly AccountInboxTask[], other: readonly AccountInbo
 }
 
 function agentsCounted(count: number): string {
-  return count === 1 ? "1 agent" : `${count} agents`;
+  return countWords(count, TERM.AGENT);
 }
 
 function noticeOf(burst: readonly Told[]): Omit<AgentNotice, "subject" | "onClick"> & {

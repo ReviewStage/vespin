@@ -11,25 +11,12 @@ import { ActorRef } from "../actor-ref.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 
-/**
- * machine-not-run.tsx -- a terminal command or an action on an app that ran nothing on its machine, said quietly on its row rather than as a failure.
- *
- * Nothing ran, so nothing failed: the call's row keeps its icon and its
- * verb, which says what it did not do ("Didn't look at" Notes,
- * `tool-call-model.ts`), and ends on the chip of the machine it was meant
- * for and one muted label for how it came to run nothing
- * (`machineNotRunLabel`). Open, its body says the words the model read,
- * and who answered on which machine where the answer says so.
- */
-
-/** The outcomes whose opened row says who answered on which machine, or that it said nothing back. */
 const ANSWERED_ON: ReadonlySet<MachineNotRun["outcome"]> = new Set([
   NOT_RUN_OUTCOME.DECLINED,
   NOT_RUN_OUTCOME.UNANSWERED,
   NOT_RUN_OUTCOME.NO_ANSWER,
 ]);
 
-/** Who answered the ask, on which machine, or that the machine said nothing back. */
 function AnsweredOn({
   notRun,
   machine,
@@ -58,7 +45,6 @@ function AnsweredOn({
   }
 }
 
-/** What an opened row of a call that ran nothing says: why, in the words the model read, then who answered on which machine where that is known. */
 export function MachineNotRunNote({
   notRun,
   machine,

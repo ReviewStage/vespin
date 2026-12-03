@@ -1,5 +1,6 @@
 import type { AdminDailyCount } from "@repo/features/admin-answer-wire";
 import { formatCount } from "@repo/features/number-format";
+import { countWords } from "@repo/features/words";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "@repo/ui";
 import { calendarWeeks, DAYS_PER_WEEK, lastWeeks, monthLabels } from "@repo/ui/activity-calendar";
 import { formatTooltipDay } from "@repo/ui/admin-format";
@@ -207,7 +208,7 @@ export function ActivityCalendar({
   const spanLabel =
     weeks.length === allWeeks.length
       ? "trailing year"
-      : `last ${weeks.length} ${weeks.length === 1 ? "week" : "weeks"}`;
+      : `last ${countWords(weeks.length, { one: "week", many: "weeks" })}`;
 
   const cardRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);

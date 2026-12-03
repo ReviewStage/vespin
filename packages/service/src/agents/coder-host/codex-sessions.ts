@@ -1,59 +1,3 @@
-/**
- * codex-sessions.ts -- a coding agent's sessions on Codex: the runner in its Codex mode, launched on the account's ChatGPT sign-in, whose token the runner asks our token route for, or on its OpenAI API key.
- *
- * The `codex` implementation of `AgentSessions`
- * (`sessions/agent-sessions.ts`), on the launch machinery every native
- * harness shares (`runner-sessions.ts`). What is Codex's own:
- *
- * - The runner's config names the image's `codex` and carries our coder
- *   instructions as the thread's `developer_instructions`, with the events
- *   and MCP URLs; the runner itself writes OpenAI's documented ChatGPT-plan
- *   provider into app-server's argv (`@repo/agent-runner`'s `codex.ts`). A
- *   relaunch names the conversation's `native_session`, Codex's thread id
- *   as the events route records it, for `thread/resume`.
- * - The launch's environment carries `CODEX_HOME` where its machine names
- *   one (`MachineLayout`'s `codexHome`): a sandbox's, on its persisted disk
- *   where the image made it, so a thread outlives a stop; none on a device,
- *   whose Codex keeps its threads at its own default.
- * - On the plan, the runner asks our token route for the token
- *   (`../native-events/runner-token-app.ts`), so the launch declares no
- *   credential of the plan's and no token travels through a launch's
- *   environment. It signs app-server in on host-supplied ChatGPT tokens,
- *   the token and the workspace it pays from, and asks again whenever
- *   app-server asks it for fresh ones after a 401, so a turn outlives the
- *   hour a token lives; the sign-in that renews the token stays here.
- * - Each launch of a cloud agent chooses who pays for its turns and records
- *   it on its row (`launchPayerOf`): the first of the account's ChatGPT
- *   subscriptions with room, else its OpenAI API key, else the plan's
- *   refusal. The token is the chosen subscription's, the `chatgpt_oauth` row
- *   recorded as `agent.subscription_id`, which the token route reads too,
- *   renewed first where
- *   less than the token margin is left of it (`refreshChatGptAccess`, under
- *   the row's lock). A launch, and each message, renews it so too before it
- *   goes out, which refuses one the sign-in can no longer pay for and
- *   leaves a fresh token to hand on. A sign-in the account does
- *   not hold, one OpenAI signed out, one the deployment cannot open, or
- *   OpenAI not answering fails the call with that refusal.
- * - A local agent runs on its machine's own Codex login
- *   (`AGENT_PAYER.MAC_SIGN_IN`) first: its launch declares no credential and
- *   asks no plan, and the token route refuses its runner. Once that login is
- *   at its limit, it goes on on the account's OpenAI API key, handed to its
- *   runner for the launch, and never on a ChatGPT plan, whose token only our
- *   route hands out (`launchPayerOf`).
- * - A turn its starter's OpenAI API key pays for is launched with
- *   `OPENAI_API_KEY`, which the runner names as app-server's provider
- *   `env_key` in place of the token command, declared as a fixed credential:
- *   a placeholder minted for the launch, the key swapped in for it at the
- *   sandbox's firewall (`LAUNCH_SWAP.OPENAI_KEY`). It
- *   never asks the plan, and a key gone or unreadable refuses the launch.
- * - A `model` line with the agent's model and effort as they stand goes
- *   ahead of every message, as on Claude Code.
- * - The runner runs the Codex its machine names (`MachineLayout`'s
- *   `codexExecutable`): the image's in a sandbox, and on a device the one its
- *   host checked against the pin; a device that checked none runs no Codex
- *   agent.
- */
-
 import {
   CODEX_EFFORT,
   type CodexConfig,
@@ -104,28 +48,15 @@ import type { NativeSessions } from "./runtime-sessions.js";
 
 const CODEX_HOME_ENV = "CODEX_HOME";
 
-/**
- * How much of an access token must be left for a launch, a message, or the
- * token route to go on with it, or it is renewed first: most of the hour
- * one lives, so every turn starts on a nearly fresh token, and every token
- * app-server is handed outlasts the five minutes a host's keeps one by far.
- */
 export const CODEX_TOKEN_MARGIN = Duration.minutes(45);
 
-/**
- * The header Codex sends an API key in, named in lower case as the firewall
- * matches it, and the scheme ahead of the key there.
- */
 const BEARER_HEADER = "authorization";
 const BEARER_SCHEME = "Bearer ";
 
-/** Where a credential is swapped in at a sandbox's firewall: a host, and the paths under it where only some carry it. */
 type SwapTarget = Pick<PlaceholderSwap, "domain" | "path">;
 
-/** OpenAI's API as Codex reaches it from a sandbox: the one host it sends an API key to. */
 const OPENAI_API: SwapTarget = { domain: "api.openai.com" };
 
-/** The account's OpenAI API key as a launch declares it: sent to OpenAI's API, fixed for the launch. */
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return {
     variable: RUNNER_ENV.OPENAI_API_KEY,
@@ -137,7 +68,6 @@ function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   };
 }
 
-/** The plan's refusal for each way the sign-in can fail to answer a token. */
 const REFUSAL_OF_ACCESS = {
   [CHATGPT_ACCESS.NONE]: PLAN_REFUSAL.NONE,
   [CHATGPT_ACCESS.SIGNED_OUT]: PLAN_REFUSAL.SIGNED_OUT,
@@ -147,19 +77,12 @@ const REFUSAL_OF_ACCESS = {
   [CHATGPT_ACCESS.INELIGIBLE]: PLAN_REFUSAL.INELIGIBLE,
 } as const satisfies Record<string, PlanRefusal>;
 
-/** The effort Codex takes for the agent's own, where it names one of Codex's. */
 function effortOf(effort: string): CodexEffort | undefined {
   return Object.values(CODEX_EFFORT).find((level) => level === effort);
 }
 
 type SpeedKeys = { readonly fast: boolean; readonly ultrafast?: true };
 
-/**
- * The service tiers the agent's model runs on, as the runner takes them: a
- * fast version on `fast`, and an Ultrafast one on `ultrafast` with `fast`
- * beside it, so a runner from before Ultrafast runs the fast tier rather
- * than the standard one. The runner asks for neither on the plan.
- */
 function speedKeysOf(agent: Agent): SpeedKeys {
   const speed = providerModelOf(agent.model)?.speed;
 
@@ -168,31 +91,20 @@ function speedKeysOf(agent: Agent): SpeedKeys {
   return { fast: speed === MODEL_SPEED.FAST };
 }
 
-/** The model Codex is asked for: the agent's own, where it is one of OpenAI's. */
 function codexModelOf(agent: Agent): string | undefined {
   const model = providerModelOf(agent.model);
 
   return model?.provider === MODEL_PROVIDER.OPENAI ? model.modelId : undefined;
 }
 
-/** Where Codex keeps its threads: the home its machine names, as a sandbox does on its persisted disk; else its own default, which the launch leaves alone. */
 function homeOf(layout: Pick<MachineLayout, "codexHome">): Readonly<Record<string, string>> {
   return layout.codexHome === undefined ? {} : { [CODEX_HOME_ENV]: layout.codexHome };
 }
 
-/** Codex as the shared launch drives it, for one account (`HARNESS_ADAPTERS`). */
 export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId, tokenUrl } = options;
 
-  /**
-   * The subscription's sign-in asked whether it still pays, the account's
-   * first where none is named: refused by the rule every harness's plan is
-   * (`subscriptionStanding`), then its access token renewed first where it
-   * is due, answering the plan it pays from; the runner asks the route for
-   * the token, so none is handed here.
-   */
   const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    // Note that the ring is read first, so a deployment without one is never told to the member as their plan's refusal.
     const ring = yield* deploymentKeyRing;
     yield* subscriptionStanding(userId, RUNNER_HARNESS.CODEX, subscriptionId);
     const access = yield* refreshChatGptAccess(userId, ring, CODEX_TOKEN_MARGIN, subscriptionId);
@@ -210,12 +122,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return access.plan;
   });
 
-  /**
-   * The account's OpenAI API key the launch chose opened, declared as `OPENAI_API_KEY`, which
-   * the runner names as app-server's provider `env_key` in place of the
-   * plan's token command; a Preview's stand-in where the key is gone or
-   * unreadable (`accounts/own-api-key.ts`); refused where neither is.
-   */
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
@@ -241,20 +147,9 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return launch;
     });
 
-  /**
-   * The chosen subscription asked, and the runner told the backend it pays
-   * through; the runner asks our route for the plan's tokens, so no
-   * credential of the plan's is declared here.
-   */
   const planEnv = (subscriptionId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>
     Effect.as(standingPlan(subscriptionId), { env: homeOf(layout) } satisfies HarnessLaunch);
 
-  /**
-   * The credential a launch starts with, chosen here alone (`launchPayerOf`):
-   * none on a device's own login; else the account's key, which the agent's
-   * machine hands over as it decides, or the chosen subscription's token,
-   * asked of our route over HTTPS.
-   */
   const launch = (agent: Agent, layout: MachineLayout) =>
     Effect.gen(function* () {
       const turn = yield* launchPayerOf(userId, agent, MODEL_PROVIDER.OPENAI);
@@ -282,7 +177,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
       if (model === undefined) return yield* new LaunchRefused({ reason: "model" });
 
-      // Note that a Mac runs only the Codex it checked against the pin, and one that checked none runs no Codex agent.
       if (layout.codexExecutable === undefined) {
         return yield* new LaunchRefused({ reason: "no codex" });
       }
@@ -306,6 +200,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
+        mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
         integrations: yield* options.integrations(agent),
         tokenUrl,
         ...(layout.installedSkills === undefined
@@ -317,7 +212,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return written;
     });
 
-  // The agent's model and effort as they stand, once the plan is asked as every harness asks it (`planStandsAhead`), its sign-in renewed as a launch renews it.
   const ahead = (agent: Agent) => {
     const model = codexModelOf(agent);
     const effort = effortOf(agent.effort);
@@ -343,7 +237,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   };
 }
 
-/** The sessions for one account, over the calling fiber's services: what `HARNESS_ADAPTERS` builds in production, as tests and `local-agent.ts` reach it. */
 export const codexSessions = <Turn extends SessionTurn = SessionTurn>(
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>

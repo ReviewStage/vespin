@@ -1,27 +1,3 @@
-/**
- * live-activity-store.ts -- the Live Activity each of an account's phones shows for its running agents: the tokens the phone registered for it, and what the service last pushed it.
- *
- * Every function is keyed by the account, and reaches a phone's row only
- * through a `push_device` row that account holds (`../schemas/live-activity.ts`),
- * so no account reads, registers, or records another's activity, whichever
- * phone id it names. A token is registered for a phone the account already
- * holds, by its device token and gateway, and answers whether it held one;
- * the row is made by the first register and kept, each register setting its
- * own token. An update token registered stands for an activity on the phone,
- * so it stamps the activity started where none stood. The service's own
- * records, a start claimed, a push sent, an activity ended, a token Apple
- * said is gone, name the phone by the id it listed it under, and each is
- * held to what the service read of the row, so a refresh that overlaps
- * another never undoes what that one wrote since: a claim lands only where
- * the activity still stands as read, a record only on the activity it was
- * sent to, a clear only of the token it names. The one read across accounts
- * is the sweep's: the accounts with an activity standing, by id alone, the
- * longest unswept first and each row stamped as it is taken. What
- * the activity shows is read here too: the account's own agents, unarchived,
- * whose turn runs, the newest turn first, and the Manager each works under,
- * as the account sees it.
- */
-
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { managerOfAgent } from "@repo/features/manager-of-agent";
@@ -42,17 +18,13 @@ import { agentReachableBy, taskReachableBy } from "./workspace-store.js";
 
 type LiveActivityEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** Which of a phone's two tokens a register or a gone token names. */
 export const LIVE_ACTIVITY_TOKEN = {
-  /** The push-to-start token ActivityKit hands the app for the activity's type. */
   START: "start",
-  /** The update token of the activity standing on the phone. */
   ACTIVITY: "activity",
 } as const;
 
 export type LiveActivityTokenKind = (typeof LIVE_ACTIVITY_TOKEN)[keyof typeof LIVE_ACTIVITY_TOKEN];
 
-/** One phone's activity as a push reads it: the phone, where to address it, and what stands of its activity. */
 const LiveActivityPhoneSchema = Schema.Struct({
   pushDeviceId: Schema.String,
   token: Schema.String,
@@ -68,7 +40,6 @@ const LiveActivityPhoneSchema = Schema.Struct({
 
 export type LiveActivityPhone = typeof LiveActivityPhoneSchema.Type;
 
-/** One of the account's agents whose turn runs: the agent, its conversation, the turn, and when the turn started. */
 const RunningAgentTurnSchema = Schema.Struct({
   agentId: Schema.String,
   conversationId: Schema.String,
@@ -78,7 +49,6 @@ const RunningAgentTurnSchema = Schema.Struct({
 
 export type RunningAgentTurn = typeof RunningAgentTurnSchema.Type;
 
-/** A Manager one of the account's agents works under, as the account sees it: its id, the title and model it is named by, and its face. */
 const SeenManagerSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.NullOr(Schema.String),
@@ -88,13 +58,6 @@ const SeenManagerSchema = Schema.Struct({
 
 export type SeenManager = typeof SeenManagerSchema.Type;
 
-/**
- * What a push records of the phone's activity: when it went, the state it
- * carried, and the activity it went to, which must still stand: its start,
- * and for an update the update token it was sent to. A push-to-start names
- * no update token, since the activity it made may register one before the
- * start is recorded.
- */
 export interface LiveActivityPush {
   readonly sentAt: Date;
   readonly sentState: string;
@@ -102,7 +65,6 @@ export interface LiveActivityPush {
   readonly activityToken?: string;
 }
 
-/** The activity a refresh read on the phone: its start and its update token, which a claim or a clear is held to. */
 export interface LiveActivityRead {
   readonly startedAt: Date | null;
   readonly activityToken: string | null;
@@ -116,7 +78,6 @@ const OwnPhoneSchema = Schema.Struct({
 
 const OwnRowSchema = Schema.Struct({ userId: Schema.String, pushDeviceId: Schema.String });
 
-/** The phone ids the account holds, as a subquery a write of a row is held to. */
 function ownPhones(userId: string) {
   return queryBuilder
     .select({ id: pushDevice.id })
@@ -124,7 +85,6 @@ function ownPhones(userId: string) {
     .where(eq(pushDevice.userId, userId));
 }
 
-/** The account's own row of the phone, by the id it listed it under. */
 function ownRow(userId: string, pushDeviceId: string) {
   return and(
     eq(liveActivity.pushDeviceId, pushDeviceId),
@@ -132,7 +92,6 @@ function ownRow(userId: string, pushDeviceId: string) {
   );
 }
 
-/** The row's activity still as a refresh read it: the same start and the same update token, either of them none. */
 function standsAsRead(read: LiveActivityRead) {
   return and(
     read.startedAt === null
@@ -189,7 +148,6 @@ const upsertActivityToken = SqlSchema.void({
         .values({ pushDeviceId, activityToken: token, startedAt: now })
         .onConflictDoUpdate({
           target: liveActivity.pushDeviceId,
-          // An activity stands on the phone now, showing what the start that made it carried; one that replaces another shows nothing the service knows of.
           set: {
             activityToken: token,
             startedAt: sql`coalesce(${liveActivity.startedAt}, ${now})`,
@@ -393,7 +351,6 @@ const findRunningAgentTurns = SqlSchema.findAll({
     ),
 });
 
-/** Where each of the account's agents named stands toward a Manager: what it is, its task's Manager where the account reaches the task (`taskReachableBy`), and the agent that started it. */
 const findAgentPlaces = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -414,13 +371,11 @@ const findAgentPlaces = SqlSchema.findAll({
           startedByAgentId: agentTable.startedByAgentId,
         })
         .from(agentTable)
-        // Note that a task the account no longer reaches, such as one moved to a repository only its owner's token reaches, names no Manager to it.
         .leftJoin(task, and(eq(task.id, agentTable.taskId), taskReachableBy(userId)))
         .where(and(eq(agentTable.userId, userId), inArray(agentTable.id, [...agentIds]))),
     ),
 });
 
-/** The Managers among the ids the account sees (`agentReachableBy`), archived or not, each with what draws it. */
 const findSeenManagers = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
   Result: SeenManagerSchema,
@@ -445,11 +400,6 @@ const findSeenManagers = SqlSchema.findAll({
     ),
 });
 
-/**
- * A token ActivityKit handed the phone, registered for the account's phone
- * named by its device token and gateway, answering whether the account
- * holds that phone; nothing is written for one it does not hold.
- */
 export function registerLiveActivityToken(
   userId: string,
   phone: PushDeviceToken,
@@ -472,12 +422,6 @@ export function registerLiveActivityToken(
   });
 }
 
-/**
- * The account's phone's activity ended on the phone, its update token
- * forgotten: only where the phone still holds `activityToken` when the app
- * names the activity that ended, or whatever stands where it does not; a
- * phone the account does not hold is passed over.
- */
 export function endLiveActivityOnPhone(
   userId: string,
   phone: PushDeviceToken,
@@ -494,20 +438,12 @@ export function endLiveActivityOnPhone(
   });
 }
 
-/** The account's phones that registered a token for their activity, with what stands of it. */
 export function listLiveActivityPhones(
   userId: string,
 ): LiveActivityEffect<readonly LiveActivityPhone[]> {
   return findOwnActivities(userId);
 }
 
-/**
- * The account's phone's push-to-start claimed at `now`, answering whether
- * this caller won it: only where the phone still holds `startToken` and its
- * activity stands as `read`, so of two refreshes that read the same row one
- * claims it and sends, and the other sends nothing. The claim stamps the
- * activity started and forgets any update token an aged one held.
- */
 export function claimLiveActivityStart(
   userId: string,
   pushDeviceId: string,
@@ -516,7 +452,6 @@ export function claimLiveActivityStart(
   return Effect.map(claimOwnStart({ userId, pushDeviceId, ...claim }), (rows) => rows.length > 0);
 }
 
-/** A claimed push-to-start that will not be tried again let go, where the claim still stands and no update token came of it. */
 export function releaseLiveActivityStart(
   userId: string,
   pushDeviceId: string,
@@ -525,7 +460,6 @@ export function releaseLiveActivityStart(
   return releaseOwnStart({ userId, pushDeviceId, claimedAt });
 }
 
-/** A push to the account's phone's activity recorded as sent, with the state it carried, where the activity it went to still stands. */
 export function recordLiveActivityPushed(
   userId: string,
   pushDeviceId: string,
@@ -534,7 +468,6 @@ export function recordLiveActivityPushed(
   return updateOwnPushed({ userId, pushDeviceId, ...push });
 }
 
-/** The account's phone's activity ended: the token, the stamp, and the state last sent forgotten, where it still stands as `read`; answers whether it did. */
 export function recordLiveActivityEnded(
   userId: string,
   pushDeviceId: string,
@@ -546,7 +479,6 @@ export function recordLiveActivityEnded(
   );
 }
 
-/** A token of the account's phone Apple said is gone, forgotten where the phone still holds it: the push-to-start token alone, or the activity with its update token. */
 export function forgetLiveActivityToken(
   userId: string,
   pushDeviceId: string,
@@ -558,23 +490,12 @@ export function forgetLiveActivityToken(
     : clearOwnActivityToken({ userId, pushDeviceId, token });
 }
 
-/** The account's own unarchived agents whose turn runs, the newest turn first: what the activity shows. */
 export function listRunningAgentTurns(
   userId: string,
 ): LiveActivityEffect<readonly RunningAgentTurn[]> {
   return findRunningAgentTurns(userId);
 }
 
-/**
- * The Manager each of the account's agents named works under, by the
- * agent's id, as every surface places it (`managerOfAgent`): its task's
- * Manager, where the account reaches the task, else the Manager that
- * started it, each only where the account sees it, so a Manager on a
- * teammate's own GitHub token, or a task gone out of the account's reach,
- * tells it of none; a
- * Manager is its own. An agent under none, or another account's, is left
- * out.
- */
 export function readAgentManagers(
   userId: string,
   agentIds: readonly string[],
@@ -600,7 +521,6 @@ export function readAgentManagers(
       ]),
     );
 
-    // Note that a task names its Manager only where the account sees it, as a task's own read does, so an unseen one leaves the agent to its starter.
     const taskById = new Map(
       places.flatMap((place) => {
         const manager = place.taskManagerId === null ? undefined : seen.get(place.taskManagerId);
@@ -633,12 +553,6 @@ export function readAgentManagers(
   });
 }
 
-/**
- * The sweep's read: the accounts of up to `limit` phones with an activity
- * standing, by id alone, the phones the sweep took longest ago first, each
- * stamped taken now so the next sweep comes round to the rest; a phone
- * another sweep is taking meanwhile is passed over.
- */
 export function listLiveActivityMembers(limit: number): LiveActivityEffect<readonly string[]> {
   return Effect.gen(function* () {
     const rows = yield* takeStandingMembers({ limit, now: yield* DateTime.nowAsDate });

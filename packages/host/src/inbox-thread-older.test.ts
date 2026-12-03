@@ -11,7 +11,6 @@ import { heldThreadsOlder, InboxThreadOlderKey, withThreadPage } from "./inbox-t
 import { heldInMemory, settled } from "./testing/agents-subject.js";
 
 const ON = "workspace-on";
-const OFF = "workspace-off";
 const ITEM = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
 
 function said(createdAt: number): InboxMessage {
@@ -27,32 +26,26 @@ function said(createdAt: number): InboxMessage {
 const START = said(51).id;
 
 it.effect(
-  "a thread's earlier pages read in one launch are drawn at once as the next holds them, only where Instant surfaces is on in its workspace",
+  "a thread's earlier pages read in one launch are drawn at once as the next holds them",
   () =>
     Effect.gen(function* () {
       const held = heldInMemory();
-      const instantIn = (workspaceId: string) => workspaceId === ON;
       const page = { messages: [said(5), said(6)], older: true };
-
-      const keys = [ON, OFF].map(
-        (workspaceId) => new InboxThreadOlderKey({ workspaceId, itemId: ITEM }),
-      );
+      const key = new InboxThreadOlderKey({ workspaceId: ON, itemId: ITEM });
 
       // Note that each launch's holds are let go with it, which keeps what each read last.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
             gate: () => true,
-            instantIn,
             held,
             tell: () => {},
           });
 
-          for (const key of keys) {
-            yield* threads.hold(key);
-            yield* settled;
-            threads.paged(key, (rows) => withThreadPage(rows, { before: START }, page));
-          }
+          yield* threads.hold(key);
+          yield* settled;
+          threads.paged(key, (rows) => withThreadPage(rows, { before: START }, page));
         }),
       );
 
@@ -61,15 +54,15 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
             gate: () => true,
-            instantIn,
             held,
             tell: (slice) => {
               told = slice;
             },
           });
 
-          for (const key of keys) yield* threads.hold(key);
+          yield* threads.hold(key);
           yield* settled;
 
           assert.deepEqual(told[ON]?.[ITEM]?.rows, {
@@ -77,7 +70,6 @@ it.effect(
             messages: [said(5), said(6)],
             next: said(5).id,
           });
-          assert.deepEqual(told[OFF]?.[ITEM]?.rows, { messages: [] });
         }),
       );
     }),
@@ -95,8 +87,8 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
             gate: () => true,
-            instantIn: () => true,
             held,
             tell: (slice) => {
               told = slice;

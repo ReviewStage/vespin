@@ -40,7 +40,7 @@ import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppWorkspaceIntegrations, NO_KEYS_HELD } from "@repo/host/app-state";
-import { EXPERIMENT, type Experiment } from "@repo/settings";
+import type { Experiment } from "@repo/settings";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
@@ -173,21 +173,11 @@ function tasksView(): WrittenTasksView {
         taskAgents: carriedAgents(),
       };
 
-  const instant = world.instant
-    ? {
-        ...listed,
-        workspaces: [
-          {
-            ...WORKSPACE,
-            experiments: [
-              { experiment: EXPERIMENT.INSTANT_SURFACES, on: true, changedBy: null, changedAt: 1 },
-            ],
-          },
-        ],
-      }
-    : listed;
+  const workspaced = { ...listed, workspaces: [WORKSPACE] };
 
-  return world.workspacesRefused ? { ...instant, workspacesStatus: TASKS_READ.FAILED } : instant;
+  return world.workspacesRefused
+    ? { ...workspaced, workspacesStatus: TASKS_READ.FAILED }
+    : workspaced;
 }
 
 /** The agents the document's task list carries: the workspace's, and those a test says the list followed live carries (`liveAgents`) in place of any of the same id. */
@@ -302,8 +292,6 @@ class AutomationsWorld {
   answerRun:
     | ((failure: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE]) => void)
     | undefined;
-  /** Whether the workspace has Instant surfaces on. */
-  instant = false;
   /** What a Run now answers where it does not start a run. */
   runRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
   /** Every agent whose page a run opened. */
@@ -415,7 +403,6 @@ beforeEach(() => {
   world.runsHeld = false;
   world.runHeld = false;
   world.answerRun = undefined;
-  world.instant = false;
   world.runRefusal = undefined;
   world.agentsOpened = [];
   world.agentsShown = [];

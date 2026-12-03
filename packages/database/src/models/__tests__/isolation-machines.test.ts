@@ -21,7 +21,11 @@ import {
   type DeviceAgentAnswer,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
-import { MACHINE_ASK_DECISION, type MachineAskSubject } from "@repo/features/machine-ask-wire";
+import {
+  MACHINE_ASK_BOUNDS,
+  MACHINE_ASK_DECISION,
+  type MachineAskSubject,
+} from "@repo/features/machine-ask-wire";
 import {
   MACHINE_COMMAND_KIND,
   MACHINE_COMMAND_MODE,
@@ -36,6 +40,7 @@ import {
 } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
+import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
@@ -1066,6 +1071,24 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           assert.deepEqual(afterOthersClose?.answer, deny, "another account takes nothing down");
           assert.equal(yield* answerMachineAsk(owner, allowOnce), undefined, "a taken-down ask");
         }),
+    );
+
+    it.effect("an ask past its standing hour is never read and never grants, deleted or not", () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const laptop = yield* openDevice(owner);
+        const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+        const { id } = yield* asked(owner, laptop, SHELL, agentId);
+        const allowOnce = { id, decision: MACHINE_ASK_DECISION.ALLOW_ONCE };
+
+        yield* lapseMachineAsk(owner, id);
+        assert.ok((yield* answerMachineAsk(owner, allowOnce))?.late, "a late Allow once is kept");
+        yield* TestClock.adjust(`${MACHINE_ASK_BOUNDS.STANDS_SECONDS + 1} seconds`);
+
+        const { posted } = yield* asked(owner, laptop, SHELL, agentId);
+        assert.deepEqual(posted, { stands: true }, "a later ask takes no grant from it");
+        assert.equal(yield* answerMachineAsk(owner, allowOnce), undefined, "nor reads its answer");
+      }),
     );
   });
 

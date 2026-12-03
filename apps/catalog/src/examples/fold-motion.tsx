@@ -14,19 +14,10 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * fold-motion.tsx -- a settings page whose card folds open what its rows own,
- * as Settings › Workspace's connections do: a GitHub account's repositories
- * standing under its row while it is open, at once, and the integrations and
- * section under it jumping to their new places.
- */
-
-/** A provider's mark, at the size a row's leading mark stands. */
 function Mark({ provider }: { provider: MarkProvider }) {
   return <ProviderMark provider={provider} size={PROVIDER_MARK_SIZE.ROW} />;
 }
 
-/** A connected integration's row, which folds nothing. */
 function Connected({
   label,
   provider,

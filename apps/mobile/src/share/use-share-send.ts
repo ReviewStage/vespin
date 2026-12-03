@@ -1,5 +1,3 @@
-// use-share-send.ts -- a share sent from the app, each place's write through the host's own act, as the app's composers send theirs.
-
 import {
   newTaskShareWent,
   SHARE_SEND_KIND,
@@ -10,18 +8,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { useCallback } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
-/**
- * A share's writes sent through the host's acts, each as its kind's
- * composer sends it (`ios-share-send.ts`), all at once; answers the places
- * whose write did not go, a refusal or no answer alike, so the page keeps
- * them ticked for a second press under the same keys.
- */
 export function useShareSend(): (sends: readonly ShareSendTo[]) => Promise<readonly string[]> {
   const acts = useHostActs();
 
   const sent = useCallback(
     (send: ShareSend): Promise<boolean> => {
-      // Note that an answer naming a failure says the service did not take the write.
       switch (send.kind) {
         case SHARE_SEND_KIND.MANAGER_CHAT:
           return acts[ACT_KIND.AGENTS_CHAT_SEND](send.params).then(

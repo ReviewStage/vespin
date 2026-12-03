@@ -1,54 +1,14 @@
-/**
- * shown-failure.ts -- what Sentry is told of a failure the app showed a person: a log line for every one, and an issue besides for one nothing named nor reported shown online unless its call got no answer or the service refused this build, each carrying where it was shown, its code, its cause, the ids it was about, and the app's state, never the words a person wrote.
- *
- * The panel hands every failure it shows here (`@repo/panel/failure-report`),
- * an error toast and a failure drawn in place of what could not be read
- * alike. Each becomes one Sentry log line, searchable by every attribute
- * below: at `warn` for a refusal something named, such as a limit or a
- * refusal the service or the host worded, for one already reported where it
- * happened, or for any failure shown while the machine had no network, of a
- * call that got no answer, or while the service refused this build as older
- * than it serves, and at `error` for anything else. One nothing named nor
- * reported, shown while online, not of a call that got no answer, and not
- * while the build was refused, becomes an issue besides,
- * grouped by where it was shown and its code rather than by its stack, since
- * one surface shows the same failure from many paths.
- *
- * What it carries is chosen here rather than read from the failure whole:
- * names, tags, codes, HTTP statuses, faults, ids, the app's state, and the
- * cause's own message, every string read from the cause with each
- * credential-shaped run replaced (`credential-redaction.ts`) and cut at a
- * bound, but the trace a hosted call traveled under, read only in a trace
- * id's shape, which the service's log lines for that call carry. There is
- * no field for what
- * a person typed, a transcript, a description, or a file. Note that a cause's
- * message is the error's own words, as an error's words already reach
- * Sentry (root `AGENTS.md`), and a refusal's is the sentence the service or
- * the host drew for it.
- *
- * The same facts are what a person copies from the failure they were shown
- * (`shownFailureDetails`), with the Sentry event id the issue was opened
- * under, the trace it was sent in, the time, and the app's version, so what
- * they send with a report of the problem names what Sentry and the logs hold
- * and nothing they do not.
- *
- * Written against the few calls it makes rather than one SDK's types, so the
- * desktop's `@sentry/electron` and the web's `@sentry/browser` each hand
- * their own, as `sentry-reporting.ts` takes them.
- */
-
+import { cutText } from "@repo/wire";
 import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
 import { PRODUCT_NAME } from "./product-name.js";
 
-/** Where a failure was shown: the surface whose words said so. */
 export const FAILURE_SURFACE = {
   ACCOUNT_DELETE: "account.delete",
   ACCOUNT_SIGN_IN: "account.sign_in",
   ACCOUNT_SIGN_OUT: "account.sign_out",
   ACCOUNT_TOKEN_READ: "account_token.read",
-  /** An act a person pressed for, whose answer nothing else read (`pressAct`). */
   ACT: "act",
   ALLOWED_COMMANDS_READ: "allowed_commands.read",
   ALLOWED_COMMANDS_WRITE: "allowed_commands.write",
@@ -58,7 +18,6 @@ export const FAILURE_SURFACE = {
   ADMIN_WRITE: "admin.write",
   AGENTS_READ: "agents.read",
   AGENT_ADD_REPOSITORY: "agent_repository.add",
-  /** An answer to a tool call an agent held for one that did not go. */
   AGENT_APPROVAL: "agent.approval",
   AGENT_ARCHIVE: "agent.archive",
   AGENT_CHANGES_READ: "agent_changes.read",
@@ -72,16 +31,13 @@ export const FAILURE_SURFACE = {
   AGENT_KEYS_READ: "agent_keys.read",
   AGENT_KEY_REMOVE: "agent_key.remove",
   AGENT_KEY_SAVE: "agent_key.save",
-  /** A change of an agent's permission mode that did not take. */
   AGENT_PERMISSION_MODE: "agent.permission_mode",
   AGENT_PIN: "agent.pin",
-  /** A change of an agent's queue the host drew and took back: a message queued, edited, held, steered, put in order, or the pause dropped. */
   AGENT_QUEUE_CHANGE: "agent_queue.change",
   AGENT_QUEUE_DELETE: "agent_queue.delete",
   AGENT_RENAME: "agent.rename",
   AGENT_REPLY_BUTTON_PRESS: "agent_reply_button.press",
   AGENT_REWIND: "agent.rewind",
-  /** A `/clear` the service did not take: the agent's harness was not started on a fresh session. */
   AGENT_CLEAR: "agent.clear",
   AGENT_SEND: "agent.send",
   AGENT_SERVERS: "agent.servers",
@@ -98,7 +54,6 @@ export const FAILURE_SURFACE = {
   AUTOMATION_INTEGRATIONS_READ: "automation_integrations.read",
   AUTOMATION_LEAVE: "automation.leave",
   AUTOMATION_READ: "automation.read",
-  /** A file handed to a message box could not be read on this machine. */
   ATTACHMENT_READ: "attachment.read",
   AUTOMATION_RUN: "automation.run",
   AUTOMATION_RUNS_READ: "automation_runs.read",
@@ -110,7 +65,6 @@ export const FAILURE_SURFACE = {
   BROWSER_OPEN: "browser.open",
   BUNDLE_LOAD: "bundle.load",
   CLI_INSTALL: "cli.install",
-  /** macOS asked for computer use's grants, by Settings › This Mac's Allow…, where the ask did not reach it. */
   COMPUTER_USE_PERMISSIONS: "computer_use.permissions",
   COMPUTER_USE_READ: "computer_use.read",
   COPY: "copy",
@@ -134,7 +88,6 @@ export const FAILURE_SURFACE = {
   MACHINE_REMOVE: "machine.remove",
   MACHINES_READ: "machines.read",
   MANAGER_CREATE: "manager.create",
-  /** A face picked from a Manager's menu the service did not take: the Manager wears its face as before. */
   MANAGER_FACE: "manager.face",
   MANAGER_SETTINGS: "manager.settings",
   INBOX_CLOSE: "inbox.close",
@@ -200,12 +153,10 @@ export const FAILURE_SURFACE = {
   SKILL_PREVIEW: "skill.preview",
   SKILL_READ: "skill.read",
   SKILL_REMOVE: "skill.remove",
-  /** The account's own sound clip kept or removed, from Settings (`your-sounds.tsx`). */
   SOUND_CLIP_WRITE: "sound_clip.write",
   TASKS_READ: "tasks.read",
   TASKS_REFRESH: "tasks.refresh",
   TASK_BLOCK: "task.block",
-  /** The reader's own follow of a task, unfollow, or machines switch, from its Following chip (`following-chip.tsx`). */
   TASK_FOLLOW: "task.follow",
   TASK_PARENT: "task.parent",
   TASK_RELATION: "task.relation",
@@ -223,7 +174,6 @@ export const FAILURE_SURFACE = {
   THIS_MAC_SET: "this_mac.set",
   TRANSCRIPT_COPY: "transcript.copy",
   UPDATE_CHECK: "update.check",
-  /** A voice call into an agent that could not start, or dropped (`voice-call.tsx`). */
   VOICE_CALL: "voice_call",
   WINDOW_ZOOM: "window.zoom",
   WORKSPACES_READ: "workspaces.read",
@@ -266,13 +216,6 @@ export const FAILURE_SURFACE = {
 
 export type FailureSurface = (typeof FAILURE_SURFACE)[keyof typeof FAILURE_SURFACE];
 
-/**
- * The surfaces a read's failure is shown on, as against a write's or an
- * act's: what the window's Offline mark already explains while the app does
- * not reach the service, since each read starts again by itself once it
- * does. A surface left out of it keeps saying its failure offline, which is
- * the safe way to forget one.
- */
 export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.ACCOUNT_TOKEN_READ,
   FAILURE_SURFACE.ALLOWED_COMMANDS_READ,
@@ -345,29 +288,14 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ,
 ]);
 
-/**
- * What a failure shown with no cause at hand names in its place: the
- * condition its surface saw, sent as its code.
- */
 export const FAILURE_CONDITION = {
-  /** What it was about is no longer there. */
   GONE: "gone",
-  /** A read answered nothing to show, and nothing more. */
   UNREAD: "unread",
-  /** A write answered that it was not kept, and nothing more. */
   NOT_KEPT: "not-kept",
-  /** A refusal that said nothing more. */
   REFUSED: "refused",
-  /** Another write landed first. */
   CONFLICT: "conflict",
 } as const;
 
-/**
- * Whether a failure was a refusal something named, which is expected; one
- * already reported where it happened, such as a turn the service's sweep
- * failed and reported itself (`reconcile.ts`), which is the app's but
- * opens no second issue here; or anything else.
- */
 export const FAILURE_KIND = {
   REFUSED: "refused",
   REPORTED: "reported",
@@ -376,33 +304,25 @@ export const FAILURE_KIND = {
 
 export type FailureKind = (typeof FAILURE_KIND)[keyof typeof FAILURE_KIND];
 
-/** The ids of what a failure was about, each where it is known. */
 export interface FailureAbout {
   readonly workspaceId?: string | undefined;
   readonly taskId?: string | undefined;
   readonly agentId?: string | undefined;
   readonly conversationId?: string | undefined;
   readonly turnId?: string | undefined;
-  /** The call that started the worker a failure is about, among its agent's workers. */
   readonly callId?: string | undefined;
   readonly inboxItemId?: string | undefined;
   readonly automationId?: string | undefined;
   readonly pullRequest?: number | undefined;
 }
 
-/** The app's state as a failure was shown. */
 interface FailureState {
-  /** Whether the machine had a network, as its platform last answered. */
   readonly online: boolean;
-  /** Where the account stood: signed in, signing in, or signed out. */
   readonly account: string;
-  /** The live stream's state, where one stands. */
   readonly live?: string | undefined;
-  /** Whether the service's last answer refused this build as older than it serves (`network.updateNeeded`). */
   readonly updateNeeded?: boolean | undefined;
 }
 
-/** A failure as it is reported: where it was shown, whether it was named, what failed, what it was about, by which act, and the app's state then. */
 export interface ShownFailureReport {
   readonly surface: FailureSurface;
   readonly kind: FailureKind;
@@ -412,13 +332,10 @@ export interface ShownFailureReport {
   readonly state: FailureState;
 }
 
-/** What a log line or an issue's context carries: names and values, never an object. */
 type FailureAttributes = Record<string, string | number | boolean>;
 
-/** The level a shown failure's issue is sent at. */
 const ISSUE_LEVEL = "error";
 
-/** What an issue tells Sentry beside its error: the path that caught it, and its level, grouping, tags, and context. */
 interface ShownFailureHint {
   readonly mechanism: { readonly type: string; readonly handled: boolean };
   readonly captureContext: {
@@ -429,14 +346,11 @@ interface ShownFailureHint {
   };
 }
 
-/** The calls of a Sentry SDK a shown failure is sent through, as `@sentry/electron/renderer` and `@sentry/browser` both export them, and the trace what it sends is part of. */
 export interface ShownFailureSentry {
   readonly captureException: (error: Error, hint: ShownFailureHint) => string;
-  /** The span standing now, whose trace a line or an issue sent now goes in. */
   readonly getActiveSpan: () =>
     | { readonly spanContext: () => { readonly traceId: string } }
     | undefined;
-  /** The scope standing now, whose trace a line or an issue goes in where no span stands. */
   readonly getCurrentScope: () => {
     readonly getPropagationContext: () => { readonly traceId: string };
   };
@@ -446,21 +360,17 @@ export interface ShownFailureSentry {
   };
 }
 
-/** What Sentry answered a shown failure with: the event id of the issue it opened, where it opened one, and the trace it was sent in. */
 export interface ShownFailureSent {
   readonly eventId?: string | undefined;
   readonly traceId?: string | undefined;
 }
 
-/** What a failure's copied details say beside its report: when it was shown, the app's version, and what Sentry answered, where a reporter sent it. */
 interface ShownFailureTold {
-  /** When it was shown, in milliseconds since the epoch. */
   readonly at: number;
   readonly version?: string | undefined;
   readonly sent?: ShownFailureSent | undefined;
 }
 
-/** What a cause says of itself, each where it says it. */
 interface CauseFacts {
   readonly name?: string | undefined;
   readonly tag?: string | undefined;
@@ -470,10 +380,8 @@ interface CauseFacts {
   readonly message?: string | undefined;
 }
 
-/** Every condition a failure may name in place of its cause, which a cause is read against. */
 const FAILURE_CONDITIONS: ReadonlySet<unknown> = new Set(Object.values(FAILURE_CONDITION));
 
-/** The attribute each id is sent under. */
 const ABOUT_ATTRIBUTE = {
   workspaceId: "workspace.id",
   taskId: "task.id",
@@ -486,7 +394,6 @@ const ABOUT_ATTRIBUTE = {
   pullRequest: "pull_request.number",
 } as const satisfies { readonly [Key in keyof Required<FailureAbout>]: string };
 
-/** The attribute each fact of the cause the panel saw is sent under. */
 const ERROR_ATTRIBUTE = {
   name: "error.name",
   tag: "error.tag",
@@ -496,7 +403,6 @@ const ERROR_ATTRIBUTE = {
   message: "error.message",
 } as const satisfies { readonly [Key in keyof Required<CauseFacts>]: string };
 
-/** The attribute each fact of the cause at the root of its chain is sent under, where it is another. */
 const ROOT_ATTRIBUTE = {
   name: "error.root.name",
   tag: "error.root.tag",
@@ -506,7 +412,6 @@ const ROOT_ATTRIBUTE = {
   message: "error.root.message",
 } as const satisfies { readonly [Key in keyof Required<CauseFacts>]: string };
 
-/** The attributes saying where it was shown, how, and in what state. */
 const FAILURE_ATTRIBUTE = {
   SURFACE: "failure.surface",
   KIND: "failure.kind",
@@ -516,14 +421,11 @@ const FAILURE_ATTRIBUTE = {
   ACCOUNT: "app.account",
   LIVE: "app.live",
   UPDATE_NEEDED: "app.update_needed",
-  /** The trace the hosted call that failed traveled under, which the service's log lines for it carry. */
   HOSTED_TRACE: "hosted.trace_id",
 } as const;
 
-/** A W3C trace id, the one shape a hosted call's trace is read in. */
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 
-/** The keys a failure's copied details name beside its attributes. */
 const DETAIL_KEY = {
   TIME: "time",
   VERSION: "app.version",
@@ -531,31 +433,22 @@ const DETAIL_KEY = {
   TRACE: "sentry.trace_id",
 } as const;
 
-/** The line a failure's copied details open with, saying what the rest is for. */
 const DETAILS_HEADING = `${PRODUCT_NAME} error details. Include these when you report this problem:`;
 
-/** The issue's context its attributes travel under. */
 const SHOWN_FAILURE_CONTEXT = "shown_failure";
 
-/** The mechanism an issue names, so Sentry says which path caught it; handled, since the app showed it. */
 const SHOWN_FAILURE_MECHANISM = "auto.vespin.shown_failure";
 
-/** What every issue's fingerprint starts with, so a shown failure never groups with a crash of the same name. */
 const SHOWN_FAILURE_FINGERPRINT = "shown-failure";
 
-/** The code of a failure whose cause names none and has no name. */
 const UNNAMED_CODE = "unnamed";
 
-/** How long text read from a cause may be once redacted; past it, the rest is cut. */
 const TEXT_BOUND = 500;
 
-/** How deep a cause's chain is read: past it, the rest is left out. */
 const CHAIN_BOUND = 5;
 
-/** The key a value's cause is read from, as `Error`'s `cause` names it. */
 const CAUSE_KEY = "cause";
 
-/** A property of `cause` that is a string, or nothing. */
 function stringOf(cause: unknown, key: string): string | undefined {
   if (!Predicate.hasProperty(cause, key)) return undefined;
   const read = cause[key];
@@ -563,7 +456,6 @@ function stringOf(cause: unknown, key: string): string | undefined {
   return Predicate.isString(read) ? read : undefined;
 }
 
-/** A property of `cause` that is a number, or nothing. */
 function numberOf(cause: unknown, key: string): number | undefined {
   if (!Predicate.hasProperty(cause, key)) return undefined;
   const read = cause[key];
@@ -571,33 +463,18 @@ function numberOf(cause: unknown, key: string): number | undefined {
   return Predicate.isNumber(read) ? read : undefined;
 }
 
-/**
- * Text read from a cause as it may be sent: every credential-shaped run
- * replaced, and cut at the bound. Note that a name, a tag, a code, and a
- * fault pass here as a message does, because each is whatever string the
- * cause held, and a code becomes a tag and the issue's fingerprint besides.
- */
 function sendableText(text: string): string {
   const redacted = redactCredentials(text);
 
-  return redacted.length > TEXT_BOUND ? `${redacted.slice(0, TEXT_BOUND)}…` : redacted;
+  return cutText(redacted, TEXT_BOUND);
 }
 
-/** A string a cause holds under `key`, as it may be sent, or nothing. */
 function sendableOf(cause: unknown, key: string): string | undefined {
   const read = stringOf(cause, key);
 
   return read === undefined ? undefined : sendableText(read);
 }
 
-/**
- * What a cause says of itself: a condition named in its place as its code,
- * a sentence as its message, or else its name, `_tag`, code, HTTP status,
- * fault, and message, read by the fields an `Error`, an Effect tagged error, an
- * oRPC error, a hosted refusal's slug (`refusal`), a client's failed
- * answer (`{ failure }`), and a refused action's answer carry them in. Note that a refused answer's
- * `status` is a word, kept as its code, while an HTTP status is a number.
- */
 function factsOf(cause: unknown): CauseFacts {
   if (FAILURE_CONDITIONS.has(cause) && Predicate.isString(cause)) return { code: cause };
 
@@ -621,7 +498,6 @@ function factsOf(cause: unknown): CauseFacts {
   };
 }
 
-/** A cause and the causes beneath it, outermost first, as deep as the bound. */
 function chainOf(cause: unknown): readonly unknown[] {
   const chain = [cause];
   let next = cause;
@@ -636,19 +512,12 @@ function chainOf(cause: unknown): readonly unknown[] {
   return chain;
 }
 
-/**
- * A failure's code: the first code, fault, or tag its chain names, from the
- * outside in, a code before a fault before a tag since each is narrower than
- * the next, or else the name of the cause at its root, so a fault a failure
- * wrapped is grouped by what it was.
- */
 function codeOf(chain: readonly CauseFacts[]): string {
   const named = chain.find((facts) => (facts.code ?? facts.fault ?? facts.tag) !== undefined);
 
   return named?.code ?? named?.fault ?? named?.tag ?? chain.at(-1)?.name ?? UNNAMED_CODE;
 }
 
-/** Each fact under its attribute's name, for those the cause says. */
 function factAttributes(
   facts: CauseFacts,
   names: { readonly [Key in keyof Required<CauseFacts>]: string },
@@ -664,7 +533,6 @@ function factAttributes(
   return attributes;
 }
 
-/** Each id under its attribute's name, for those that are known. */
 function aboutAttributes(about: FailureAbout) {
   const attributes: FailureAttributes = {};
 
@@ -677,13 +545,6 @@ function aboutAttributes(about: FailureAbout) {
   return attributes;
 }
 
-/**
- * The trace a hosted call traveled under, the first down the chain that
- * names one (`failure-facts.ts`), so the report and the service's log lines
- * for that call share it. Note that it is read outside the redaction, which
- * takes any run of 32 characters for a credential, and only in a trace id's
- * own shape, so nothing else travels through it unredacted.
- */
 function hostedTraceOf(chain: readonly unknown[]): string | undefined {
   for (const cause of chain) {
     const traceId = stringOf(cause, "traceId");
@@ -694,7 +555,6 @@ function hostedTraceOf(chain: readonly unknown[]): string | undefined {
   return undefined;
 }
 
-/** What a failure's log line and issue carry: where, how, its cause and its root's, the hosted call's trace, the ids, and the app's state. */
 function attributesOf(
   report: ShownFailureReport,
   chain: readonly CauseFacts[],
@@ -719,12 +579,6 @@ function attributesOf(
   } satisfies FailureAttributes;
 }
 
-/**
- * A stack as it may be sent: the cause's own frames under the header the
- * sent error says, where the cause's stack opens on its own header, as V8's
- * does; one that opens otherwise, as Safari's and Firefox's frames alone
- * do, is kept as it is, since its frames carry no message.
- */
 function sendableStack(cause: Error, sent: Error): string | undefined {
   const stack = cause.stack;
 
@@ -740,15 +594,6 @@ function sendableStack(cause: Error, sent: Error): string | undefined {
   return `${sentHeader}${stack.slice(header.length)}`;
 }
 
-/**
- * The error an issue is captured with: the cause's name, or its tag, its
- * message as it may be sent, its own frames, and the causes beneath it
- * likewise, so Sentry's linked errors read no message unredacted. Where the
- * cause names or says nothing, as a bare condition or a lone code does, the
- * error takes the name and message `unsaid` gives it: for the outermost,
- * where the failure was shown and its code, because Sentry titles an issue
- * by that error's name and message alone.
- */
 function sendableError(
   chain: readonly unknown[],
   facts: readonly CauseFacts[],
@@ -769,19 +614,12 @@ function sendableError(
   return sent;
 }
 
-/**
- * Whether a failure's own facts say its call got no answer: a network fault
- * or the call's deadline, anywhere down its chain (`account-call.ts`). Read
- * beside the platform's online flag, because a phone with no signal, or a
- * Mac just after waking, can still read online.
- */
 function unansweredOf(chain: readonly CauseFacts[]): boolean {
   return chain.some(
     (facts) => facts.fault === CALL_FAULT.NETWORK || facts.name === DEADLINE_ERROR_NAME,
   );
 }
 
-/** A failure read for sending: its chain, what each cause says, its code, and its attributes. */
 function readReport(report: ShownFailureReport) {
   const chain = chainOf(report.cause);
   const facts = chain.map(factsOf);
@@ -791,10 +629,6 @@ function readReport(report: ShownFailureReport) {
   return { chain, facts, code, trace, attributes: attributesOf(report, facts, code, trace) };
 }
 
-/**
- * The ids a payload names under the keys `FailureAbout` reads, for an act
- * whose failure was shown with nothing else to say what it was about.
- */
 export function failureAboutOf<Payload>(payload: Payload): FailureAbout {
   return {
     workspaceId: stringOf(payload, "workspaceId"),
@@ -808,22 +642,6 @@ export function failureAboutOf<Payload>(payload: Payload): FailureAbout {
   };
 }
 
-/**
- * Sends Sentry a failure the app showed: a log line, at `warn` for a refusal
- * something named, a failure already reported where it happened, a failure
- * shown offline, a failure of a call that got no answer, or one shown while
- * the service refused this build, and at
- * `error` for anything else, and for anything else an issue besides, grouped
- * by where it was shown and its code. Answers the issue's event id, where it
- * opened one, and the trace both went in. Note that a failure shown while the
- * machine had no network, or whose own facts say its call got no answer,
- * opens no issue, because a read or a write that could not reach the service
- * is the network's failure rather than the app's, as a Mac waking from sleep,
- * or a phone with no signal that still reads online, shows every live read
- * failed before the service answers. Nor does one shown while the service
- * refused this build as older than it serves, because every read then fails
- * by design until the update lands, which the app already asks for.
- */
 export function sendShownFailure(
   sentry: ShownFailureSentry,
   report: ShownFailureReport,
@@ -867,15 +685,6 @@ export function sendShownFailure(
   return { eventId: eventId === "" ? undefined : eventId, traceId };
 }
 
-/**
- * What a person copies from a failure they were shown, to send with a
- * report of the problem as it is: a line saying what it is and what it is for, then one `key: value` line each for
- * the time it was shown (ISO 8601, UTC), the app's version, every attribute
- * its report sends under the name Sentry searches it by, and the event id
- * and trace Sentry answered, each where it is known. Note that it is built
- * from the report the same way the report's own attributes are, so the two
- * cannot drift, and nothing the report leaves out is copied.
- */
 export function shownFailureDetails(report: ShownFailureReport, told: ShownFailureTold): string {
   const { attributes } = readReport(report);
 

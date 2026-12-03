@@ -1,18 +1,3 @@
-/**
- * error-states.tsx -- a failed read among rows with Retry beside it, one at
- * a list's rows' inset, one
- * alone in its region with Retry under it, one with no Retry, ones with a
- * remedy, Remove, or Dismiss beside Retry, one whose place failed to draw,
- * the product's mark over its sentence and Reload, one on a toolbar short of
- * room, long words and a long remedy in a pane narrower than the line,
- * a read alone in its region while the app is offline, which stands only
- * the quiet note that the place comes back with the connection,
- * a list's foot that is itself the retry, a failure's Retry on its own
- * beside its words, named for what it reads again, a press of the caller's
- * own after Try again, and a tool's error of several lines that is a
- * transcript's history, drawn the same but no alert.
- */
-
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   ERROR_STATE_PLACEMENT,
@@ -34,7 +19,6 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** A press the catalog has nowhere to take. */
 function stay(): void {}
 
 function ErrorStates(): React.JSX.Element {

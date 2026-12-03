@@ -12,21 +12,6 @@ import { useWorkspaceAgents, type WorkspaceAgents } from "../tasks/use-workspace
 import { workspaceAgentSearchQueryOptions } from "../tasks/workspace-agent-search.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
-/**
- * use-run-choices.ts -- what an automation's "Runs land in" row chooses from: the models a new agent may run on, the account's default it runs on until one is chosen, and the workspace's agents on the repository a run may go to.
- *
- * The models and the default are the ones the host holds for the account
- * (`account-choices.ts`), drawn as the row first stands, and asked again
- * as the menu's Retry asks. The agents are the newest the task list carries of the
- * repository the automation works in (`useWorkspaceAgents`), drawn only
- * while runs land in the same agent; once a word is searched, the service
- * finds the agents on that repository holding it, so one past the newest
- * can be chosen. A read that did not answer leaves what it would have drawn
- * unread, which the row says plainly rather than offering a list that is
- * not one.
- */
-
-/** The models as a workspace is offered them (`modelsInWorkspace`), none before they are read. */
 function inWorkspace(
   models: readonly CatalogModel[] | undefined,
   geminiOn: boolean,
@@ -35,31 +20,19 @@ function inWorkspace(
 }
 
 export interface RunChoices {
-  /** The catalog as last read; nothing before the first read lands. */
   readonly models: readonly CatalogModel[] | undefined;
-  /** Whether the catalog could not be read before it ever was. */
   readonly modelsFailed: boolean;
-  /** Reads the catalog again, as the menu's Retry asks. */
   readonly readModels: () => void;
-  /** The account's default a new agent runs on until a model is chosen; nothing before it is read. */
   readonly defaultChoice: ModelChoice | undefined;
-  /** Whether the read of the default did not answer, so it is not known. */
   readonly defaultFailed: boolean;
-  /** The workspace's agents on the repository, newest first, where the picker asks for them. */
   readonly agents: WorkspaceAgents;
-  /** The agents on the repository the last search found, standing until the next answers; nothing while no word is searched, or where it failed. */
   readonly found: readonly AgentSummary[] | undefined;
-  /** Whether the search for the words typed did not answer, which is not the same as finding no agent. */
   readonly searchFailed: boolean;
-  /** Reads the task list again where it failed, and the search for the words typed, after either failed. */
   readonly retryAgents: () => void;
-  /** The words the agents are being searched for, trimmed; empty while none is typed. */
   readonly searched: string;
-  /** Searches the agents on the repository for the words, or, with none, stops searching. */
   readonly searchAgents: (words: string) => void;
 }
 
-/** What the row chooses from, the agents read only while `wantsAgents`. */
 export function useRunChoices(input: {
   readonly workspaceId: string | undefined;
   readonly repository: string | null;
@@ -73,7 +46,6 @@ export function useRunChoices(input: {
   const [words, setWords] = useState("");
   const { mutate: retryModels } = useMutation(modelsRetryMutation());
   const readModels = useCallback(() => retryModels(), [retryModels]);
-  // Once a word is typed the service finds the agents it names, however many the repository holds.
   const asked = words.trim();
   const searching = wantsAgents && workspaceId !== undefined && asked !== "";
 
@@ -85,7 +57,6 @@ export function useRunChoices(input: {
   });
 
   const searchAgain = search.refetch;
-  // Note that nothing a search found stands while it is asked again, nor another repository's while this one's is out.
   const answer = searching && !search.isFetching ? search : undefined;
 
   const found =
@@ -98,14 +69,12 @@ export function useRunChoices(input: {
   const listFailed = agents !== undefined && "failed" in agents;
 
   const retryAgents = useCallback(() => {
-    // Note that the newest are the task list's, so where it failed the list's own Try again reads it.
     if (listFailed) refreshTasks();
 
     if (searching) void searchAgain();
   }, [refreshTasks, listFailed, searching, searchAgain]);
 
   const read = offered.data?.models;
-  // Note that a run is offered Gemini's models where the automation's workspace has Gemini on, as a Start there runs them.
   const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
   const models = useMemo(() => inWorkspace(read, geminiOn), [read, geminiOn]);
 

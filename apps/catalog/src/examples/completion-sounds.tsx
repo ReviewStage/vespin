@@ -12,16 +12,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * completion-sounds.tsx -- the completion sounds, listed by group, each a press that plays it.
- *
- * This is where a sound is tuned by ear: press one, change its recipe in
- * `@repo/ui`'s `completion-sound.ts`, press it again. Pressing a sound
- * again while it sounds plays nothing, and another sound cuts it short, as
- * wherever the player is called. Your clip is the account's own upload,
- * which the catalog holds none of, so it plays the chime it falls back to.
- */
-
 const GROUPS: readonly CompletionSoundGroup[] = Object.values(COMPLETION_SOUND_GROUP);
 
 const SECTION_ID = {
@@ -46,7 +36,6 @@ function CompletionSounds(): React.JSX.Element {
         >
           <Inline gap={GAP.CONTROL}>
             {COMPLETION_SOUNDS.filter(
-              // Note that both sounds' own clips play the chime here, so one stands for the two.
               (sound) =>
                 COMPLETION_SOUND_GROUP_OF[sound] === group && sound !== COMPLETION_SOUND.CUSTOM_ASK,
             ).map((sound) => (
