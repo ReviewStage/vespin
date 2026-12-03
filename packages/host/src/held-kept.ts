@@ -54,7 +54,7 @@ export interface HeldKeptStore {
   readonly turnedOn?: TurnedOn | undefined;
   /** Whether every answer kept here is drawn only while Instant surfaces is on (`heldKeptDrawnWhen`). */
   readonly behindExperiment?: boolean | undefined;
-  /** The JSON kept under `name` whether or not it is drawn now (`heldKeptDrawnWhen`), as a read that rewrites part of a kept answer reads it; none takes `loaded`. */
+  /** The JSON kept under `name` whether or not it is drawn now (`heldKeptDrawnWhen`), as a read that rewrites part of a kept answer reads it, noting no load (as the web's store notes one to tell an answer from after another tab let the key go); none takes `loaded`. */
   readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
 }
 
