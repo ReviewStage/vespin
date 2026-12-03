@@ -472,7 +472,7 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
 /** The Manager's page as its Settings reads it: its agent where read, whether the read failed and why, and how to ask it again. */
 interface ManagerPage {
   readonly agent: AgentPage | undefined;
-  /** Whether the agent drawn is a copy kept from an earlier launch, not yet answered over this session. */
+  /** Whether the agent drawn is a copy kept from an earlier launch, which the one-shot read of its page has not yet confirmed. */
   readonly kept: boolean;
   readonly failed: boolean;
   readonly cause: FailureFacts | undefined;
@@ -480,34 +480,47 @@ interface ManagerPage {
 }
 
 /**
- * The Manager's page, read while `reading`: under Instant surfaces in its
- * workspace, the shown agent's held read, kept across a launch, so its
- * instructions draw at once; otherwise the one-shot read of its page, as
- * before.
+ * The Manager's page, read while `reading` on the one-shot read of its page,
+ * as before. Under Instant surfaces in its workspace, the shown agent's held
+ * read, kept across a launch, stands beside it, so its instructions draw at
+ * once, but `kept` until the one-shot read answers. Note that the held read
+ * alone never confirms them, since a model chosen meanwhile lays the kept
+ * page back as answered and drops the ask that was out (`choiceShown`), so a
+ * draft typed over it would replace a teammate's later save whole.
  */
 function useManagerPage(agentId: string, reading: boolean, instant: boolean): ManagerPage {
-  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading && !instant });
+  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
   const held = useHeld(shownAgentQuery(reading && instant ? agentId : undefined));
   const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
+  const answer = read.data;
+  const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
+  const readFailed = read.isError || (answer !== undefined && "failure" in answer);
 
-  if (instant) {
+  if (instant && answered === undefined) {
+    const standing = heldValue(held);
+    const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
+
     return {
-      agent: heldValue(held),
-      kept: held.standing === HELD_STANDING.KEPT,
-      failed: held.standing === HELD_STANDING.NEVER_FAILED,
-      cause: held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined,
-      retry: () => retryHeld({ agentId }),
+      agent: standing,
+      kept: standing !== undefined,
+      failed: standing === undefined && (heldFailed || readFailed),
+      cause: heldFailed ? held.cause : agentPageFailure(read),
+      retry: () => {
+        retryHeld({ agentId });
+        void read.refetch();
+      },
     };
   }
 
-  const answer = read.data;
-
   return {
-    agent: answer === undefined || "failure" in answer ? undefined : answer.agent,
+    agent: answered,
     kept: false,
-    failed: read.isError || (answer !== undefined && "failure" in answer),
+    failed: readFailed,
     cause: agentPageFailure(read),
-    retry: () => void read.refetch(),
+    retry: () => {
+      if (instant) retryHeld({ agentId });
+      void read.refetch();
+    },
   };
 }
 
