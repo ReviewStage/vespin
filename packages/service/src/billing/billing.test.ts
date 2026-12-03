@@ -436,13 +436,14 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
         const owners = yield* openAgentOnOwnTask(owner, acme);
         const members = yield* openAgentOnOwnTask(member, acme);
+        const ownersSecond = yield* openAgentOnOwnTask(owner, acme);
         const db = yield* Database;
 
         // Both agents started in December, whatever day the test runs on.
         yield* db
           .update(agentTable)
           .set({ createdAt: new Date("2026-12-01T00:00:00Z") })
-          .where(inArray(agentTable.id, [owners, members]));
+          .where(inArray(agentTable.id, [owners, members, ownersSecond]));
 
         const merged = {
           number: 7,
@@ -458,6 +459,8 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
         yield* openedPullRequest(owner, owners, merged);
         yield* openedPullRequest(member, members, merged);
+        // The owner's second agent names the same pull request's repository in other case: still one pull request.
+        yield* openedPullRequest(owner, ownersSecond, merged, "Acme/API");
 
         const all = yield* billingActivity(owner, acme, undefined);
 
@@ -469,13 +472,13 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             repositories: all.repositories,
           },
           {
-            agentsStarted: 2,
+            agentsStarted: 3,
             pullRequestsMerged: 1,
             members: new Map([
               [owner, 1],
               [member, 1],
             ]),
-            repositories: [{ repository: "acme/api", agentsStarted: 2, pullRequestsMerged: 1 }],
+            repositories: [{ repository: "acme/api", agentsStarted: 3, pullRequestsMerged: 1 }],
           },
         );
 

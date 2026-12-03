@@ -351,17 +351,30 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
   }
 
+  // Each pull request met, by its repository's key and its number, in all and under each member.
   const counted = new Map<string, Set<number>>();
+  const countedOf = new Map<string, Map<string, Set<number>>>();
 
   for (const row of merged) {
-    countsUnder(byMember, row.userId).pullRequestsMerged += 1;
     const key = repositoryKey(row.repository) ?? "";
+    const ofMember = countedOf.get(row.userId) ?? new Map<string, Set<number>>();
+    const memberNumbers = ofMember.get(key) ?? new Set<number>();
     const numbers = counted.get(key) ?? new Set<number>();
 
-    if (numbers.has(row.number)) continue;
-    numbers.add(row.number);
+    ofMember.set(key, memberNumbers);
+    countedOf.set(row.userId, ofMember);
     counted.set(key, numbers);
-    countsUnder(byRepository, key).pullRequestsMerged += 1;
+
+    // Note that a member's two agents may name one repository in two cases, which is still one pull request.
+    if (!memberNumbers.has(row.number)) {
+      memberNumbers.add(row.number);
+      countsUnder(byMember, row.userId).pullRequestsMerged += 1;
+    }
+
+    if (!numbers.has(row.number)) {
+      numbers.add(row.number);
+      countsUnder(byRepository, key).pullRequestsMerged += 1;
+    }
   }
 
   return {

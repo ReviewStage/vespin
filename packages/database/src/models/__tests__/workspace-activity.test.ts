@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
@@ -71,11 +71,18 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
         const graces = yield* openAgentOnOwnTask(grace, acme);
         const october = yield* openAgentOnOwnTask(ada, acme);
         const elsewhere = yield* openAgentOnOwnTask(ada, globex);
+        const manager = yield* openAgentOnOwnTask(ada, acme);
         const started = new Date("2026-11-03T00:00:00Z");
 
-        for (const agent of [first, second, graces, elsewhere]) {
+        for (const agent of [first, second, graces, elsewhere, manager]) {
           yield* db.update(agentTable).set({ createdAt: started }).where(eq(agentTable.id, agent));
         }
+
+        // A Manager is no coding agent: neither its start nor its pull requests count.
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, manager));
 
         yield* db
           .update(agentTable)
@@ -90,25 +97,38 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
         yield* openedPullRequest(ada, second, pullRequest(3));
         yield* openedPullRequest(ada, october, mergedPullRequest(4, "2026-11-30T23:59:59Z"));
         yield* openedPullRequest(ada, elsewhere, mergedPullRequest(5, "2026-11-10T00:00:00Z"));
+        yield* openedPullRequest(ada, manager, mergedPullRequest(6, "2026-11-10T00:00:00Z"));
+
+        // Each member's agents started by repository, and the numbers of their merged pull requests by repository.
+        const startedBy = new Map<string, Map<string | null, number>>();
+
+        for (const row of yield* workspaceMonthAgentsStarted(acme, NOVEMBER, null)) {
+          startedBy.set(
+            row.userId,
+            (startedBy.get(row.userId) ?? new Map()).set(row.repository, row.agents),
+          );
+        }
+
+        const merged = new Map<string, Map<string, Set<number>>>();
+
+        for (const row of yield* workspaceMonthMergedPullRequests(acme, NOVEMBER, null)) {
+          const ofMember = merged.get(row.userId) ?? new Map<string, Set<number>>();
+          ofMember.set(row.repository, (ofMember.get(row.repository) ?? new Set()).add(row.number));
+          merged.set(row.userId, ofMember);
+        }
 
         assert.deepEqual(
-          new Set(
-            (yield* workspaceMonthAgentsStarted(acme, NOVEMBER, null)).map((row) =>
-              [row.userId, row.repository, row.agents].join(" "),
-            ),
-          ),
-          new Set([[ada, "acme/api", 2].join(" "), [grace, "acme/api", 1].join(" ")]),
+          startedBy,
+          new Map([
+            [ada, new Map([["acme/api", 2]])],
+            [grace, new Map([["acme/api", 1]])],
+          ]),
         );
         assert.deepEqual(
-          new Set(
-            (yield* workspaceMonthMergedPullRequests(acme, NOVEMBER, null)).map((row) =>
-              [row.userId, row.repository, row.number].join(" "),
-            ),
-          ),
-          new Set([
-            [ada, "acme/api", 1].join(" "),
-            [ada, "acme/api", 4].join(" "),
-            [grace, "acme/api", 1].join(" "),
+          merged,
+          new Map([
+            [ada, new Map([["acme/api", new Set([1, 4])]])],
+            [grace, new Map([["acme/api", new Set([1])]])],
           ]),
         );
         assert.deepEqual(

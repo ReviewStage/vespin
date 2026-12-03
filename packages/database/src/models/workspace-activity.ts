@@ -4,7 +4,8 @@
  * An agent counts in the UTC month it was started in, under its starter and
  * the repository it was started on. A pull request counts in the UTC month
  * GitHub says it merged in (`mergedAt` of its row's last read), once for each
- * member whose agent it is linked to, under the repository it is in; two
+ * member whose coding agent it is linked to (a Manager's are left out, as its
+ * start is), under the repository it is in; two
  * agents of one member linked to it count it once. Only rows still on record
  * count: an agent deleted with its task takes its pull requests with it.
  * Every read names its workspace, so none answers another workspace's work.
@@ -95,6 +96,7 @@ const findMerged = SqlSchema.findAll({
         .where(
           and(
             ofWorkspace(organizationId, member),
+            eq(agentTable.kind, AGENT_KIND.CODER),
             gte(MERGED_AT, from.getTime()),
             lt(MERGED_AT, to.getTime()),
           ),
