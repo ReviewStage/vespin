@@ -95,13 +95,7 @@ export const pagePlaceSchema = EffectSchema.Union([
 
 export type PagePlace = typeof pagePlaceSchema.Type;
 
-export function pageOwnerOfPlace(place: PagePlace): PageOwner {
-  return "taskId" in place ? taskPageOwner(place.taskId) : agentPageOwner(place.agentId);
-}
-
-export function pagePlaceOfOwner(owner: PageOwner): PagePlace {
-  return owner.kind === PAGE_OWNER.TASK ? { taskId: owner.taskId } : { agentId: owner.agentId };
-}
+export type TaskPagePlace = typeof taskPagePlaceSchema.Type;
 
 export function pagePlaceId(place: PagePlace): string {
   return "taskId" in place ? place.taskId : place.agentId;

@@ -1989,7 +1989,11 @@ export function useTasksTab(input: {
       const taskId = agent?.taskId ?? null;
 
       if (taskId === null) {
-        linkArrive(() => openAgentPage(agentId, home), NOTHING);
+        const beside = { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } } as const;
+        linkArrive(
+          () => openAgentPage(agentId, home),
+          () => pressTab({ sidePanel, mainTabs, onKeys }, beside),
+        );
 
         return;
       }

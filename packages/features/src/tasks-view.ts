@@ -754,11 +754,18 @@ export const tasksPictureKeepAnswerSchema = EffectSchema.Union([
 
 export type TasksPictureKeepAnswer = typeof tasksPictureKeepAnswerSchema.Type;
 
-export const tasksPageParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
-  pageId: EffectSchema.NonEmptyString,
-  version: pageVersionNumberSchema,
-});
+export const tasksPageParamsSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    taskId: EffectSchema.NonEmptyString,
+    pageId: EffectSchema.NonEmptyString,
+    version: pageVersionNumberSchema,
+  }),
+  EffectSchema.Struct({
+    agentId: EffectSchema.NonEmptyString,
+    pageId: EffectSchema.NonEmptyString,
+    version: pageVersionNumberSchema,
+  }),
+]);
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 

@@ -278,7 +278,7 @@ function nextVersionOf(userId: string, workspaceId: string, pageId: string) {
   });
 }
 
-export interface WrittenPage extends PageLine {
+interface WrittenPage extends PageLine {
   readonly home: PageOwner | null;
 }
 
