@@ -9,6 +9,7 @@ import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
+import { MODELS_SEARCH_PROMPT } from "@repo/features/model-search";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
@@ -42,11 +43,14 @@ import {
   glyphSymbol,
   MENU_CHIP_LOOK,
   MenuChip,
+  ModelChoicePage,
   ModelChoicePopover,
   ModelChoiceSheet,
   type ModelChoices,
   type PickOption,
   runsOnGlyph,
+  SCREEN_GROUND,
+  Screen,
   START_LAYOUT,
   StartPage,
   sectionChoice,
@@ -75,6 +79,11 @@ import {
 } from "../new-task-draft.js";
 import { useOnTab } from "../tab-route.js";
 import { useHandedTask } from "../tasks/handed-task.js";
+import {
+  MODEL_PAGE_ROUTE,
+  useLendModelChoices,
+  useLentModelChoices,
+} from "../tasks/model-page-door.js";
 import { useTaskRow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   CLOUD,
@@ -295,14 +304,18 @@ function StartModelChip({
   pick,
   shown,
   onShown,
+  onOpenPage,
 }: {
   readonly pick: ModelPick;
   readonly shown: boolean;
   readonly onShown: (shown: boolean) => void;
+  readonly onOpenPage?: (() => void) | undefined;
 }) {
-  const chip = <ModelChip pick={pick} onOpen={() => onShown(true)} />;
+  const popover = useModelPopover(pick);
+  const opened = popover || onOpenPage === undefined ? () => onShown(true) : onOpenPage;
+  const chip = <ModelChip pick={pick} onOpen={opened} />;
 
-  if (!useModelPopover(pick)) return chip;
+  if (!popover) return chip;
 
   return (
     <ModelChoicePopover
@@ -701,6 +714,8 @@ export function NewAgentScreen({
         : forkChoice(source),
   );
 
+  const router = useRouter();
+  useLendModelChoices(startModelChoices(pick));
   const [modelsShown, setModelsShown] = useState(false);
   const [startAsk, setStartAsk] = useState(0);
   const startAgent = useStartAgent(taskId);
@@ -825,11 +840,6 @@ export function NewAgentScreen({
         talk={opened === undefined && fork === undefined ? talk : undefined}
         start={{ ready, onPress: () => setStartAsk((asked) => asked + 1) }}
       />
-      <StartModelSheet
-        pick={pick}
-        presented={modelsShown}
-        onDismiss={() => setModelsShown(false)}
-      />
       <StartPage
         title={
           fork !== undefined
@@ -872,7 +882,12 @@ export function NewAgentScreen({
             {opened === undefined && fork === undefined ? (
               <RunsOnChip pick={pick} runsOn={runsOn} onRunsOn={setRunsOn} />
             ) : null}
-            <StartModelChip pick={pick} shown={modelsShown} onShown={setModelsShown} />
+            <StartModelChip
+              pick={pick}
+              shown={modelsShown}
+              onShown={setModelsShown}
+              onOpenPage={() => router.push(MODEL_PAGE_ROUTE)}
+            />
           </>
         }
       />
@@ -1343,6 +1358,34 @@ export function NewTaskScreen({
           </>
         }
       />
+    </>
+  );
+}
+
+const MODEL_PAGE_TITLE = "Model";
+
+/**
+ * New agent's model choices on a page pushed inside its own stack on an
+ * iPhone, rather than the sheet New task opens: UIKit leaves New agent's
+ * full-screen presentation accessibility-modal under a sheet, which hid the
+ * sheet from the accessibility tree.
+ */
+export function StartModelScreen() {
+  const choices = useLentModelChoices();
+  const [query, setQuery] = useState("");
+
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: true, title: MODEL_PAGE_TITLE }}>
+        <Stack.SearchBar
+          placeholder={MODELS_SEARCH_PROMPT}
+          onChangeText={(event) => setQuery(event.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery("")}
+        />
+      </Stack.Screen>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        {choices === undefined ? null : <ModelChoicePage {...choices} query={query} />}
+      </Screen>
     </>
   );
 }

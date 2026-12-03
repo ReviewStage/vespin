@@ -40,7 +40,7 @@ import { useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
 import { HarnessMark } from "./marks.js";
 import { FOOTER_TONE, SectionFooter } from "./row-list.js";
-import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
+import { type PickOption, PickRows, SettingsForm, ToggleRow } from "./settings-form.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
 import { MARK_SIZE } from "./tokens/space.js";
@@ -295,17 +295,13 @@ function ModelChoiceForm(props: ModelChoiceSheetProps) {
 }
 
 /**
- * The choices themselves, under their title and the search field: Effort
- * and Fast, then the models the search finds under each harness's name,
- * then the permission mode, with Done in
- * the bar where it stands in a sheet, which a popover, let go by a tap
- * outside it, has no need of.
+ * The choices' sections, as the sheet and the page draw them alike: Effort
+ * and Fast, then the models `query` finds under each harness's name, then
+ * the permission mode.
  */
-function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
-  const { models, model, onModel, efforts, effort, onEffort, onDone } = props;
+function ModelChoiceSections(props: ModelChoices & { readonly query: string }) {
+  const { models, model, onModel, efforts, effort, onEffort, query } = props;
   const colors = useColors();
-  const field = useNativeState("");
-  const [query, setQuery] = useState("");
   const choosesEffort = efforts.length > 1;
 
   const hint = chosenHint(
@@ -315,6 +311,65 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   );
 
   const groups = byHarness(models, query);
+
+  return (
+    <>
+      {!choosesEffort && props.speed === undefined && props.note === undefined ? null : (
+        <Section
+          footer={
+            props.note === undefined ? undefined : (
+              <SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />
+            )
+          }
+        >
+          {choosesEffort ? (
+            <MenuPickRow
+              label={CHOICE_WORDS.EFFORT}
+              options={efforts}
+              picked={effort}
+              onPick={onEffort}
+            />
+          ) : null}
+          {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
+        </Section>
+      )}
+      {groups.length === 0 && models.length > 0 ? (
+        <Section>
+          <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
+        </Section>
+      ) : (
+        groups.map((group) => (
+          <Section
+            key={group.provider}
+            title={HARNESS_SPEC[harnessOfProvider(group.provider)].shortName}
+          >
+            <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
+          </Section>
+        ))
+      )}
+      {props.mode === undefined ? null : (
+        <Section title={props.mode.title} footer={modeFooter(props.mode)}>
+          <PickRows
+            options={props.mode.options}
+            picked={props.mode.picked}
+            onPick={props.mode.onPick}
+          />
+        </Section>
+      )}
+    </>
+  );
+}
+
+/**
+ * The choices themselves, under their title and the search field, with Done
+ * in the bar where they stand in a sheet, which a popover, let go by a tap
+ * outside it, has no need of.
+ */
+function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) | undefined }) {
+  const { onDone } = props;
+  const colors = useColors();
+  const field = useNativeState("");
+  const [query, setQuery] = useState("");
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
@@ -332,48 +387,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             }),
           ]}
         >
-          {!choosesEffort && props.speed === undefined && props.note === undefined ? null : (
-            <Section
-              footer={
-                props.note === undefined ? undefined : (
-                  <SectionFooter words={props.note} tone={FOOTER_TONE.FAILURE} />
-                )
-              }
-            >
-              {choosesEffort ? (
-                <MenuPickRow
-                  label={CHOICE_WORDS.EFFORT}
-                  options={efforts}
-                  picked={effort}
-                  onPick={onEffort}
-                />
-              ) : null}
-              {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
-            </Section>
-          )}
-          {groups.length === 0 && models.length > 0 ? (
-            <Section>
-              <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{MODELS_NO_MATCH}</Text>
-            </Section>
-          ) : (
-            groups.map((group) => (
-              <Section
-                key={group.provider}
-                title={HARNESS_SPEC[harnessOfProvider(group.provider)].shortName}
-              >
-                <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
-              </Section>
-            ))
-          )}
-          {props.mode === undefined ? null : (
-            <Section title={props.mode.title} footer={modeFooter(props.mode)}>
-              <PickRows
-                options={props.mode.options}
-                picked={props.mode.picked}
-                onPick={props.mode.onPick}
-              />
-            </Section>
-          )}
+          <ModelChoiceSections {...props} query={query} />
         </Form>
         {onDone === undefined ? null : (
           <Toolbar.Content>
@@ -384,6 +398,24 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
         )}
       </Toolbar>
     </NavigationStack>
+  );
+}
+
+/**
+ * The same choices as a page of their own, pushed inside the stack of the
+ * page whose chip opens them, as a settings list pushes a picker: the
+ * page's bar names it and holds the search field (`query`), so the page
+ * draws only the form. Note that New agent opens them so on an iPhone
+ * rather than as the sheet, because UIKit leaves New agent's full-screen
+ * presentation accessibility-modal while a sheet stands over it, which kept
+ * the sheet out of the accessibility tree; a page pushed inside it is part
+ * of it. A pick takes as it is pressed.
+ */
+export function ModelChoicePage(props: ModelChoices & { readonly query: string }) {
+  return (
+    <SettingsForm>
+      <ModelChoiceSections {...props} />
+    </SettingsForm>
   );
 }
 

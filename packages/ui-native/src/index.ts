@@ -361,6 +361,7 @@ export { useMinute, useToday } from "./minute.js";
 
 export {
   type ModeChoice,
+  ModelChoicePage,
   ModelChoicePopover,
   ModelChoiceSheet,
   type ModelChoices,

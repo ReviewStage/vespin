@@ -50,11 +50,13 @@ appId: dev.vespin.ios
 # model, its effort left to the sheet, and opens the model sheet: Effort and Fast lead it,
 # then the catalog, each model once under its harness, by the panel's name
 # for it ("Sonnet 5.5"); a pick keeps the effort it lists nearest the one
-# shown. Done closes the sheet; a regular window presents it as a popover
-# from the capsule, with no Done, which a tap off it closes. Note that the
-# sheet's rows stand in the accessibility tree only because New agent is
-# pushed as an agent's page is: presented full screen, its container stayed
-# accessibility-modal under the sheet, which hid the sheet, Effort and all.
+# shown. A compact window pushes them as a page inside New agent's own
+# stack, which Back closes; a regular window presents them as a popover from
+# the capsule, which a tap off it closes. Note that a compact window's
+# choices are a page rather than a sheet because New agent stands presented
+# full screen there, as an agent's page does, and UIKit left that
+# presentation accessibility-modal under a sheet, which hid the sheet,
+# Effort and all.
 - tapOn: "Opus 5.5.*"
 - assertVisible: "Effort"
 - assertVisible: ".*Sonnet 5.5"
@@ -62,18 +64,22 @@ appId: dev.vespin.ios
 - takeScreenshot: new-agent-models
 # A pick of GPT-6.1 Sol, which the fixture lists at a fast and an Ultrafast
 # version, stands Speed in Fast's place, as the panel's menu does; Sonnet,
-# which it lists no fast version of, grays Fast out with why. Note that a
-# compact window's sheet, which has Done, is drawn up to its full height
-# first, because at half height GPT-6.1 Sol stands below the iPhone's fold,
-# where the whole tree still counts it visible, and the tap there landed off
-# the sheet and closed it (run 46435564582). It is then scrolled to by what
-# stands on screen, which a short window needs.
+# which it lists no fast version of, grays Fast out with why. Note that
+# whether the choices stand as a page is read once here, by the page's back
+# button (`BackButton`), which neither New agent nor the popover has; and
+# that on a page GPT-6.1 Sol is scrolled to by what stands on screen, which
+# a short window, the folded Duo's, needs.
+- evalScript: ${output.modelPage = false}
 - runFlow:
     when:
-      visible: "Done"
+      visible:
+        id: "BackButton"
     commands:
-      - runFlow:
-          file: subflows/full-sheet.yaml
+      - evalScript: ${output.modelPage = true}
+- runFlow:
+    when:
+      true: ${output.modelPage}
+    commands:
       - scrollUntilVisible:
           element: ".*GPT-6.1 Sol"
           direction: DOWN
@@ -93,18 +99,16 @@ appId: dev.vespin.ios
 - tapOn: ".*Sonnet 5.5"
 - assertVisible: "No fast version of Sonnet 5.5"
 - waitForAnimationToEnd
-# Note that the popover's tap off comes first, so it never follows the sheet's Done and lands on the page behind.
 - runFlow:
     when:
-      notVisible: "Done"
+      true: ${output.modelPage}
+    file: subflows/back.yaml
+- runFlow:
+    when:
+      true: ${!output.modelPage}
     file: subflows/dismiss.yaml
     env:
       POINT: "25%, 30%"
-- runFlow:
-    when:
-      visible: "Done"
-    commands:
-      - tapOn: "Done"
 - assertNotVisible: "Effort"
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd

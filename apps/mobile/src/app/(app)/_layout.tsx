@@ -73,7 +73,7 @@ const LIFTED_SHEETS: ReadonlySet<string> = new Set(Object.values(SHEET_ROUTE));
 /** The presentations that stand a screen in a sheet over the root, which would hide a notice drawn there. */
 const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set(["modal", "formSheet"]);
 
-/** The pages that start work as a new conversation does, pushed as an agent's page is rather than presented as a sheet: New agent. */
+/** The pages that start work as a new conversation does, standing as an agent's page stands rather than as a sheet: New agent. */
 const START_PAGE: ReadonlySet<string> = new Set([SHEET_ROUTE.START_AGENT]);
 
 /** A sheet's place for the failure notice, which holds the notice only while the sheet is in front, so a page opened over it, as a notification opens one, shows its own refusals. Note that a screen's layout draws inside its screen's navigation, so `useIsFocused` reads the sheet's own focus. */
@@ -103,7 +103,7 @@ function screenLayout({
   };
   readonly children: ReactElement;
 }): ReactElement {
-  // Note that New agent's page keeps a notice place of its own though it is pushed, since it stands over the tabs, whose place would show a refusal behind it.
+  // Note that New agent's page keeps a notice place of its own however it stands, presented or pushed, since it stands over the tabs, whose place would show a refusal behind it.
   const placed =
     SHEET_PRESENTATIONS.has(options.presentation) || START_PAGE.has(route.name) ? (
       <SheetNoticeLayer>{children}</SheetNoticeLayer>
@@ -239,7 +239,7 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}
           />
-          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; in a regular window its form sheet stands the words and the capsules together at its top (`START_LAYOUT.FITTED`), as Mail's compose stands its fields. New agent is pushed as an agent's page is, over the whole window in a compact window and in the split view's page column beside the list in a regular one, so it looks and slides as the agents it starts do, on the page's plain ground, its composer docked on the keyboard. Note that it is pushed rather than presented full screen, because UIKit marks a full-screen presentation's container accessibility-modal and leaves it so while the Model sheet is presented over it, which kept that sheet out of the accessibility tree the Maestro flows read (`new-agent.yaml`), and so very likely out of VoiceOver's reach. */}
+          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; in a regular window its form sheet stands the words and the capsules together at its top (`START_LAYOUT.FITTED`), as Mail's compose stands its fields. New agent stands as an agent's page stands: over the whole window in a compact window, presented full screen, and in the split view's page column beside the list in a regular one, pushed, on the page's plain ground, its composer docked on the keyboard. Note that its Model choices open as a page pushed inside its own stack in a compact window rather than as a sheet (`StartModelScreen`), because UIKit leaves a full-screen presentation's container accessibility-modal while a sheet stands over it, which kept the sheet out of the accessibility tree the Maestro flows read (`new-agent.yaml`), and so very likely out of VoiceOver's reach. */}
           <Stack.Screen
             name={SHEET_ROUTE.START_TASK}
             options={{ presentation: sheetPresentation, title: "New task" }}
@@ -251,7 +251,7 @@ export default function GuardedScreens() {
           />
           <Stack.Screen
             name={SHEET_ROUTE.START_AGENT}
-            options={{ presentation: "card", title: "New agent" }}
+            options={{ presentation: regular ? "card" : "fullScreenModal", title: "New agent" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AGENT_PORTS}
