@@ -156,9 +156,27 @@ env:
       - tapOn:
           text: "Approve"
           index: -1
-- assertNotVisible:
-    text: "Approve(, Recommended)?"
-    selected: true
+# Note that an iPad's picked list row stands selected beside the thread, and
+# its own Approve with it, so a selected Approve is looked for in the dock
+# alone there, right of the dock's +, which the list column never reaches
+# (run 47147058862, both themes: the dock's Approve let go, the row's stayed
+# selected).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible:
+          text: "Approve(, Recommended)?"
+          selected: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertNotVisible:
+          text: "Approve(, Recommended)?"
+          selected: true
+          rightOf:
+            id: "composer-add"
 - assertNotVisible:
     text: "Send"
     enabled: true
