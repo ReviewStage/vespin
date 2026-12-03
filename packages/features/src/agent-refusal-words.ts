@@ -408,18 +408,33 @@ export function startRefusalNote(
   );
 }
 
-export function continueRefusalNote(refused: RefusedCall, taskId: string | null): Failure {
-  const note = startRefusalNote(refused, taskId);
+/** A note's words where no Settings button stands beside them, so a refusal that sends the reader to Settings says so itself. */
+function wordsAlone(
+  refused: RefusedCall,
+  note: Failure,
+  action: (typeof ACTION)[keyof typeof ACTION],
+): string {
+  if (note.reason !== FAILURE_REASON.CONNECT_AGENTS) return note.text;
 
   switch (refused.failure) {
     case AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE:
-      return { ...note, text: keyUnreadableWords(ACTION.START) };
+      return keyUnreadableWords(action);
     case AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT:
     case AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE:
-      return { ...note, text: START_PLAN_REFUSAL_ALONE[refused.failure] };
+      return action === ACTION.START ? START_PLAN_REFUSAL_ALONE[refused.failure] : note.text;
     default:
-      return note;
+      return note.text;
   }
+}
+
+export function continueRefusalNote(refused: RefusedCall, taskId: string | null): Failure {
+  const note = startRefusalNote(refused, taskId);
+
+  return { ...note, text: wordsAlone(refused, note, ACTION.START) };
+}
+
+export function startRefusalWords(refused: RefusedCall, taskId: string | null): string {
+  return continueRefusalNote(refused, taskId).text;
 }
 
 function callFailure(text: string): Failure {
@@ -585,7 +600,9 @@ export function messageRefusalWords(
   const payer = planPayerOf(agent?.runtime);
   const starter = teammateStarter(agent?.startedBy, readerId);
 
-  return messageRefusalNote(refused, agent?.taskId ?? null, payer, starter).text;
+  const note = messageRefusalNote(refused, agent?.taskId ?? null, payer, starter);
+
+  return wordsAlone(refused, note, ACTION.MESSAGE);
 }
 
 function messageNoteWords(failure: AgentCallFailure): string {

@@ -1,11 +1,12 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
-import { startRefusalNote } from "@repo/features/agent-refusal-words";
+import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
   automationAgentBrief,
   CREATE_WITH_AGENT_WORDS,
 } from "@repo/features/automation-agent-brief";
+import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -725,7 +726,10 @@ export function NewAgentScreen({
 
     const result = await sendSuggestion(
       { agentId: suggestion.agentId, buttonId: suggestion.buttonId, sent },
-      (refused) => startRefusalNote(refused, startsOnId),
+      (refused) => ({
+        reason: FAILURE_REASON.OTHER,
+        text: startRefusalWords(refused, startsOnId),
+      }),
     );
 
     return "reached" in result

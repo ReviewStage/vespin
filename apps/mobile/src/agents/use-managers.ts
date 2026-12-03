@@ -2,7 +2,7 @@ import {
   managerCreateRefusalWords,
   messageFailureWords,
   type RefusedCall,
-  startRefusalNote,
+  startRefusalWords,
 } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
@@ -331,7 +331,7 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
 }
 
 function createRefusalWords(refused: RefusedCall): string {
-  return managerCreateRefusalWords(refused.failure) ?? startRefusalNote(refused, null).text;
+  return managerCreateRefusalWords(refused.failure) ?? startRefusalWords(refused, null);
 }
 
 /**
