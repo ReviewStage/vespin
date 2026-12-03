@@ -15,13 +15,23 @@ concurrency:
 
 jobs:
   portable:
-    name: TypeScript checks
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint and repository checks
+            command: ./scripts/check.sh --without typecheck --without export:ios --without smoke --without test
+          - name: TypeScript checks
+            command: pnpm check --without lint --without knip --without export:ios --without test
+          - name: iOS bundle
+            command: pnpm check --without lint --without knip --without typecheck --without smoke --without test
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
-      - run: ./scripts/check.sh --without test
+      - run: ${{ matrix.command }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
@@ -152,10 +162,42 @@ jobs:
           image: ${{ steps.stage.outputs.image }}
           timeout-seconds: 1800
 
+  merge-group-head:
+    # A commit pushed seconds before a PR is queued can be left out of its merge group,
+    # which GitHub then merges anyway (#12361, #12438). The queue squashes, so a group's
+    # tree is its base merged with the PR's head: fail a group whose tree is not that for
+    # the head the PR has now, so the queue drops it and the PR is queued again.
+    name: Merge group holds the PR's head
+    if: ${{ github.event_name == 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - run: |
+          pr=$(sed -nE 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<< "$HEAD_REF")
+          test -n "$pr" || { echo "No pull request named in $HEAD_REF"; exit 1; }
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha)
+          git fetch --quiet --filter=blob:none origin "pull/$pr/head"
+          expected=$(git merge-tree --write-tree "$BASE_SHA" "$head" | head -n 1)
+          actual=$(git rev-parse "$GROUP_SHA^{tree}")
+          echo "PR #$pr head $head: expected tree $expected, merge group tree $actual"
+          test "$expected" = "$actual"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GROUP_SHA: ${{ github.event.merge_group.head_sha }}
+
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image]
+    needs: [portable, tests, postgres, agent-image, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

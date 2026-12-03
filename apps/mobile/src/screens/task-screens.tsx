@@ -51,6 +51,7 @@ import {
 } from "@repo/features/link-grammar";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
@@ -207,6 +208,7 @@ import {
   statusChoice,
   TaskHead,
   TaskRow,
+  TRY_AGAIN_WORDS,
   taskPreview,
   unassignedChoice,
   useColors,
@@ -372,8 +374,6 @@ const READING_TASKS = readingWords(TERM.TASK.many);
 
 const TASKS_UNREAD = readFailedWords(`your ${TERM.TASK.many}`);
 
-const TRY_AGAIN = "Try again";
-
 const SEARCH_TASKS = "Search tasks";
 
 const WORDS = {
@@ -382,7 +382,7 @@ const WORDS = {
   UNPIN: "Unpin",
   AGENTS: "Agents",
   NEW_AGENT: "New agent",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   PAGES: "Pages",
   DESCRIPTION: "Description",
   EDIT_DESCRIPTION: "Edit description",
@@ -1437,7 +1437,7 @@ function notRead(
         symbol={GLYPH.TASK}
         readFailed
         action={{
-          label: TRY_AGAIN,
+          label: TRY_AGAIN_WORDS,
           onPress: () => {
             void onRefresh();
           },
@@ -2625,6 +2625,20 @@ export function ManagerTaskRow({
   );
 }
 
+/** A Manager still on its way, in DMs: its face and name, at work, with nothing to open or offer until the Manager it becomes lands (`pending-managers.ts`). */
+function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
+  const name = agentName(agent);
+
+  return (
+    <TaskRow
+      id={agent.id}
+      name={name}
+      agent={{ kind: KIND_BADGE.MANAGER, face: agent.face, working: true }}
+      at={agent.createdAt}
+    />
+  );
+}
+
 export function DmTaskRow({
   row,
   asking,
@@ -2632,6 +2646,8 @@ export function DmTaskRow({
   readonly row: DmRow<ListedAgent>;
   readonly asking: AgentAsking;
 }) {
+  if (isPendingManager(row.agent)) return <PendingManagerRow agent={row.agent} />;
+
   return row.agent.kind === AGENT_KIND.MANAGER && row.agent.face !== undefined ? (
     <ManagerTaskRow agent={row.agent} asking={asking} needsYou={row.needsYou} unread={row.unread} />
   ) : (

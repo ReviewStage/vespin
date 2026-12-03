@@ -18,7 +18,6 @@ import {
   fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
-  modelSearchRows,
   offeredModels,
   readModelChoice,
   speedsOf,
@@ -46,7 +45,6 @@ import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
-  ErrorState,
   HarnessMark,
   SavedTick,
   SETTINGS_SKELETON_CONTROL,
@@ -55,7 +53,6 @@ import {
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
-  Spinner,
   TEXT_BUTTON_TONE,
   TEXT_LINK_LOOK,
   TextButton,
@@ -65,20 +62,19 @@ import { type UseMutationResult, useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
-import { refusalShown, unreadShown } from "../failure-report.js";
+import { refusalShown } from "../failure-report.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
   FAST_ACCESS_URL,
   longWindowNote,
-  MODELS_READ_FAILED,
   modelConnectFailure,
-  modelConnectWords,
   modelLabel,
   unrunnableChoice,
   windowLabel,
 } from "../tasks/agent-model.js";
+import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
@@ -86,7 +82,7 @@ import { AlwaysAllowedSection } from "./always-allowed-section.js";
 import { ReadFailed } from "./marks.js";
 import { NewAgentServersRow } from "./new-agent-servers-row.js";
 import { PickerRow } from "./picker-row.js";
-import { type RowWrite, refusalToast, rowWrite } from "./row-write.js";
+import { type RowWrite, rowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
@@ -131,7 +127,7 @@ import { VoiceSection } from "./voice-section.js";
  * stay live while it is out; the model, Effort, and Context rows each write through
  * a mutation of their own (`row-write.ts`), so each says its own refusal under it and ticks Saved
  * once its write lands. Fast is a `SwitchRow` like every other settings switch, so its
- * refusal is said in a toast as the switch flips back. With no account signed in
+ * refusal is said under it as the switch flips back. With no account signed in
  * there is no default to show, and the page says so. Under the model's
  * rows, Default permissions, a schema row like every stored setting
  * (`APP_SETTING_SCHEMA.agentPermissionMode`), picks the mode a new Claude
@@ -202,16 +198,13 @@ function DefaultRows({
   /** Reads the catalog again: the failure's Retry. */
   onRetryModels: () => void;
 }): React.JSX.Element {
-  // Fast's switch says its own refusal in a toast, and each of the others words its own under its row and ticks Saved when its write lands, each on a mutation of its own.
+  // Each row, Fast's switch among them, words its own refusal under its row and ticks Saved when its write lands, each on a mutation of its own.
   const modelWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const effortWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const speedWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const contextWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
 
-  const fastMutation = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE),
-    onSettled: refusalToast(choiceRefused),
-  });
+  const fastMutation = useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE));
 
   const listed = models?.find((model) => model.id === choice.model);
   const remedy = useRepositoryRemedy();
@@ -270,34 +263,10 @@ function DefaultRows({
         value={read.base}
         valueLabel={modelLabel(read.base, models)}
         valueIcon={listed !== undefined ? <HarnessMark provider={listed.provider} /> : null}
-        rows={
-          models === undefined
-            ? []
-            : modelSearchRows(models, read.base).map(({ model, label, terms, searchOnly }) => ({
-                id: model.id,
-                label,
-                icon: <HarnessMark provider={model.provider} />,
-                terms,
-                searchOnly,
-                end: modelConnectWords(model),
-              }))
-        }
+        rows={models === undefined ? [] : modelRows(models, choice, false)}
         placeholder={MODELS_SEARCH_PROMPT}
         noMatch={MODELS_NO_MATCH}
-        note={
-          models === undefined ? (
-            modelsRetrying ? (
-              <Spinner delay label={readingWords("models")} />
-            ) : (
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.MODELS_READ)}
-                onRetry={onRetryModels}
-              >
-                {MODELS_READ_FAILED}
-              </ErrorState>
-            )
-          ) : undefined
-        }
+        note={modelsNote(models, !modelsRetrying, onRetryModels)}
         anchor={SETTINGS_SEARCH_ROW.AGENT_MODEL}
         onPick={(id) => {
           // The pick keeps the speed chosen where the model has a version at it, and drops to standard where it has none.

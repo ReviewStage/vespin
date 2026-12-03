@@ -36,6 +36,8 @@ import {
   mentionScope,
   mentionSubject,
   offeredAgents,
+  offeredTasks,
+  offeredThreads,
   pageCandidate,
   pathCandidates,
   personCandidate,
@@ -445,8 +447,8 @@ function workspaceTaskRows(
 ): readonly PanelCandidate[] {
   if (workspace === undefined) return [];
 
-  return tasks.flatMap((task): PanelCandidate[] => {
-    if (task.id === taskId || task.workspaceId !== workspace.id) return [];
+  return offeredTasks(tasks, taskId).flatMap((task): PanelCandidate[] => {
+    if (task.workspaceId !== workspace.id) return [];
     const key = task.number === undefined ? undefined : taskKey(workspace.name, task.number);
 
     return [
@@ -530,7 +532,13 @@ function threadRows(
   slug: string,
 ): readonly PanelCandidate[] {
   if (feed === undefined || workspace === undefined) return [];
-  const held: { readonly row: PanelCandidate; readonly own: boolean; readonly at: number }[] = [];
+
+  const held: {
+    readonly row: PanelCandidate;
+    readonly holderTaskId: string;
+    readonly updatedAt: number;
+  }[] = [];
+
   // Note that the workspace's tasks are read by id, because the feed may hold a thread of every task and a scan per task read the whole list each.
   const named = new Map<string, OfferedTask>();
 
@@ -554,13 +562,11 @@ function threadRows(
         card: <InboxItemChipCard place={place} fallback={null} />,
       };
 
-      held.push({ row, own: itemTaskId === taskId, at: item.updatedAt });
+      held.push({ row, holderTaskId: itemTaskId, updatedAt: item.updatedAt });
     }
   }
 
-  return held
-    .sort((first, second) => Number(second.own) - Number(first.own) || second.at - first.at)
-    .map((each) => each.row);
+  return offeredThreads(held, taskId).map((each) => each.row);
 }
 
 /** Each of the workspace's automations' rows, by its name, said by what fires it, found by both, wearing its tile and hanging its card. */

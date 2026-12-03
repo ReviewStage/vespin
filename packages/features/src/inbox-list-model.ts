@@ -60,6 +60,14 @@ export const INBOX_EARLIER_WORDS = {
   EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
+/** What the Inbox feed says where its list holds nothing, on every client. */
+export const INBOX_FEED_EMPTY = {
+  NOTHING: "Nothing here.",
+  NOTHING_UNREAD: "Nothing unread.",
+  CAUGHT_UP: "You're all caught up",
+  SHOW_ALL: "Show all",
+} as const;
+
 export const INBOX_READ_MARK = {
   READ: "Mark as read",
   UNREAD: "Mark as unread",
@@ -76,8 +84,6 @@ export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
 export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
-
-export const RETRY = "Retry";
 
 export const NOTHING_HERE = "Nothing here";
 

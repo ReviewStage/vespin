@@ -477,6 +477,7 @@ export const PRODUCT_EXPERIMENT = {
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
   INSTANT_SURFACES: "instant-surfaces",
+  UNIFIED_SURFACES: "unified-surfaces",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */

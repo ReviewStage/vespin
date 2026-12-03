@@ -2,17 +2,20 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
 import {
   recordMetronomeCustomer,
   recordStripeCustomer,
 } from "@repo/database/models/workspace-billing";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
-import { billingPortal, billingSetup, billingStatus } from "./billing.js";
+import { billingMemberUsage, billingPortal, billingSetup, billingStatus } from "./billing.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 
 const ORIGIN = "https://vespin.test";
@@ -55,6 +58,39 @@ const openAccount = Effect.gen(function* () {
 
   return id;
 });
+
+/** A sandbox session's charge to the workspace, for the member or no one, of the amount, in mid-November 2026. */
+function sessionCharge(
+  organizationId: string,
+  userId: string | null,
+  amountMicroUsd: number,
+): UsageCharge {
+  return {
+    organizationId,
+    userId,
+    kind: USAGE_KIND.SANDBOX_SESSION,
+    sourceId: `sbx_${randomUUID()}`,
+    figures: {
+      sandboxName: `agent-sandbox-${randomUUID()}`,
+      status: "stopped",
+      region: "iad1",
+      vcpus: 4,
+      memoryMb: 8192,
+      startedAt: null,
+      stoppedAt: null,
+      durationMs: 60_000,
+      billedMinutes: 1,
+      activeCpuMs: null,
+      ingressBytes: null,
+      egressBytes: null,
+      cpuMicroUsdPerHour: 128_000,
+      memoryMicroUsdPerGbHour: 21_200,
+      transferMicroUsdPerGb: 150_000,
+    },
+    amountMicroUsd,
+    occurredAt: new Date("2026-11-15T12:00:00Z"),
+  };
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -140,5 +176,58 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
       assert.deepEqual(fake.sent, []);
     }),
+  );
+
+  it.effect(
+    "answers an owner every member's usage, summing to the status's total, and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+
+        const [owner, member, outsider] = [
+          yield* openAccount,
+          yield* openAccount,
+          yield* openAccount,
+        ];
+
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        yield* recordUsageCharges([
+          sessionCharge(acme, owner, 1_000_000),
+          sessionCharge(acme, member, 250_000),
+          sessionCharge(acme, member, 50_000),
+          sessionCharge(acme, null, 7_000),
+        ]);
+
+        const services = environment(true);
+        const owners = yield* billingMemberUsage(owner, acme).pipe(Effect.provide(services));
+
+        assert.deepEqual(
+          new Map(owners.members.map((row) => [row.userId, row.amountMicroUsd])),
+          new Map([
+            [owner, 1_000_000],
+            [member, 300_000],
+            [null, 7_000],
+          ]),
+        );
+
+        const status = yield* billingStatus(owner, acme).pipe(Effect.provide(services));
+
+        assert.equal(
+          owners.members.reduce((sum, row) => sum + row.amountMicroUsd, 0),
+          status.usage.reduce((sum, row) => sum + row.amountMicroUsd, 0),
+        );
+
+        assert.deepEqual(yield* billingMemberUsage(member, acme).pipe(Effect.provide(services)), {
+          live: true,
+          members: [{ userId: member, amountMicroUsd: 300_000 }],
+        });
+
+        assert.deepEqual(
+          yield* billingMemberUsage(outsider, acme).pipe(Effect.provide(services), Effect.flip),
+          HOSTED_REFUSAL.NOT_FOUND,
+        );
+      }),
   );
 });

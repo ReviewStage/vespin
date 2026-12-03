@@ -6,8 +6,6 @@ import {
 } from "@repo/features/automation-view";
 import {
   AUTOMATION_BOUNDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_RUN_STATUS,
   type AutomationRunSummary,
   type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
@@ -49,26 +47,12 @@ const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_RUNS: readonly AutomationRunSummary[] = [];
 
-/** The run a Run now still out is drawn as, queued, under the press's own key until the service answers. */
-function startingRun(key: string, firedAt: number): AutomationRunSummary {
-  return {
-    id: key,
-    firing: { kind: AUTOMATION_FIRING.MANUAL },
-    status: AUTOMATION_RUN_STATUS.QUEUED,
-    reason: null,
-    agent: null,
-    firedAt,
-    settledAt: null,
-  };
-}
-
-/** `read` as its newest page of runs alone, the very read where it holds no more. */
-function withinPage(read: { readonly runs: readonly AutomationRunSummary[] }): {
-  readonly runs: readonly AutomationRunSummary[];
-} {
-  return read.runs.length > AUTOMATION_BOUNDS.RUNS_PAGE
-    ? { runs: read.runs.slice(0, AUTOMATION_BOUNDS.RUNS_PAGE) }
-    : read;
+/** `read` as its newest page of runs alone, `size` long, the very read where it holds no more. */
+function withinPage<Run>(
+  read: { readonly runs: readonly Run[] },
+  size: number = AUTOMATION_BOUNDS.RUNS_PAGE,
+): { readonly runs: readonly Run[] } {
+  return read.runs.length > size ? { runs: read.runs.slice(0, size) } : read;
 }
 
 /** A held read of runs as the panel draws them, none while it names nothing, with its Try again on the history `kind` names. */
@@ -106,14 +90,14 @@ function useRunsRead<Run>(
 
 /**
  * One automation's runs, none held before it exists, with its Run now.
- * With Instant surfaces on in `workspaceId`, a Run now is drawn at once as a
- * queued run atop the runs, until the service answers: the run it made then
- * stands in the read, and a refusal takes it back, its caller saying why.
+ * With Instant surfaces on in `workspaceId`, the host draws a Run now at
+ * once as a queued run atop the runs under the press's key, as it draws it
+ * on the automation's row, until the service answers: the run it made then
+ * stands in its place, and a refusal takes it back, its caller saying why.
  */
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
   const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const [starting, setStarting] = useState<readonly AutomationRunSummary[]>(NO_RUNS);
 
   const held = useRunsRead(
     AUTOMATION_FOLLOW.RUNS,
@@ -130,28 +114,23 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
     [instant, held.read],
   );
 
+  // Note that a Run now's run, whoever pressed it, names no run the service holds until it answers, so the host marks it pending and it links nowhere.
   const read = useMemo((): RunsRead => {
-    if (starting.length === 0) return heldRead;
-    const keys = new Set(starting.map((run) => run.id));
+    if (heldRead === undefined || !("runs" in heldRead)) return heldRead;
+    const keys = new Set(heldRead.runs.filter((run) => run.pending === true).map((run) => run.id));
 
-    return heldRead !== undefined && "runs" in heldRead
-      ? { runs: [...starting, ...heldRead.runs], starting: keys }
-      : { runs: starting, starting: keys };
-  }, [heldRead, starting]);
+    return keys.size === 0 ? heldRead : { runs: heldRead.runs, starting: keys };
+  }, [heldRead]);
 
   /** Runs it now under a key of the press's own; the run it made is laid on the held runs as it lands. */
   const runNow = useCallback((): Promise<AutomationRunView> => {
     if (automationId === undefined) return Promise.resolve(UNANSWERED);
     const idempotencyKey = crypto.randomUUID();
 
-    if (instant) setStarting((was) => [startingRun(idempotencyKey, Date.now()), ...was]);
-
-    return runAutomation({ automationId, idempotencyKey })
-      .catch((): AutomationRunView => UNANSWERED)
-      .finally(() => {
-        if (instant) setStarting((was) => was.filter((run) => run.id !== idempotencyKey));
-      });
-  }, [runAutomation, automationId, instant]);
+    return runAutomation({ automationId, idempotencyKey }).catch(
+      (): AutomationRunView => UNANSWERED,
+    );
+  }, [runAutomation, automationId]);
 
   const drawn = heldRead !== undefined && "runs" in heldRead ? heldRead.runs : NO_RUNS;
   const older = useOlderRuns(automationId, instant ? workspaceId : undefined, drawn.at(-1)?.id);
@@ -231,13 +210,91 @@ export type WorkspaceRunsRead =
   | { readonly failed: true }
   | undefined;
 
-/** Every run of a workspace's automations the account reads, held while the Runs tab stands, with Try again. */
+/**
+ * Every run of a workspace's automations the account reads, held while the
+ * Runs tab stands, with Try again. Note that older runs a page laid draw only
+ * while Instant surfaces is on in the workspace, so turned off it draws no
+ * more than the newest page at once, as the host lets them go with the
+ * read's next answer.
+ */
 export function useWorkspaceRuns(workspaceId: string | undefined) {
-  const { read, reload } = useRunsRead(
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+
+  const { read: held, reload } = useRunsRead(
     AUTOMATION_FOLLOW.WORKSPACE_RUNS,
     workspaceId,
     useQuery(automationWorkspaceRunsQuery(workspaceId)),
   );
 
-  return { read: read satisfies WorkspaceRunsRead, reload };
+  const read = useMemo(
+    (): WorkspaceRunsRead =>
+      !instant && held !== undefined && "runs" in held
+        ? withinPage(held, AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE)
+        : held,
+    [instant, held],
+  );
+
+  return { read, reload };
+}
+
+/** The door that reads a workspace's runs older than those drawn, and where its last ask stands. */
+export interface OlderWorkspaceRuns {
+  /** Asks the next page; none where nothing older stands, the last ask failed, one is out, or Instant surfaces is off. */
+  readonly load: (() => void) | undefined;
+  /** Whether the last ask, below the oldest run drawn, failed, so its Retry stands where the next page would. */
+  readonly failed: boolean;
+  /** Asks the page that failed again, as Retry does. */
+  readonly retry: () => void;
+}
+
+/**
+ * The door that reads a workspace's runs older than those drawn, laid on its
+ * held runs by the host (`automations.workspaceRunsOlder`), one page out at a
+ * time, with Instant surfaces on in `workspaceId`, as an automation's own are
+ * (`useOlderRuns`). Note that where the host says no older run stands, it
+ * stops at the oldest run drawn, and where the page was not read, it says so
+ * there with a Retry, so a foot left near asks nothing more until another
+ * run is drawn oldest or the reader asks again.
+ */
+export function useWorkspaceOlderRuns(
+  workspaceId: string | undefined,
+  read: WorkspaceRunsRead,
+): OlderWorkspaceRuns {
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const { mutate, isPending } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER));
+  const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+  const [failedAt, setFailedAt] = useState<string | undefined>(undefined);
+  const on = instant && workspaceId !== undefined;
+  const oldest = read !== undefined && "runs" in read ? read.runs.at(-1)?.id : undefined;
+
+  // Note that paging turned off lets go of where it stopped or failed, so turned on again it pages from the runs drawn.
+  if (!on && (stoppedAt !== undefined || failedAt !== undefined)) {
+    setStoppedAt(undefined);
+    setFailedAt(undefined);
+  }
+
+  const failed = oldest !== undefined && oldest === failedAt;
+  const stopped = oldest === undefined || oldest === stoppedAt;
+
+  const ask = useCallback(() => {
+    if (!on || workspaceId === undefined || isPending || stopped) return;
+
+    mutate(
+      { workspaceId },
+      {
+        onSuccess: (answer) => {
+          if (!("more" in answer)) setFailedAt(oldest);
+          else if (!answer.more) setStoppedAt(oldest);
+        },
+        onError: () => setFailedAt(oldest),
+      },
+    );
+  }, [mutate, isPending, stopped, on, workspaceId, oldest]);
+
+  const retry = useCallback(() => {
+    setFailedAt(undefined);
+    ask();
+  }, [ask]);
+
+  return { load: !on || stopped || failed ? undefined : ask, failed: on && failed, retry };
 }

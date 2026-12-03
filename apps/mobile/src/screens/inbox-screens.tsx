@@ -19,6 +19,7 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
+  INBOX_FEED_EMPTY,
   INBOX_MEDIA,
   INBOX_NOT_READ,
   INBOX_READ_MARK,
@@ -71,6 +72,7 @@ import {
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
@@ -147,6 +149,7 @@ import {
   StackSubtitle,
   type ThreadMessage,
   ThreadPage,
+  TRY_AGAIN_WORDS,
   taskLead,
   threadPreview,
   useChipMarkOf,
@@ -268,23 +271,17 @@ import { useRemind } from "./inbox-remind.js";
 
 const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 
-const INBOX_TITLE = "Activity";
+const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
-const READING_ACTIVITY = `${readingWords("your activity")}…`;
-
-const READING_THREAD = "Reading the thread";
+const READING_THREAD = readingWords("the thread");
 
 const notHeld = (): undefined => undefined;
 
-const ACTIVITY_NOT_READ = "Activity could not be read.";
-
-const SEARCH_ACTIVITY = "Search activity";
-
 const LIST_WORDS = {
-  ACTIVITY: {
-    reading: READING_ACTIVITY,
-    notRead: ACTIVITY_NOT_READ,
-    search: SEARCH_ACTIVITY,
+  INBOX: {
+    reading: READING_INBOX,
+    notRead: INBOX_NOT_READ,
+    search: SEARCH_INBOX,
     glyph: GLYPH.ACTIVITY,
   },
   AGENT_INBOX: {
@@ -296,10 +293,6 @@ const LIST_WORDS = {
 } as const;
 
 type ListWords = (typeof LIST_WORDS)[keyof typeof LIST_WORDS];
-
-const AGENT_INBOX_WORDS = "Inbox";
-
-const TRY_AGAIN = "Try again";
 
 const THREAD_NOT_FOUND = "This thread isn't in your inbox";
 
@@ -684,7 +677,7 @@ function InboxEmpty({
   onRetry,
   onShow,
   whose,
-  words = LIST_WORDS.ACTIVITY,
+  words = LIST_WORDS.INBOX,
 }: {
   readonly words?: ListWords;
   readonly show: InboxShow;
@@ -705,7 +698,7 @@ function InboxEmpty({
         title={words.notRead}
         symbol={GLYPH.FAILED}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }
@@ -1429,15 +1422,15 @@ function ThreadNotDrawn({
   readonly onRetry: () => void;
 }) {
   if (feed === INBOX_FEED.READING)
-    return <EmptyState title={READING_ACTIVITY} symbol={GLYPH.INBOX} loading />;
+    return <EmptyState title={READING_INBOX} symbol={GLYPH.INBOX} loading />;
 
   if (feed === INBOX_FEED.FAILED) {
     return (
       <EmptyState
-        title={ACTIVITY_NOT_READ}
+        title={INBOX_NOT_READ}
         symbol={GLYPH.FAILED}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }
@@ -1594,7 +1587,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   } = useInboxScreen(held, SCOPE_LOOK.SEGMENTED);
 
   const { field, placement } = useListSearchField(search, setSearch);
-  const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
+  const words = heading === undefined ? LIST_WORDS.INBOX : LIST_WORDS.AGENT_INBOX;
   useOpenDrawnCount(
     held.agent === undefined ? undefined : PRODUCT_SURFACE.INBOX,
     listing.listed.length > 0,
@@ -1621,7 +1614,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
       </Stack.Screen>
       {heading === undefined || choosing !== undefined ? null : (
         <StackSubtitle
-          words={AGENT_INBOX_WORDS}
+          words={INBOX_TITLE}
           leading={regular}
           face={{
             title: heading.title,
@@ -1814,7 +1807,7 @@ function inboxListColumn(
         ? {
             title: INBOX_TITLE,
             menu,
-            search: { placeholder: SEARCH_ACTIVITY, text: search, onChange: setSearch },
+            search: { placeholder: SEARCH_INBOX, text: search, onChange: setSearch },
           }
         : {
             title: choosing.title,
@@ -1876,13 +1869,6 @@ const FEED_LIST_WORDS = {
   [FEED_LIST.NEEDS_YOU]: "Needs you",
   [FEED_LIST.UNREAD]: "Unread",
   [FEED_LIST.ALL]: "All",
-} as const;
-
-const FEED_EMPTY = {
-  ALL: "No activity yet",
-  UNREADS: "No unread threads",
-  CAUGHT_UP: "You're all caught up",
-  SHOW_ALL: "Show all",
 } as const;
 
 function showUnreadWords(count: number): string {
@@ -1961,7 +1947,7 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
   const { standing, retry } = screen.shown;
   const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
-  const words = LIST_WORDS.ACTIVITY;
+  const words = LIST_WORDS.INBOX;
 
   if (standing === HELD_STANDING.NEVER)
     return <EmptyState title={words.reading} symbol={words.glyph} loading />;
@@ -1973,7 +1959,7 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
         symbol={GLYPH.FAILED}
         readFailed
         action={{
-          label: TRY_AGAIN,
+          label: TRY_AGAIN_WORDS,
           onPress: retry,
           look: BUTTON_LOOK.BORDERED,
         }}
@@ -1989,7 +1975,7 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
         symbol={GLYPH.FAILED}
         readFailed
         action={{
-          label: TRY_AGAIN,
+          label: TRY_AGAIN_WORDS,
           onPress: screen.shown.retryOlder,
           look: BUTTON_LOOK.BORDERED,
         }}
@@ -2002,11 +1988,11 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
 
     return (
       <EmptyState
-        title={FEED_EMPTY.CAUGHT_UP}
+        title={INBOX_FEED_EMPTY.CAUGHT_UP}
         symbol={GLYPH.MARK_ALL_READ}
         action={
           unreads === 0
-            ? { label: FEED_EMPTY.SHOW_ALL, onPress: () => screen.chooseList(FEED_LIST.ALL) }
+            ? { label: INBOX_FEED_EMPTY.SHOW_ALL, onPress: () => screen.chooseList(FEED_LIST.ALL) }
             : {
                 label: showUnreadWords(unreads),
                 onPress: () => screen.chooseList(FEED_LIST.UNREAD),
@@ -2018,7 +2004,11 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
 
   return (
     <EmptyState
-      title={screen.list === FEED_LIST.UNREAD ? FEED_EMPTY.UNREADS : FEED_EMPTY.ALL}
+      title={
+        screen.list === FEED_LIST.UNREAD
+          ? INBOX_FEED_EMPTY.NOTHING_UNREAD
+          : INBOX_FEED_EMPTY.NOTHING
+      }
       symbol={words.glyph}
     />
   );

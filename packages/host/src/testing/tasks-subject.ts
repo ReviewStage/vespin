@@ -842,6 +842,7 @@ export function fakeService(tasks: Task[]): FakeService {
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.billing } as const),
         ),
+      billingMembers: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.
@@ -1953,5 +1954,14 @@ function rowOfTask(each: Task) {
     parentTaskId: each.parentTaskId ?? null,
     blockedBy: each.blockedBy ?? [],
     blocks: each.blocks ?? [],
+    assigneeId: each.assignee?.userId ?? null,
+    assigneeName: each.assignee?.name ?? null,
+    ...(each.manager === undefined
+      ? undefined
+      : {
+          managerAgentId: each.manager.agentId,
+          managerName: each.manager.name,
+          managerFace: each.manager.face,
+        }),
   };
 }

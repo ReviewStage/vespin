@@ -35,6 +35,7 @@ import {
   shownFiles,
   shownMediaIds,
   shownPictureIds,
+  TRY_AGAIN_WORDS,
   type TranscriptItem,
   type TranscriptReveal,
   type TranscriptToggles,
@@ -107,7 +108,7 @@ const CHAT_STANDS: ThreadBoxStands = { box: THREAD_BOX.CHAT };
 const READ_WORDS = {
   READING: "Reading the thread",
   FAILED: "The thread could not be read.",
-  RETRY: "Try again",
+  RETRY: TRY_AGAIN_WORDS,
 } as const;
 
 function ThreadComposer({

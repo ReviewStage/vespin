@@ -219,7 +219,7 @@ export function RunsSkeleton(): React.JSX.Element {
  * keyed by it, so each page laid under it places a foot anew, and a foot
  * still near once a page lands asks for the next.
  */
-function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
+export function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
   const [place, { near }] = useNearView();
 
   useEffect(() => {

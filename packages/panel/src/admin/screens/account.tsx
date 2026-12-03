@@ -11,6 +11,8 @@ import {
   GAP,
   Inline,
   MARK_PROVIDER,
+  NOT_FOUND_THING,
+  NotFound,
   PICTURE_TILE_FACE,
   PictureTile,
   SKELETON_KIND,
@@ -27,7 +29,6 @@ import { signInMethodLabel } from "@repo/ui/admin-format";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { NOT_FOUND_THING, NotFound } from "../../not-found.js";
 import { AttachmentViewer } from "../../tasks/attachment-viewer.js";
 import { useAdminDoors } from "../admin-doors.js";
 import { adminUserQuery, useAdminSignOut } from "../admin-queries.js";
@@ -524,7 +525,7 @@ export function AccountScreen({
     missing: () =>
       frame(
         <AdminPage title={ACCOUNT_TITLE} back={back} note={note} controls={controls}>
-          <NotFound thing={NOT_FOUND_THING.ACCOUNT} />
+          <NotFound replayUnmasked thing={NOT_FOUND_THING.ACCOUNT} />
         </AdminPage>,
       ),
     failed: (error) =>

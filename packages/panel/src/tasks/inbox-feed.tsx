@@ -31,6 +31,7 @@ import {
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
+  INBOX_FEED_EMPTY,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
@@ -227,11 +228,11 @@ export const FEED_WORDS = {
   UNREAD: "Unread",
   ALL: "All",
   AGENT_FAILED: "Agent failed",
-  NOTHING: "Nothing here.",
-  NOTHING_UNREAD: "Nothing unread.",
-  CAUGHT_UP: "You're all caught up",
+  NOTHING: INBOX_FEED_EMPTY.NOTHING,
+  NOTHING_UNREAD: INBOX_FEED_EMPTY.NOTHING_UNREAD,
+  CAUGHT_UP: INBOX_FEED_EMPTY.CAUGHT_UP,
   CAUGHT_UP_LINE: "Nothing is waiting on you.",
-  SHOW_ALL: "Show all",
+  SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
   READING: "Reading your inbox…",
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
@@ -290,9 +291,12 @@ type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
 
 /** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread (`marksDrawn`); elsewhere the page read again puts it back, as before. */
-function threadWriteRefused(marksDrawn: boolean, words: string) {
-  return (answer: ThreadWriteAnswer, asked: { readonly thread?: string | undefined }) => {
-    if (!marksDrawn || asked.thread === undefined || !("failure" in answer)) return;
+function threadWriteRefused(marksDrawn: (agentId: string) => boolean, words: string) {
+  return (
+    answer: ThreadWriteAnswer,
+    asked: { readonly agentId: string; readonly thread?: string | undefined },
+  ) => {
+    if (asked.thread === undefined || !marksDrawn(asked.agentId) || !("failure" in answer)) return;
 
     showToast({
       replayUnmasked: true,
@@ -303,7 +307,7 @@ function threadWriteRefused(marksDrawn: boolean, words: string) {
   };
 }
 
-function useFeedActs(marks: InboxReadMarks, marksDrawn: boolean): FeedActs {
+function useFeedActs(marks: InboxReadMarks, marksDrawn: (agentId: string) => boolean): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.MARK_REFUSED),

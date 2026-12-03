@@ -165,11 +165,11 @@ export function nextRunWords(when: string): string {
 }
 
 export const WEBHOOK_WORDS = {
-  ADDRESS: "Address",
+  ADDRESS: "Webhook URL",
   ADDRESS_DETAIL:
     "POST with the secret as Authorization: Bearer. The body shows in the run's transcript, so keep secrets out of it.",
-  SAVE_FIRST: "Save to get its address and secret.",
-  COPY_ADDRESS: "Copy address",
+  SAVE_FIRST: "Save to get its URL and secret.",
+  COPY_ADDRESS: "Copy URL",
   SECRET: "Secret",
   COPY_SECRET: "Copy secret",
   SECRET_ONCE: "You won't be able to see this again. Copy it into your sender now.",

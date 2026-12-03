@@ -332,6 +332,70 @@ export function startRelationsOf(request: {
   return request.relation === undefined ? [] : [request.relation];
 }
 
+/** What a start names of what its defaults fill in; each left out is the default's. */
+export interface TaskStartAsked {
+  readonly name?: string | undefined;
+  readonly status?: TaskStatus | undefined;
+  readonly priority?: TaskPriority | undefined;
+  /** The repository named, null for none; left out for the tree's, or none at the top. */
+  readonly repository?: string | null | undefined;
+  /** The member it is assigned to, null for no one; left out for its parent's, or no one at the top. */
+  readonly assigneeId?: string | null | undefined;
+  /** The Manager it is under, null for none; left out for its parent's, or none at the top. */
+  readonly managerAgentId?: string | null | undefined;
+}
+
+/** The tree a start joins, as far as the start takes from it: the task it starts under, and a task it starts over. */
+export interface TaskStartTree {
+  readonly parent?:
+    | {
+        readonly repository: string | null;
+        readonly assigneeId: string | null;
+        readonly managerAgentId: string | null;
+      }
+    | undefined;
+  readonly child?: { readonly repository: string | null } | undefined;
+}
+
+/** A new task's standing as it starts, every default filled in. */
+export interface TaskStartDefaults {
+  readonly name: string;
+  readonly status: TaskStatus;
+  readonly priority: TaskPriority;
+  readonly repository: string | null;
+  readonly assigneeId: string | null;
+  /** The Manager the start names; null where it names none. */
+  readonly managerAgentId: string | null;
+  /** The parent's Manager, taken where the start names none, which the service gives the child only where it still admits it; null for none. */
+  readonly inheritedManagerAgentId: string | null;
+}
+
+/**
+ * The defaults of a new task, the one statement of them the service's write
+ * and the host's drawn row both read: its name trimmed, or Untitled; to do
+ * and unweighed; the tree's repository, its parent's before its child's, over
+ * the one named; and, where it names none, its parent's assignee and Manager.
+ */
+export function taskStartDefaults(
+  asked: TaskStartAsked,
+  tree: TaskStartTree = {},
+): TaskStartDefaults {
+  const { parent } = tree;
+  const joined = parent ?? tree.child;
+  const named = asked.name?.trim() ?? "";
+  const inherited = asked.managerAgentId === undefined ? parent?.managerAgentId : undefined;
+
+  return {
+    name: named.length > 0 ? named : UNTITLED_TASK_NAME,
+    status: asked.status ?? TASK_STATUS.TODO,
+    priority: asked.priority ?? TASK_PRIORITY.NONE,
+    repository: joined === undefined ? (asked.repository ?? null) : joined.repository,
+    assigneeId: (asked.assigneeId === undefined ? parent?.assigneeId : asked.assigneeId) ?? null,
+    managerAgentId: asked.managerAgentId ?? null,
+    inheritedManagerAgentId: inherited ?? null,
+  };
+}
+
 /** Whether a start names its relations through one door at most: `relations`, or the old door's `relation`, never both. */
 function relationsThroughOneDoor(request: {
   relation?: TaskCreateRelation;
@@ -1235,7 +1299,7 @@ export const descriptionRevisionSeqSchema = EffectSchema.Int.check(
  * of an earlier revision, which one it brought back and that revision's
  * latest save.
  */
-const descriptionRevisionLineSchema = EffectSchema.Struct({
+export const descriptionRevisionLineSchema = EffectSchema.Struct({
   seq: descriptionRevisionSeqSchema,
   lastEdit: descriptionLastEditSchema,
   /** The coding agent that wrote it; absent for any other writer, once the agent's row is gone, and from a service before it. */

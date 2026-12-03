@@ -19,6 +19,7 @@ import {
 } from "@repo/ui-native";
 import {
   NOTIFICATION_STANDING,
+  NOTIFICATION_WORDS,
   openNotificationSettings,
   useNotificationPermission,
 } from "../../../notification-permission.js";
@@ -36,12 +37,12 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 const NOTIFICATIONS_LABEL = "Notifications";
 
 /** What the page says while iOS lets the app notify none, over the step that turns them on. */
-const NOTIFICATIONS_OFF = "Notifications are off.";
+const NOTIFICATIONS_OFF = `${NOTIFICATION_WORDS.OFF}.`;
 
 /** The step toward allowing them, where one is left: the system's prompt, or iOS's Settings after a refusal. */
 const NOTIFICATION_STEP = {
-  [NOTIFICATION_STANDING.REFUSED]: "Open iOS Settings",
-  [NOTIFICATION_STANDING.UNASKED]: "Turn on notifications",
+  [NOTIFICATION_STANDING.REFUSED]: NOTIFICATION_WORDS.OPEN_SETTINGS,
+  [NOTIFICATION_STANDING.UNASKED]: NOTIFICATION_WORDS.TURN_ON,
 } as const;
 
 /**

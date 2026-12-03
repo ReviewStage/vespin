@@ -71,7 +71,7 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     id: "tasks",
     icon: <KanbanIcon />,
     title: "Task management",
-    words: "Tasks with plans, sub-tasks, and statuses your agents keep current.",
+    words: "Tasks with descriptions, sub-tasks, and statuses your agents keep current.",
   },
   {
     id: "slack",

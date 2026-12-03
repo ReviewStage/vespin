@@ -67,6 +67,7 @@ type CursorEntry = typeof CursorEntrySchema.Type;
 
 const decodeEntry = Schema.decodeUnknownOption(CursorEntrySchema);
 
+// Note that an append's entries stay at 3 MiB, because the service's transcripts route refuses a body past the platform's 4.5 MB limit and the call's key and envelope ride beside them.
 const APPEND_BYTES = 3 * 1024 * 1024;
 
 const PART_CHARS = 2 * 1024 * 1024;

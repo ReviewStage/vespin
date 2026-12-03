@@ -23,6 +23,7 @@ import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { launchPillField, launchSharePage } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
+import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
@@ -186,6 +187,8 @@ export default function GuardedScreens() {
   // Note that the account's clear runs before the offline notice is said, since effects run in order and a clear after it would take a launch's offline notice away.
   useNoticeForAccount();
   useOfflineNotice();
+  // A thread start a launch before left waiting that the service refused is kept as Not delivered whatever screen stands.
+  useRefusedStartsKept();
   useShareSheet(updateNeeded);
   useHostConnectLink(signedIn && !updateNeeded);
   const app = signedIn && !updateNeeded;

@@ -158,7 +158,7 @@ export function SettingsPanel({
       ) : null}
 
       {view === SETTINGS_VIEW.BILLING && billing && shown ? (
-        <BillingPage workspace={shown} />
+        <BillingPage workspace={shown} readerId={signedIn ? account.id : undefined} />
       ) : null}
 
       {view !== SETTINGS_VIEW.ENVIRONMENT ? null : signedIn ? (

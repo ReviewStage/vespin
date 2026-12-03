@@ -59,6 +59,7 @@ import type {
   AppInboxFoundPlaces,
   AppInboxItems,
   AppInboxRead,
+  AppInboxStarts,
   AppThisMacHosts,
   AppWorkspacePhotos,
   SessionReplayState,
@@ -141,6 +142,8 @@ export interface HostOperator {
   onInboxItemsChanged(listener: (read: AppInboxRead) => void): () => void;
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
   onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
+  /** The Inbox thread starts still on their way, whole, each time one is asked, answered, or laid back from a launch before. */
+  onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
   /** The account's preferences row, whole, each time the host's read of it for the session moves or a write is drawn over it. */
   onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
   onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
@@ -365,6 +368,16 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
         GATEWAY_EVENT.INBOX_FOUND_CHANGED,
         // Note that the places are the host's own, handed over in this process, so they are passed on as built, as the older items are.
         (payload) => (isRecord(payload) ? answered<AppInboxFoundPlaces>(payload) : undefined),
+        listener,
+      ),
+    onInboxStartsChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.INBOX_STARTS_CHANGED,
+        // Note that the starts are the host's own, handed over in this process, so they are passed on as built, as the found places are.
+        (payload) =>
+          isRecord(payload) && Array.isArray(payload.starts)
+            ? answered<AppInboxStarts>(payload)
+            : undefined,
         listener,
       ),
     onSettingsChanged: (listener) =>

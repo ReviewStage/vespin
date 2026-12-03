@@ -82,11 +82,38 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import { Duration, type Effect, Record as EffectRecord, Option, type Schema } from "effect";
+import {
+  Context,
+  Duration,
+  type Effect,
+  Record as EffectRecord,
+  Option,
+  type Schema,
+} from "effect";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
 import type { LivePage, LivePageBinding } from "./live-pages.js";
+
+/**
+ * The settled id past which no reader of a read that withholds keys
+ * (`withheld`) may still hold a row it withholds. Note that a row is
+ * withheld on the premise that its reader never held it, which held for no
+ * teammate of the two shared Managers the conversion made Chiefs of Staff in
+ * place (`20261202024301_chief_of_staff_conversion`): each teammate's window
+ * kept its row, under its old name, since its key was never answered gone,
+ * and kept it on disk across launches. So a reader past an id below this
+ * one is answered whole once, which lets every row it holds go but those
+ * answered, and past ids after. It stands a little ahead of the log as this
+ * was written (56,152,566 on Dec 3, 2026), so a window that polls until the
+ * deploy still stands below it, and heals only once the settled id passes
+ * it, so a reader is never answered whole again past the id a whole answer
+ * named. A reference, so a test whose database stands far below it reads
+ * past its own ids.
+ */
+export const WithheldHealedAt = Context.Reference<number>("@repo/service/WithheldHealedAt", {
+  defaultValue: () => 57_000_000,
+});
 
 /** How often a held poll looks at a read a surface watches closely, such as a Mac's commands or an agent's browser tabs. */
 export const WATCHED_LOOK = Duration.seconds(1);
@@ -308,7 +335,9 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
    * Of each own part's rows what moved names, the ones the reader may never
    * be told of, each statement selecting their keys as `id`: such as another
    * member's Chief of Staff, which a teammate never held, so its key is never
-   * answered gone to them. A part not named withholds none.
+   * answered gone to them. A row a reader could read must never become one
+   * withheld from it, since it would keep it; a reader that may hold one is
+   * answered whole once (`WithheldHealedAt`). A part not named withholds none.
    */
   withheld?(
     params: LiveReadParams<Read>,

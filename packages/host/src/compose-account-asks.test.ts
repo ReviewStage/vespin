@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
@@ -311,5 +312,39 @@ it.effect(
         [[kept, "Run pnpm before a push.", true]],
         "a refusal goes",
       );
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a GitHub token save is drawn by its hint the moment it is asked, and taken back where GitHub rejects it, the token itself never drawn",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, githubToken } = yield* subject({ instant: true });
+      const answered = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "saveGitHubToken").mockImplementation(() =>
+        Effect.as(Deferred.await(answered), {
+          token: null,
+          rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE,
+        }),
+      );
+
+      yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+      yield* settled;
+      const saving = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
+      yield* settled;
+      const drawn = githubToken().at(-1);
+      yield* Deferred.succeed(answered, undefined);
+      const heard = yield* Fiber.join(saving);
+      yield* settled;
+
+      assert.ok(isRecord(drawn));
+      const drawnRead = drawn["user-dana"];
+      assert.ok(isRecord(drawnRead) && isRecord(drawnRead.rows) && isRecord(drawnRead.rows.token));
+      const { hint, login, sending } = drawnRead.rows.token;
+      assert.deepEqual({ hint, login, sending }, { hint: "…wxyz", login: "", sending: true });
+      assert.deepEqual(heard, { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE });
+      assert.deepEqual(githubToken().at(-1), { "user-dana": { rows: { token: null } } });
+      assert.ok(!JSON.stringify(githubToken()).includes(GITHUB_TOKEN), "never the token");
     }),
 );

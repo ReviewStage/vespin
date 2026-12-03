@@ -25,7 +25,7 @@
  */
 
 import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
-import { Clock, Effect, Option, Schema, type Scope, type Stream } from "effect";
+import { Clock, Effect, Option, Schema, type Scope, Semaphore, type Stream } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 /** A kept answer as the store names it: its read, the version of what that read keeps, and the key it was held under. */
@@ -54,6 +54,8 @@ export interface HeldKeptStore {
   readonly turnedOn?: TurnedOn | undefined;
   /** Whether every answer kept here is drawn only while Instant surfaces is on (`heldKeptDrawnWhen`). */
   readonly behindExperiment?: boolean | undefined;
+  /** The JSON kept under `name` whether or not it is drawn now (`heldKeptDrawnWhen`), as a read that rewrites part of a kept answer reads it, noting no load (as the web's store notes one to tell an answer from after another tab let the key go); none takes `loaded`. */
+  readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
 }
 
 /** What a held read keeps of its answers, and how a kept one is laid back (`heldSlice`'s `kept`). */
@@ -257,6 +259,7 @@ export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): H
     forgotten: store.forgotten,
     turnedOn: store.turnedOn,
     behindExperiment: true,
+    stored: store.stored ?? store.loaded,
   };
 }
 
@@ -314,5 +317,78 @@ export function keptHeld<Key, Rows, Kept>(
     forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),
     turnedOn: store.turnedOn,
     behindExperiment: store.behindExperiment,
+  };
+}
+
+/**
+ * A held read keyed by two ids kept in `store` by the first (`outerOf`),
+ * each entry a record of the answers under it by the second (`innerOf`), so
+ * no key is built of two ids. Note that a keep reads its entry and writes it
+ * back with the one answer changed, one at a time, so two answers under one
+ * entry kept at once never drop each other; that each entry keeps its `each`
+ * most recently kept answers; and that an entry left with none is let go.
+ */
+export function keptNested<Key, Rows>(
+  store: HeldKeptStore,
+  options: {
+    readonly read: string;
+    readonly version: number;
+    readonly entries: number;
+    readonly each: number;
+    readonly outerOf: (key: Key) => string;
+    readonly innerOf: (key: Key) => string;
+    readonly schema: Schema.Codec<Rows, unknown>;
+  },
+): HeldKept<Key, Rows> {
+  const byOuterOf = (over: HeldKeptStore) =>
+    keptHeld(over, {
+      read: options.read,
+      version: options.version,
+      entries: options.entries,
+      keyOf: (outer: string) => outer,
+      schema: Schema.Record(Schema.String, options.schema),
+      keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
+      rowsOf: (answers): Readonly<Record<string, Rows>> => answers,
+    });
+
+  const byOuter = byOuterOf(store);
+  // Note that a keep reads the entry it rewrites past any gate on drawing it, so answers kept while none is drawn never drop each other.
+  const stored = byOuterOf({ ...store, loaded: store.stored ?? store.loaded });
+
+  const lock = Semaphore.makeUnsafe(1);
+
+  const changed = (
+    key: Key,
+    change: (answers: Readonly<Record<string, Rows>>, inner: string) => Record<string, Rows>,
+  ) =>
+    lock.withPermits(1)(
+      Effect.suspend(() => {
+        const outer = options.outerOf(key);
+
+        return Effect.flatMap(stored.loaded(outer), (answers) => {
+          const next = change(answers ?? {}, options.innerOf(key));
+
+          return Object.keys(next).length === 0 ? byOuter.forget(outer) : byOuter.keep(outer, next);
+        });
+      }),
+    );
+
+  const without = (answers: Readonly<Record<string, Rows>>, inner: string) =>
+    Object.entries(answers).filter(([each]) => each !== inner);
+
+  return {
+    loaded: (key) =>
+      Effect.suspend(() =>
+        Effect.map(byOuter.loaded(options.outerOf(key)), (answers) =>
+          answers === undefined ? undefined : answers[options.innerOf(key)],
+        ),
+      ),
+    keep: (key, rows) =>
+      changed(key, (answers, inner) => ({
+        ...Object.fromEntries(without(answers, inner).slice(-(options.each - 1))),
+        [inner]: rows,
+      })),
+    forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
+    ...turningOf(byOuter),
   };
 }

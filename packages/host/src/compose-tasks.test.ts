@@ -10,8 +10,15 @@ import {
 } from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
-import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
+import { revisionsOfLiveRows } from "@repo/features/task-history-live";
+import {
+  DESCRIPTION_ACTOR,
+  DESCRIPTION_HISTORY_BOUNDS,
+  TASK_PRIORITY,
+  TASK_STATUS,
+} from "@repo/features/task-wire";
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
@@ -19,10 +26,12 @@ import { Deferred, Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
+import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
 import { agentListRow } from "./testing/task-list-rows.js";
 import {
@@ -34,7 +43,7 @@ import {
   followSettled,
   INVITES,
   INVITES_TEXT,
-  type NOT_FOUND_LIVE,
+  NOT_FOUND_LIVE,
   type RecordPart,
   subject,
   task,
@@ -98,6 +107,39 @@ it.effect(
       );
       assert.deepEqual(service.renameKeys, ["rename-key", "rename-key"]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "at a relaunch the kept tasks draw before their agents, and the list is said drawn only once its agents are",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-agents-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const agent = agentListRow(INVITES, 20);
+      const launched = launchedOver(directory, "agents-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([agent]);
+      yield* Scope.close(quit, Exit.void);
+
+      const { pool } = yield* launched;
+      const relaunched = yield* subject(service, { pool });
+      yield* relaunched.settled;
+
+      const said = relaunched.told.filter((view) => view.listed === true);
+      assert.ok(said.length > 0, "the kept list is said drawn");
+
+      for (const view of said) {
+        assert.deepEqual(
+          view.taskAgents?.map((each) => each.id),
+          [agent.id],
+          "a list said drawn carries its kept agent",
+        );
+      }
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
@@ -219,6 +261,46 @@ it.effect(
 
       assert.deepEqual(service.createRequests, [{ ...asked, id: INVITES }]);
     }),
+);
+
+it.effect(
+  "a sub-task started naming no assignee or Manager is drawn under its parent's, as the service writes it",
+  () =>
+    Effect.gen(function* () {
+      const manager = {
+        agentId: "5d2e7f10-8a3b-4c6d-9e1f-2a4b6c8d0e13",
+        name: "Rollout",
+        face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+      };
+
+      const billing = {
+        ...task(BILLING, "Billing export", "# Billing", 20),
+        assignee: { userId: "user-ada", name: "Ada Lovelace" },
+        manager,
+      };
+
+      const service = fakeService([billing]);
+      service.createAnswer = {
+        ok: false,
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+        untaken: WRITE_UNTAKEN.UNANSWERED,
+      };
+      const directory = yield* temporaryDirectoryScoped("tasks-start-");
+      const { pool } = yield* launchedOver(directory, "start-key");
+      const { call, listed, last } = yield* subject(service, { pool });
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* call("TASKS_START", {
+        name: "Invoice totals",
+        workspaceId: billing.workspaceId,
+        parentTaskId: BILLING,
+      });
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(drawn?.assignee, { userId: "user-ada", name: "Ada Lovelace" });
+      assert.deepEqual(drawn?.manager, manager);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect(
@@ -746,4 +828,140 @@ it.effect(
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+/** A version's content as the service answers it, the description `body` after its revision. */
+function versionOf(seq: number, body: string) {
+  return { seq, description: { body, assumptions: [] }, previous: null };
+}
+
+/** A launch behind Instant surfaces over `held`, its list read and the history of the invitations task followed, answered as `history` stands. */
+function historyLaunch(service: FakeService, held: HeldKeptStore) {
+  return Effect.gen(function* () {
+    const harness = yield* subject(service, { held, instant: () => true });
+    yield* harness.call("TASKS_REFRESH", undefined);
+    yield* harness.listed();
+    yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+    yield* followSettled;
+
+    const version = (seq: number) =>
+      Effect.map(harness.call("TASKS_REVISION", { taskId: INVITES, seq }), (answer) =>
+        "revision" in answer ? answer.revision.description.body : undefined,
+      );
+
+    return { ...harness, version };
+  });
+}
+
+it.effect(
+  "behind Instant surfaces, a version read is drawn again from what the device kept only at the very edit it was read at, so a save that rewrote it under the same seq is read from the service",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      service.historyLives[INVITES] = history;
+      const held = memoryKept();
+      const launch = yield* historyLaunch(service, held);
+      yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }));
+
+      service.revisions[1] = versionOf(1, "# Invites");
+      assert.equal(yield* launch.version(1), "# Invites");
+
+      // The service is not asked again while the history names the revision as it was read.
+      delete service.revisions[1];
+      assert.equal(yield* launch.version(1), "# Invites");
+
+      // A save that follows closely rewrites the revision under the same seq, at a later edit, which the description names before its history does.
+      service.revisions[1] = versionOf(1, "# Invites, rewritten");
+      const [invites] = service.tasks;
+      assert.ok(invites !== undefined);
+      const rewrite = { actor: DESCRIPTION_ACTOR.DEVELOPER, at: 2_000, duringCall: false };
+      service.tasks = [{ ...invites, lastEdit: rewrite }];
+      yield* launch.holdDescription(INVITES);
+      yield* followSettled;
+      assert.equal(yield* launch.version(1), "# Invites, rewritten");
+
+      yield* answered(() => history.set({ revisions: [historyRow(1, 2_000)] }));
+      assert.equal(yield* launch.version(1), "# Invites, rewritten");
+
+      // A poll the service refuses ends the history's stream, and nothing kept is drawn while it reads again.
+      delete service.revisions[1];
+      history.refuse(NOT_FOUND_LIVE);
+      yield* followSettled;
+      assert.equal(yield* launch.version(1), undefined);
+    }),
+);
+
+it.effect(
+  "behind Instant surfaces, a version kept is drawn only once the service answered the task's history this launch, and a refusal of the history lets it go",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      service.historyLives[INVITES] = history;
+      const held = memoryKept();
+      history.set({ revisions: [historyRow(1, 1_000)] });
+      service.revisions[1] = versionOf(1, "# Invites");
+
+      const quit = yield* Scope.make();
+      const before = yield* historyLaunch(service, held).pipe(Scope.provide(quit));
+      yield* followSettled;
+      assert.equal(yield* before.version(1), "# Invites");
+      yield* TestClock.adjust("11 seconds");
+      yield* Scope.close(quit, Exit.void);
+
+      // The history laid from the disk names the revision, but the service has not answered it this launch.
+      delete service.revisions[1];
+      delete service.historyLives[INVITES];
+      const kept = held.loaded({ read: "taskRevisions", version: 1, key: INVITES });
+      assert.notEqual(yield* kept, undefined, "the version is kept across the launch");
+      const after = yield* historyLaunch(service, held);
+      assert.equal(yield* after.version(1), undefined, "nothing kept is drawn before an answer");
+
+      // The access went while the app was closed, as the history's next read says.
+      history.refuse(NOT_FOUND_LIVE);
+      service.historyLives[INVITES] = history;
+      yield* TestClock.adjust("1 minute");
+      yield* followSettled;
+      assert.equal(yield* kept, undefined, "the refusal let the version go");
+    }),
+);
+
+it.effect(
+  "behind Instant surfaces, the history's newest page is joined by seq over the older pages the device kept, so the older versions drawn at launch stand",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      service.historyLives[INVITES] = history;
+      const held = memoryKept();
+      const page = DESCRIPTION_HISTORY_BOUNDS.PAGE;
+
+      const rows = (from: number, to: number) =>
+        Array.from({ length: from - to + 1 }, (_, at) => historyRow(from - at, (from - at) * 10));
+
+      // The newest page and one past it say an older page stands, below the newest page's oldest.
+      history.set({ revisions: rows(page + 1, 1) });
+      service.olderHistory[2] = revisionsOfLiveRows({ revisions: [historyRow(1, 10)] });
+
+      const quit = yield* Scope.make();
+      const before = yield* historyLaunch(service, held).pipe(Scope.provide(quit));
+      yield* followSettled;
+      yield* before.call("TASKS_REVISIONS", { taskId: INVITES, before: 2 });
+      yield* TestClock.adjust("11 seconds");
+      yield* Scope.close(quit, Exit.void);
+
+      // One save landed since: its page reaches the versions kept, and leaves the oldest below it.
+      history.set({ revisions: rows(page + 2, 2) });
+      const after = yield* historyLaunch(service, held);
+      yield* answered(() => undefined);
+      const told = after.pushed.findLast(([kind]) => kind === LIVE_READ.HISTORY)?.[1];
+      // SAFETY: the host tells its held histories whole as this event's payload.
+      const drawn = (told as AppState[typeof LIVE_READ.HISTORY] | undefined)?.[INVITES];
+
+      assert.deepEqual(
+        drawn?.rows?.revisions.map((line) => line.seq),
+        Array.from({ length: page + 2 }, (_, at) => page + 2 - at),
+      );
+    }),
 );

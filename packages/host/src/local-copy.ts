@@ -283,6 +283,14 @@ export const localCopy = Effect.fn("host/localCopy")(function* (
     loaded: (name) => opened?.held?.loaded(name) ?? Effect.undefined,
     kept: (name, value, bound) => opened?.held?.kept(name, value, bound) ?? Effect.void,
     forgotten: (name) => opened?.held?.forgotten(name) ?? Effect.void,
+    // Note that the backend's own `stored` is forwarded, so a nested keep reads past the draw gate without noting a load (`keptNested`).
+    stored: (name) => {
+      const held = opened?.held;
+
+      if (held === undefined) return Effect.undefined;
+
+      return (held.stored ?? held.loaded)(name);
+    },
   };
 
   const open = (accountId: string, refused: RefusedMessages) =>

@@ -1,4 +1,4 @@
-# answer.yaml -- a thread's ask answered from the phone in the box under it, its controls over the field as the panel's box holds them, each kind once: a decide's pick, an unanswered approval (a yes or no drawn as its two presses) standing Not delivered with Retry, Edit and Delete, an answer's fields, a do's steps marked done and sent, an answer in words, a reply, and Resolve.
+# answer.yaml -- a thread's ask answered from the phone in the box under it, its controls over the field as the panel's box holds them, each kind once: a decide's pick, an unanswered approval (a yes or no drawn as its two presses) standing Not delivered with Try again, Edit and Delete, an answer's fields, a do's steps marked done and sent, an answer in words, a reply, and Resolve.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -56,7 +56,7 @@ env:
 # then, as the fixture leaves it unanswered, its options stand in the box
 # again and the answer stays at the thread's foot marked Not delivered, never
 # back in the box, as the panel keeps it. Its mark's menu says why, with
-# Retry, which goes again under the same key and is left unanswered again,
+# Try again, which goes again under the same key and is left unanswered again,
 # Edit, which takes the pick back into the box, and Delete.
 - launchApp:
     clearState: true
@@ -79,11 +79,11 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: answer-refused
 - tapOn: "Not delivered.*"
-- assertVisible: "Retry"
+- assertVisible: "Try again"
 - assertVisible: "Edit"
 - assertVisible: "Delete"
 - takeScreenshot: answer-undelivered-menu
-- tapOn: "Retry"
+- tapOn: "Try again"
 - extendedWaitUntil:
     visible: "Not delivered.*"
     timeout: 5000

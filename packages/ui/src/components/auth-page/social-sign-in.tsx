@@ -12,6 +12,7 @@
  * disabled; `held` disables them all for a sign-in begun elsewhere.
  */
 
+import { OPEN_IN_MAC_APP } from "@repo/features/link-open";
 import {
   SOCIAL_PROVIDER,
   SOCIAL_PROVIDER_LABEL,
@@ -104,7 +105,7 @@ function footnoteOf(footnote: ReactNode, macAppLink: string | undefined): ReactN
   const link =
     macAppLink === undefined ? null : (
       <TextLink href={macAppLink} look={TEXT_LINK_LOOK.UNDERLINED}>
-        Open in the Mac app
+        {OPEN_IN_MAC_APP}
       </TextLink>
     );
 

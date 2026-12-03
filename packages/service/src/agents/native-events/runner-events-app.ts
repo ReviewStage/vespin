@@ -94,6 +94,7 @@ import { agentSandboxName } from "../agent-sandbox-open.js";
 import { roomAfterLimit, soonestResetBeside } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
+import { isEndedWell, managerTurnEnd } from "../coder-host/manager-turn-end.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
@@ -515,11 +516,14 @@ function landWrite(
       if (row === undefined || subscriptionId === undefined) return Effect.void;
       const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
+      // Note that a key's limit is stored as out of credit, which pays again only once a turn finds it lifted, but for a Gemini key's limit with a reset, which pays again at its reset.
+      const resets = row.provider === PROVIDER_KEY_PROVIDER.GOOGLE && resetsAt !== undefined;
+
       return setPlanStatus(
         target.userId,
         row.provider,
         row.kind,
-        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
+        ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED && !resets
           ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
           : write.status,
         resetsAt === undefined ? undefined : new Date(resetsAt),
@@ -560,6 +564,13 @@ function landWrites(applying: Applying, writes: readonly NativeWrite[], now: num
 
     for (const [index, write] of writes.entries()) {
       if (write.kind === NATIVE_WRITE.CONTEXT && index !== lastContext) continue;
+
+      // Note that a turn's end that ended well lands only once the events before it have, so a Manager's end reads what its turn said (`managerTurnEnd`).
+      if (write.kind === NATIVE_WRITE.EVENT && isEndedWell(write.event)) {
+        yield* landEvents(applying, events);
+        events = [yield* managerTurnEnd(applying.target, write.event)];
+        continue;
+      }
 
       if (write.kind === NATIVE_WRITE.EVENT) {
         events.push(write.event);
