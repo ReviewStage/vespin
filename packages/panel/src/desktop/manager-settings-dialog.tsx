@@ -85,6 +85,8 @@ const WORDS = {
   INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
   INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
   INSTRUCTIONS_FAILED: "The instructions were not saved.",
+  INSTRUCTIONS_UNCONFIRMED:
+    "The latest instructions could not be read, so these can't be edited yet.",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
   READING: "Reading",
@@ -114,6 +116,10 @@ type SettingsManager = ManagerSettingsSubject & {
   readonly instructions: string | undefined;
   /** Whether the instructions drawn are a copy kept from an earlier launch the service has not yet answered over, which draw but take no edit, since a draft typed over them would replace a teammate's later save whole. */
   readonly instructionsKept: boolean;
+  /** Where the read that would confirm the kept instructions failed: what failed beneath it and how to ask it again, offered beside them; none while it stands or answered. */
+  readonly instructionsUnconfirmed:
+    | { readonly cause: FailureFacts | undefined; readonly retry: () => void }
+    | undefined;
 };
 
 type ManagerSettingsDoors = AgentsControl;
@@ -300,21 +306,34 @@ function InstructionsRow({
         { agentId: agent.id },
       )}
       below={(control) => (
-        <ReplayMask>
-          <TextArea
-            label={WORDS.INSTRUCTIONS}
-            describedBy={control["aria-describedby"]}
-            invalid={control["aria-invalid"]}
-            value={typed ?? standing}
-            onChange={setTyped}
-            onBlur={save}
-            readOnly={agent.instructionsKept}
-            placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
-            maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
-            rows={4}
-            grow
-          />
-        </ReplayMask>
+        <>
+          <ReplayMask>
+            <TextArea
+              label={WORDS.INSTRUCTIONS}
+              describedBy={control["aria-describedby"]}
+              invalid={control["aria-invalid"]}
+              value={typed ?? standing}
+              onChange={setTyped}
+              onBlur={save}
+              readOnly={agent.instructionsKept}
+              placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+              maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+              rows={4}
+              grow
+            />
+          </ReplayMask>
+          {agent.instructionsUnconfirmed === undefined ? null : (
+            <ErrorState
+              failure={readFailedShown(
+                FAILURE_SURFACE.AGENTS_READ,
+                agent.instructionsUnconfirmed.cause,
+              )}
+              onRetry={agent.instructionsUnconfirmed.retry}
+            >
+              {WORDS.INSTRUCTIONS_UNCONFIRMED}
+            </ErrorState>
+          )}
+        </>
       )}
     />
   );
@@ -474,6 +493,8 @@ interface ManagerPage {
   readonly agent: AgentPage | undefined;
   /** Whether the agent drawn is a copy kept from an earlier launch, which the one-shot read of its page has not yet confirmed. */
   readonly kept: boolean;
+  /** Whether the one-shot read that would confirm a kept copy failed, so a Try again stands beside it. */
+  readonly confirmFailed: boolean;
   readonly failed: boolean;
   readonly cause: FailureFacts | undefined;
   readonly retry: () => void;
@@ -503,8 +524,9 @@ function useManagerPage(agentId: string, reading: boolean, instant: boolean): Ma
     return {
       agent: standing,
       kept: standing !== undefined,
+      confirmFailed: standing !== undefined && readFailed,
       failed: standing === undefined && (heldFailed || readFailed),
-      cause: heldFailed ? held.cause : agentPageFailure(read),
+      cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
       retry: () => {
         retryHeld({ agentId });
         void read.refetch();
@@ -515,6 +537,7 @@ function useManagerPage(agentId: string, reading: boolean, instant: boolean): Ma
   return {
     agent: answered,
     kept: false,
+    confirmFailed: false,
     failed: readFailed,
     cause: agentPageFailure(read),
     retry: () => {
@@ -546,6 +569,9 @@ export function useManagerSettingsDialog(
     workspaceId,
     instructions,
     instructionsKept: page.kept,
+    instructionsUnconfirmed: page.confirmFailed
+      ? { cause: page.cause, retry: page.retry }
+      : undefined,
   };
 
   const dialog = (
