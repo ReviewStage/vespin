@@ -10,7 +10,7 @@
  * read of its own to ask again. The ones the reader pinned stand under Pinned too
  * (`pinnedManagersOf`), each where its pin stands, as the same read
  * carries the reader's pins. The reader's own Chief of Staff is never among
- * them, and is found apart (`useChiefOfStaff`), heading the sidebar's places,
+ * them, and is found apart (`useChiefOfStaff`), heading the sidebar's list,
  * though a task may stand under it, so it is among the Managers the reader
  * may put a task under (`useManagerChoices`).
  */
@@ -123,7 +123,7 @@ export interface ChiefOfStaff {
 /**
  * The reader's own Chief of Staff in `workspaceId` while `listed` (the
  * reader signed in) and the live task list carries its agents (`carried`):
- * the Manager the sidebar heads its places with and the window opens on
+ * the Manager the sidebar heads its list with and the window opens on
  * (`chiefOfStaffOf`). Note that the live query holds the workspace's
  * Managers alone, as the Managers section's does, so no other agent's turn
  * tells it anything.
