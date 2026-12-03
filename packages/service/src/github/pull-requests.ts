@@ -69,16 +69,11 @@ import {
   GITHUB_CHECK_CONCLUSION,
   type GitHubCheckConclusion,
   isFailingConclusion,
+  repositoryParts,
 } from "@repo/wire";
 import { Duration, Effect, Fiber, Option, Schema } from "effect";
 import { type ConversationPaging, conversationPage } from "./conversation-pages.js";
-import {
-  type GitHubBearer,
-  githubRead,
-  PAGING,
-  readOptional,
-  repositoryParts,
-} from "./github-app.js";
+import { type GitHubBearer, githubRead, PAGING, readOptional } from "./github-app.js";
 import { MERGING_FIELDS, MergingFieldsSchema, mergingOf } from "./pull-request-merging.js";
 import { type StackCandidate, type StackEntry, stackOf } from "./pull-request-stack.js";
 

@@ -52,6 +52,7 @@ import { BOT_TAG_WORDS, githubLoginName } from "@repo/features/github-login";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import { pullRequestMarkState, REVIEW_WORDS } from "@repo/features/pull-request-model";
 import { agoText } from "@repo/features/time-format";
+import { isGithubHost } from "@repo/wire";
 import { type ReactElement, useEffect, useMemo, useState } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
@@ -677,16 +678,11 @@ const OPENS_HEARD = {
   WEB: "Opens on the web",
 } as const;
 
-/** GitHub's own host, which a pull request's page and most checks' runs stand on. */
-const GITHUB_HOST = "github.com";
-
 /** What a press on a row opening `address` is heard to do. */
 function opensHeard(address: string): string {
   const host = URL.canParse(address) ? new URL(address).hostname : "";
 
-  return host === GITHUB_HOST || host.endsWith(`.${GITHUB_HOST}`)
-    ? OPENS_HEARD.GITHUB
-    : OPENS_HEARD.WEB;
+  return isGithubHost(host) ? OPENS_HEARD.GITHUB : OPENS_HEARD.WEB;
 }
 
 /**

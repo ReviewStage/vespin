@@ -31,6 +31,7 @@ import {
   isUploadOf,
 } from "@repo/features/github-image";
 import type { GitHubFailure } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -41,7 +42,6 @@ import {
   GitHubUnavailable,
   readBody,
   readStream,
-  repositoryParts,
 } from "./github-app.js";
 
 /** What a read of an image fails with: GitHub's API as `@repo/github` says, or an image address that did not answer. */
