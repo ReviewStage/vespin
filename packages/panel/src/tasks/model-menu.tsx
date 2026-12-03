@@ -135,7 +135,7 @@ const FOOT_ROW = {
  * model whose provider no credential of the account's pays for says what
  * connects it at its end, so a Start never fails late on it.
  */
-function modelRows(
+export function modelRows(
   models: readonly CatalogModel[],
   chosen: ModelChoice | undefined,
   grouped: boolean,
@@ -155,6 +155,29 @@ function modelRows(
     searchOnly,
     end: modelConnectWords(model),
   }));
+}
+
+/**
+ * What stands in the list's place: the read's failure with its retry, a
+ * spinner while it is read, or the no-models line; nothing once models are
+ * listed. Every model picker draws it.
+ */
+export function modelsNote(
+  models: readonly CatalogModel[] | undefined,
+  failed: boolean,
+  onRetry: (() => void) | undefined,
+): React.ReactNode {
+  if (models === undefined) {
+    return failed ? (
+      <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={onRetry}>
+        {MODELS_READ_FAILED}
+      </ErrorState>
+    ) : (
+      <Spinner delay label={readingWords("models")} />
+    );
+  }
+
+  return models.length === 0 ? MENU_NOTE.NONE : undefined;
 }
 
 /**
@@ -429,19 +452,7 @@ export function ModelMenu(props: {
       width={props.width}
       rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
-      note={
-        models === undefined ? (
-          props.failed ? (
-            <ErrorState failure={unreadShown(FAILURE_SURFACE.MODELS_READ)} onRetry={props.onRetry}>
-              {MODELS_READ_FAILED}
-            </ErrorState>
-          ) : (
-            <Spinner delay label={readingWords("models")} />
-          )
-        ) : models.length === 0 ? (
-          MENU_NOTE.NONE
-        ) : undefined
-      }
+      note={modelsNote(models, props.failed === true, props.onRetry)}
       noMatch={MODELS_NO_MATCH}
       onPick={(base) => {
         // The pick keeps the speed chosen where the model has a version at it, and drops to standard where it has none.
