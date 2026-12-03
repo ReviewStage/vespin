@@ -271,7 +271,8 @@ const CHAPTER_SKELETON = { TITLE: "180px", BRIEF: ["94%", "88%", "52%"] } as con
  * rail's rows beside the chapter's bar, its brief, and its files, each in
  * the box the chapter draws it in, so the chapter lands where its blocks
  * stood. Note that the rail stands beside it only where the chapter's
- * would (`.chapters-skeleton`), and that the whole of it waits the settle
+ * would, and only as wide as its strip where it would float
+ * (`.chapters-skeleton`), and that the whole of it waits the settle
  * delay, because a kept copy of the chapters loads from the device a moment
  * after the tab opens, while the read still stands never answered.
  */
