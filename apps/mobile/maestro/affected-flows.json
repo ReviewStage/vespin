@@ -576,6 +576,16 @@
       "flows": ["pill-field"]
     },
     {
+      "paths": ["apps/mobile/modules/pill-field/ios/Document"],
+      "flows": [
+        "description-edit",
+        "description-media",
+        "description-blank",
+        "description-scroll",
+        "pill-field"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/use-mention-offer.ts",
         "apps/mobile/src/use-mention-pills.ts",
