@@ -28,7 +28,8 @@
  * DOM-free, so the iOS app's sidebar groups its agents by the same rule.
  */
 
-import { AGENT_STATUS, type AgentSummary } from "./agent-wire.js";
+import { agentAtWork } from "./agent-status.js";
+import type { AgentSummary } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import type { TaskSummary } from "./task-wire.js";
@@ -69,9 +70,6 @@ export interface SidebarAgentGroups<Agent> {
   readonly other: readonly Agent[];
 }
 
-/** The statuses an agent works under. */
-const WORKING: ReadonlySet<string> = new Set([AGENT_STATUS.STARTING, AGENT_STATUS.RUNNING]);
-
 /** No agents, the same list each time. */
 const NONE: readonly never[] = [];
 
@@ -97,7 +95,7 @@ function agentStandsOpen(agent: GroupedAgent, holds: AgentHolds): boolean {
   if (agent.archivedAt !== undefined) return false;
 
   return (
-    WORKING.has(agent.status) ||
+    agentAtWork(agent.status) ||
     (agent.pendingApprovals?.length ?? 0) > 0 ||
     holds.waiting.has(agent.id) ||
     holds.pullRequestOpen.has(agent.id) ||

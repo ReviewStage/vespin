@@ -1,7 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { failAgentBoot } from "@repo/database/models/agent-boot-store";
-import { latestTurnsOf, readAgent } from "@repo/database/models/agent-store";
+import { latestTurnsOf, RUNNING_TURN_STATUSES, readAgent } from "@repo/database/models/agent-store";
 import {
   claimDeviceAgentLine,
   deviceAgentLineStanding,
@@ -171,7 +171,7 @@ export function settledDeviceAgentLine(
     const held =
       turn?.waitsUntil != null &&
       turn.cancelRequestedAt === null &&
-      (turn.status === TURN_STATUS.QUEUED || turn.status === TURN_STATUS.RUNNING);
+      RUNNING_TURN_STATUSES.has(turn.status);
 
     if (held) return true;
     yield* failAgentBoot(agentId, BOOT_FAILURE.MAC_UNSTARTED, yield* DateTime.nowAsDate);

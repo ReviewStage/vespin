@@ -37,13 +37,16 @@ import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { billingStatusQuery, useBillingUsage, useHeldBilling } from "../billing.js";
+import { billingStatusQuery, dollarsOf, useBillingUsage, useHeldBilling } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageActivitySections } from "./usage-activity.js";
+import { UsageBreakdownSections } from "./usage-breakdown.js";
 import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
+import { UsageTokensSections } from "./usage-tokens.js";
 
 /**
  * billing-page.tsx -- Settings › Billing: this month's usage against the included allowance, where billing is set up and managed, and a month of usage by day and by member, for a workspace's owners and admins; a member's own month for any other member.
@@ -100,15 +103,6 @@ const SETUP_POLL_MS = 5_000;
 
 /** How long the status is read after Checkout opens before the page gives up waiting, in milliseconds. */
 const SETUP_POLL_LIMIT_MS = 120_000;
-
-const MICRO_USD_PER_USD = 1_000_000;
-
-/** Micro-dollars as dollars and cents, as an invoice would say them. */
-function dollarsOf(microUsd: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    microUsd / MICRO_USD_PER_USD,
-  );
-}
 
 /** The total of every kind's usage this month, in micro-dollars. */
 function usageTotal(status: BillingStatusAnswer): number {
@@ -334,6 +328,24 @@ function UsageMonthSections({
           total={totals.reduce((sum, each) => sum + each.amountMicroUsd, 0)}
         />
       )}
+      <UsageBreakdownSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageTokensSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageActivitySections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
     </>
   );
 }

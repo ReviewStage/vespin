@@ -652,12 +652,28 @@ const LISTED = {
     taskIds.map((taskId) => taskSummaryOf(planListRow(taskId, "Invites"), undefined)),
 };
 
+/** The agent as a Manager the task list holds, with no task, in the workspace its workers' transcripts keep more behind Instant surfaces in. */
+const MANAGER_LISTED = {
+  agentListed: () => ({ ...AGENT, taskId: null, workspaceId: WORKSPACE_ID }),
+};
+
 it.effect.each([
-  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT },
-  { name: "a worker's", transcript: { ...FOLLOWED, callId: "call-7" }, path: "call-7" },
+  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT, listed: LISTED },
+  {
+    name: "a worker's",
+    transcript: { ...FOLLOWED, callId: "call-7" },
+    path: "call-7",
+    listed: LISTED,
+  },
+  {
+    name: "a Manager's worker's",
+    transcript: { ...FOLLOWED, callId: "call-7" },
+    path: "call-7",
+    listed: MANAGER_LISTED,
+  },
 ])(
   "behind Instant surfaces in its workspace, $name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, and the newest page read then joins on with every kept message where it stood",
-  ({ transcript, path }) =>
+  ({ transcript, path, listed }) =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
 
@@ -668,7 +684,7 @@ it.effect.each([
         opened(harness)?.rows?.messages.map((message) => Number(message.id.slice(2, -2)));
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      const before = yield* subject({ ...listed, held: first.local.held, instant: true });
       yield* first.local.open("user-dana", before.refused);
       before.sealTranscript(LIVE_ANSWERED);
       before.pageNewest({ ...stepsPage(100, 51, "50"), queue: queueOf("Run the tests", 1) });
@@ -685,7 +701,7 @@ it.effect.each([
       yield* first.quit;
 
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      const after = yield* subject({ ...listed, held: second.local.held, instant: true });
       yield* second.local.open("user-dana", after.refused);
       after.sealTranscript(LIVE_ANSWERED);
       after.pageNewest(stepsPage(101, 52, "51"));

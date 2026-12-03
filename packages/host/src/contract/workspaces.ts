@@ -1,8 +1,11 @@
 import {
+  billingActivityAnswerSchema,
+  billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
   billingMonthRequestSchema,
   billingStatusAnswerSchema,
+  billingTokensAnswerSchema,
 } from "@repo/features/billing-wire";
 import {
   githubRepositoriesAnswerSchema,
@@ -331,6 +334,27 @@ export const WORKSPACE_ACTS = declaredActs({
     input: billingMonthRequestSchema,
     output: billingDailyUsageAnswerSchema,
     refusal: "Could not read that workspace's usage by day on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_BREAKDOWN: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingBreakdownAnswerSchema,
+    refusal: "Could not read that workspace's usage by repository on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_TOKENS: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingTokensAnswerSchema,
+    refusal: "Could not read that workspace's tokens on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_ACTIVITY: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingActivityAnswerSchema,
+    refusal: "Could not read that workspace's work this month on this system.",
     panelOnly: true,
     door: ACT.READ,
   }),

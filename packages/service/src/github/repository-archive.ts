@@ -20,10 +20,11 @@
  */
 
 import { gunzipSync } from "node:zlib";
+import { repositoryParts } from "@repo/wire";
 import { Data, Effect, Option, Predicate, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { type GitHubBearer, readStream, repositoryParts } from "./github-app.js";
+import { type GitHubBearer, readStream } from "./github-app.js";
 
 /**
  * How much of an archive is read: what crosses the wire, and what it

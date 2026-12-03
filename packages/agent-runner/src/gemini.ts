@@ -55,7 +55,7 @@ import {
   watchSilence,
   wentSilent,
 } from "./launch-loop.js";
-import { MCP_SERVER, mcpServersOf } from "./mcp-servers.js";
+import { mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
 import {
   APPROVAL_BY,
@@ -78,6 +78,7 @@ import {
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
+  MCP_SERVER,
   PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,

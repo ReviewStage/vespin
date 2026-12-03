@@ -21,6 +21,7 @@
  * The signed address is never answered nor logged.
  */
 
+import { mediaTypeOf } from "@repo/features/conversation-picture-wire";
 import {
   GITHUB_IMAGE_BOUNDS,
   GITHUB_IMAGE_SOURCE,
@@ -30,7 +31,9 @@ import {
   type GitHubImageType,
   isUploadOf,
 } from "@repo/features/github-image";
+import { sniffPictureType } from "@repo/features/image-signature";
 import type { GitHubFailure } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -41,7 +44,6 @@ import {
   GitHubUnavailable,
   readBody,
   readStream,
-  repositoryParts,
 } from "./github-app.js";
 
 /** What a read of an image fails with: GitHub's API as `@repo/github` says, or an image address that did not answer. */
@@ -70,41 +72,20 @@ const ENTITIES = new Map([
 
 const ENTITY = /&(?:amp|lt|gt|quot|#39);/gu;
 
-const ASCII = new TextEncoder();
-
 /** The media type GitHub serves a repository's file as when asked for its raw bytes, whatever the file holds. */
 const RAW_CONTENTS = "application/vnd.github.raw";
 
-/** The bytes each type's file opens with, or for an SVG holds anywhere, which a repository's file must show to be read as it. */
-const SIGNATURES: ReadonlyMap<GitHubImageType, (bytes: Uint8Array) => boolean> = new Map([
-  [
-    GITHUB_IMAGE_TYPE.PNG,
-    (bytes) => opensWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  ],
-  [GITHUB_IMAGE_TYPE.JPEG, (bytes) => opensWith(bytes, [0xff, 0xd8, 0xff])],
-  [GITHUB_IMAGE_TYPE.GIF, (bytes) => opensWith(bytes, [...ASCII.encode("GIF8")])],
-  [
-    GITHUB_IMAGE_TYPE.WEBP,
-    (bytes) =>
-      opensWith(bytes, [...ASCII.encode("RIFF")]) &&
-      opensWith(bytes.subarray(8), [...ASCII.encode("WEBP")]),
-  ],
+/** Whether a repository's file shows the signature of the type its extension names, or for an SVG holds `<svg` anywhere, which a file must show to be read as it. */
+function showsSignature(bytes: Uint8Array, type: GitHubImageType): boolean {
   // Note that an SVG may open with a declaration and comments of any length, so the whole file, within the bound, is read.
-  [GITHUB_IMAGE_TYPE.SVG, (bytes) => new TextDecoder().decode(bytes).includes("<svg")],
-]);
+  if (type === GITHUB_IMAGE_TYPE.SVG) return new TextDecoder().decode(bytes).includes("<svg");
 
-function opensWith(bytes: Uint8Array, opening: readonly number[]): boolean {
-  return opening.every((byte, at) => bytes[at] === byte);
-}
-
-/** The media type an answer's `content-type` names, its parameters left off. */
-function mediaTypeOf(header: string | undefined): string {
-  return header?.split(";")[0]?.trim().toLowerCase() ?? "";
+  return sniffPictureType(bytes) === type;
 }
 
 /** The type an answer's `content-type` names, where it is one the window draws. */
 function imageTypeOf(header: string | undefined): GitHubImageType | undefined {
-  return IMAGE_TYPES.get(mediaTypeOf(header));
+  return IMAGE_TYPES.get(mediaTypeOf(header) ?? "");
 }
 
 /**
@@ -243,7 +224,7 @@ function repositoryFile(
 
   return Effect.map(
     read,
-    Option.filter((image) => SIGNATURES.get(image.contentType)?.(image.bytes) === true),
+    Option.filter((image) => showsSignature(image.bytes, image.contentType)),
   );
 }
 

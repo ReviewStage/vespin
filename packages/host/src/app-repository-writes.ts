@@ -21,7 +21,6 @@ import {
   GITHUB_ACCESS,
   type GitHubRepositoriesAnswer,
   type GitHubRepository,
-  sameRepository,
 } from "@repo/features/github-repositories-wire";
 import type { TasksWorkspaceAppRepositorySetParams } from "@repo/features/tasks-view";
 import {
@@ -34,6 +33,7 @@ import {
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import { sameRepository } from "@repo/wire";
 import { Effect, type Scope } from "effect";
 import type { AppRepositoryLists } from "./app-state.js";
 

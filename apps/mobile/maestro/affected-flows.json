@@ -371,7 +371,7 @@
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search", "task-agent-row"]
+      "flows": ["tasks", "tasks-headers", "search", "task-agent-row", "home-first-read"]
     },
     {
       "paths": [
@@ -733,7 +733,7 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus"]
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
     },
     {
       "paths": ["patches/@expo__ui@"],

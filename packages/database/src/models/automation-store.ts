@@ -25,7 +25,6 @@ import {
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
 import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
-import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import {
   and,
   asc,
@@ -53,7 +52,7 @@ import { conversations } from "../schemas/storage.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { isWorkspaceMember, roleAmong } from "./workspace-store.js";
+import { isWorkspaceMember, managingRole } from "./workspace-store.js";
 
 /**
  * automation-store.ts -- an account's automations and their runs: made, listed, changed, and deleted by the account, and a run recorded once per firing.
@@ -278,10 +277,10 @@ export type AutomationAccess = (typeof AUTOMATION_ACCESS)[keyof typeof AUTOMATIO
 
 const automationAccessSchema = Schema.Literals(Object.values(AUTOMATION_ACCESS));
 
-/** The condition that the account is a member of the automation's workspace, in one of `roles` where it names any. */
+/** The condition that the account is a member of the automation's workspace, one who manages it where `managing` is set. */
 export function memberOfAutomationWorkspace(
   userId: string | typeof automation.userId,
-  roles?: readonly WorkspaceRole[],
+  managing = false,
 ): SQL {
   return exists(
     queryBuilder
@@ -291,7 +290,7 @@ export function memberOfAutomationWorkspace(
         and(
           eq(member.organizationId, automation.organizationId),
           eq(member.userId, userId),
-          roles === undefined ? undefined : roleAmong(roles),
+          managing ? managingRole() : undefined,
         ),
       ),
   );
@@ -307,7 +306,7 @@ export function failedRunToldTo(userId: string): SQL | undefined {
   return or(
     and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
     and(
-      memberOfAutomationWorkspace(userId, [WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]),
+      memberOfAutomationWorkspace(userId, true),
       not(memberOfAutomationWorkspace(automation.userId)),
       eq(automationRun.reason, AUTOMATION_RUN_REASON.CREATOR_LEFT),
     ),
@@ -324,10 +323,7 @@ function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL |
   const mine = eq(automation.userId, userId);
   const shared = eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE);
 
-  const managing = memberOfAutomationWorkspace(userId, [
-    WORKSPACE_ROLE.OWNER,
-    WORKSPACE_ROLE.ADMIN,
-  ]);
+  const managing = memberOfAutomationWorkspace(userId, true);
 
   const rule = (() => {
     switch (access) {

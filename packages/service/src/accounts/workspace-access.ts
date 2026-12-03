@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { OrganizationRefused } from "@repo/database/models/workspace-seams";
 import { type Workspace, workspaceOf } from "@repo/database/models/workspace-store";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { type Cause, Effect, Option } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -14,8 +15,6 @@ const ALREADY_INVITED_CODES: ReadonlySet<string> = new Set([
   "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION",
   "USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION",
 ]);
-
-const MANAGING_ROLES: ReadonlySet<string> = new Set([WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]);
 
 export function pluginCallOrRefused<A, R>(
   write: Effect.Effect<A, OrganizationRefused | Cause.UnknownError, R>,
@@ -72,7 +71,7 @@ export const managedWorkspace = Effect.fn("web/managedWorkspace")(function* (
 ): Effect.fn.Return<Workspace, HostedRefusal, DatabaseServices> {
   const workspace = yield* answeredWorkspace(userId, organizationId);
 
-  if (!MANAGING_ROLES.has(workspace.role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!managesWorkspace(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
   return workspace;
 });

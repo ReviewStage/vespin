@@ -1,3 +1,4 @@
+import { GITHUB_SSO_URL_PATTERN } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -55,10 +56,6 @@ export const REPOSITORY_UNREACHED = {
 
 /** Where GitHub's installation settings may live: GitHub's own site and nothing else, so an answer cannot send the desktop elsewhere. */
 const GITHUB_SETTINGS_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9/_.-]+$/u;
-
-/** Where GitHub's SAML SSO authorization may live: a page of GitHub's own site, with the query GitHub gives it. */
-const GITHUB_SSO_URL_PATTERN =
-  /^https:\/\/github\.com\/[A-Za-z0-9/_.-]+(?:\?[A-Za-z0-9_.~=&%+-]*)?$/u;
 
 /** A workspace as the reason names it: its id, for the move, and its name, for the sentence. */
 const reachingWorkspaceSchema = EffectSchema.Struct({

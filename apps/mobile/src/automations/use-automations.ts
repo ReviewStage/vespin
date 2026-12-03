@@ -29,7 +29,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
-import { managesWorkspace } from "@repo/features/workspace-role";
+import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -394,7 +394,7 @@ export function useAutomationMaker(
 
 /** Whether the reader may take `automation` over: its creator left, and they own or run the workspace. */
 export function takesOver(maker: AutomationMaker | undefined, workspace: Workspace): boolean {
-  return maker?.left === true && managesWorkspace(workspace);
+  return takesOverAutomation(maker?.left === true, workspace);
 }
 
 /** Copies an automation's address on vespin.dev to the pasteboard, as the panel's Copy link does, with the system's tap of success, or says on the console why it could not. */
