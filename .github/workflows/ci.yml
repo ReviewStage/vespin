@@ -15,13 +15,23 @@ concurrency:
 
 jobs:
   portable:
-    name: TypeScript checks
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint and repository checks
+            command: ./scripts/check.sh --without typecheck --without export:ios --without smoke --without test
+          - name: TypeScript checks
+            command: pnpm check --without lint --without knip --without export:ios --without test
+          - name: iOS bundle
+            command: pnpm check --without lint --without knip --without typecheck --without smoke --without test
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
-      - run: ./scripts/check.sh --without test
+      - run: ${{ matrix.command }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
