@@ -733,7 +733,7 @@ const SETUP_KEY = "setup";
 /** The key a thread's rule stands under, which no message's id is. */
 const RULE_KEY = "rule";
 
-/** The run of a chat with no row yet, whose one row is what stands after the messages, under a key no message's id is. */
+/** The run of a chat with no row yet, whose one row is what stands after the messages, under a key no message's id is; the log counts only the messages as lines landed below (`lines`). */
 const TRAILING_ONLY_KEYS: readonly string[] = ["trailing"];
 
 /** The height a row of the chat is taken to have before it is drawn and measured, in pixels: a short message's, with the step before it. */
@@ -1777,6 +1777,7 @@ export function ManagerChatTab({
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
             keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}
+            lines={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}
             gap={0}
             rowClassName={rowClassOf}
