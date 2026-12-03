@@ -28,6 +28,7 @@ import {
   INBOX_STATUS,
   type InboxAnswers,
   type InboxItem,
+  type InboxMessage,
 } from "@repo/features/inbox-wire";
 import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
@@ -134,6 +135,34 @@ function startsByItem(
 
 function holdsSent(item: InboxItem, key: string): boolean {
   return (item.thread ?? []).some((message) => message.clientKey === key);
+}
+
+type LandedReplies = Map<
+  string,
+  readonly { readonly key: string; readonly message: InboxMessage }[]
+>;
+
+function withLanded(pushed: readonly InboxItem[], landed: LandedReplies): readonly InboxItem[] {
+  if (landed.size === 0) return pushed;
+  let moved = false;
+
+  const items = pushed.map((item) => {
+    const lacking = (landed.get(item.id) ?? []).filter(({ key }) => !holdsSent(item, key));
+
+    if (lacking.length === 0) {
+      landed.delete(item.id);
+
+      return item;
+    }
+
+    landed.set(item.id, lacking);
+    moved = true;
+    const thread = [...(item.thread ?? []), ...lacking.map(({ message }) => message)];
+
+    return { ...item, thread: thread.toSorted((one, other) => one.createdAt - other.createdAt) };
+  });
+
+  return moved ? items : pushed;
 }
 
 export function pendingRepliesOn(
@@ -463,6 +492,7 @@ export function useHeldTaskInbox(input: {
   const queue = useSendQueue();
   const queued = useRef(new Map<string, readonly QueuedReply[]>());
   const answered = useRef(new Map<string, InboxItem>());
+  const landed = useRef<LandedReplies>(new Map());
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
 
@@ -473,9 +503,8 @@ export function useHeldTaskInbox(input: {
       return;
     }
 
-    setHeld((was) =>
-      was.drawn && was.items === pushed ? was : { ...was, items: pushed, drawn: true },
-    );
+    const items = withLanded(pushed, landed.current);
+    setHeld((was) => (was.drawn && was.items === items ? was : { ...was, items, drawn: true }));
   }, [pushed]);
 
   const note = useCallback((itemId: string, said: InboxNote | undefined) => {
@@ -671,6 +700,13 @@ export function useHeldTaskInbox(input: {
         requeue(item.id, (was) => was.filter((each) => !ours(each)));
         undeliveredReplies.set((now) => now.filter((line) => line.key !== reply.params.clientKey));
         answered.current.set(item.id, answer.item);
+        const key = reply.params.clientKey;
+        const message = answer.item.thread?.find((each) => each.clientKey === key);
+
+        if (message !== undefined) {
+          landed.current.set(item.id, [...(landed.current.get(item.id) ?? []), { key, message }]);
+        }
+
         setHeld((standing) =>
           standing.taskId === askedOn
             ? { ...standing, items: withItem(standing.items, answer.item) }
