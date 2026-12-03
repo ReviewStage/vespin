@@ -1,5 +1,3 @@
-// skills.tsx -- Settings' Skills page for the workspace the app works in: the workspace's skills, then the account's own, each opening its SKILL.md, Edit in Create skill's form and Delete, asked first where the reader may, and New skill from the bar's +.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_SCOPE } from "@repo/features/installed-skill-wire";
@@ -43,13 +41,10 @@ import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The glyph a page of skills stands under, the panel's book. */
 const SKILLS_SYMBOL = GLYPH.SKILL;
 
-/** What the page says while it reads the skills, as the panel names it. */
 const READING = readingWords("your skills");
 
-/** The skills and the workspace's people the host holds for one workspace, as a `select`; each none until read. */
 function heldSkills(workspaceId: string) {
   return (state: AppStateSnapshot) => ({
     skills: state[LIVE_READ.INSTALLED_SKILLS][workspaceId],
@@ -63,7 +58,6 @@ export default function SkillsScreen() {
 
   if (chosen === undefined) return null;
 
-  // Note that the page is drawn anew for each workspace, so a question never carries into another.
   return <SkillsPage key={chosen.id} workspace={chosen} />;
 }
 
@@ -84,10 +78,8 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
     select: useCallback(heldSkills(workspaceId), [workspaceId]),
   });
 
-  // Note that a skill created under Instant surfaces stands as Saving… among them until the list carries it.
   const skills = useWithPendingSkills(readerId, workspaceId, held?.skills?.rows);
 
-  // Note that a question does not outlive its subject: a skill deleted elsewhere meanwhile lets its Delete go.
   if (asked !== undefined && skills !== undefined && !skills.some((each) => each.id === asked.id)) {
     setAsked(undefined);
   }
@@ -97,7 +89,6 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
     workspace,
   );
 
-  // A skill still on its way: its name and description, Saving…, with nothing to open, edit or delete until the skill it becomes takes its slot.
   const rowOf = (row: SkillRow) =>
     isPendingSkill(row.skill) ? (
       <NoteRow
@@ -144,7 +135,6 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
       />
     );
 
-  // Note that a group with no skill while the other holds some says so in its footer, rather than standing as a header over nothing.
   const group = (title: string, rows: readonly SkillRow[]) => (
     <ListSection
       key={title}
@@ -175,7 +165,6 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         <EmptyState title={READING} symbol={SKILLS_SYMBOL} loading />
       )
     ) : groups.workspace.length === 0 && groups.personal.length === 0 ? (
-      // Note that a workspace with no skill at all says so once, with New skill, rather than the same line under two empty groups.
       <EmptyState
         title={SKILLS_LINE.NONE}
         symbol={SKILLS_SYMBOL}

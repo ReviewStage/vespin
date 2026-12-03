@@ -145,6 +145,65 @@ function FeedCards(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="feed-card-faded"
+        title="A card read since its list was laid: faded and kept in its place until the list is brought up to date, whole again under the pointer or focus"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Move billing to the 1st"
+            onOpenPlace={() => {}}
+            faded
+            actions={<Actions unread={false} />}
+          >
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Billing moved to the 1st. The first invoices go out next month.</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-fresh"
+        title="A card two replies landed on since its list was laid: their count after why it needs the reader, and the New line over the first of them"
+      >
+        <div className="catalog-frame">
+          <FeedCard
+            place="Release manager"
+            onOpenPlace={() => {}}
+            unread
+            need="Asked you"
+            fresh={2}
+            actions={<Actions unread />}
+          >
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Cut the release tonight, or wait for the invitations fix?</Text>
+            </ChannelMessage>
+            <NewMessagesRule />
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>The fix merged, and its checks pass.</Text>
+            </ChannelMessage>
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Holding the release for your word.</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="feed-card-reminder"
         title="A card a reminder brought back: the clock, Reminder, and when it was for after its place in the attention ink, and the message it was set on tinted and marked with the same time"
       >

@@ -1,21 +1,4 @@
-/**
- * journal-image-move.ts -- the sweep's one-off move of the images developers' lines kept as `data:` URLs in the journal into conversation pictures whose bytes stand in the Blob store.
- *
- * A row the migration queued (`journal_image_move`) is taken a few at a
- * time. Each image part's bytes are decoded, sniffed, and measured as a line's
- * image is when it is kept (`agents/attached-files.ts`). Bytes the
- * conversation already keeps are named by the picture kept; any others are
- * written to the store under an id minted here, read back, and compared by
- * their hash. Then the row is settled in one transaction
- * (`@repo/database/models/journal-image-moves`), which writes the pictures
- * and rewrites the parts only where the row still holds the parts as they
- * were read. Whatever was uploaded but never named by a row is tombstoned
- * once the transaction has ended, so the purge deletes it. A row whose image
- * cannot be kept as a picture is marked and passed over, and a deployment
- * that names no store moves nothing. Nothing here logs a URL or a byte.
- */
-
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   claimJournalImageMoves,
   dropJournalImageMove,
@@ -39,13 +22,13 @@ import {
 import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import type { InboxImageType } from "@repo/features/inbox-wire";
+import { sha256Hex } from "@repo/wire";
 import { Data, Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { JOURNAL_IMAGE_MOVE } from "../maintenance/maintenance-bounds.js";
 import { attachmentBlobPath } from "./attachment-blob-paths.js";
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "./blob-store.js";
 
-/** An image's bytes as decoded from its part, with what they were sniffed and measured to be. */
 interface DecodedImage {
   readonly bytes: Uint8Array;
   readonly sha256: string;
@@ -54,29 +37,20 @@ interface DecodedImage {
   readonly height: number;
 }
 
-/** What the store answered for an object it was handed was not the bytes it was handed. */
 export class JournalImageReadBackMismatch extends Data.TaggedError("JournalImageReadBackMismatch")<{
   readonly messageId: string;
 }> {}
 
-/** Whether the store failed only because this deployment names none, which no retry this minute would mend. */
 const isUnconfigured = (failure: unknown): failure is BlobStoreFailure =>
   failure instanceof BlobStoreFailure && failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
 
-/** An image that cannot be kept as a picture, and why. */
 interface RefusedImage {
   readonly refused: JournalImageMoveFailure;
 }
 
-/** Whether an image was refused rather than decoded. */
 const isRefused = (decoded: DecodedImage | RefusedImage): decoded is RefusedImage =>
   "refused" in decoded;
 
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-/** The image a part's `data:` URL holds, sniffed and measured, or why it cannot be kept as a picture. */
 function decodedImageOf(image: JournalImagePart): DecodedImage | RefusedImage {
   const { url } = image.part;
   const comma = url.indexOf(",");
@@ -101,12 +75,6 @@ function decodedImageOf(image: JournalImagePart): DecodedImage | RefusedImage {
   return { bytes, sha256: sha256Hex(bytes), contentType, ...dimensions };
 }
 
-/**
- * Stores each image the conversation does not keep yet, once per distinct
- * hash, and answers the picture each hash is to be named by. Each upload is
- * recorded on its row before it is made, so one a failure leaves unnamed is
- * tombstoned, by this sweep or by the next to take the row.
- */
 const storeImages = (row: JournalImageRow, decoded: readonly DecodedImage[]) =>
   Effect.gen(function* () {
     const store = yield* BlobStore;
@@ -147,10 +115,8 @@ const storeImages = (row: JournalImageRow, decoded: readonly DecodedImage[]) =>
     return pictures;
   });
 
-/** Moves one queued row's images, answering how many of its parts were rewritten. */
 const moveRow = (messageId: string) =>
   Effect.gen(function* () {
-    // Note that a sweep that died holding the row may have left uploads no picture names.
     yield* tombstoneJournalImageUploads(messageId);
     const found = yield* readJournalImageRow(messageId);
 
@@ -191,17 +157,11 @@ const moveRow = (messageId: string) =>
 
     return settlement.rewritten;
   }).pipe(
-    // Note that the row is released after the settle's transaction has ended, whatever it answered; a release that fails leaves its uploads recorded for the next sweep.
     Effect.ensuring(
       releaseJournalImageMove(messageId).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
     ),
   );
 
-/**
- * Moves a sweep's worth of queued rows, answering how many parts it
- * rewrote. Note that a row a failure stops leaves the rest for the next
- * sweep, and that a deployment with no store stops at the first upload.
- */
 export const moveJournalImages = /* @__PURE__ */ Effect.fn("storage/moveJournalImages")(
   function* () {
     const queued = yield* claimJournalImageMoves(

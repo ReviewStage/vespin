@@ -1,17 +1,3 @@
-/**
- * agent-runner-record.ts -- where a cloud agent's runner stands in its session's sandbox: written by a launch and its end under the agent's runner lease, and read by every call that finds the runner.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * account and our session, so no account reads or writes another's record
- * (`../schemas/agent-runner-record.ts`). A write replaces the session's
- * record whole, whichever sandbox it named, since a launch writes it only
- * for the sandbox the session runs in now; a forget deletes it only while it
- * still names the sandbox given, so an older sandbox's end never clears the
- * record of the one that replaced it. Its writers hold the agent's runner
- * lease (`agent-runner-lease.ts`), which is what keeps one call's read and
- * write of it from interleaving with another's.
- */
-
 import { agentPermissionModeSchema } from "@repo/features/agent-approval-wire";
 import { and, eq } from "drizzle-orm";
 import type { Effect, Option } from "effect";
@@ -32,16 +18,10 @@ const AgentRunnerRecordSchema = Schema.Struct({
   commandId: Schema.NullOr(Schema.String),
 });
 
-/**
- * A session's record: the agent and sandbox it was written for, its launch's
- * first event number, fingerprint, and permission mode, and the sandbox session and command
- * its runner runs as, both null while none runs.
- */
 export type AgentRunnerRecord = typeof AgentRunnerRecordSchema.Type;
 
 const SessionFields = { userId: Schema.String, sessionId: Schema.String };
 
-/** The account's record of the session given. */
 const ownRecord = (userId: string, sessionId: string) =>
   and(eq(agentRunnerRecord.userId, userId), eq(agentRunnerRecord.sessionId, sessionId));
 
@@ -90,7 +70,6 @@ const deleteRecord = SqlSchema.void({
     ),
 });
 
-/** The account's record of the session given; none where no launch is recorded for it. */
 export function readAgentRunnerRecord(
   userId: string,
   sessionId: string,
@@ -98,7 +77,6 @@ export function readAgentRunnerRecord(
   return findRecord({ userId, sessionId });
 }
 
-/** The account's record of the session given, in place of whatever it said. */
 export function writeAgentRunnerRecord(
   userId: string,
   sessionId: string,
@@ -107,7 +85,6 @@ export function writeAgentRunnerRecord(
   return upsertRecord({ userId, sessionId, ...record });
 }
 
-/** The account's record of the session given deleted, where it still names the sandbox given. */
 export function forgetAgentRunnerRecord(
   userId: string,
   sessionId: string,

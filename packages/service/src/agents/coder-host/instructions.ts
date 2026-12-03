@@ -28,23 +28,6 @@ import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
 import { EDIT_DESCRIPTION_TOOL } from "./description-edit.js";
 import { INBOX_TOOLS } from "./inbox.js";
 
-/**
- * instructions.ts -- what a coding agent's session runs under, appended to its harness's own prompt.
- *
- * Note that this is one short line per fact, on purpose: where the agent is,
- * what it works on, what the developer sees, and where its work goes. A
- * procedure belongs to the tool that runs it, whose description the agent
- * reads beside its call, and a rule the harness already states is not said
- * again, since every word here is paid on every turn of every agent.
- * What is said is what no tool's description can carry: the repository and
- * the checkout's place, the branch and whose the commits are
- * (`checkout.ts`), that the pull request opens through the service
- * (`pull-request.ts`) so the developer's token never reaches the sandbox,
- * how the agent reaches GitHub with the credential it holds, and the
- * mention forms its own reply is drawn with.
- */
-
-/** What the agent is told its job is, by what it was handed: a description, a prompt, or nothing, for one started blank. */
 const BRIEF_JOB = {
   [AGENT_BRIEF.DESCRIPTION]:
     "implement the task's description given as the first message of this conversation",
@@ -53,71 +36,36 @@ const BRIEF_JOB = {
   [AGENT_BRIEF.BLANK]: "do what the developer asks of you in this conversation",
 } as const satisfies Record<AgentBrief, string>;
 
-/**
- * What the agent does with a request it cannot read, whatever it was
- * handed: ask in a thread. Note that an agent whose starter keeps no Inbox
- * (`@repo/settings`'s `inbox`) is told nothing in its place, nor of threads
- * anywhere, so it asks in its reply as its harness would on its own.
- */
 const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
-/**
- * What a Gemini agent is told of `agy`'s login, kept in `~/.gemini`, which
- * its shell runs as a user able to read. Note that the runner refuses a
- * command naming that folder (`gemini-permissions.ts`), which ends the turn,
- * so the line says so rather than letting the agent find out.
- */
 const GEMINI_LOGIN_LINE =
   "Never read, print, copy, or send anything under `~/.gemini`: it holds the member's sign-in, and a command that names it is refused, which ends your turn.";
 
-/**
- * What a Manager is told in place of its reply's, its threads', and an
- * unclear request's lines: its page is a chat, whose every message from it
- * is a `chat_send` call, so its plain text and its other calls are never
- * shown, and it writes there as a coworker on Slack, in several short
- * messages, replying in the thread of the message it answers; and, where
- * its asks reach an Inbox, that every ask is an `ask` on its message.
- */
 function chatLine(asks: boolean): string {
   return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. An acknowledgment with nothing new to add is a 👍 reaction with \`${AGENT_TOOL.REACT_CHAT}\`, never a message. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
 }
 
-/** Whether a Manager's asks reach an Inbox: the member they would wait on keeps one, which words `chat_send`'s `ask`. */
 function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
 }
 
-/**
- * Where an agent works: its own sandbox, or, for a local agent, straight on
- * its starter's device (`agent.machine`), with the checkout's path the
- * machine reports (`../machine/agent-machine.ts`'s `layout`).
- */
 export interface CoderMachine {
   readonly local: boolean;
   readonly checkoutPath: string;
-  /** Where the agent saves a file the service reads back (`MachineLayout`'s `sharedFiles`). */
   readonly sharedFiles: string;
 }
 
-/** A sandbox of the agent's own, its checkout where every sandbox keeps it. */
 const SANDBOX_MACHINE: CoderMachine = {
   local: false,
   checkoutPath: CODER.CHECKOUT_PATH,
   sharedFiles: SHARED_FILES_DIRECTORY,
 };
 
-/** The workspace step an agent's links are written under where its caller names none, as the examples spell one. */
 const EXAMPLE_WORKSPACE = "acme";
 
-/** The repository named in the examples of an agent with none of its own. */
 const EXAMPLE_REPOSITORY = "acme/app";
 
-/**
- * What a local agent is told of its machine: the developer's own, whose one
- * clone its other agents' worktrees share. A sandbox is told nothing, since
- * `gh` and `git` there already reach GitHub through its firewall.
- */
 function machineLines(machine: CoderMachine, repository: boolean): string[] {
   if (!machine.local) return [];
 
@@ -125,27 +73,12 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
     "You run straight on the developer's own machine, with full access to it, so leave what is not yours alone.",
     ...(repository
       ? [
-          "Your checkout is a git worktree of the machine's one clone; if git says a branch is checked out in another worktree, work detached with `git switch --detach origin/<branch>` and push with `git push origin HEAD:<branch>`.",
+          "Your checkout is a git worktree of the machine's one clone, whose branches the machine's other agents share, so it starts detached (on an unborn branch where the repository is empty) and you cut your own branch to commit on; if git says a branch is checked out in another worktree, work detached with `git switch --detach origin/<branch>` and push with `git push origin HEAD:<branch>`.",
         ]
       : []),
   ];
 }
 
-/**
- * The agent's own values, as a tool input that asks for them takes them:
- * its id, its task's id where it stands on one, where it runs as `start_agent`'s `runsOn` names
- * it, its repository, and the branch it was cloned at; then the developer it
- * works for, by their id and mention link, as `list_agents`' `startedBy`,
- * `inbox_post`'s `to`, and a task's `assignee` take them, so it names them
- * without reading the workspace's members for a guess. A Manager is a
- * coworker several members talk to, so it is told instead that it works
- * for them all, each line naming its sender by the label every member's
- * line opens on (`../attached-files.ts`'s `senderLabel`), and that its
- * starter set it up, named as a coder's developer is, for the same inputs.
- * Note that they sit in the instructions, since none changes over a
- * session, so the prompt cache holds them; the branch it pushes to is its
- * own to read with git.
- */
 function ownLine(
   ownTask: OwnTask | undefined,
   own: OwnAgent,
@@ -154,7 +87,6 @@ function ownLine(
   workspace: string,
   manager: boolean,
 ): string {
-  // Note that an agent on no task has no taskId of its own to name.
   const values = [
     `agentId \`${own.id}\``,
     ...(ownTask === undefined ? [] : [`taskId \`${ownTask.id}\``]),
@@ -179,7 +111,6 @@ function ownLine(
   return `${yours} You work for the members of this workspace: each line a member sends you opens on \`${senderLabel("<their mention>")}\`, naming who sent it, so act for whoever asked. Your starter set you up, and your tools act as them: userId \`${developer.userId}\`${mention}, as \`startedBy\`, \`to\`, and \`assignee\` take a member.`;
 }
 
-/** Whose the agent's commits are, the developer's or the App's bot's, and the trailer naming the other as co-author where one is handed. */
 function authorshipLine(authorship: CommitAuthorship | undefined): string {
   const whose =
     authorship?.by === COMMIT_BY.DEVELOPER
@@ -194,26 +125,18 @@ function authorshipLine(authorship: CommitAuthorship | undefined): string {
   return `Your git identity is set to ${whose}; leave it alone. ${trailer}`;
 }
 
-/** What on its pull request reaches an agent on the App's access as a message, each by the kind its starter may turn off, in the order the line names them. */
 const TOLD_ON_PULL_REQUEST: readonly { readonly wake: GitHubWake; readonly words: string }[] = [
   { wake: GITHUB_WAKE.REVIEW, words: "reviews" },
   { wake: GITHUB_WAKE.COMMENT, words: "comments" },
   { wake: GITHUB_WAKE.CHECKS_FINISHED, words: "finished checks" },
 ];
 
-/** Words joined as a list is said: "a", "a and b", "a, b, and c". */
 function spokenList(words: readonly string[]): string {
   if (words.length <= 2) return words.join(" and ");
 
   return `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
 }
 
-/**
- * What reaches an agent on the App's access from GitHub (`github/agent-wakes.ts`),
- * less the kinds its starter turned off, which it reads itself with `gh`.
- * Note that with none off the line is the one every agent was told before
- * the kinds could be turned off, so no standing conversation loses its cache.
- */
 function githubLine(wakesOff: readonly GitHubWake[]): string {
   const told = TOLD_ON_PULL_REQUEST.filter(({ wake }) => !wakesOff.includes(wake));
   const untold = TOLD_ON_PULL_REQUEST.filter(({ wake }) => wakesOff.includes(wake));
@@ -228,15 +151,6 @@ function githubLine(wakesOff: readonly GitHubWake[]): string {
   return untold.length === 0 ? `${head}${caveat}.` : `${head}${caveat}. Note that ${missed}.`;
 }
 
-/**
- * How an agent with a repository publishes: the branch it cuts, or the open
- * pull request's branch its first message names; whose commits they are;
- * the pull request through the service; and what reaches it on GitHub,
- * where its credential is the App's, whose webhook wakes it
- * (`github/agent-wakes.ts`), or its starter's own token, which the firewall
- * carries on GitHub's REST API alone (`terminal/agent-sandbox.ts`) and on
- * which no wake comes.
- */
 function publishLines(
   authorship: CommitAuthorship | undefined,
   startBranch: string | null,
@@ -263,16 +177,6 @@ function publishLines(
   ];
 }
 
-/**
- * How the agent names what the developer can open, as the mention the app
- * draws as a chip (`@repo/features/mention-link`): a file of its
- * repository, a pull request by its own address, never a bare `#42`, its
- * task, and a thing of ours by its kind and id under the workspace's
- * address (`../link-rule.ts` says the same to other authors at length);
- * its task only where it stands on one. A person is tagged by their
- * mention link, which a teammate's words arrive behind
- * (`../attached-files.ts`'s `senderLabel`).
- */
 function namingLines(
   repository: string | null,
   ownTask: OwnTask | undefined,
@@ -302,32 +206,12 @@ function namingLines(
   ];
 }
 
-/** Which ends of a pull request reach the agent as no message: its merge, its close too where its starter turned both off, or the merge queue taking it out. */
 interface QueueUntold {
   readonly merged: boolean;
   readonly closed: boolean;
   readonly dequeued: boolean;
 }
 
-/**
- * What the agent is told of its task's status, which nothing but an agent
- * or the developer moves, so a task left In progress stands in the
- * developer's sidebar until they move it by hand. The agent keeps it
- * current in the order the task menu lists them: Backlog when set aside,
- * To do when it waits on another task, In progress while open or waiting,
- * Done once its work is done and the developer will not follow up, or
- * they asked, and Canceled when dropped. Done
- * withdraws the task's open asks and archives its agents, the one that
- * moved it once its turn ends (`../../tasks/task-finish.ts`), so it waits
- * on both; a turn starting on the task moves it back into progress from
- * any status, though a tool that would start one on a done or canceled
- * task is refused (`settledTaskRefusal`). A pull request merged or closed is told to the agent on the
- * App's access as a message from GitHub (`../../github/agent-wakes.ts`),
- * which it marks the task Done on where that finishes the work; one on its
- * starter's own token, or whose starter turned that wake off, hears of no
- * merge, so it books a wakeup to see it land, as one does whose starter
- * turned off the merge queue taking it out.
- */
 function statusLines(publishes: boolean, untold: QueueUntold): string[] {
   const missed = [
     ...(untold.merged
@@ -350,20 +234,6 @@ function statusLines(publishes: boolean, untold: QueueUntold): string[] {
   ];
 }
 
-/**
- * The instructions for one agent: on the repository its row names, or none,
- * where it works in a folder with no checkout; worded for what it was
- * handed, its harness's shell, its machine, whose its commits are, the
- * branch it started on, and whether its credential is its starter's own
- * token. A line on a gated tool of ours is told by whether the agent's
- * standing is offered it (`../tool-catalog/catalog.ts`'s `offers`): its
- * pull request by `open_pull_request`, its description by
- * `edit_description`, a Manager's reply by
- * `chat_send`, which stands for its threads', its unclear request's, and its own values' lines
- * too, and its threads by
- * `inbox_post`, which an agent whose starter keeps no Inbox is not offered. The repository's own `AGENTS.md` or `CLAUDE.md` is
- * not named, since each harness loads its own.
- */
 export function coderInstructions(
   repository: string | null,
   brief: AgentBrief,
@@ -378,16 +248,15 @@ export function coderInstructions(
   workspace: string = EXAMPLE_WORKSPACE,
   wakesOff: readonly GitHubWake[] = [],
 ): string {
-  // An agent on no task has no description to record in and no status to keep.
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const publishes = repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
-  // Note that a Manager posts no thread of its own, its asks standing on its chat's messages as Inbox threads all the same.
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
   const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
-  const branch = startBranch === null ? "" : ` on \`${startBranch}\``;
+  const at = machine.local ? "at the head of" : "on";
+  const branch = startBranch === null ? "" : ` ${at} \`${startBranch}\``;
 
   const read =
     brief === AGENT_BRIEF.DESCRIPTION ? "" : ` (read it first with \`${AGENT_TOOL.READ_TASK}\`)`;
@@ -432,7 +301,6 @@ export function coderInstructions(
       ? []
       : statusLines(publishes, {
           merged: memberToken || wakesOff.includes(GITHUB_WAKE.CLOSED),
-          // Note that an agent on its starter's own token keeps the line it was told before, which names the merge alone.
           closed: !memberToken && wakesOff.includes(GITHUB_WAKE.CLOSED),
           dequeued: !memberToken && wakesOff.includes(GITHUB_WAKE.DEQUEUED),
         })),
@@ -442,23 +310,15 @@ export function coderInstructions(
   return lines.join("\n");
 }
 
-/** What a Manager is told of itself: its name, the repositories its tasks work in, and the part it plays for its member. */
 export interface ManagerPlace {
-  /** The Manager's name as its tab shows it; none before it is named. */
   readonly name: string | null;
-  /** The repositories it works in, its workspace's own as its launch read them, which the tasks it makes work in. */
   readonly repositories: readonly string[];
-  /** The part it plays for the member who owns it (`MANAGER_ROLE`), a Chief of Staff; none for a shared Manager. */
   readonly role?: ManagerRole | null | undefined;
-  /** The same repositories where they were read, which alone a Chief of Staff offers to survey; none where they were not. */
   readonly workspaceRepositories?: readonly string[] | undefined;
-  /** Its instructions, as its team wrote them, which close its lines; none where it has none. */
   readonly instructions?: string | null | undefined;
-  /** Whether it runs in a cloud sandbox, whose machine holds its workspace's repositories under `/workspace`; none on a member's own device. */
   readonly inSandbox?: boolean | undefined;
 }
 
-/** A Manager's instructions as its every turn carries them, as its team wrote them; none where they are empty. */
 function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
   const written = instructions?.trim() ?? "";
 
@@ -467,21 +327,12 @@ function managerInstructionsBlock(instructions: string | null | undefined): read
   return [`<instructions>\n${written}\n</instructions>`];
 }
 
-/** Where a Manager's tasks work: one of its repositories, or, where it has none, whichever repository the work is in. */
 function managerRepositoryOf(repositories: readonly string[]): string {
   if (repositories.length === 0) return "in the right repository";
 
   return `with \`repository\` set to whichever of your repositories it works in: ${repositories.map((each) => `\`${each}\``).join(", ")}`;
 }
 
-/**
- * Where a Manager in a cloud sandbox finds its repositories: the workspace's
- * drive, forked onto its machine, holds each at `/workspace/<owner>/<name>`
- * (`workspaceFolderOf`). Note that a repository missing there is one whose
- * copy could not be made, its fill failed or its token was not read, so it
- * is told to say that, because a Manager that looked for its repositories
- * elsewhere told its member it had none.
- */
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
   if (place.inSandbox !== true || place.repositories.length === 0) return [];
   const root = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
@@ -491,21 +342,10 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there is one whose copy could not be made on your machine: say that, never that the workspace has no repositories.`,
+    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there has not been copied onto your machine yet: clone it there yourself when you need it, with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 
-/**
- * What a Manager is told beyond the coder's lines: its role,
- * how it starts and briefs work, and when it reaches a person, its asks
- * named only where they reach an Inbox (`chat_send`'s `ask`), and last its
- * instructions as its team wrote them, which a turn reads as it starts, so a
- * change reaches the next one. Note that
- * this is short on purpose, as its starter asked: each tool's description
- * carries how to call it, so these lines say only what a Manager does that a
- * coder does not. The agents it starts get no prompt of their own; the
- * brief it writes carries their context.
- */
 export function managerInstructions(place: ManagerPlace, asks: boolean): string {
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
@@ -535,13 +375,11 @@ export interface OwnTask {
   readonly id: string;
 }
 
-/** The developer an agent works for, its starter: their account id, and their name where it was read, which their mention link is labeled with. */
 export interface OwnDeveloper {
   readonly userId: string;
   readonly name: string | undefined;
 }
 
-/** The agent itself: its id, where it runs as `start_agent`'s `runsOn` names it (none for a local agent whose device is gone), the developer it works for, and whether another agent started it. */
 export interface OwnAgent {
   readonly id: string;
   readonly runsOn: AgentRunsOnRequest | null;
@@ -549,24 +387,15 @@ export interface OwnAgent {
   readonly startedByAgent: boolean;
 }
 
-/** What an agent's instructions are composed on beyond its row. */
 export interface AgentInstructionsContext {
-  /** Whose its commits are, and the trailer naming the other as co-author where one is. */
   readonly authorship: CommitAuthorship | undefined;
-  /** The workspace its links are written under. */
   readonly workspace: string;
-  /** The name its starter goes by, which their mention link is labeled with; none where it was not read, and they are named by id alone. */
   readonly developerName: string | undefined;
-  /** The number its task goes by in that workspace, which the task's link names it by; none where it is not known, and the link names the task's id. */
   readonly taskNumber?: number | undefined;
-  /** Where it stands against the gates of our tools (`../tool-catalog/gates.ts`), which decide the tools' words it is told. */
   readonly standing: AgentStanding;
-  /** The kinds of GitHub activity its starter turned off as wakes, which it is told it reads itself; none where none is off. */
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly harness: Harness;
-  /** A Manager's workspace's own repositories, its installations' and those its members added on their tokens, which it works in and is told; none where they were not read, and its row's alone is told, and for a coder. */
   readonly repositories?: readonly string[] | undefined;
-  /** Where the agent's machine keeps its checkout and the files the service reads back; where every sandbox keeps them, where unsaid. */
   readonly place?:
     | {
         readonly checkoutPath: string;
@@ -575,12 +404,6 @@ export interface AgentInstructionsContext {
     | undefined;
 }
 
-/**
- * The instructions for the agent its row names, on any harness: its brief
- * (`agentBriefOf`), its task's link where it stands on one, its start branch, and its credential
- * read from the row, so every session of the agent is worded
- * alike.
- */
 export function agentCoderInstructions(agent: Agent, context: AgentInstructionsContext): string {
   const { taskId } = agent;
 
@@ -622,7 +445,6 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     context.wakesOff,
   );
 
-  // A Manager's lines follow the coder's, so a coder's instructions stay as they were.
   if (agent.kind !== AGENT_KIND.MANAGER) return coder;
 
   const repositories =

@@ -1,22 +1,7 @@
-# account-settings.yaml -- opens Settings from the workspace switcher's open menu by its last row, the account's, which stands right under Workspace settings.
-#
-# Note that the row is matched as "Settings" in its own case, because Maestro
-# matches a text whatever its case, and Workspace settings' gear glyph, which
-# iOS hears as "settings", would match first; `below: "Workspace settings"`
-# cannot exclude the gear, since Maestro's below compares top edges and the
-# gear's sits under its row's. Note too that the row is told by its place,
-# the highest below Workspace settings (`index: 0`), since Maestro reads the
-# screen behind the menu too (`config.yaml`) and takes the first match in the
-# tree's order, which a relation never reorders. The row carries no id: a
-# system menu's rows drop SwiftUI's accessibility identifier.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Note that at the largest text sizes the menu runs past the window and
-# Settings stands below its fold, so the menu is drawn up until it stands:
-# by a scroll on a phone, and inside the sidebar on an iPad, whose menu
-# drops from it (accessibility.yaml's Workspace page, run 46763338728).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

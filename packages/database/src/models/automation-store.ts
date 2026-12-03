@@ -47,33 +47,16 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { conversations } from "../schemas/storage.js";
+import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
 import { isWorkspaceMember, managingRole } from "./workspace-store.js";
 
-/**
- * automation-store.ts -- an account's automations and their runs: made, listed, changed, and deleted by the account, and a run recorded once per firing.
- *
- * Every statement an account makes names it beside the automation, so no
- * account reads or changes another's, and gates on the account still
- * being a member of the automation's workspace, as every task statement is
- * gated (`workspace-store.ts`): an account that leaves the
- * workspace leaves its automations there with it, unread and unchanged,
- * and their runs fail on the same check when they fire. A trigger is kept
- * with only the columns it uses: a schedule's due instant and a webhook's
- * secret hash are cleared whenever the trigger is no longer of their kind. The trigger, the action, and the guards are decoded through
- * the wire's own schemas on every read. A run is recorded under its firing's
- * dedupe key, so a firing claimed twice answers nothing the second time,
- * and settled once, from queued to started, skipped, or failed. When a
- * schedule is next due is the caller's to compute and hand in; this module
- * reads no clock but the instant it stamps a write with.
- */
-
-/** The longest history one read answers. */
 const MAX_RUNS_READ = AUTOMATION_BOUNDS.MAX_RUNS_READ;
 
 const AutomationRowSchema = Schema.Struct({
@@ -92,16 +75,13 @@ const AutomationRowSchema = Schema.Struct({
   targetAgentId: Schema.NullOr(Schema.String),
   archiveSuccessful: Schema.Boolean,
   slackDelivery: Schema.Boolean,
-  // Note that a preset is read as any text, since a row may hold one this release does not know.
   preset: Schema.NullOr(Schema.String),
-  // Note that the machine is read as any text, since a row may hold one this release does not know, which reads as none.
   runsOnMachine: Schema.NullOr(Schema.String),
   runsOnDeviceId: Schema.NullOr(Schema.String),
   createdAt: InstantColumnSchema,
   updatedAt: InstantColumnSchema,
 });
 
-/** One automation as its account reads it. */
 export type Automation = typeof AutomationRowSchema.Type;
 
 export const AUTOMATION_COLUMNS = {
@@ -127,7 +107,6 @@ export const AUTOMATION_COLUMNS = {
   updatedAt: automation.updatedAt,
 };
 
-/** The machine an automation's runs start on, as a Start names it; none where it was made naming none, or its row holds a machine this release does not know or a device with no id. */
 export function automationRunsOn(made: Automation): AgentRunsOnRequest | null {
   if (made.runsOnMachine === AGENT_MACHINE.VERCEL) return { machine: AGENT_MACHINE.VERCEL };
 
@@ -138,7 +117,6 @@ export function automationRunsOn(made: Automation): AgentRunsOnRequest | null {
   return null;
 }
 
-/** The columns a machine is kept in: the machine, and a device's id beside it, both null for none. */
 function runsOnColumns(runsOn: AgentRunsOnRequest | null) {
   return {
     runsOnMachine: runsOn?.machine ?? null,
@@ -146,13 +124,9 @@ function runsOnColumns(runsOn: AgentRunsOnRequest | null) {
   };
 }
 
-/** What making an automation takes: its workspace and repositories, what fires it and what it starts, its guards, when a schedule is first due, and a webhook's secret hash. */
 export interface NewAutomation {
-  /** The id to make it under, such as one drawn from an agent's call key so a call run again finds the one it made; a fresh one where left out. A make under an id already standing writes nothing and answers none. */
   readonly id?: string;
-  /** The workspace it stands on, which the account must be a member of. */
   readonly organizationId: string;
-  /** The repositories its runs work in. */
   readonly repositories?: readonly string[] | undefined;
   readonly name: string;
   readonly trigger: AutomationTrigger;
@@ -160,24 +134,15 @@ export interface NewAutomation {
   readonly guards: AutomationGuards;
   readonly nextRunAt: Date | null;
   readonly webhookSecretHash: string | null;
-  /** Whose it is; personal where left out. */
   readonly scope?: AutomationScope;
-  /** Where a run lands; a new agent each run where left out. */
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
   readonly slackDelivery?: boolean;
-  /** The suggestion it is made from; none where left out. No change names it again. */
   readonly preset?: AutomationPresetName | null;
-  /** The machine its runs start on; none where left out, so a run is placed as a Start naming none is. */
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
-/**
- * What a change names: any of the fields, at once; a field left out stands
- * as it was, but for a new trigger, which clears the columns its kind does
- * not use and takes the due instant and the secret hash the change names.
- */
 export interface AutomationChanges {
   readonly name?: string;
   readonly enabled?: boolean;
@@ -192,7 +157,6 @@ export interface AutomationChanges {
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
   readonly slackDelivery?: boolean;
-  /** The machine its runs start on, null for none, which places a run as a Start naming none is. */
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
@@ -207,7 +171,6 @@ const RunRowSchema = Schema.Struct({
   settledAt: Schema.NullOr(InstantColumnSchema),
 });
 
-/** One run as the history reads it: what fired it, where it stands, why where it did not start, and the agent where it did. */
 export type AutomationRun = typeof RunRowSchema.Type;
 
 const RUN_COLUMNS = {
@@ -226,25 +189,17 @@ const QueuedRunSchema = Schema.Struct({
   payload: Schema.NullOr(Schema.String),
 });
 
-/**
- * One run as the act that starts it reads it: the run, with a webhook's
- * body beside it. Note that only a run about to be acted on reads its body,
- * because a history or a guard reads many runs and a body may run to 64 KiB.
- */
 export type QueuedRun = typeof QueuedRunSchema.Type;
 
 const QUEUED_RUN_COLUMNS = { ...RUN_COLUMNS, payload: automationRun.payload };
 
-/** A firing to record: its identity, what it was, when it fired, and a webhook's body. */
 export interface NewAutomationRun {
   readonly dedupeKey: string;
   readonly firing: AutomationFiring;
   readonly firedAt: Date;
-  /** A webhook firing's body as its caller sent it, for the agent's prompt. */
   readonly payload?: string;
 }
 
-/** How a run settled: started with its agent, or skipped or failed for a reason. */
 export type AutomationRunOutcome =
   | { readonly status: typeof AUTOMATION_RUN_STATUS.STARTED; readonly agentId: string }
   | {
@@ -257,14 +212,6 @@ export type AutomationRunOutcome =
 
 const AutomationKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
-/**
- * What an account asks to do with an automation, each allowed by its own
- * rule: a personal automation
- * is its creator's, which the workspace's owners and admins see, pause, and
- * delete; a workspace's every member sees, runs, and pauses, and its
- * creator, owners, and admins change and delete; and one whose creator left
- * the workspace its owners and admins take over.
- */
 export const AUTOMATION_ACCESS = {
   READ: "read",
   CHANGE: "change",
@@ -278,7 +225,6 @@ export type AutomationAccess = (typeof AUTOMATION_ACCESS)[keyof typeof AUTOMATIO
 
 const automationAccessSchema = Schema.Literals(Object.values(AUTOMATION_ACCESS));
 
-/** The condition that the account is a member of the automation's workspace, one who manages it where `managing` is set. */
 export function memberOfAutomationWorkspace(
   userId: string | typeof automation.userId,
   managing = false,
@@ -297,12 +243,6 @@ export function memberOfAutomationWorkspace(
   );
 }
 
-/**
- * The condition that a failed run of the automation a statement names is
- * told to the account: one of its own, while it is a member of the
- * automation's workspace, or, for an owner or an admin of it, one that
- * failed because its creator left, so somebody still here hears of it.
- */
 export function failedRunToldTo(userId: string): SQL | undefined {
   return or(
     and(eq(automation.userId, userId), memberOfAutomationWorkspace(userId)),
@@ -314,12 +254,6 @@ export function failedRunToldTo(userId: string): SQL | undefined {
   );
 }
 
-/**
- * The condition that the account may do `access` with the automation a
- * statement names. Note that every rule asks the account to be a member of
- * the automation's workspace still, so a creator who left reaches nothing
- * of it, while its owners and admins go on seeing and deleting it.
- */
 function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
   const mine = eq(automation.userId, userId);
   const shared = eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE);
@@ -349,12 +283,10 @@ function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL |
   );
 }
 
-/** The condition that the account may read the automation row a statement reads, by the rule above: what a read naming an automation from beside it, such as an agent its run started, gates the automation's own words on. */
 export function automationReadableBy(userId: string): SQL | undefined {
   return allowedTo(userId, AUTOMATION_ACCESS.READ);
 }
 
-/** The columns only one kind of trigger uses, cleared under any other kind. */
 function triggerColumns(
   trigger: AutomationTrigger,
   nextRunAt: Date | null | undefined,
@@ -369,7 +301,6 @@ function triggerColumns(
   };
 }
 
-/** A written automation's id, and the transaction it was written in. */
 const WrittenSchema = Schema.Struct({ id: Schema.String, txid: Schema.String });
 
 const insertAutomation = SqlSchema.findAll({
@@ -420,7 +351,6 @@ const insertAutomation = SqlSchema.findAll({
           createdAt: row.now,
           updatedAt: row.now,
         })
-        // A caller that names the id may run its make again, which then finds the row standing and writes nothing.
         .onConflictDoNothing({ target: automation.id })
         .returning({ id: automation.id, txid: CURRENT_TXID }),
     ),
@@ -509,7 +439,6 @@ const writeTakenOver = SqlSchema.findAll({
         .set({
           userId,
           enabled: false,
-          // Note that a device is its creator's own, so one named moves to the cloud with the automation.
           runsOnMachine: sql`case when ${automation.runsOnMachine} = ${AGENT_MACHINE.DEVICE} then null else ${automation.runsOnMachine} end`,
           runsOnDeviceId: null,
           updatedAt: now,
@@ -577,16 +506,12 @@ const HistoryRowSchema = Schema.Struct({
   agentConversationId: Schema.NullOr(Schema.String),
   agentTitle: Schema.NullOr(Schema.String),
   agentCreatedAt: Schema.NullOr(InstantColumnSchema),
-  /** What the agent was handed as its first message, which its status reads before its first turn; blank where the run started none. */
   agentBrief: Schema.Literals(Object.values(AGENT_BRIEF)),
-  /** The account the agent runs as, whose keys its turns spend. */
   agentUserId: Schema.NullOr(Schema.String),
 });
 
-/** One run as the history reads it, with the conversation, title, start, and account of the agent it started where that agent stands. */
 export type AutomationRunInHistory = typeof HistoryRowSchema.Type;
 
-/** The runs of one automation the account may read, with each one's agent, newest first. */
 function historyOf(userId: string, automationId: string): SQL {
   return inArray(
     automationRun.automationId,
@@ -621,7 +546,6 @@ const findRuns = SqlSchema.findAll({
     ),
 });
 
-/** The run a page of history is read below, joined as its cursor so a run is compared by its place, never its id alone. */
 const cursorRun = alias(automationRun, "cursor_run");
 
 const findRunsBefore = SqlSchema.findAll({
@@ -658,7 +582,6 @@ const WorkspaceHistoryRowSchema = Schema.Struct({
   automationName: Schema.String,
 });
 
-/** One run of a workspace's as its runs read it: the run as an automation's history reads it, and the name of the automation it is a run of. */
 export type AutomationRunInWorkspace = typeof WorkspaceHistoryRowSchema.Type;
 
 const findWorkspaceRunsBefore = SqlSchema.findAll({
@@ -676,7 +599,6 @@ const findWorkspaceRunsBefore = SqlSchema.findAll({
         eq(automation.organizationId, workspaceId),
       );
 
-      // Note that the cursor must be a run the account reads in the workspace, so a page is never placed by a run it may not see.
       const cursorReadable = inArray(
         cursorRun.automationId,
         queryBuilder.select({ id: automation.id }).from(automation).where(readable),
@@ -792,7 +714,6 @@ const ScheduledRowSchema = Schema.Struct({
   trigger: automationTriggerSchema,
 });
 
-/** One scheduled automation as its schedule is kept for it: its id, its workspace, whether it runs, and what fires it. */
 export type ScheduledAutomation = typeof ScheduledRowSchema.Type;
 
 const ArchivableAgentSchema = Schema.Struct({
@@ -802,18 +723,17 @@ const ArchivableAgentSchema = Schema.Struct({
   agentId: Schema.String,
   conversationId: Schema.String,
   createdAt: InstantColumnSchema,
+  brief: Schema.Literals(Object.values(AGENT_BRIEF)),
+  boot: BootPhaseColumnSchema,
   archivedAt: Schema.NullOr(InstantColumnSchema),
   conversationSeq: Schema.Number,
   runAgents: Schema.Number,
 });
 
-/** An agent of a run that its automation archives once it finishes well: its run, the task the run made for itself, and how many agents that run has, whose it is, its id, its conversation and how far its lines had run when read, when it was made, and when it was put away where it already was. */
 export type ArchivableRunAgent = typeof ArchivableAgentSchema.Type;
 
-/** An agent of the same run, counted beside the one read. */
 const runAgent = alias(agentTable, "run_agent");
 
-/** What an archivable agent is read as: its run and the task it made, the agent, how far its lines had run, and how many agents its run has. */
 const archivableAgentColumns = {
   runId: automationRun.id,
   runTaskId: automationRun.taskId,
@@ -821,6 +741,8 @@ const archivableAgentColumns = {
   agentId: agentTable.id,
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
+  brief: AGENT_BRIEF_OF_ROW,
+  boot: agentBootTable.phase,
   archivedAt: agentTable.archivedAt,
   conversationSeq: conversations.nextMessageSeq,
   runAgents: sql<number>`(${queryBuilder
@@ -829,22 +751,11 @@ const archivableAgentColumns = {
     .where(eq(runAgent.automationRunId, automationRun.id))})`,
 };
 
-/**
- * Whether a run's agent is archivable as read: its automation archives its
- * successful runs and starts a new agent each run, the run started and its
- * archive not settled yet, its starter still in the workspace, and it holds
- * no open inbox item or pull request. Note that an agent waiting on the
- * inbox is left for later, because archiving it would put away the question
- * it is waiting on, that a run settled is never read again, so an agent the
- * developer brought back stays, and that one whose starter left the
- * workspace is read again only once they are back.
- */
 const archivableAgent = and(
   eq(automation.archiveSuccessful, true),
   eq(automation.targetKind, AUTOMATION_TARGET.NEW_AGENT),
   eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
   isNull(automationRun.archiveSettledAt),
-  // An agent whose starter left its workspace is no one's to archive, so it takes no place in the read.
   exists(
     queryBuilder
       .select({ one: member.id })
@@ -857,17 +768,9 @@ const archivableAgent = and(
       ),
   ),
   noOpenInboxItem,
-  // Note that an agent whose pull request is open or a draft still stands (`noOpenPullRequest`).
   noOpenPullRequest,
 );
 
-/**
- * The agents of the run the agent belongs to that are archivable as read
- * (`archivableAgent`), each with how many agents the run has; none where
- * its run is not one an archive waits on. A run's agents are every agent
- * naming it (`automation_run_id`): the one it started and the ones those
- * started with no task.
- */
 const findRunArchivableAgentsOf = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String }),
   Result: ArchivableAgentSchema,
@@ -879,6 +782,7 @@ const findRunArchivableAgentsOf = SqlSchema.findAll({
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(agentTable, eq(agentTable.automationRunId, automationRun.id))
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             archivableAgent,
@@ -928,11 +832,6 @@ const writeClaim = SqlSchema.findAll({
     ),
 });
 
-/**
- * A run claimed for its start and not yet holding the agent it started:
- * started, with its claim standing. Note that a started run with no agent is
- * no claim, because its agent may have been deleted since.
- */
 const CLAIMED = and(
   eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
   isNotNull(automationRun.claimedAt),
@@ -974,7 +873,6 @@ const writeAgentAdopted = SqlSchema.findAll({
     agentId: Schema.String,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  // Note that a run adopts the agent, and no run moves `updatedAt`, which the list orders Last updated by.
   execute: ({ id, held, agentId }) =>
     Database.use((db) =>
       db
@@ -1014,7 +912,6 @@ const ListeningRowSchema = Schema.Struct({
   trigger: automationTriggerSchema,
 });
 
-/** One automation a repository's event may fire: its id, its owner, and what fires it. */
 export type ListeningAutomation = typeof ListeningRowSchema.Type;
 
 const findGithubAutomations = SqlSchema.findAll({
@@ -1029,10 +926,8 @@ const findGithubAutomations = SqlSchema.findAll({
           and(
             eq(automation.enabled, true),
             eq(automation.triggerKind, AUTOMATION_TRIGGER.GITHUB),
-            // GitHub folds a repository's name; an automation keeps each as GitHub spelled it when it was named.
             sql`exists (select 1 from jsonb_array_elements_text(${automation.repositories}) as listed(name) where lower(listed.name) = lower(${repository}))`,
             sql`${automation.trigger}->>'event' = ${event}`,
-            // The owner still reaches the automation's workspace, read per row, since a delivery fires every account's automations at once.
             memberOfAutomationWorkspace(automation.userId),
           ),
         )
@@ -1096,7 +991,6 @@ const findIntegrationAutomations = SqlSchema.findAll({
         .where(
           and(
             eq(automation.enabled, true),
-            // Note that an integration automation was made after workspaces came to every row, so its own column names its workspace.
             eq(automation.organizationId, organizationId),
             eq(automation.triggerKind, AUTOMATION_TRIGGER.INTEGRATION),
             sql`${automation.trigger}->>'provider' = ${provider}`,
@@ -1109,7 +1003,6 @@ const findIntegrationAutomations = SqlSchema.findAll({
     ),
 });
 
-/** One run that failed to start, as its automation's owner is told of it. */
 const FailedRunRowSchema = Schema.Struct({
   id: Schema.String,
   automationId: Schema.String,
@@ -1119,13 +1012,6 @@ const FailedRunRowSchema = Schema.Struct({
   failedAt: InstantColumnSchema,
 });
 
-/**
- * The newest run of each of the account's own automations that failed to
- * start since `since`, the latest first, and of each one whose creator left
- * a workspace the account owns or administers (`failedRunToldTo`). Note
- * that the account must still be a member of the automation's workspace,
- * because a creator who left reaches nothing of it.
- */
 const findOwnFailedRuns = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, since: Schema.Date }),
   Result: FailedRunRowSchema,
@@ -1138,7 +1024,6 @@ const findOwnFailedRuns = SqlSchema.findAll({
           automationName: automation.name,
           workspaceId: automation.organizationId,
           reason: automationRun.reason,
-          // Note that a failed run is settled by the filter below, so its instant is never null.
           failedAt: automationRun.settledAt,
         })
         .from(automationRun)
@@ -1158,12 +1043,10 @@ const findOwnFailedRuns = SqlSchema.findAll({
     ),
 });
 
-/** Re-reads one automation after a write, which answered only that a row was written. */
 function readWritten(userId: string, id: string): TaskStoreEffect<Option.Option<Automation>> {
   return findAutomation({ userId, id, access: AUTOMATION_ACCESS.READ });
 }
 
-/** Makes the account's automation on its workspace, enabled; nothing where the account is no member of it. */
 export function createAutomation(
   userId: string,
   made: NewAutomation,
@@ -1171,18 +1054,15 @@ export function createAutomation(
   return Effect.map(createAutomationCommitted(userId, made), Option.map(automationOf));
 }
 
-/** An automation as a write left it, and the transaction it committed in. */
 export interface AutomationCommitted {
   readonly automation: Automation;
   readonly txid: string;
 }
 
-/** The automation without the transaction it was written in. */
 function automationOf({ automation: written }: AutomationCommitted): Automation {
   return written;
 }
 
-/** An automation made, as `createAutomation` makes one, and the transaction its row was written in. */
 export function createAutomationCommitted(
   userId: string,
   made: NewAutomation,
@@ -1217,12 +1097,10 @@ export function createAutomationCommitted(
   });
 }
 
-/** Which automations a list reads: one workspace's, or every one the account may read where it names none. */
 export interface AutomationListFilter {
   readonly organizationId?: string | undefined;
 }
 
-/** The automations the account may read, newest first, narrowed to one workspace's where the filter names it. */
 export function listAutomations(
   userId: string,
   filter: AutomationListFilter = {},
@@ -1233,7 +1111,6 @@ export function listAutomations(
   });
 }
 
-/** One automation the account may do `access` with, reading by default; nothing for any other id. */
 export function readAutomation(
   userId: string,
   id: string,
@@ -1242,11 +1119,6 @@ export function readAutomation(
   return findAutomation({ userId, id, access });
 }
 
-/**
- * Writes the changes onto an automation the account may change, or turn on
- * or off where `access` is the toggle, and answers it as it now stands;
- * nothing for any other id.
- */
 export function updateAutomation(
   userId: string,
   id: string,
@@ -1261,7 +1133,6 @@ export function updateAutomation(
   );
 }
 
-/** An automation changed, as `updateAutomation` changes one, and the transaction its row was written in. */
 export function updateAutomationCommitted(
   userId: string,
   id: string,
@@ -1290,13 +1161,6 @@ export function updateAutomationCommitted(
   });
 }
 
-/**
- * An automation whose creator left the workspace made the account's, an
- * owner's or an admin's of it, answered as it then stands with the
- * transaction it went in: turned off until they turn it on, since it now
- * runs on their plan, and moved off the leaver's device to the cloud; its
- * prompt, trigger, model and webhook secret kept. None for any other.
- */
 export function takeOverAutomationCommitted(
   userId: string,
   id: string,
@@ -1313,12 +1177,10 @@ export function takeOverAutomationCommitted(
   });
 }
 
-/** Deletes an automation the account may delete, and its history; false for any other id. */
 export function deleteAutomation(userId: string, id: string): TaskStoreEffect<boolean> {
   return Effect.map(deleteAutomationCommitted(userId, id), Option.isSome);
 }
 
-/** An automation deleted, as `deleteAutomation` deletes one, and the transaction its row went in; none for any other id. */
 export function deleteAutomationCommitted(
   userId: string,
   id: string,
@@ -1328,7 +1190,6 @@ export function deleteAutomationCommitted(
   );
 }
 
-/** Records a firing of the automation, queued; nothing where a run under the same dedupe key stands already. */
 export function recordAutomationRun(
   owner: Pick<Automation, "id" | "userId">,
   run: NewAutomationRun,
@@ -1345,7 +1206,6 @@ export function recordAutomationRun(
   return Effect.map(insertRun(row), (rows) => Option.fromUndefinedOr(rows[0]));
 }
 
-/** Settles a queued run as it came out; false where it was settled already, so a run settles once. */
 export function settleAutomationRun(
   runId: string,
   outcome: AutomationRunOutcome,
@@ -1365,7 +1225,6 @@ export function settleAutomationRun(
   });
 }
 
-/** The automation's runs, newest first, each with its agent, as many as asked up to the bound; none for an automation that is not the account's. */
 export function listAutomationRuns(
   userId: string,
   automationId: string,
@@ -1374,14 +1233,6 @@ export function listAutomationRuns(
   return findRuns({ userId, automationId, limit: Math.min(Math.max(limit, 1), MAX_RUNS_READ) });
 }
 
-/**
- * The automation's runs fired before the run `before` names, newest first,
- * as many as asked up to the bound: the page of its history below one a
- * reader holds. Note that a run is placed by when it fired and then its id,
- * as the history orders it, so a page never skips or repeats one fired at
- * the same instant; and that a cursor naming no run of this automation
- * answers none.
- */
 export function listAutomationRunsBefore(
   userId: string,
   automationId: string,
@@ -1396,15 +1247,6 @@ export function listAutomationRunsBefore(
   });
 }
 
-/**
- * The runs of the workspace's automations the account reads fired before
- * the run `before` names, newest first, each with its agent and its
- * automation's name, as many as asked up to the bound: the page of the
- * workspace's runs below one a reader holds. Note that the runs are placed
- * as an automation's history places them, by when each fired and then its
- * id; and that a cursor naming no run the account reads in the workspace
- * answers none.
- */
 export function listWorkspaceRunsBefore(
   userId: string,
   workspaceId: string,
@@ -1419,7 +1261,6 @@ export function listWorkspaceRunsBefore(
   });
 }
 
-/** The account's run of the automation recorded under the key, as the history reads it; nothing where none was. */
 export function automationRunByKey(
   userId: string,
   automationId: string,
@@ -1428,10 +1269,8 @@ export function automationRunByKey(
   return findRunByKey({ userId, automationId, dedupeKey });
 }
 
-/** One run that failed to start, as its automation's owner is told of it: the automation, why, and when. */
 export type OwnFailedRun = typeof FailedRunRowSchema.Type;
 
-/** The newest run of each of the account's own automations that failed to start since `since`, the latest failed first. */
 export function ownFailedAutomationRuns(
   userId: string,
   since: Date,
@@ -1441,16 +1280,10 @@ export function ownFailedAutomationRuns(
   );
 }
 
-/**
- * One automation by id, whoever owns it, for a run the service fires: the
- * sweep and a trigger hold no account's bearer, and the run's own start
- * checks the owner is still a member of its workspace, as every Start does.
- */
 export function readAutomationToRun(id: string): TaskStoreEffect<Option.Option<Automation>> {
   return findAutomationToRun(id);
 }
 
-/** The automation's run recorded under the firing's dedupe key, as a delivery of that firing acts on it; nothing where none was recorded. */
 export function automationRunToAct(
   automationId: string,
   dedupeKey: string,
@@ -1458,7 +1291,6 @@ export function automationRunToAct(
   return findRunToAct({ automationId, dedupeKey });
 }
 
-/** Writes when the schedule is next due, which the automation's list shows; null where it never is again. */
 export function advanceAutomationSchedule(
   id: string,
   nextRunAt: Date | null,
@@ -1466,21 +1298,10 @@ export function advanceAutomationSchedule(
   return writeNextRun({ id, nextRunAt });
 }
 
-/**
- * Pauses an automation whose one-time schedule at `at` has run, so it shows
- * as having run and is due never again; one already paused, or moved to
- * another date and time since, stays as it is.
- */
 export function pauseSpentAutomation(id: string, at: string): TaskStoreEffect<void> {
   return writeSpent({ id, at });
 }
 
-/**
- * Turns off every automation the account created in the workspace, as a
- * member's toggle does, once they are no longer in it, answering the ones
- * it turned off so their schedules can follow; one already off stays as it
- * is.
- */
 export function pauseAutomationsOfLeaver(
   organizationId: string,
   userId: string,
@@ -1490,7 +1311,6 @@ export function pauseAutomationsOfLeaver(
   );
 }
 
-/** The archivable agents of the run the agent belongs to, each read with how many agents the run has, so its reader can tell the run read whole. */
 export function runArchivableAgentsOf(
   agentId: string,
 ): TaskStoreEffect<readonly ArchivableRunAgent[]> {
@@ -1508,7 +1328,6 @@ const writeArchiveSettled = SqlSchema.void({
     ),
 });
 
-/** Marks what becomes of the run's agents as settled, archived or left standing for good, so it is never read for its archive again. */
 export function settleRunArchive(runId: string): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeArchiveSettled({ runId, now }));
 }
@@ -1521,16 +1340,8 @@ const SlackDeliverySchema = Schema.Struct({
   organizationId: Schema.String,
 });
 
-/** A run whose result is its owner's to be sent on Slack: the run, its automation's name, and the owner and workspace it is sent to. */
 export type RunSlackDelivery = typeof SlackDeliverySchema.Type;
 
-/**
- * The newest started run the agent was started or handed for, of an
- * automation that delivers to Slack, whose result has not been claimed yet.
- * Note that the run must name the agent itself, because an agent its run's
- * agent started belongs to the same run (`agent.automation_run_id`) and its
- * end is not the run's.
- */
 const findUndeliveredRun = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String }),
   Result: SlackDeliverySchema,
@@ -1572,12 +1383,6 @@ const writeSlackDelivered = SqlSchema.findAll({
     ),
 });
 
-/**
- * Claims the result of the agent's run for its owner's Slack message, as
- * above, and answers the run; nothing where the agent's run delivers to no
- * Slack or its result was claimed already, by an earlier turn or a settle
- * heard twice, so a run's result is sent once.
- */
 export function claimRunSlackDelivery(
   agentId: string,
 ): TaskStoreEffect<Option.Option<RunSlackDelivery>> {
@@ -1606,17 +1411,10 @@ const findCreatorMembership = SqlSchema.findAll({
     ),
 });
 
-/** Whether the automation's creator is a member of its workspace still, which a run that starts as them needs. */
 export function creatorStillMember(automationId: string): TaskStoreEffect<boolean> {
   return Effect.map(findCreatorMembership(automationId), (rows) => rows.length > 0);
 }
 
-/**
- * Runs `effect` holding the automation's row lock, in one transaction, so
- * two acts on one automation's runs, two sweeps or a sweep and a "Run now",
- * read its guards and claim a start one after the other rather than both
- * reading the same count.
- */
 export function withAutomationLocked<A, E, R>(
   automationId: string,
   effect: Effect.Effect<A, E, R>,
@@ -1645,12 +1443,6 @@ const findCurrentRun = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The run the agent works on now: the one last handed to it, started by it
- * or claimed to be sent to it; none for an agent no run was handed to.
- * Note that a run claimed for a same-agent automation's agent counts from
- * its claim, because its line reaches the agent before the run holds it.
- */
 export function currentAutomationRun(agentId: string): TaskStoreEffect<Option.Option<string>> {
   return Effect.map(
     findCurrentRun(agentId),
@@ -1658,7 +1450,6 @@ export function currentAutomationRun(agentId: string): TaskStoreEffect<Option.Op
   );
 }
 
-/** Claims a queued run for its start: started, with no agent yet, and the agent it is to be sent to where it is handed to one; false where it was not queued. */
 export function claimAutomationRun(
   runId: string,
   claimedAgentId: string | null = null,
@@ -1668,7 +1459,6 @@ export function claimAutomationRun(
   );
 }
 
-/** The run started with the agent named, from queued or from its claim, and the note it started under where it has one; false where it settled otherwise. */
 export function attachRunAgent(
   runId: string,
   agentId: string,
@@ -1687,20 +1477,10 @@ const writeRunTask = SqlSchema.void({
     ),
 });
 
-/** Records the task the run's agent works on, before the agent is started, so a run whose start then fails still names the task it made. */
 export function attachRunTask(runId: string, taskId: string): TaskStoreEffect<void> {
   return writeRunTask({ runId, taskId });
 }
 
-/**
- * The agent a run started kept as the one a same-agent automation hands
- * every later run to, where the automation still holds `held`: none yet, or
- * the agent that agent replaces; false where it holds another since, such
- * as one a concurrent run kept first or its owner chose, or no longer hands
- * runs to the same agent. Note that the compare is the whole of the guard,
- * so two runs that both started an agent keep one and the other's agent
- * stays the start of its own run alone.
- */
 export function adoptAutomationAgent(
   automationId: string,
   held: string | null,
@@ -1712,7 +1492,6 @@ export function adoptAutomationAgent(
   );
 }
 
-/** A claimed run whose start was refused, failed for the reason given; false where it holds an agent or was not claimed. */
 export function failClaimedRun(
   runId: string,
   reason: AutomationRunReason,
@@ -1729,7 +1508,6 @@ const WebhookRowSchema = Schema.Struct({
   webhookSecretHash: Schema.NullOr(Schema.String),
 });
 
-/** What a webhook call is checked against: the automation, its owner, whether it runs, and its secret's hash. */
 export type WebhookAutomation = typeof WebhookRowSchema.Type;
 
 const findWebhookAutomation = SqlSchema.findOneOption({
@@ -1749,26 +1527,18 @@ const findWebhookAutomation = SqlSchema.findOneOption({
           and(
             eq(automation.id, id),
             eq(automation.triggerKind, AUTOMATION_TRIGGER.WEBHOOK),
-            // A caller of a departed owner's address reaches no automation, as a delivery reaches none.
             memberOfAutomationWorkspace(automation.userId),
           ),
         ),
     ),
 });
 
-/** The webhook automation under this id, whoever owns it, of an owner still a member of its workspace, for a call to its address; nothing for any other id or trigger. */
 export function readWebhookAutomation(
   id: string,
 ): TaskStoreEffect<Option.Option<WebhookAutomation>> {
   return findWebhookAutomation(id);
 }
 
-/**
- * The enabled automations listening for the GitHub event that work in the
- * repository, among any of their repositories, whoever owns them, of owners
- * still members of their workspaces, oldest first, at most `limit`: what a
- * delivery about the repository may fire, its filters still to read.
- */
 export function githubAutomationsOn(
   repository: string,
   event: GitHubTriggerEvent,
@@ -1777,12 +1547,6 @@ export function githubAutomationsOn(
   return findGithubAutomations({ repository, event, limit });
 }
 
-/**
- * The enabled automations of the workspace listening for the provider's
- * event, of owners still members of it, oldest first, at most `limit`:
- * what a delivery from the workspace's installation may fire, its filters
- * still to read. No other workspace's automation is ever among them.
- */
 export function integrationAutomationsOn(
   organizationId: string,
   provider: TriggerProvider,
@@ -1792,24 +1556,12 @@ export function integrationAutomationsOn(
   return findIntegrationAutomations({ organizationId, provider, event, limit });
 }
 
-/**
- * Every automation of the workspace that fires on a schedule, enabled or
- * not, whoever owns it, named as its schedule is kept at Vercel: what a
- * workspace's delete reads while the rows stand, since the schedules
- * outlive the rows the delete cascades.
- */
 export function workspaceScheduledAutomations(
   organizationId: string,
 ): TaskStoreEffect<readonly (typeof ScheduledAutomationNameSchema.Type)[]> {
   return findWorkspaceScheduledAutomations(organizationId);
 }
 
-/**
- * Every automation the account made that fires on a schedule, in any
- * workspace, enabled or not, named as its schedule is kept at Vercel: what
- * an account's delete reads while the rows stand, since the schedules
- * outlive the rows its user row cascades.
- */
 export function accountScheduledAutomations(
   userId: string,
 ): TaskStoreEffect<readonly (typeof ScheduledAutomationNameSchema.Type)[]> {

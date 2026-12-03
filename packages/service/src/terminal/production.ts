@@ -1,16 +1,3 @@
-/**
- * production.ts -- the terminal relay's dependencies as the deployment stands them: the agent read by the one rule, its sandbox through `Sandbox`, the PTY reached by WebSocket (`sandbox-pty.ts`), and the credential's renewal claim in the store.
- *
- * Each dependency answers over the services the function's runtime holds,
- * captured once as the relay stands, so the relay itself requires none. A
- * store that cannot claim the credential's renewal is
- * read as not claimed, and one that cannot give a claim back is logged, so
- * the claim lapses on the agent's own rule. One that cannot say when the
- * credential was last renewed is logged and read as never, so the claim
- * decides. A touch the sandbox did not confirm is logged, since the next
- * one tries again.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   claimCredentialRenewal,
@@ -35,7 +22,6 @@ import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { RelayDependencies } from "./relay.js";
 
-/** What the relay's dependencies answer over: the agents' image among it, which a sandbox is made again from. */
 export type RelayServices =
   | DatabaseServices
   | HostedEnvironment
@@ -44,7 +30,6 @@ export type RelayServices =
   | AgentImage
   | Sandbox;
 
-/** The relay's dependencies over the services the runtime holds now. */
 export const relayDependencies: Effect.Effect<RelayDependencies, never, RelayServices> = Effect.gen(
   function* () {
     const context = yield* Effect.context<RelayServices>();

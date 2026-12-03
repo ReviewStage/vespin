@@ -112,6 +112,13 @@ export interface ListRowFold {
   readonly label: string;
 }
 
+/** A key that opens the row from anywhere in the app: its chord drawn beside the row's ⋯ while the row is pointed at or focused, as a place's row draws one, and its keys said to a reader on the press. */
+export interface ListRowShortcut {
+  readonly chord: ReactNode;
+  /** The keys as `aria-keyshortcuts` names them (`commandKeyshortcuts`). */
+  readonly keys: string;
+}
+
 export interface ListRowNest {
   readonly position: number;
   readonly size: number;
@@ -470,6 +477,7 @@ export function ListRow({
   titleLines = LIST_ROW_TITLE_LINES.ONE,
   actions,
   actionsAt = LIST_ROW_ACTIONS.ALWAYS,
+  shortcut,
   onPress,
   onPoint,
   onOpenInTab,
@@ -522,6 +530,7 @@ export function ListRow({
   titleLines?: ListRowTitleLines;
   actions?: ReactNode;
   actionsAt?: ListRowActions;
+  shortcut?: ListRowShortcut | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   onPoint?: ((over: boolean) => void) | undefined;
   onOpenInTab?: (() => void) | undefined;
@@ -784,6 +793,14 @@ export function ListRow({
     </>
   );
 
+  // Note that the chord is hidden from a reader, who hears the keys on the press instead.
+  const chord =
+    shortcut === undefined || onPress === undefined ? null : (
+      <span className="ui-list-row-shortcut inline-flex items-center" aria-hidden="true">
+        {shortcut.chord}
+      </span>
+    );
+
   const press = onPress ? (
     <button
       ref={pressRef}
@@ -791,6 +808,7 @@ export function ListRow({
       className={apart ? MAIN_APART_BUTTON_CLASS : MAIN_BUTTON_CLASS}
       {...(checked === undefined ? {} : { role: "checkbox", "aria-checked": checked })}
       aria-current={current}
+      aria-keyshortcuts={shortcut?.keys}
       aria-labelledby={namedBy}
       aria-describedby={describedAs === undefined ? undefined : describedId}
       aria-description={chosen && describedAs === undefined ? SELECTION_WORDS.SELECTED : undefined}
@@ -878,8 +896,11 @@ export function ListRow({
           className="ui-list-row-actions row-1 flex items-center gap-ui-4"
         >
           {actions}
+          {chord}
         </div>
-      ) : null}
+      ) : chord === null ? null : (
+        <div className="ui-list-row-actions row-1 flex items-center gap-ui-4">{chord}</div>
+      )}
       {moreDrawn ? (
         <div className="ui-list-row-more row-1 flex items-center">
           {rowMenu.button({
@@ -903,7 +924,9 @@ export function ListRow({
     [opens, ref, placeRef],
   );
 
-  const actsOnHover = actionsAt === LIST_ROW_ACTIONS.HOVER || (moreDrawn && !said(actions));
+  // Note that a shortcut's chord shows only while the row is pointed at or focused, as a place's row shows its own.
+  const actsOnHover =
+    actionsAt === LIST_ROW_ACTIONS.HOVER || chord !== null || (moreDrawn && !said(actions));
 
   return (
     <>
@@ -931,7 +954,7 @@ export function ListRow({
         data-menu-open={menuOpen || rowMenu.open ? "true" : undefined}
         data-depth={depth === 0 ? undefined : depth}
         data-opens={press === undefined ? undefined : "true"}
-        data-acts={said(actions) ? "true" : undefined}
+        data-acts={said(actions) || chord !== null ? "true" : undefined}
         data-more={moreDrawn ? "true" : undefined}
         data-fold={fold === undefined ? undefined : "true"}
         data-fold-held={foldHeld ? "true" : undefined}

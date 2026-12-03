@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  Clock,
   Data,
   Duration,
   Effect,
@@ -18,7 +17,14 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { agyInstallScript } from "./agy-install.js";
-import { AGY_RELAY_BEARER, eagerToolsOf, writeAgyMcpConfig } from "./agy-mcp.js";
+import {
+  AGY_RELAY_BEARER,
+  AGY_RELAY_LISTED_DIR,
+  agyServersUnlisted,
+  agyToolPlanFor,
+  agyTrimNoteOf,
+  writeAgyMcpConfig,
+} from "./agy-mcp.js";
 import {
   type Approvals,
   cutInput,
@@ -44,6 +50,18 @@ import {
   toolEnvOf,
   withheldExcept,
 } from "./launch.js";
+import {
+  awaitCancel,
+  cancelUnanswered,
+  controlLoop,
+  ended,
+  forwardLines,
+  LOOP_SIGNAL,
+  type Heard as LoopHeard,
+  monotonicMillis,
+  watchSilence,
+  wentSilent,
+} from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
 import {
@@ -60,6 +78,7 @@ import {
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
+  GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UNANSWERED,
   type GeminiConfig,
   type GeminiEffort,
@@ -73,9 +92,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
-  RUNNER_WARM,
   type RunnerApprovalRequested,
-  type RunnerEnd,
   type TurnFilesSummary,
 } from "./protocol.js";
 import { RUNNER_SPAN } from "./trace.js";
@@ -291,9 +308,7 @@ interface ConfigOption {
   readonly values: readonly string[];
 }
 
-interface Heard {
-  at: number;
-  readonly calls: Set<string>;
+interface Heard extends LoopHeard {
   /** The agent's words in this prompt so far, read for agy's own executor error. */
   said: string;
 }
@@ -304,8 +319,7 @@ interface Prompt {
 }
 
 const SIGNAL = {
-  LINE: "line",
-  INPUT_CLOSED: "input_closed",
+  ...LOOP_SIGNAL,
   PROMPT_ENDED: "prompt_ended",
   CANCEL_UNANSWERED: "cancel_unanswered",
   PROMPT_SILENT: "prompt_silent",
@@ -377,6 +391,9 @@ interface GeminiLaunch {
   modelId: string;
   /** agy's session pickers as it last answered them; none where it offers none. */
   configOptions: readonly ConfigOption[] | undefined;
+  /** What of its integrations agy does not hold this launch (`agyTrimNoteOf`), told with the launch's first prompt, its instructions or not. */
+  readonly toolNote: string | undefined;
+  toolNoteDue: boolean;
   instructionsDue: boolean;
   conversed: boolean;
   readonly accepted: Set<string>;
@@ -384,10 +401,6 @@ interface GeminiLaunch {
   readonly snapshot: (lineId: string) => Effect.Effect<CheckoutSnapshot | undefined>;
   opening: string | undefined;
   readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
-}
-
-function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
-  return { end, failure };
 }
 
 function modelIdOf(model: string, effort: GeminiEffort): string {
@@ -443,8 +456,6 @@ function isGeminiEffort(effort: string): effort is GeminiEffort {
   return Object.values<string>(GEMINI_EFFORT).includes(effort);
 }
 
-const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
-
 function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
   return {
     lines: [lineId],
@@ -474,6 +485,7 @@ function agyEnvironment(
   login: Login,
   bashEnv: string,
   bearer: Redacted.Redacted,
+  listed: string,
 ) {
   return {
     ...env,
@@ -485,6 +497,7 @@ function agyEnvironment(
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
     // Note that agy's MCP relays read the bearer here, which the BASH_ENV file unsets for every shell agy runs.
     [AGY_RELAY_BEARER]: Redacted.value(bearer),
+    [AGY_RELAY_LISTED_DIR]: listed,
     [BASH_ENV]: bashEnv,
   };
 }
@@ -651,27 +664,6 @@ function answerPermission(
   );
 }
 
-const watchSilence = Effect.fn("agent-runner/gemini/watchSilence")(function* (
-  launch: GeminiLaunch,
-  prompt: Prompt,
-) {
-  const { heard } = prompt;
-
-  for (;;) {
-    const quiet = (yield* monotonicMillis) - heard.at;
-
-    if (quiet >= GEMINI_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
-
-    const wait =
-      heard.calls.size > 0 ? GEMINI_UNANSWERED.SILENCE_MS : GEMINI_UNANSWERED.SILENCE_MS - quiet;
-
-    yield* Effect.sleep(Duration.millis(wait));
-  }
-
-  yield* Effect.logWarning("agent-runner: the Gemini prompt went silent");
-  yield* Queue.offer(launch.signals, { kind: SIGNAL.PROMPT_SILENT, prompt });
-});
-
 /**
  * Sets one of agy's pickers to a value it lists, matched by value and never
  * by label, and keeps the pickers agy answers, since a model's thinking
@@ -824,9 +816,15 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
     Effect.flatMap((signal) => Queue.offer(signals, signal)),
   );
 
-  yield* Effect.forkScoped(
-    Effect.andThen(Effect.forkChild(watchSilence(launch, prompt)), answered),
+  const silent = watchSilence(
+    prompt.heard,
+    GEMINI_UNANSWERED.SILENCE_MS,
+    launch.signals,
+    { kind: SIGNAL.PROMPT_SILENT, prompt },
+    "the Gemini prompt",
   );
+
+  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered));
 });
 
 const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
@@ -846,10 +844,14 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   if (!compact) launch.open = true;
   yield* accepted(launch, outgoing.lines, snapshot);
 
+  const note = launch.toolNoteDue ? launch.toolNote : undefined;
+  const told = launch.instructionsDue ? launch.context.config.instructions : undefined;
+  const instructions = [told, note].filter((words) => words !== undefined).join("\n\n");
+
   const text = compact
     ? COMPACT_COMMAND
-    : launch.instructionsDue
-      ? withInstructions(launch.context.config.instructions, outgoing.text)
+    : instructions.length > 0
+      ? withInstructions(instructions, outgoing.text)
       : outgoing.text;
 
   if (!launch.images && outgoing.images.length > 0) {
@@ -865,6 +867,7 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
     : [];
 
   launch.instructionsDue = compact;
+  launch.toolNoteDue = compact && launch.toolNoteDue;
   launch.conversed = true;
   const heard: Heard = { at: yield* monotonicMillis, calls: new Set(), said: "" };
   const prompt: Prompt = { heard, compact };
@@ -894,10 +897,7 @@ const cancel = Effect.fn("agent-runner/gemini/cancel")(function* (
 ) {
   yield* denyWaiting(launch.approvals, APPROVAL_BY.ABORTED);
   yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
-  yield* Effect.sleep(Duration.millis(RUNNER_CONTROL.ANSWER_MS)).pipe(
-    Effect.andThen(Queue.offer(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, prompt })),
-    Effect.forkScoped,
-  );
+  yield* awaitCancel(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, prompt });
 });
 
 const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
@@ -1091,6 +1091,13 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
   return yield* settle(launch);
 });
 
+function turnOf(launch: GeminiLaunch, prompt: Prompt) {
+  const { state } = launch;
+  const current = state.kind === LAUNCH_STATE.PROMPT && state.prompt === prompt;
+
+  return { current, stopping: current && state.stopping };
+}
+
 function takeSignal(
   launch: GeminiLaunch,
   signal: Signal,
@@ -1111,23 +1118,10 @@ function takeSignal(
 
     case SIGNAL.PROMPT_ENDED:
       return takePromptEnded(launch, signal);
-    case SIGNAL.CANCEL_UNANSWERED: {
-      const { state } = launch;
-
-      const going =
-        state.kind === LAUNCH_STATE.PROMPT && state.prompt === signal.prompt && state.stopping;
-
-      return Effect.succeed(going ? ended(RUNNER_END.STOPPED) : undefined);
-    }
-
-    case SIGNAL.PROMPT_SILENT: {
-      const { state } = launch;
-
-      const going =
-        state.kind === LAUNCH_STATE.PROMPT && state.prompt === signal.prompt && !state.stopping;
-
-      return Effect.succeed(going ? ended(RUNNER_END.FAILED, GEMINI_SILENT_DETAIL) : undefined);
-    }
+    case SIGNAL.CANCEL_UNANSWERED:
+      return Effect.succeed(cancelUnanswered(turnOf(launch, signal.prompt)));
+    case SIGNAL.PROMPT_SILENT:
+      return Effect.succeed(wentSilent(turnOf(launch, signal.prompt), GEMINI_SILENT_DETAIL));
 
     case SIGNAL.EXITED: {
       const tail = signal.stderrTail.trim();
@@ -1243,14 +1237,6 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
   });
 });
 
-function forwardLines(context: LaunchContext<GeminiConfig>, signals: Queue.Queue<Signal>) {
-  return Stream.fromQueue(context.lines).pipe(
-    Stream.runForEach((text) => Queue.offer(signals, { kind: SIGNAL.LINE, text })),
-    Effect.andThen(Queue.offer(signals, { kind: SIGNAL.INPUT_CLOSED })),
-    Effect.forkScoped,
-  );
-}
-
 const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   context: LaunchContext<GeminiConfig>,
   login: Login,
@@ -1260,7 +1246,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   const { config, env, bearer } = context;
   const snapshots = yield* CheckoutSnapshots;
   const signals = yield* Queue.unbounded<Signal>();
+  // Note that a launch cut off or whose agy exits stops waiting on agy's tools at once, its signal telling why.
+  let ended = false;
   yield* context.cutOff.pipe(
+    Effect.tap(() => Effect.sync(() => (ended = true))),
     Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     Effect.forkScoped,
   );
@@ -1287,8 +1276,9 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   };
 
   // Note that our servers reach agy through its own config, never ACP's `session/new`, which loads every tool eagerly and drops what overflows (`agy-mcp.ts`).
-  const ours = servers.find((server) => server.name === MCP_SERVER);
-  const eager = ours === undefined ? [] : yield* eagerToolsOf(ours.url, bearer);
+  const plan = yield* agyToolPlanFor(servers, bearer);
+
+  if (plan === undefined) return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
 
   const opened = yield* context.trace.step(
     RUNNER_SPAN.CLI,
@@ -1302,7 +1292,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       });
 
       yield* Effect.try({
-        try: () => writeAgyMcpConfig(home, servers, AGY_RELAY, eager),
+        try: () => writeAgyMcpConfig(home, plan, AGY_RELAY),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
       });
@@ -1317,12 +1307,21 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         Effect.sync(() => rmSync(join(bashEnv, ".."), { recursive: true, force: true })),
       );
 
+      // Note that each relay marks itself here once agy has listed its tools, in the folder the launch removes as it ends.
+      const listed = join(bashEnv, "..", "listed");
+
+      yield* Effect.try({
+        try: () => mkdirSync(listed, { mode: 0o700 }),
+        catch: (cause) =>
+          new GeminiFailed({ detail: `agy's relay folder could not be made: ${detailOf(cause)}` }),
+      });
+
       const agent = yield* spawnAcpAgent(
         {
           executable,
           args: agyArgs(home),
           cwd: config.cwd,
-          env: agyEnvironment(env, login, bashEnv, bearer),
+          env: agyEnvironment(env, login, bashEnv, bearer, listed),
         },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
@@ -1330,7 +1329,10 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
             request.method === ACP.REQUEST_PERMISSION
               ? answerPermission(seen, request.params)
               : undefined,
-          onExit: (stderrTail) => Queue.offer(signals, { kind: SIGNAL.EXITED, stderrTail }),
+          onExit: (stderrTail) =>
+            Effect.sync(() => (ended = true)).pipe(
+              Effect.andThen(Queue.offer(signals, { kind: SIGNAL.EXITED, stderrTail })),
+            ),
         },
       ).pipe(Effect.mapError((failure) => new GeminiFailed({ detail: failure.detail })));
 
@@ -1360,6 +1362,23 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const loads = capabilities?.loadSession === true;
       const session = yield* openSession(agent, config, loads);
 
+      // Note that agy declares to the model only the tools of servers it has listed, so the first prompt waits on them.
+      const unlisted = yield* agyServersUnlisted(
+        listed,
+        plan.servers.map(({ server }) => server.name),
+        () => ended,
+      );
+
+      if (!ended && unlisted.includes(MCP_SERVER)) {
+        return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
+      }
+
+      for (const server of unlisted) {
+        yield* Effect.logWarning(
+          `agent-runner: agy had not listed ${server}'s tools as it started`,
+        );
+      }
+
       return { agent, images, session };
     }),
   );
@@ -1381,6 +1400,8 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     effort: config.effort,
     modelId: "",
     configOptions: opened.session.configOptions,
+    toolNote: agyTrimNoteOf(plan),
+    toolNoteDue: true,
     instructionsDue: opened.session.made || !seen.replayedMember,
     conversed: !opened.session.made && seen.replayedMember,
     accepted: new Set(),
@@ -1411,25 +1432,14 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   return launch;
 });
 
-function nextSignal(launch: GeminiLaunch): Effect.Effect<Option.Option<Signal>> {
-  const { state, signals, context } = launch;
-
-  if (state.kind !== LAUNCH_STATE.IDLE || !state.warm) return Effect.asSome(Queue.take(signals));
-  const window = Duration.millis(context.config.warmForMs ?? RUNNER_WARM.IDLE_CAP_MS);
-
-  return Queue.take(signals).pipe(Effect.timeoutOption(window));
-}
-
 const control = Effect.fn("agent-runner/gemini/control")(
   function* (launch: GeminiLaunch) {
-    for (;;) {
-      const next = yield* nextSignal(launch);
-
-      if (Option.isNone(next)) return ended(RUNNER_END.IDLED);
-      const done = yield* takeSignal(launch, next.value);
-
-      if (done !== undefined) return done;
-    }
+    return yield* controlLoop({
+      signals: launch.signals,
+      config: launch.context.config,
+      warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+      take: (signal: Signal) => takeSignal(launch, signal),
+    });
   },
   Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
 );

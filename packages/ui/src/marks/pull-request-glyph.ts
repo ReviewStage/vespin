@@ -1,13 +1,3 @@
-/**
- * pull-request-glyph.ts -- the glyph a pull request is drawn with for where it stands, as GitHub draws it.
- *
- * One table for every mark of a pull request: its own mark wherever the
- * panel names it, and a task's status where a pull request is what its
- * agents left (`TaskAgentsMark`). An open one GitHub holds in its merge
- * queue wears the merge's glyph, said queued, in every one of them
- * (`@repo/features/pull-request-model`'s `pullRequestMarkState`).
- */
-
 import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import {
   PULL_REQUEST_MARK_QUEUED,
@@ -20,7 +10,6 @@ import {
   GitPullRequestIcon,
 } from "../icons/icons.js";
 
-/** The glyph a pull request is drawn with for where it stands; a queued one wears the merge's. */
 export const PULL_REQUEST_GLYPH = {
   [PULL_REQUEST_STATE.OPEN]: GitPullRequestIcon,
   [PULL_REQUEST_STATE.DRAFT]: GitPullRequestDraftIcon,

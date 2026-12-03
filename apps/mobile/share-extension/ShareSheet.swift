@@ -1,21 +1,6 @@
-// ShareSheet.swift -- the app's share sheet: what was shared, as a task's words to edit and its pictures, the workspace and repository it starts in, and Start.
-//
-// It offers what New task offers, read from the snapshot the app left
-// (`AppGroupFiles.swift`): the workspace the phone works in first, and the
-// repositories a task in the picked one may start in, the one it starts in
-// first. Start sends the task as New task does, under the access token the
-// app keeps for it (`ShareStart.swift`), and once the task is made the sheet
-// names it and posts a notification that opens it in the app
-// (`ShareNotice.swift`). Where it can't, with no token, a
-// stale one, or no answer, it keeps the words and picks as a draft, which the
-// app opens New task on, prefilled, the next time it comes forward, since an
-// extension can't bring its app forward itself. With no snapshot, the account
-// signed out or the app never opened, the sheet says to open the app instead.
-
 import SwiftUI
 import UIKit
 
-/// The sheet's words, as the app's New task says them.
 private enum Words {
   static let title = "New task"
   static let placeholder = "Describe the task"
@@ -37,10 +22,8 @@ private enum Words {
   static func picture(_ number: Int) -> String { "Picture \(number)" }
 }
 
-/// How big a picture's thumbnail stands in the sheet, in points.
 private let thumbnailSide: CGFloat = 72
 
-/// The brand's grouped form, as the app's `SettingsForm` stands one: its rows on the panel's raised fill, on the chip's hover gray in light and the sidebar's black in dark, never the system's grouped grays.
 private struct BrandForm: ViewModifier {
   @Environment(\.colorScheme) private var scheme
 
@@ -51,20 +34,17 @@ private struct BrandForm: ViewModifier {
   }
 }
 
-/// A form's section on the panel's raised fill, as the app's grouped cards stand.
 private struct RaisedRows: ViewModifier {
   func body(content: Content) -> some View {
     content.listRowBackground(Color("Raised"))
   }
 }
 
-/// What the sheet holds while it stands: the snapshot it offers, and the words and picks being made.
 @MainActor
 final class ShareSheetModel: ObservableObject {
   enum Standing {
     case drafting, starting, started, agentRefused, kept, notKept
 
-    /// Whether the sheet is done with its words: the task made, or the draft kept for New task.
     var settled: Bool { self == .started || self == .agentRefused || self == .kept }
   }
 
@@ -74,17 +54,12 @@ final class ShareSheetModel: ObservableObject {
     didSet { if workspaceId != oldValue { repository = workspace?.repositories.first } }
   }
   @Published var repository: String?
-  /// The pictures shared, which Start sends with the words, and how many didn't fit.
   @Published var pictures: [SharedPicture] = []
   @Published var leftOut = 0
-  /// True until what was shared is read into the words, while the field and Start wait on it.
   @Published var reading = true
-  /// The one key every Start this sheet sends goes under, so a second press after an answer that never came is the same request.
   let idempotencyKey = UUID().uuidString
   @Published private(set) var standing = Standing.drafting
-  /// The task Start made, once it made one.
   @Published private(set) var started: StartedTask?
-  /// Whether the notification that opens the task was posted.
   @Published private(set) var noticed = false
 
   init(snapshot: ShareSnapshot?) {
@@ -99,16 +74,13 @@ final class ShareSheetModel: ObservableObject {
 
   var words: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  /// Whether there is anything to start: words, pictures, or both, as New task asks.
   var drafted: Bool { !words.isEmpty || !pictures.isEmpty }
 
-  /// Takes the picture off, while the words are still being written.
   func remove(_ picture: SharedPicture) {
     guard standing == .drafting else { return }
     pictures.removeAll { $0.id == picture.id }
   }
 
-  /// Starts the task with the words and picks, or, where the service can't be reached with the app's token, keeps them for New task.
   func start() async {
     guard let snapshot, drafted, standing != .starting else { return }
     let draft = ShareDraft(
@@ -160,7 +132,6 @@ struct ShareSheet: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { toolbar }
     }
-    // Note that the sheet stands in the ink, as the app's screens do, so Cancel and the pickers' values read as the app's bar buttons and values; only Start and Done, its one filled act, take the copper.
     .tint(Color("Text"))
     .task {
       model.prompt = await SharedItems.words(of: items)
@@ -227,7 +198,6 @@ struct ShareSheet: View {
     }
   }
 
-  /// The pictures shared, side by side, each with its own Remove while the words are still being written.
   @ViewBuilder private var thumbnails: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {

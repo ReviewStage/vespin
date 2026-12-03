@@ -74,6 +74,32 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.50.0 — 2026-12-03
+
+### Agents on your Mac keep going at their usage limit
+
+When your Mac's own login hits its usage limit, an agent running there now
+moves on to your Claude subscription or an API key in Settings instead of
+stopping.
+
+[#12586](https://github.com/ReviewStage/vespin/pull/12586),
+[#12590](https://github.com/ReviewStage/vespin/pull/12590)
+
+### Improvements
+
+- Settings › Machines now says what each control changes and where agents run
+  ([#12517](https://github.com/ReviewStage/vespin/pull/12517))
+
+### Fixes
+
+- Fixed agents on the same Mac committing under each other's name
+  ([#12587](https://github.com/ReviewStage/vespin/pull/12587))
+- Fixed agents on your Mac failing on an empty repository or a slow first
+  clone, or while GitHub was down
+  ([#12587](https://github.com/ReviewStage/vespin/pull/12587))
+- Fixed an empty owner line on a repository named without one
+  ([#12581](https://github.com/ReviewStage/vespin/pull/12581))
+
 ## 0.49.0 — 2026-12-03
 
 ### See where your usage goes

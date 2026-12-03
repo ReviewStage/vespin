@@ -18,7 +18,7 @@ export const HOSTS_READ = liveRead({
   name: LIVE_READ.HOSTS,
   path: HOSTED_SERVICE_PATH.LIVE_HOSTS,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     hosts: liveRows({
       row: Schema.Struct({

@@ -1,21 +1,3 @@
-/**
- * workspace-invitations.ts -- a workspace's pending invitations' live read bound, for an owner or an admin of it: its one statement, the tables it reads, the topic that wakes it, who it admits, and the origin beside it.
- *
- * The held read lists them through the organization plugin under the Mac's
- * session; a live read cannot, so it reads the plugin's own `invitation`
- * rows, the ones still pending, as the plugin keeps them, and none at all
- * once the reader no longer owns or administers the workspace, so a
- * subscription stays bound to the rule its endpoint checked
- * (`WORKSPACE_INVITATIONS_READ`). Note that the statement keeps no window
- * measured from the clock, as a live read must (`live-statement.ts`): an invitation past its
- * expiry is the desktop's to leave out, by its own clock, as the held read
- * leaves it out by the service's.
- *
- * A workspace the reader is not in is answered as not found, and one it
- * neither owns nor administers as not permitted. It is woken on the
- * workspace's topic by an invitation or a membership.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { managingRole, workspaceOf } from "@repo/database/models/workspace-store";
 import { invitation, member } from "@repo/database/schemas/auth";
@@ -28,10 +10,8 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
-/** The plugin's word for an invitation not yet accepted, rejected, or canceled. */
 const INVITATION_PENDING = "pending";
 
-/** Whether the reader owns or administers the workspace, as the statement checks it on every look. */
 function managedBy(readerId: string, workspaceId: string) {
   return exists(
     queryBuilder

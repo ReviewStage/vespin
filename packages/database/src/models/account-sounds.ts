@@ -1,17 +1,3 @@
-/**
- * account-sounds.ts -- the sounds an account keeps of its own: added under a name, renamed, removed, read back, and chosen for one of its two sounds, each by the account alone.
- *
- * Every statement is keyed by the caller's own account, so no account reads,
- * renames, removes, or chooses another's sound (`../schemas/account-sound.ts`):
- * a sound of another account answers as one that is not there. An add
- * answers the hash its bytes are named by on the account's live read, and a
- * read answers it beside them, so a client that holds a sound knows which
- * it holds. A rename or a choice answers the transaction it committed in,
- * so a client following the account's live read draws it until that read
- * carries it; one that changed no row answers none.
- */
-
-import { createHash } from "node:crypto";
 import {
   type Sound,
   type SoundClip,
@@ -19,6 +5,7 @@ import {
   soundClipSlotSchema,
   soundClipTypeSchema,
 } from "@repo/features/sound-clip-wire";
+import { sha256Hex } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -28,27 +15,22 @@ import { accountSound, accountSoundChoice } from "../schemas/account-sound.js";
 
 type SoundEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** A sound's clip as a read answers it: its bytes under its type, and their hash. */
 export interface KeptSoundClip extends SoundClip {
   readonly sha256: string;
 }
 
-/** A sound renamed, and the transaction the rename committed in. */
 export interface RenamedSound {
   readonly sound: Sound;
   readonly txid: string;
 }
 
-/** The sound one of the account's two sounds plays after a choice, and the transaction the choice committed in; none where it changed no row. */
 export interface ChosenSound {
   readonly id: string | null;
   readonly txid?: string;
 }
 
-/** One sound of one account. */
 const SoundKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.String });
 
-/** The row one account's one sound stands in. */
 function owned({ userId, id }: typeof SoundKeySchema.Type) {
   return and(eq(accountSound.userId, userId), eq(accountSound.id, id));
 }
@@ -177,11 +159,6 @@ const findClip = SqlSchema.findOneOption({
     ),
 });
 
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-/** Keeps `clip` as a sound of the account's under `name`, chosen at once for `slot` where one is named, and answers the sound kept. */
 export function addSound(
   userId: string,
   name: string,
@@ -194,7 +171,6 @@ export function addSound(
         const now = yield* DateTime.nowAsDate;
         const sha256 = sha256Hex(clip.bytes);
 
-        // An insert that answered no row is the database breaking its own contract, not an outcome.
         const sound = yield* insertSound({
           userId,
           name,
@@ -204,7 +180,6 @@ export function addSound(
           now,
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
-        // An upsert that answered no row is the database breaking its own contract, not an outcome.
         if (slot !== undefined) {
           yield* upsertChoice({ userId, slot, soundId: sound.id }).pipe(
             Effect.catchTag("NoSuchElementError", Effect.die),
@@ -217,7 +192,6 @@ export function addSound(
   );
 }
 
-/** One of the account's sounds renamed, with the transaction it committed in; nothing where it keeps no such sound. */
 export function renameSound(
   userId: string,
   id: string,
@@ -229,12 +203,10 @@ export function renameSound(
   );
 }
 
-/** One of the account's sounds removed, and every choice of it with it; a sound it keeps not is left as it is, so a removal retried answers the same. */
 export function removeSound(userId: string, id: string): SoundEffect<void> {
   return deleteSound({ userId, id });
 }
 
-/** One of the account's own sounds' clips; nothing where it keeps no such sound. */
 export function readSoundClip(
   userId: string,
   id: string,
@@ -242,13 +214,6 @@ export function readSoundClip(
   return findClip({ userId, id });
 }
 
-/**
- * Which of the account's sounds its `slot` sound plays: `id`, or none to let
- * it go. Answers the sound it now plays, with the transaction the choice
- * committed in: where `id` names no sound the account keeps, which chooses
- * nothing, the one it played before, or none, and no transaction, as where
- * a slot let go of already played none.
- */
 export function chooseSound(
   userId: string,
   slot: SoundClipSlot,
@@ -276,7 +241,6 @@ export function chooseSound(
           };
         }
 
-        // An upsert that answered no row is the database breaking its own contract, not an outcome.
         const { txid } = yield* upsertChoice({ userId, slot, soundId: id }).pipe(
           Effect.catchTag("NoSuchElementError", Effect.die),
         );

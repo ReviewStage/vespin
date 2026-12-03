@@ -32,6 +32,7 @@ import {
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
+import { countWords } from "@repo/features/words";
 import { identityLetter } from "@repo/features/workspace-tile";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -224,7 +225,7 @@ const PULL_REQUEST_WORDS = {
 const PULL_REQUEST_HEARD = {
   CHECKS: (checks: CheckSummary) => `checks ${CHECK_SUMMARY_WORDS[checks]}`,
   LINES: (additions: number, deletions: number) =>
-    `${additions} ${additions === 1 ? "addition" : "additions"}, ${deletions} ${deletions === 1 ? "deletion" : "deletions"}`,
+    `${countWords(additions, { one: "addition", many: "additions" })}, ${countWords(deletions, { one: "deletion", many: "deletions" })}`,
   ACROSS: (files: number) => `across ${filesWords(files)}`,
   OPENED_BY: (login: string) => `opened by ${login}`,
   BRANCHES: (base: string, head: string) => `${head} into ${base}`,

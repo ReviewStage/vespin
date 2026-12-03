@@ -62,58 +62,19 @@ import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { confirmFailure, refusedShown } from "../failure-report.js";
+import { confirmFailure } from "../failure-report.js";
 import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { DRAWN_AT_ONCE, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
-
-/**
- * mcp-clients-section.tsx -- Settings › our MCP & CLI's MCP section: the outside agents the account let in, each revoked from its row, and how to connect one.
- *
- * An agent that signs a member in to the MCP server (Claude Code, Codex,
- * Cursor, Claude, ChatGPT) holds the member's Allow from the consent page
- * until it is revoked. The section lists every one the account allowed, read
- * by the host while the page shows and again whenever the window is focused
- * (`LIVE_READ.MCP_CLIENTS`): its name, where its sign-in returns to as the
- * consent page said it, when it was allowed, and when it last refreshed its
- * access. Its ⋯ holds Disconnect, as an integration's does, which
- * asks first in the confirm dialog, then cuts the agent off: its next
- * refresh is refused and its next sign-in asks again, but an access token it
- * already holds keeps working until it expires, so a row revoked stays on
- * the page saying so. A revoke that did not finish says so under its row,
- * which keeps its Disconnect, since an agent half revoked could sign in again
- * without being asked.
- *
- * Under them, Connect an app asks which agent, and then shows only that agent's
- * two steps (`OutsideSteps`), as its own docs say it adds a remote MCP
- * server signed in with OAuth: Claude Code, Codex, and VS Code by a command
- * with its Copy, Cursor by its install link, Claude and ChatGPT by the
- * server's address pasted in their own settings, and any other agent by the
- * address alone; then what is done in the agent. Under them it waits for the
- * agent to connect. An agent that arrives while the page shows, which is how
- * a member comes back from the browser, lights its row and is said to be
- * connected under the steps, in the wait's place.
- * While the account has none, a line says so over Connect an app. The
- * `vespin` command, which the read lists too, is left out of the list: its
- * sign-in stands in the CLI's section under this one (`cli-section.tsx`).
- *
- * Each agent is led by its brand's mark, in the picker and on its row, an
- * allowed agent's found by the name it registered under; Other stands in
- * the picker by its name alone, and a row whose agent the page does not
- * know wears a plain agent's glyph, so the rows' names stay in one column. The section is `@repo/ui`'s
- * `SettingsSection`, the agent asked for its segmented `ChoiceBar`, each
- * allowed agent `MenuRow`'s row, and an address or a command its `CopyField`.
- */
 
 const SECTION = {
   CAPTION: MCP_CLIENTS_WORDS.CAPTION,
 } as const;
 
-/** The name each agent knows the server by in a command that adds it. */
 const SERVER_NAME = MCP_SERVER_NAME;
 
 const PAGE_LINE = {
@@ -127,7 +88,6 @@ const PAGE_LINE = {
   REVOKED: MCP_CLIENTS_WORDS.REVOKED,
 } as const;
 
-/** The agents Connect an agent knows, in the order it offers them, any other last. */
 const CONNECT_AGENT = {
   CLAUDE_CODE: "claudeCode",
   CODEX: "codex",
@@ -140,27 +100,17 @@ const CONNECT_AGENT = {
 
 type ConnectAgent = (typeof CONNECT_AGENT)[keyof typeof CONNECT_AGENT];
 
-/**
- * How one agent adds the server, as its own docs say it: its step's words,
- * and the one thing the step hands over, a command to copy, the server's
- * address to copy, or a link that installs it.
- */
 interface ConnectStep {
   readonly name: string;
-  /** Its brand's mark; any other agent has none. */
   readonly mark?: React.JSX.Element;
-  /** Its first step, which the command, the address, or the install link stands under. */
   readonly first: string;
-  /** Its second step, done in the agent itself. */
   readonly inAgent: string;
-  /** A line under the second step, where the agent asks for more. */
   readonly note?: string;
   readonly command?: (serverUrl: string) => string;
   readonly address?: true;
   readonly install?: { readonly label: string; readonly url: (serverUrl: string) => string };
 }
 
-/** Each agent's two steps: the command, the address, or the install link, then what is done in the agent. */
 const CONNECT_STEPS: Readonly<Record<ConnectAgent, ConnectStep>> = {
   [CONNECT_AGENT.CLAUDE_CODE]: {
     name: "Claude Code",
@@ -216,12 +166,10 @@ const CONNECT_STEPS: Readonly<Record<ConnectAgent, ConnectStep>> = {
   },
 };
 
-/** The names an agent registers under where they are not the name the picker calls it by. */
 const REGISTERED_AS: ReadonlyMap<string, ConnectAgent> = new Map([
   ["visual studio code", CONNECT_AGENT.VS_CODE],
 ]);
 
-/** The mark an allowed agent's row leads with: its brand's, where the name it registered under is one the picker knows, or a plain agent's. */
 function clientMark(client: McpClient): React.JSX.Element {
   const name = client.name?.trim().toLowerCase() ?? "";
 
@@ -232,14 +180,8 @@ function clientMark(client: McpClient): React.JSX.Element {
   return (agent === undefined ? undefined : CONNECT_STEPS[agent].mark) ?? <GLYPH.AGENT />;
 }
 
-/** How many agents stand as rows while the read is out. */
 const CLIENT_SKELETON_ROWS = 1;
 
-/**
- * The section as it stands while the agents are read: a row to each agent
- * likely, ending in its ⋯, then Connect an app's two rows, the agent asked
- * for and its step.
- */
 const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
@@ -255,7 +197,6 @@ const SECTIONS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   },
 ];
 
-/** An agent's line: where it returns to, when it was allowed, and when it last refreshed its access, where it has. */
 function ClientLine({ client }: { client: McpClient }): React.JSX.Element {
   return (
     <>
@@ -276,36 +217,23 @@ function ClientLine({ client }: { client: McpClient }): React.JSX.Element {
   );
 }
 
-/**
- * Revoking one client the account allowed, asked first: the refusal its row
- * goes on saying, in `refusedWords`, and the question, which stands only
- * while the client is not yet `revoked`. `onRevoked` hears once the service
- * took it.
- */
 export function useMcpClientRevoke(
   clientId: string,
   refusedWords: string,
   onRevoked: () => void,
   revoked: boolean,
-  onRefused?: () => void,
+  onRefused: () => void,
 ) {
-  const { mutateAsync: sendMcpClientsRevoke, ...revoking } = useMutation(
-    actMutation(ACT_KIND.MCP_CLIENTS_REVOKE),
-  );
-
-  const [rejection, setRejection] = useState<string | undefined>(undefined);
+  const revoking = useMutation(actMutation(ACT_KIND.MCP_CLIENTS_REVOKE));
   const refused: ActionResult = { status: ACTION_RESULT_STATUS.REJECTED, reason: refusedWords };
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.MCP_CLIENT_REVOKE);
   const { mutateAsync: revokeAtOnce } = useMutation(actMutation(ACT_KIND.MCP_CLIENTS_REVOKE));
 
-  // Note that a revoke drawn at once is told revoked on the press and sent apart from the question's mutation, so the question goes at once; a refusal puts the client back and says so in a toast, since the row that asked may have gone meanwhile.
-  const revokedAtOnce = (): Promise<ActionResult> => {
-    setRejection(undefined);
+  const revoke = (): Promise<ActionResult> => {
     onRevoked();
 
     const takenBack = () => {
-      onRefused?.();
+      onRefused();
       refusalToast(refused);
     };
 
@@ -314,30 +242,6 @@ export function useMcpClientRevoke(
     }, takenBack);
 
     return Promise.resolve(DRAWN_AT_ONCE);
-  };
-
-  const revoke = (): Promise<ActionResult> => {
-    if (instant) return revokedAtOnce();
-    setRejection(undefined);
-
-    return sendMcpClientsRevoke({ clientId }).then(
-      (answer): ActionResult => {
-        if ("failure" in answer) {
-          setRejection(refused.reason);
-
-          return refused;
-        }
-
-        onRevoked();
-
-        return { status: ACTION_RESULT_STATUS.ACCEPTED };
-      },
-      () => {
-        setRejection(refused.reason);
-
-        return refused;
-      },
-    );
   };
 
   const confirmAct = useConfirmAct(revoking, {
@@ -353,10 +257,9 @@ export function useMcpClientRevoke(
     confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE),
   );
 
-  return { rejection, confirm };
+  return confirm;
 }
 
-/** One agent the account allowed: its line and its ⋯ holding Disconnect, or, once revoked, how long what it holds lasts. */
 function ClientRow({
   client,
   revoked,
@@ -366,15 +269,13 @@ function ClientRow({
 }: {
   client: McpClient;
   revoked: boolean;
-  /** Whether it was allowed while the page showed, which lights its row once. */
   arrived: boolean;
   onRevoked: (client: McpClient) => void;
-  /** Hears that a revoke drawn at once was refused, so the client stands allowed again. */
   onRefused: (client: McpClient) => void;
 }): React.JSX.Element {
   const name = mcpClientName(client);
 
-  const { rejection, confirm } = useMcpClientRevoke(
+  const confirm = useMcpClientRevoke(
     client.clientId,
     mcpClientRevokeRefused(name),
     () => onRevoked(client),
@@ -382,7 +283,6 @@ function ClientRow({
     () => onRefused(client),
   );
 
-  // Note that an agent that gave no name is called by the app's own words, which show in a screen recording.
   const named = client.name !== null;
 
   return (
@@ -404,7 +304,6 @@ function ClientRow({
           leading: <SettingsRowMark>{clientMark(client)}</SettingsRowMark>,
           label: <ReplayWords masked={named}>{name}</ReplayWords>,
           description: revoked ? PAGE_LINE.REVOKED : <ClientLine client={client} />,
-          error: refusedShown(rejection, FAILURE_SURFACE.MCP_CLIENT_REVOKE),
           landed: arrived,
         }}
       />
@@ -423,7 +322,6 @@ function ClientRow({
   );
 }
 
-/** The agents the account allowed, and those revoked while the page shows, in the order they were allowed, newest first; never the `vespin` command, whose own Sign in section signs it out. */
 function shownClients(
   listed: readonly McpClient[],
   revoked: ReadonlyMap<string, McpClient>,
@@ -435,11 +333,6 @@ function shownClients(
   );
 }
 
-/**
- * One agent's two steps, and the wait for it to connect until it has: the
- * command or address to copy, or the link that installs it, then what is
- * done in the agent.
- */
 function ConnectSteps({
   step,
   serverUrl,
@@ -485,14 +378,12 @@ function ConnectSteps({
   );
 }
 
-/** What Connect an agent waits on: the agent picked, or any agent where none is named. */
 function connectWaiting(step: ConnectStep): string {
   return step === CONNECT_STEPS[CONNECT_AGENT.OTHER]
     ? "Waiting for an agent to connect"
     : `Waiting for ${step.name} to connect`;
 }
 
-/** Connect an app's rows: which agent, that agent's one step, and the agent that just connected, once one has. */
 function ConnectRows({
   serverUrl,
   arrived,
@@ -540,19 +431,12 @@ function ConnectRows({
   );
 }
 
-/**
- * The MCP section for the account signed in: the agents it allowed, or that
- * it has none yet, then Connect an app, as the CLI's section under it
- * stands its sign-in over its install.
- */
 export function McpSection(): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const read = useQuery(mcpClientsQuery(accountId));
   const retry = useMutation(mcpClientsRetryMutation());
   const rows = read.data;
-  // The agents revoked while the page shows, which stand saying so after the read no longer lists them.
   const [revoked, setRevoked] = useState<ReadonlyMap<string, McpClient>>(new Map());
-  // The agents the first read listed, so one allowed while the page shows is told apart as just connected.
   const [known, setKnown] = useState<ReadonlySet<string> | undefined>(undefined);
 
   if (rows !== undefined && known === undefined) {

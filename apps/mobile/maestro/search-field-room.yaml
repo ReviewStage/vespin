@@ -1,11 +1,3 @@
-# search-field-room.yaml -- with the keyboard up, a list's rows scroll clear of the search field iOS 26 floats on it: Search's last row found, its Start a task, is pressed and opens New task rather than standing behind the field, drags up the rows scroll them to their end with the keyboard left up, and a Tasks search stands its rows the same way.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-#
-# Note that this is a compact window's path alone: an iPad's search field
-# stands at the top of its column, never on the keyboard, so the flow passes
-# there unchecked.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -14,8 +6,6 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      # Launched on the host's Inbox fixture, as `search.yaml` is, so the
-      # search finds the fixture's tasks and agents and no server is reached.
       - launchApp:
           clearState: true
           arguments:
@@ -26,19 +16,11 @@ env:
             TAB: Search
       - tapOn: "Search Vespin"
       - inputText: "rounding"
-      # Note that the wait is for the task found, which every phone's window
-      # stands over the keyboard, where the agent found under it may stand
-      # under the keyboard, as on the folded iPhone Duo.
       - extendedWaitUntil:
           visible: "Ledger rounding"
           timeout: 10000
-      # The keyboard stands, its space key the sign of it.
       - assertVisible: "space"
       - takeScreenshot: search-field-room-typed
-      # Drags up the rows scroll them to their end rather than lowering the
-      # keyboard, which a drag down alone takes with it, as Mail's results do.
-      # Note that the fixture's results outrun the room over the field, so
-      # the drags are repeated past the end, where the list stands still.
       - repeat:
           times: 4
           commands:
@@ -46,20 +28,30 @@ env:
                 start: 50%, 45%
                 end: 50%, 20%
                 duration: 800
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Start a task: “rounding”"
+              above:
+                text: "rounding"
+          commands:
+            - swipe:
+                start: 50%, 45%
+                end: 50%, 20%
+                duration: 800
       - waitForAnimationToEnd
       - assertVisible: "space"
+      - assertVisible:
+          text: "Start a task: “rounding”"
+          above:
+            text: "rounding"
       - takeScreenshot: search-field-room-scrolled
-      # Note that the last row found is pressed where it stands, scrolled as
-      # far as the list goes, so a row the field or the keyboard still
-      # covered took the press and opened nothing: the rows scroll up to the
-      # field's top edge.
       - tapOn: "Start a task: “rounding”"
       - extendedWaitUntil:
           visible: "ada/relay"
           timeout: 10000
       - takeScreenshot: search-field-room-opened
-      # A Tasks search stands its field on the keyboard too, its rows
-      # scrolling the same way with the keyboard left up.
       - launchApp:
           clearState: true
           arguments:

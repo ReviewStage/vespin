@@ -30,6 +30,7 @@ import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
 import { type InboxAgent, readInboxAttachment, taskInboxItems } from "../../inbox/inbox-store.js";
 import { keepDescriptionFileBytes, keepPictureBytesOne } from "../../storage/attachment-keeps.js";
+import { withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   INBOX_REFUSAL,
@@ -37,6 +38,7 @@ import {
   type InboxReadResult,
   listThreads,
   postToInbox,
+  readableBodyFiles,
   readThread,
   type ThreadPoster,
 } from "./inbox.js";
@@ -271,6 +273,27 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         }
 
         assert.deepEqual(copies, [shot, plan]);
+      }),
+  );
+
+  it.effect(
+    "a Manager's chat message copies any picture kept beside its own transcript, a computer tool's window among them, but never another agent's it did not show",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const task = { id: agent.taskId, workspaceId: agent.workspaceId };
+        const teammate = yield* agentOn(agent.userId, task);
+        const window = pngBytes(4, 3, 5);
+        const ownId = yield* keptBeside(agent, window, false);
+        const theirsId = yield* keptBeside(teammate, pngBytes(4, 3, 6), false);
+        const body = `![Epic's error](${ownId} "After Purchase")\n\n![Theirs](${theirsId})`;
+
+        const read = yield* withAttachmentUploads(readableBodyFiles(agent, body, noSandbox));
+
+        assert.deepEqual(
+          read.map((file) => ({ path: file.path, bytes: new Uint8Array(file.bytes) })),
+          [{ path: ownId, bytes: window }],
+        );
       }),
   );
 

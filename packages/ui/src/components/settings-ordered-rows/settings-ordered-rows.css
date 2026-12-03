@@ -1,9 +1,3 @@
-/* settings-ordered-rows.css -- a run of settings rows the reader orders
-   (`settings-ordered-rows.tsx`): ruled as its card's own rows, each led by
-   the grip it is dragged by, sliding aside on the motion tokens while
-   another is dragged past it, and faded where it stands while it is the one
-   carried. */
-
 @layer components {
   .ui-settings-ordered-rows {
     display: flex;
@@ -18,13 +12,6 @@
     cursor: grabbing;
   }
 
-  /* A run with grips insets its rows under the card's head by the room a
-     mark and its gap take, so each row's mark starts where the head's words
-     do and the run reads as the head's own, as a row indented under the row
-     above it does (`SETTINGS_ROW_INDENT.MARK`); its grips stand in that room,
-     under the head's mark. A run without grips keeps that inset where asked
-     (`gutter`), so its marks line up with those of a card with grips beside
-     it. Note that a row's own rows, such as its steps', take none. */
   .ui-settings-ordered-rows[data-gutter="true"] .ui-settings-row:not(.ui-settings-row *) {
     padding-inline-start: var(--ui-settings-row-words-inset);
   }
@@ -47,8 +34,6 @@
     opacity: 0.4;
   }
 
-  /* The grip stands in the inset its run keeps, centered under the head's
-     mark, and centered on the row's name and state as the row's mark is. */
   .ui-settings-ordered-grip {
     position: absolute;
     inset-block: 0;
@@ -66,19 +51,10 @@
     touch-action: none;
   }
 
-  /* A row's meter hangs below its words into room the row keeps for it
-     (`settings-row.css`), which the grip's centering leaves out as the
-     mark's does. */
   .ui-settings-ordered-row:has(.ui-settings-row-meter) .ui-settings-ordered-grip {
     inset-block-end: calc(var(--ui-space-8) + var(--ui-space-2));
   }
 
-  /* A row that grows something under its line, a run action's command
-     folded open or a plan's steps, centers its grip on its line, as its
-     mark is, rather than on all it holds: the line is an anchor scoped to
-     its own row, its nested rows' lines left out. Note that where a browser
-     knows no anchor scope the grip stays centered on the whole row, as
-     before. */
   @supports (anchor-scope: all) {
     .ui-settings-ordered-row {
       anchor-scope: --ui-settings-ordered-line;

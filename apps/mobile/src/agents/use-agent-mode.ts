@@ -4,6 +4,7 @@ import {
 } from "@repo/features/agent-approval-wire";
 import { modesOf } from "@repo/features/agent-runtime-modes";
 import { ACT_KIND } from "@repo/host/acts";
+import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import { BUZZ, buzz } from "@repo/ui-native";
 import { useRef, useState } from "react";
@@ -32,10 +33,14 @@ export interface AgentMode {
   readonly choose: (mode: AgentPermissionMode) => void;
 }
 
-export function useAgentMode(agentId: string): AgentMode | undefined {
+export function useAgentMode(
+  agentId: string,
+  shown?: FollowedAgent | undefined,
+): AgentMode | undefined {
   const acts = useHostActs();
   const send = useWrite();
-  const agent = useFollowedAgent(agentId);
+  const followed = useFollowedAgent(agentId);
+  const agent = followed ?? shown;
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
 

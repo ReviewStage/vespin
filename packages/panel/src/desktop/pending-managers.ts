@@ -1,5 +1,5 @@
 /**
- * pending-managers.ts -- a New Manager still on its way behind Instant surfaces, in the panel: the dialog closes on Create, and the Manager stands in the sidebar's Managers as Starting until the list carries the Manager the service made, which takes its slot (`@repo/features/pending-managers-model`).
+ * pending-managers.ts -- a New Manager still on its way, in the panel: the dialog closes on Create, and the Manager stands in the sidebar's Managers as Starting until the list carries the Manager the service made, which takes its slot (`@repo/features/pending-managers-model`).
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";

@@ -38,68 +38,10 @@ import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import { agentPublished } from "./published.js";
 
-/**
- * pull-request.ts -- the coding agent's `open_pull_request` tool: its pull request opened by the service, as the developer it writes as, or as the App.
- *
- * An agent that writes as its developer (`checkout.ts`) has its pull request
- * opened by the service on the developer's own GitHub App token, read from
- * their sign-in where it is sealed, in one call to GitHub (`POST
- * /repos/{owner}/{name}/pulls`) on the agent's own repository and nowhere
- * else. The token never reaches the sandbox, whose firewall carries the
- * App's token alone, because the sandbox is the workspace's: any member may
- * steer the agent or open a terminal in it, and a developer's token reaches
- * every repository they and the App reach. So the most a teammate can do
- * through the agent as the developer is open a pull request on its one
- * repository. An agent that writes as the App has its pull request opened
- * on the App's token for that repository, as every push already goes. An
- * agent on its starter's own GitHub token, which no installation reaches
- * the repository for, has it opened on that token alone, as them, and a
- * refusal of the token opens nothing.
- *
- * Where GitHub refuses the developer's token, or their sign-in no longer
- * yields one, the pull request is opened as the App instead and the agent's
- * row records why (`recordAgentAuthor`), so the Changes tab says it and
- * the agent's later pull requests go out as the App without asking again;
- * the agent is told, so it can tell the developer. A refusal of the pull
- * request itself, such as one already open from the branch, is the agent's
- * to read and opens nothing. The description is the agent's own, with no
- * line of ours added: where its author is a person, the trailer on its
- * commits (`checkout.ts`) names our bot as co-author, which GitHub shows
- * on the pull request, as it does for Claude Code. It merges into the base
- * the agent names, which every call states: its start branch, the
- * repository's default branch, or the branch of the pull request it stacks
- * on; a base GitHub does not know is refused like any other. Once GitHub opens it, its branch and the pull
- * request are written on the agent's row at once rather than only as the
- * turn ends, so a comment on it finds the agent (`github/agent-wakes.ts`);
- * a refused call moves nothing.
- *
- * Every call names the repository it opens in, its own or one it works in
- * beside it (`readAgentRepositories`), refused with their names where it
- * names none or one it does not work in, so no call opens in a repository
- * the agent did not mean. A pull
- * request in an extra repository opens on the one token minted for the
- * agent's set, against the base it names, and its head is written on that
- * repository's row rather than the agent's (`recordAgentRepositoryHead`),
- * so GitHub's deliveries about it find the agent as they find its own.
- *
- * An agent's pull request follows its account, the person it was started
- * for, as its commits, its payer, and its machines do; its task's assignee
- * is never read. A Manager's own pull request, in a turn another member
- * than its owner asked for (`turnAsker`), opens as that asker: on their own
- * sign-in's token, read in the service as the developer's is above and
- * never handed to the sandbox, else as the App with its description ending
- * on "Requested by" them, and never on the owner's token, so one member's
- * ask never goes out under another's GitHub account. A turn its owner asked
- * for, or one no member asked for, opens as it always did. Its commits stay
- * on the Manager's settled author, and nothing is recorded on its row.
- */
-
-/** GitHub's own bounds on what a pull request carries. */
 const PULL_REQUEST_BOUNDS = {
   MAX_TITLE_CHARS: 256,
   MAX_BODY_CHARS: 65_536,
   MAX_BRANCH_CHARS: 255,
-  /** The most of GitHub's own words on a refusal the agent is told. */
   MAX_REFUSAL_CHARS: 500,
 } as const;
 
@@ -129,7 +71,6 @@ const openPullRequestInputSchema = Schema.Struct({
 
 type OpenPullRequestInput = typeof openPullRequestInputSchema.Type;
 
-/** A pull request as GitHub's API takes one to open: the branch, the branch it merges into, and its words. */
 interface PullRequestAsked {
   readonly head: string;
   readonly base: string;
@@ -138,7 +79,6 @@ interface PullRequestAsked {
   readonly draft: boolean;
 }
 
-/** The tool as a coding agent is offered it: its name, its words, and its input. */
 export const OPEN_PULL_REQUEST_TOOL = {
   name: AGENT_TOOL.OPEN_PULL_REQUEST,
   description:
@@ -151,7 +91,6 @@ export const OPEN_PULL_REQUEST_TOOL = {
   inputSchema: openPullRequestInputSchema,
 } as const;
 
-/** Why a call opened nothing, in the words the model reads. */
 const PULL_REQUEST_REFUSAL = {
   UNAVAILABLE: "Not opened: GitHub could not be reached. The call may be made again.",
   RATE_LIMITED:
@@ -160,12 +99,10 @@ const PULL_REQUEST_REFUSAL = {
     "Not opened: GitHub refused the developer's own GitHub token on this repository. Tell them.",
 } as const;
 
-/** The repositories the agent works in, as a refusal lists them. */
 export function listedRepositories(repositories: readonly AgentRepositoryEntry[]): string {
   return repositories.map((each) => `\`${each.repository}\``).join(", ");
 }
 
-/** Why a call missing a field, or naming one out of bounds, opened nothing, listing the repositories it may name. */
 function unreadableRefusal(repositories: readonly AgentRepositoryEntry[]): string {
   return (
     `Not opened: the call needs head, title, body, repository, base, and draft, the title at most ${PULL_REQUEST_BOUNDS.MAX_TITLE_CHARS} characters, ` +
@@ -175,35 +112,28 @@ function unreadableRefusal(repositories: readonly AgentRepositoryEntry[]): strin
   );
 }
 
-/** Why a call naming a repository the agent does not work in opened nothing, listing those it works in. */
 function repositoryRefusal(repositories: readonly AgentRepositoryEntry[]): string {
   return `Not opened: name the repository to open it in as repository, one you work in: ${listedRepositories(repositories)}.`;
 }
 
-/** Why a call opened nothing where the service could not reach GitHub or its store. */
 export const PULL_REQUEST_UNAVAILABLE = PULL_REQUEST_REFUSAL.UNAVAILABLE;
 
-/** Who a pull request the service opened is by. */
 const OPENED_AS = {
   DEVELOPER: "developer",
-  /** The member who asked for a Manager's turn. */
   ASKER: "asker",
   APP: "app",
 } as const;
 
 type OpenedAs = (typeof OPENED_AS)[keyof typeof OPENED_AS];
 
-/** Who opened it, as the counted event names them. */
 const OPENER_EVENT = {
   [OPENED_AS.DEVELOPER]: SERVER_PULL_REQUEST_OPENER.DEVELOPER,
   [OPENED_AS.ASKER]: SERVER_PULL_REQUEST_OPENER.ASKER,
   [OPENED_AS.APP]: SERVER_PULL_REQUEST_OPENER.APP,
 } as const satisfies Record<OpenedAs, string>;
 
-/** What an opened pull request's answer tells the agent to do next, at the moment it can. */
 const OPENED_NEXT = `Once you have checked it, say how with ${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}.`;
 
-/** What a call answers, as the model reads it: the pull request opened and as whom, or why none was. */
 export type PullRequestToolResult =
   | {
       readonly status: typeof ACTION_RESULT_STATUS.ACCEPTED;
@@ -219,7 +149,6 @@ export function pullRequestRejected(reason: string): PullRequestToolResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-/** What the agent is told where the App opened its pull request in the developer's place, by why. */
 const FALLBACK_NOTE = {
   [AGENT_AUTHOR.APP_UNLINKED]:
     `Opened as ${PRODUCT_NAME}'s GitHub App: the developer's GitHub sign-in was refused. Tell them; signing in with GitHub again ` +
@@ -231,18 +160,13 @@ type FallbackReason = keyof typeof FALLBACK_NOTE;
 
 const readInput = readEither(openPullRequestInputSchema, { excess: EXCESS_KEYS.DROP });
 
-/** GitHub's answer to an opened pull request, read for its address and number. */
 const OpenedSchema = Schema.Struct({ number: Schema.Int, html_url: Schema.String });
 
-/** What GitHub answers a pull request it refuses, with its reason. */
 const UNPROCESSABLE = 422;
 
-/** How one attempt to open the pull request ended. */
 const ATTEMPT = {
   OPENED: "opened",
-  /** GitHub refused the token it went on, or the account behind it. */
   TOKEN_REFUSED: "token-refused",
-  /** GitHub refused the pull request itself, or could not be reached. */
   REFUSED: "refused",
 } as const;
 
@@ -251,22 +175,12 @@ type Attempt =
   | { readonly kind: typeof ATTEMPT.TOKEN_REFUSED; readonly reason: FallbackReason }
   | { readonly kind: typeof ATTEMPT.REFUSED; readonly reason: string };
 
-/** An attempt that ended other than with its token refused. */
 type Settled = Exclude<Attempt, { readonly kind: typeof ATTEMPT.TOKEN_REFUSED }>;
 
-/** GitHub's refusal of the pull request in its own words (`@repo/github` names an error's field and code where it says none), cut to the bound. */
 function refusalWords(words: string): string {
   return `Not opened: GitHub said: ${words.slice(0, PULL_REQUEST_BOUNDS.MAX_REFUSAL_CHARS)}`;
 }
 
-/**
- * One attempt to open the pull request on the bearer given. A token GitHub
- * will not take (`GitHubUnauthorized`), or whose account may not write the
- * repository (`GitHubForbidden`, or `GitHubNotFound` for a repository it
- * cannot see), is told apart from a refusal of the pull request itself,
- * which GitHub answers 422 with its reason, and from a rate limit, which
- * `@repo/github` tells apart from a 403 itself and which passes.
- */
 const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function* (
   bearer: GitHubBearer,
   fullName: string,
@@ -308,12 +222,6 @@ const attempt = /* @__PURE__ */ Effect.fn("web/openPullRequestAttempt")(function
   );
 });
 
-/**
- * The attempt on a member's own GitHub sign-in: the developer's, or the
- * member who asked for a Manager's turn. A sign-in that yields no token is
- * refused as their token would be; any other failure to read it refuses
- * the call, to be made again.
- */
 const attemptAsMember = /* @__PURE__ */ Effect.fn("web/openPullRequestAsMember")(function* (
   target: ConversationTarget,
   userId: string,
@@ -341,17 +249,6 @@ const attemptAsMember = /* @__PURE__ */ Effect.fn("web/openPullRequestAsMember")
   );
 });
 
-/**
- * The attempt as the developer, where the agent writes as them, on their
- * own token; nothing for an agent that writes as the App. A sign-in that
- * yields no token is one GitHub no longer honors, and is refused as their
- * token would be; any other failure to read it, the store or GitHub's
- * refresh not answering, refuses the call to be made again, so a passing
- * outage never writes the developer out of their agent. Note that the
- * author is read off the row and never settled here, because an agent from
- * before the column, whose standing session and checkout are the App's,
- * must open as the App too.
- */
 const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDeveloper")(function* (
   target: ConversationTarget,
   agent: Agent,
@@ -363,13 +260,11 @@ const attemptAsDeveloper = /* @__PURE__ */ Effect.fn("web/openPullRequestAsDevel
   return yield* attemptAsMember(target, target.userId, fullName, pullRequest);
 });
 
-/** A member a pull request opens for in its owner's place, by id and name. */
 interface OpenedForMember {
   readonly userId: string;
   readonly name: string;
 }
 
-/** The pull request with the line naming the member it was requested for at its foot, for the App to open in their place. */
 function withRequestedBy(pullRequest: PullRequestAsked, member: OpenedForMember): PullRequestAsked {
   const line = `Requested by ${member.name}.`;
   const body = pullRequest.body === "" ? line : `${pullRequest.body}\n\n${line}`;
@@ -377,7 +272,6 @@ function withRequestedBy(pullRequest: PullRequestAsked, member: OpenedForMember)
   return { ...pullRequest, body };
 }
 
-/** What the agent is told where the App opened a pull request in the place of the member it was for. */
 function memberFallbackNote(member: OpenedForMember): string {
   return (
     `Opened as ${PRODUCT_NAME}'s GitHub App, the description ending on "Requested by ${member.name}.": ` +
@@ -385,13 +279,6 @@ function memberFallbackNote(member: OpenedForMember): string {
   );
 }
 
-/**
- * An opening for another member than the agent's owner: the asker of a
- * Manager's own turn (`turnAsker`). On the member's own sign-in where GitHub takes it, and as
- * the App otherwise, its description ending on who it was requested by.
- * Note that nothing is recorded on the agent's row, because its author is
- * the owner's standing, which the member's sign-in says nothing of.
- */
 const attemptForMember = /* @__PURE__ */ Effect.fn("web/openPullRequestForMember")(function* (
   target: ConversationTarget,
   member: OpenedForMember,
@@ -411,13 +298,6 @@ const attemptForMember = /* @__PURE__ */ Effect.fn("web/openPullRequestForMember
   return answerOf(asApp, OPENED_AS.APP, memberFallbackNote(member));
 });
 
-/**
- * Who a pull request opens for in its owner's place: the member who asked
- * for a Manager's own turn, where that is another than its owner; nothing
- * for any other agent, or where the owner's own standing opens it. An asker
- * whose name is not read fails, so the call opens nothing rather than
- * falling to the owner's token.
- */
 const openedFor = /* @__PURE__ */ Effect.fn("web/pullRequestOpenedFor")(function* (
   target: ConversationTarget,
   agent: Agent,
@@ -431,7 +311,6 @@ const openedFor = /* @__PURE__ */ Effect.fn("web/pullRequestOpenedFor")(function
   return Option.some<OpenedForMember>({ userId: asker, name });
 });
 
-/** The pull request GitHub is asked to open: the agent's branch against the base it named, its description as the agent wrote it. */
 function pullRequestOf(input: OpenPullRequestInput): PullRequestAsked {
   return {
     head: input.head,
@@ -442,7 +321,6 @@ function pullRequestOf(input: OpenPullRequestInput): PullRequestAsked {
   };
 }
 
-/** The answer for an attempt that ended other than with a token refused. */
 function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullRequestToolResult {
   if (ended.kind === ATTEMPT.REFUSED) return pullRequestRejected(ended.reason);
 
@@ -456,14 +334,6 @@ function answerOf(ended: Settled, openedAs: OpenedAs, note?: string): PullReques
   };
 }
 
-/**
- * One call's opening: the pull request opened on the developer's own token
- * where that is the agent's credential, with nothing in its place; as the
- * developer where the agent writes as them and GitHub takes their sign-in's
- * token, and as the App otherwise, the App's opening in the developer's
- * place recorded on the agent's row with why; or GitHub's reason it opened
- * none.
- */
 const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening")(function* (
   target: ConversationTarget,
   agent: WithRepository<Agent>,
@@ -476,7 +346,6 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
   const { bearer, fullName, access } = minted.success;
   const pullRequest = pullRequestOf(input);
 
-  // Note that an agent on its starter's own token opens on it alone, since no installation reaches the repository.
   if (access.kind === GITHUB_ACCESS.TOKEN) {
     const asMember = yield* attempt(bearer, fullName, pullRequest);
 
@@ -522,13 +391,6 @@ const attemptOpening = /* @__PURE__ */ Effect.fn("web/attemptPullRequestOpening"
   return answerOf(asApp, OPENED_AS.APP, FALLBACK_NOTE[asDeveloper.reason]);
 });
 
-/**
- * What an opening GitHub took leaves on the agent's row: the branch it was
- * opened from, and the pull request read back from GitHub onto the row, as
- * a turn's end and a delivery about the branch would, so a comment on it
- * finds the agent at once. Either failing is logged by its kind and the
- * call still answers as opened.
- */
 const recordOpened = (
   target: ConversationTarget,
   agent: Agent,
@@ -543,7 +405,6 @@ const recordOpened = (
       return;
     }
 
-    // An extra's head is written on its own row, and its pull request read back with the agent's.
     yield* recordAgentRepositoryHead(target.userId, agent.id, extra.repository, head);
     yield* agentPublished(target.userId, agent);
   }).pipe(
@@ -554,12 +415,6 @@ const recordOpened = (
     ),
   );
 
-/**
- * Which of the agent's repositories (`readAgentRepositories`) the call opens
- * its pull request in: its own, where it names that one, answered as
- * undefined; one it works in beside it, where it names that one; else why it
- * opened nothing, listing them, where it names one it does not work in.
- */
 export function chosenExtra(
   named: string,
   repositories: readonly AgentRepositoryEntry[],
@@ -574,13 +429,6 @@ export function chosenExtra(
   return extra === undefined ? Result.fail(repositoryRefusal(repositories)) : Result.succeed(extra);
 }
 
-/**
- * Runs one call: the opening above in the repository it names, and where
- * GitHub opened it, its branch and pull request recorded on the agent's row
- * for its own repository, or on that repository's row for one it works in
- * beside it. A refused call leaves the rows as they stood, the branch and
- * pull request the agent already had among them.
- */
 export const openPullRequest = /* @__PURE__ */ Effect.fn("web/openPullRequest")(function* (
   target: ConversationTarget,
   agent: WithRepository<Agent>,

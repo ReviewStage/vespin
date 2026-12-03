@@ -1,16 +1,3 @@
-/**
- * skill-form-model.ts -- Settings › Skills' Create skill form judged without drawing, on the desktop, the web, and the iOS app alike: whether its source box may Fill, what a paste into the empty Instructions fills in, whom it creates for, whether the form may be sent, what it says of a name off the rule, of files a draft left out or a save drops, and what each draft's wait or failure says.
- *
- * The form opens empty for a new skill, or filled from an installed
- * skill's `SKILL.md` to edit it (`skill-form.ts`). The box at its head
- * takes a GitHub source, a repository, a link to one of its folders or
- * files, or an `npx skills add` line, and Fill asks the service to draft
- * it, which answers one skill's form or the skills there to choose one
- * from. Instructions going from empty to a pasted `SKILL.md` fill every
- * field from its frontmatter at once; the rule reads one change of the
- * field, so typing never trips it.
- */
-
 import {
   type InstalledSkillContent,
   type InstalledSkillDraftChoice,
@@ -34,11 +21,8 @@ import { everyoneIn, failureLine, SKILLS_LINE } from "./skills-settings-words.js
 import { readFailedWords } from "./words.js";
 import type { Workspace } from "./workspace-wire.js";
 
-/** What a change to Instructions asks of the form. */
 export const INSTRUCTIONS_CHANGE = {
-  /** Nothing beyond holding the words. */
   TYPED: "typed",
-  /** A `SKILL.md` pasted, read into every field at once. */
   SKILL_FILE: "skill-file",
 } as const;
 
@@ -48,13 +32,6 @@ export type InstructionsChange =
 
 const TYPED = { kind: INSTRUCTIONS_CHANGE.TYPED } as const;
 
-/**
- * What Instructions changing from `before` to `after` asks, the form as it
- * stands beside it: a paste into it while empty of a `SKILL.md` that opens
- * on frontmatter fills the form, keeping a name or description the member
- * already gave where the file declares none; anything else, and anything
- * into words already there, is typed.
- */
 export function instructionsChange(
   form: SkillForm,
   before: string,
@@ -73,12 +50,10 @@ export function instructionsChange(
   };
 }
 
-/** Whether the source box holds what Fill drafts: a GitHub repository, a link to one of its folders or files, or an `npx skills add` line naming one. */
 export function fillable(source: string): boolean {
   return parseSkillPaste(source).kind === SKILL_PASTE_KIND.SOURCE;
 }
 
-/** A draft laid over the form: every field the draft says, a name or description it leaves empty kept as the member gave it. */
 export function filledFrom(form: SkillForm, draft: SkillForm): SkillForm {
   return {
     ...draft,
@@ -87,22 +62,18 @@ export function filledFrom(form: SkillForm, draft: SkillForm): SkillForm {
   };
 }
 
-/** Whether the name keeps the rule: lowercase words joined by single hyphens. */
 function nameKeepsRule(form: Pick<SkillForm, "name">): boolean {
   return SKILL_NAME_RULE.test(form.name.trim());
 }
 
-/** What Name says under it: the rule, once a name is given that breaks it; nothing while it is empty or kept. */
 export function nameProblem(form: Pick<SkillForm, "name">): string | undefined {
   return form.name.trim() === "" || nameKeepsRule(form) ? undefined : SKILLS_LINE.NAME_HINT;
 }
 
-/** Whether the form may be sent: a name by the rule and some instructions. */
 export function formSendable(form: SkillForm): boolean {
   return nameKeepsRule(form) && form.instructions.trim() !== "";
 }
 
-/** The form trimmed as it is sent. */
 export function sentForm(form: SkillForm): SkillForm {
   return {
     ...form,
@@ -112,7 +83,6 @@ export function sentForm(form: SkillForm): SkillForm {
   };
 }
 
-/** The scopes the form offers: the account's own, and the workspace's to any member outside a personal workspace. */
 export function installScopes(
   workspace: Workspace,
 ): readonly { readonly value: InstalledSkillScope; readonly label: string }[] {
@@ -123,17 +93,10 @@ export function installScopes(
   return [mine, { value: INSTALLED_SKILL_SCOPE.WORKSPACE, label: everyoneIn(workspace) }];
 }
 
-/** What the form says of the files a draft left out, which no skill made here keeps; nothing where it left none. */
 export function leftOutLine(leftOut: number): string | undefined {
   return leftOut === 0 ? undefined : SKILLS_LINE.LEFT_OUT;
 }
 
-/**
- * An installed skill read into the form to edit, every field from the one
- * `SKILL.md` read, so a save never pairs words from that read with a name
- * or description from an older list; the list's only where the file
- * declares none, as a skill installed from a folder may not.
- */
 export function formOfInstalled(
   skill: Pick<InstalledSkillSummary, "name" | "description">,
   content: Pick<InstalledSkillContent, "skillFile">,
@@ -143,7 +106,6 @@ export function formOfInstalled(
   return read.description === "" ? { ...read, description: skill.description } : read;
 }
 
-/** What editing says of the files beside the skill's `SKILL.md`, which saving drops; nothing where it holds none. */
 export function dropsLine(content: Pick<InstalledSkillContent, "files">): string | undefined {
   const others = content.files.filter((file) => file.path !== INSTALLED_SKILL_MAIN_FILE).length;
 
@@ -152,7 +114,6 @@ export function dropsLine(content: Pick<InstalledSkillContent, "files">): string
   return `Saving keeps ${INSTALLED_SKILL_MAIN_FILE} alone; its ${others === 1 ? "other file is" : `${others} other files are`} removed.`;
 }
 
-/** Where a draft of a pasted source stands, as the form draws it. */
 export const DRAFT_STATE = {
   READING: "reading",
   FAILED: "failed",
@@ -174,13 +135,11 @@ export type DraftState =
       readonly leftOut: number;
     };
 
-/** The failures of a draft that asking again may get past: the service was not reached, or GitHub did not answer. */
 const RETRYABLE: ReadonlySet<string> = new Set([
   INSTALLED_SKILL_CALL_FAILURE.UNANSWERED,
   INSTALLED_SKILL_CALL_FAILURE.GITHUB_UNANSWERED,
 ]);
 
-/** A draft's answer, or its wait, as the form draws it. */
 export function draftState(view: InstalledSkillDraftView | undefined): DraftState {
   if (view === undefined) return { kind: DRAFT_STATE.READING, line: SKILLS_LINE.READING };
 

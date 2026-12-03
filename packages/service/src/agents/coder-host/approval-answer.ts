@@ -1,25 +1,3 @@
-/**
- * approval-answer.ts -- a member's answer to an ask an agent's runner holds: written to the runner the way a message steers it, then the ask settled.
- *
- * Only a member who controls the agent answers (`controlsAgent`), as only
- * they steer it, and for an agent its starter's plan pays for, one the plan
- * policy admits as a writer (`admitsPlanWriter`). The answer first claims the
- * ask, a compare-and-set on its standing pending that records the member as
- * who decided, so of two members answering at once one claims it and the
- * other is refused with how it stands (`approval-settled`), and nothing of
- * theirs reaches the runner. The claim is then written to the runner as an
- * `approval` line naming the CLI's id for the ask, the way the agent's
- * messages go: the store's line in the cloud, the device's MESSAGE line on a
- * host (`runtime-sessions.ts`'s `runnerApprovalAnswered`), and the runner's
- * own word of what it took (`APPROVAL_RESOLVED`) lands on the row
- * (`runner-approvals.ts`). The delivery and what follows from its outcome
- * run to their end whatever happens to the request, so a claim is never
- * handed back for a line that may have landed. Where the line could not be
- * written, the claim is handed back: pending again where the runner could not be reached just
- * now, the answer refused as unavailable, to be sent again; and expired
- * where no runner of the agent runs, since none holds the ask.
- */
-
 import { INPUT_LINE } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -47,7 +25,6 @@ import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { DECISION_OF_ANSWER } from "../native-events/runner-approvals.js";
 import { type ApprovalLine, RUNNER_ANSWER, runnerApprovalAnswered } from "./runtime-sessions.js";
 
-/** How an ask the member could not settle stands now, as the refusal names it; not found where it went with its agent. */
 const refusedAsItStands = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
@@ -60,7 +37,6 @@ const refusedAsItStands = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* Effect.fail(approvalSettled(now.value.status));
 });
 
-/** The ask the path names answered as the member asks, written to the agent's runner and settled; refused by why otherwise. */
 export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Agent,
@@ -73,7 +49,6 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* admitsPlanWriter(userId, agent);
   const at = new Date(yield* Clock.currentTimeMillis);
 
-  // The answer claims the ask first, so of two members answering at once the runner hears only the one the row records.
   const claimed = yield* hostedStoreOrUnavailable(
     answerApproval({
       userId,
@@ -93,8 +68,6 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
     ...(request.message === undefined ? undefined : { message: request.message }),
   };
 
-  // A claim whose line never reached a runner goes back, uninterruptibly; a release that fails is said, and
-  // the answer's own outcome kept.
   const released = (to: typeof APPROVAL_STATUS.PENDING | typeof APPROVAL_STATUS.EXPIRED) =>
     releaseApprovalClaim({ agentId: agent.id, approvalId, userId, to, at }).pipe(
       Effect.catch((failure) =>
@@ -105,8 +78,6 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
       Effect.uninterruptible,
     );
 
-  // Note that the delivery runs to its end whatever happens to the request, because a line cut off as it
-  // lands leaves no word of whether the runner has it: its outcome alone says, and the claim follows it.
   const reached = yield* Effect.uninterruptible(
     Effect.andThen(runnerApprovalAnswered(agent, line), (answer) =>
       answer === RUNNER_ANSWER.WRITTEN
@@ -124,8 +95,6 @@ export const answeredApproval = /* @__PURE__ */ Effect.fnUntraced(function* (
     return { approval: { id: claimed.value.id, status: claimed.value.status } };
   }
 
-  // The line never reached a runner, and the claim went back: pending for another answer where the runner
-  // could not be reached just now, and expired where none runs, so no runner holds the ask.
   if (reached === RUNNER_ANSWER.FAILED) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
   return yield* refusedAsItStands(userId, agent.id, approvalId);

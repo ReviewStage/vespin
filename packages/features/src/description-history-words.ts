@@ -5,6 +5,7 @@ import {
   type DescriptionRevisionLine,
 } from "./task-wire.js";
 import { dayAndTimeText } from "./time-format.js";
+import { countWords } from "./words.js";
 
 export const VERSION_HISTORY_WORDS = {
   TITLE: "Version history",
@@ -42,7 +43,7 @@ export function revisionSummary(line: DescriptionRevisionLine): string {
   if (line.lastEdit.actor === DESCRIPTION_ACTOR.EARLIER)
     return "The description before its history began";
 
-  return line.changes === 1 ? "1 change" : `${line.changes} changes`;
+  return countWords(line.changes, { one: "change", many: "changes" });
 }
 
 export function revisionWriterName(

@@ -1,11 +1,3 @@
-/**
- * scope-inbox.ts -- one plan's inbox and one agent's bound (`TASK_INBOX_READ`, `AGENT_INBOX_READ`): their statements, the tables they read, the topics that wake them, and who they admit.
- *
- * Their statements are the inbox store's own (`taskInboxLiveStatements`,
- * `memberAgentInboxLiveStatements`), beside the held reads they mirror and
- * the SQL those share.
- */
-
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import type { StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
@@ -35,10 +27,8 @@ import {
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
 
-/** What reaches an inbox item: its workspace's membership and, for one of an agent on a member's own token, that member's GitHub access. */
 export const ITEM_GATES = [memberSync, githubPersonalTokenSync, githubRepositoryReadSync] as const;
 
-/** What a task's or an agent's inbox reads: its items, their threads and files, the reader's marks, and who each names. */
 export const SCOPE_INBOX_READS = [
   inboxItemSync,
   inboxMessageSync,
@@ -50,36 +40,12 @@ export const SCOPE_INBOX_READS = [
   ...ITEM_GATES,
 ] as const;
 
-/** The account's read of a row: refused as not found where it reaches none. */
 function found<A, R>(read: Effect.Effect<Option.Option<A>, StoreFailure, R>) {
   return Effect.flatMap(hostedStoreOrUnavailable(read), (row) =>
     Option.isNone(row) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
   );
 }
 
-/**
- * One task's inbox, woken by a write to its items, their threads, files,
- * and read marks, or to the task and its agents, all of which name the
- * task, after the task is read as the account, so one it does not reach is
- * not found, as its held read answers. Note that it takes no account's
- * topic, because an item written anywhere in the account's workspaces names
- * the account, and a window follows one of these for every task its Inbox
- * lists: what moves the reader's reach, or a name it shows, shows at the
- * hold's end, and the reader's reach is checked again on every request.
- *
- * A reader past a sync id is answered the items that moved alone
- * (`taskInboxDeltaStatements`), each whole, and an item that moved and is
- * no longer carried, moved off the task or settled past the read's bound,
- * gone. Its moved rows are those naming the task, and a membership's
- * wherever it is (`anyTopic`), since who an item waits on reads its
- * workspace's members. An item that no longer stands answers it whole
- * (`lost`), since a deleted row says nothing of whether its reader could
- * see it; and no key of an item the reader does not see is answered gone
- * (`withheld`), as none of a task it no longer reaches, which its next
- * request is refused. A reader that names no sync id, as a build from
- * before the read answered by one, is answered whole as a snapshot's
- * reader is.
- */
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
   topics: ({ id }) => [[TOPIC.TASK, id]],
@@ -101,7 +67,6 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   },
 });
 
-/** One agent's inbox, as any member of its workspace reads it, woken as a task's is, on the agent's topic, and admitted as a task's is, the agent read as the account. */
 export const agentInboxRead = bindLiveRead(AGENT_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
   topics: ({ id }) => [[TOPIC.AGENT, id]],

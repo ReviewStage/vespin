@@ -2,8 +2,15 @@ import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
-import { isManager } from "@repo/features/workspace-managers-model";
-import type { ListRowFold, ListRowNest } from "@repo/ui";
+import { isChiefOfStaff, isManager } from "@repo/features/workspace-managers-model";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
+import {
+  commandKeyshortcuts,
+  type ListRowFold,
+  type ListRowNest,
+  type ListRowShortcut,
+  Shortcut,
+} from "@repo/ui";
 import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { createContext, memo, useContext, useMemo, useRef } from "react";
@@ -22,6 +29,12 @@ import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
 import { useRunRowDrag } from "./use-row-drag.js";
 
 const AGENTS_OF = "Agents of";
+
+/** The Home key, which opens the reader's Chief of Staff from anywhere, drawn on its row as the places row drew it. */
+const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
+  chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
+  keys: commandKeyshortcuts(APP_COMMAND.HOME),
+};
 
 export interface SidebarAgentGroups {
   readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
@@ -137,6 +150,7 @@ function SidebarManagerRow({
       nest={nest}
       fold={fold}
       look={AGENT_ROW_LOOK.SIDEBAR}
+      shortcut={isChiefOfStaff(agent) ? CHIEF_OF_STAFF_SHORTCUT : undefined}
       onOpen={open}
     />
   );
@@ -320,7 +334,6 @@ export function AgentRun({
           : (from, zone, at) => {
               const entry = pressed.current[from];
 
-              // Note that a Manager still on its way names no Manager yet, so it is dropped nowhere.
               if (entry !== undefined && !isPendingManager(entry.agent)) {
                 onDropOut(entry.agent, zone, at);
               }

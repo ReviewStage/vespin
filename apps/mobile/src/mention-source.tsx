@@ -1,5 +1,3 @@
-// mention-source.tsx -- the app's one workspace-wide source of what an `@` offers (the workspace's people, agents, tasks, threads, automations and machines), read once for every composer rather than by each box, and only while a box's field holds the keyboard or an `@` is being typed in it.
-
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
@@ -56,21 +54,15 @@ import { useListedMembers } from "./member-pictures.js";
 import { useAgentWindow, useTaskWindow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
 
-/** The workspace's one source as a box reads it: its rows, the entity and mark each row wears, and what a box reads off it of its own task. */
 export interface WorkspaceMentionsRead {
   readonly rows: WorkspaceMentions;
-  /** The entity each agent's, task's and person's row names, by the link a pick writes, whose chip's mark its row wears. */
   readonly named: ReadonlyMap<string, LinkDestination>;
-  /** The mark a thread's row wears, its ask's, by the link a pick writes. */
   readonly marks: ReadonlyMap<string, ChipMark>;
-  /** The workspace's tasks as the list draws them, by id, whose repository, followers and name a box on one reads. */
   readonly tasks: ReadonlyMap<string, TaskSummary>;
-  /** Each agent's name as its row names it, by id, as a pull request names who opened it. */
   readonly agentNames: ReadonlyMap<string, string>;
   readonly workspaceName: string | undefined;
 }
 
-/** What the source read, held until a box asks for its rows, which are built then, once each time what is read moves. */
 interface SourceReads {
   readonly workspaceId: string;
   readonly step: string;
@@ -84,13 +76,11 @@ interface SourceReads {
   readonly models: NonNullable<ReturnType<typeof useModelCatalog>>["models"] | undefined;
 }
 
-/** What the source holds: what it read last, and the rows built from it once a box asked. */
 interface HeldReads {
   readonly reads: SourceReads | undefined;
   readonly built: WorkspaceMentionsRead | undefined;
 }
 
-/** The door every box reads the source through: what it wants read, a listener for what lands, and the rows as they stand. */
 interface MentionSourceStore {
   readonly want: (box: symbol, workspaceId: string | undefined) => void;
   readonly subscribe: (listener: () => void) => () => void;
@@ -99,21 +89,17 @@ interface MentionSourceStore {
 
 const MentionSourceContext = createContext<MentionSourceStore | undefined>(undefined);
 
-/** No thread read, while no box wants the source. */
 const selectNoThreads = (): undefined => undefined;
 
-/** The account's Inbox threads by the task holding them, as the host holds them. */
 const selectThreads = (state: AppStateSnapshot) =>
   state[LIVE_READ.INBOX_ITEMS].rows?.[INBOX_SCOPE_KIND.TASK];
 
-/** The entity an agent's, a task's, or a person's row names by its id, whose chip's mark the row wears. */
 const ROW_DESTINATION = {
   [MENTION_OFFER_KIND.AGENT]: (agentId: string) => ({ kind: LINK_DESTINATION.AGENT, agentId }),
   [MENTION_OFFER_KIND.TASK]: (taskId: string) => ({ kind: LINK_DESTINATION.TASK, taskId }),
   [MENTION_OFFER_KIND.PERSON]: (userId: string) => ({ kind: LINK_DESTINATION.PERSON, userId }),
 } as const;
 
-/** Each agent's, task's and person's row's entity, by the link a pick writes. */
 function namedOf(rows: readonly MentionCandidate[]): ReadonlyMap<string, LinkDestination> {
   return new Map(
     rows.flatMap((row): [string, LinkDestination][] =>
@@ -126,7 +112,6 @@ function namedOf(rows: readonly MentionCandidate[]): ReadonlyMap<string, LinkDes
   );
 }
 
-/** The workspace's rows built from what the source read: its agents not archived, its tasks, people, threads, automations and machines. */
 function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
   const { workspaceId, step, workspaceName } = reads;
   const marks = new Map<string, ChipMark>();
@@ -135,7 +120,6 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
     (agent) => agent.workspaceId === workspaceId && agent.archivedAt === undefined,
   );
 
-  // Note that an agent with no title is named by its model as the catalog calls it, as the panel's rows name it, so a pick writes the name the desktop's would.
   const agentNames = new Map(ownAgents.map((agent) => [agent.id, agentName(agent, reads.models)]));
 
   const agents = ownAgents.map(
@@ -164,7 +148,6 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
     })
     .map(({ item, holder, holderTaskId }): SharedThreadMention => {
       const row = threadCandidate(item, holder, step);
-      // Note that a thread wears what its last line asks, as its Inbox row does, and a plain message keeps the thread's glyph.
       const look = INBOX_LINE_LOOK[inboxLineKind(item)];
 
       if (look !== undefined) {
@@ -176,7 +159,6 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
 
   const people = reads.members.map((member) => personCandidate(member, member.you, step));
 
-  // The kinds whose rows are still on their way, which Browse keeps in place until they land.
   const unread: readonly [MentionOfferFrom, boolean][] = [
     [MENTION_FROM.AUTOMATIONS, reads.automations === undefined],
     [MENTION_FROM.MACHINES, reads.machines === undefined],
@@ -219,7 +201,6 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
   };
 }
 
-/** What the source reads of the workspace `workspaceId`; none while no box wants it, when it reads nothing. */
 function useSourceReads(workspaceId: string | undefined): SourceReads | undefined {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
   const step = workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces);
@@ -228,7 +209,6 @@ function useSourceReads(workspaceId: string | undefined): SourceReads | undefine
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const machines = useMemberMachines(workspaceId);
 
-  // Note that the workspace's agents not archived and its tasks are what it offers, each a window of the list.
   const agents = useAgentWindow(
     workspaceId === undefined
       ? undefined
@@ -246,12 +226,10 @@ function useSourceReads(workspaceId: string | undefined): SourceReads | undefine
 
   const told = useQuery({ ...appStateQuery, select: selectInboxHoldings }).data;
 
-  // Note that where the account's database keeps the Inbox, its threads are read from there, every one, only while a box wants the source.
   const keptRows = useInboxRows(
     workspaceId !== undefined && told?.stored === true ? INBOX_WHOLE : undefined,
   );
 
-  // Note that each thread is read as its row, the digest its Inbox row draws its mark from: as kept where the account's database keeps the Inbox, and taken from its whole item otherwise.
   const threads = useMemo(
     (): Readonly<Record<string, readonly InboxRow[]>> | undefined =>
       told?.stored === true
@@ -297,15 +275,6 @@ function useSourceReads(workspaceId: string | undefined): SourceReads | undefine
   );
 }
 
-/**
- * The app's one source of what an `@` offers, which every composer reads
- * (`useMentionSource`): a feed's cards and a thread's page, an agent's,
- * a description's and New task's alike. It reads the workspace the newest
- * box wanting it names, from the moment that box's field takes the keyboard,
- * so its kinds stand read when the `@` is typed, and nothing at all while no
- * box wants it, so a card scrolled past costs nothing. Its rows are built
- * only as a box asks for them, once each time what is read moves.
- */
 export function MentionSourceProvider({ children }: { readonly children: ReactNode }) {
   const wants = useRef(new Map<symbol, string>());
   const [wanted, setWanted] = useState<string | undefined>(undefined);
@@ -326,7 +295,6 @@ export function MentionSourceProvider({ children }: { readonly children: ReactNo
 
         if (workspaceId !== undefined) wants.current.set(box, workspaceId);
 
-        // Note that the newest box to want the source names what it reads, since one field holds the keyboard at a time.
         setWanted([...wants.current.values()].at(-1));
       },
       subscribe: (listener) => {
@@ -350,13 +318,6 @@ export function MentionSourceProvider({ children }: { readonly children: ReactNo
   return <MentionSourceContext value={store}>{children}</MentionSourceContext>;
 }
 
-/**
- * The workspace `workspaceId`'s rows an `@` offers, from the app's one
- * source: wanted while `reading` (the box's field holds the keyboard or an
- * `@` is typed), and handed only while `asking` (an `@` is typed), so a box
- * that is not asking is drawn again by nothing the source reads. None
- * while the source reads another workspace or has yet to read this one.
- */
 export function useMentionSource(
   workspaceId: string | undefined,
   reading: boolean,

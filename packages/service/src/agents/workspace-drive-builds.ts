@@ -30,6 +30,7 @@ import { builtBootResumed } from "./coder-host/boot.js";
 import { type QueueSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import {
   brokenDetail,
+  cutOffWithProgress,
   DRIVE_BROKEN,
   fillWorkspaceDrive,
   pruneWorkspaceDriveTo,
@@ -46,7 +47,7 @@ export type WorkspaceDriveBuildServices =
   | GitHubApp
   | Sandbox;
 
-const WORKSPACE_DRIVE_MESSAGE = { BUILD: "build", CLEANUP: "cleanup" } as const;
+const WORKSPACE_DRIVE_MESSAGE = { BUILD: "build", FILL: "fill", CLEANUP: "cleanup" } as const;
 
 const buildMessageSchema = Schema.Struct({
   workspaceId: Schema.String,
@@ -83,24 +84,36 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)
           : Effect.as(
-              reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
+              Effect.andThen(
+                reportedBroken(workspaceId, DRIVE_BROKEN.FILL_FAILED, brokenDetail(cause)),
+                cutOffWithProgress(cause) ? fillContinued(workspaceId) : Effect.void,
+              ),
               BUILD.DONE,
             ),
       ),
     );
   });
 
+const fillContinued = (workspaceId: string) =>
+  Effect.andThen(
+    Effect.logInfo(
+      "a workspace's drive fill was cut off with progress; another round fills the rest",
+    ),
+    workspaceDriveBuildPublished(workspaceId, { everyRepository: true }),
+  );
+
 const consumeWorkspaceDriveBuild = (
   workspaceId: string,
+  everyRepository: boolean,
   sessionsFor: QueueSessions = routedSessions,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
   Effect.gen(function* () {
     const boots = yield* buildingAgentBootsOf(workspaceId);
 
-    if (boots.length === 0) return QUEUE_ACKNOWLEDGED;
+    if (boots.length === 0 && !everyRepository) return QUEUE_ACKNOWLEDGED;
     const held = new Set(yield* workspaceDriveRepositories(workspaceId));
 
-    const wanted = boots.some(({ repository }) => repository === null)
+    const wanted = everyRepository
       ? yield* workspaceDriveWanted(workspaceId).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
@@ -180,7 +193,10 @@ const consumeWorkspaceDriveCleanup = (
 const consumeWorkspaceDriveMessage = (message: WorkspaceDriveMessage) =>
   message.kind === WORKSPACE_DRIVE_MESSAGE.CLEANUP
     ? consumeWorkspaceDriveCleanup(message.workspaceId)
-    : consumeWorkspaceDriveBuild(message.workspaceId);
+    : consumeWorkspaceDriveBuild(
+        message.workspaceId,
+        message.kind === WORKSPACE_DRIVE_MESSAGE.FILL,
+      );
 
 const vercelPublish = (message: WorkspaceDriveMessage) =>
   Effect.tryPromise(() =>
@@ -260,8 +276,15 @@ export const workspaceDriveBuildsFromEnvironment = Layer.effect(
   ),
 );
 
-export const workspaceDriveBuildPublished = (workspaceId: string) =>
-  Effect.flatMap(WorkspaceDriveBuilds, (builds) => builds.publish({ workspaceId }));
+export const workspaceDriveBuildPublished = (
+  workspaceId: string,
+  { everyRepository }: { readonly everyRepository: boolean } = { everyRepository: false },
+) =>
+  Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
+    builds.publish(
+      everyRepository ? { workspaceId, kind: WORKSPACE_DRIVE_MESSAGE.FILL } : { workspaceId },
+    ),
+  );
 
 export const workspaceDriveCleanupPublished = (workspaceId: string) =>
   Effect.flatMap(WorkspaceDriveBuilds, (builds) =>

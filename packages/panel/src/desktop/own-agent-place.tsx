@@ -1,21 +1,3 @@
-/**
- * own-agent-place.tsx -- what an agent on no task's own page hands its pane, as a task's page hands its agents': the skills a `/` offers, what an `@` offers, the workspace's members, and the workspace its links are written under.
- *
- * A task's page reads each of these through its task: the skills its
- * repository keeps (`use-agents.ts`'s `readSkills`), its mentions
- * (`heldTaskMentions`), and its workspace's members and link slug. A
- * Manager stands on no task, so its page reads them through the agent's
- * own workspace and repository instead, as New task's composer and an
- * automation's prompt do (`useTasklessMentions`): a `/` lists its
- * repository's skills and the member's installed ones, a skill a message
- * names opens its `SKILL.md` in a File tab beside the page, as a file it
- * names does, an `@` offers its repository's files, its skills, the servers,
- * and the workspace's coding agents, and a mention its transcript holds is
- * drawn as its chip, a file's opening in the panel beside the page
- * (`onOpenFile`). A dictation into its box listens for its repository
- * and its name rather than the last task opened.
- */
-
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
@@ -39,21 +21,14 @@ import {
 import type { AgentsControl } from "../tasks/use-agents.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 
-/** What an agent on no task's page reads through the agent's own workspace and repository. */
 export interface OwnAgentPlace {
-  /** Where a `/` in its box reads the skills it offers. */
   readonly skills: SkillSource | undefined;
-  /** The words a dictation into its box listens for. */
   readonly keywords: readonly string[];
-  /** What an `@` in its box offers, and what draws the mentions its transcript holds. */
   readonly mentions: TaskMentionsValue;
-  /** Its workspace as the account lists it, whose members its senders are read against; by its id alone until the list holds it. */
   readonly workspace: TasksControl["workspaces"][number] | { readonly id: string };
-  /** The workspace its links are written under: its slug, or its id until the workspaces are read. */
   readonly linkWorkspace: string;
 }
 
-/** The place of the agent on no task, read through its workspace and repository. */
 export function useOwnAgentPlace(
   tasks: TasksControl,
   agent: ListedAgent,
@@ -65,7 +40,6 @@ export function useOwnAgentPlace(
   const linkWorkspace = listed?.slug ?? workspaceId;
   const queryClient = useQueryClient();
 
-  // Note that the skills are kept for the workspace and repository as they stand, so another repository reads afresh.
   const skills = useMemo(
     () =>
       keptSkills(() =>
@@ -78,7 +52,6 @@ export function useOwnAgentPlace(
     [queryClient, workspaceId, repository],
   );
 
-  // What an `@` offers, the workspace's agents named by the tasks the window lists.
   const mentions = useTasklessMentions(
     { workspace: linkWorkspace, workspaceId, repository },
     { tasks: useTaskNames(tasks.typedNames), models },
@@ -102,7 +75,6 @@ export function useOwnAgentPlace(
   };
 }
 
-/** Hands everything on an agent on no task's page its place: its links' workspace, its members, its mentions, and its skills' files. */
 export function OwnAgentPlaceProvider({
   place,
   readerId,
@@ -114,7 +86,6 @@ export function OwnAgentPlaceProvider({
 }): React.JSX.Element {
   const { mentions } = place;
 
-  // A skill's chip opens its `SKILL.md` beside the page as a file its words name does, else on GitHub, as New task's does.
   const openSkill = (skill: SkillWithFile) => {
     if (mentions.repository === null) return;
     const { onOpenFile } = mentions.doors;

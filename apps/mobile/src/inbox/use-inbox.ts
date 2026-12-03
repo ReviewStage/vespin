@@ -69,7 +69,6 @@ import {
   selectInboxOlder,
   selectInboxReader,
   selectTaskListStatus,
-  selectWorkspaceExperiment,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import type { HeldStanding } from "@repo/host/held-read";
@@ -80,7 +79,6 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
-import { EXPERIMENT } from "@repo/settings";
 import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -241,13 +239,7 @@ export function useInboxListing(view: {
 
   const place = service.asks ? view.searchPlace : undefined;
 
-  const {
-    groups: reached,
-    listed: reachedListed,
-    whole,
-    read,
-    chosen: chosenWorkspace,
-  } = useChosenInbox(reach, place);
+  const { groups: reached, listed: reachedListed, whole, read } = useChosenInbox(reach, place);
 
   const { agent } = view;
 
@@ -317,12 +309,7 @@ export function useInboxListing(view: {
     return { standing, list };
   }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
 
-  // Note that the row stays until an older item the list displays stands: rows kept for another workspace, rows with Instant surfaces off here, and rows in a folded run hide nothing.
-  const { data: instantHere = false } = useQuery({
-    ...appStateQuery,
-    select: selectWorkspaceExperiment(chosenWorkspace?.id, EXPERIMENT.INSTANT_SURFACES),
-  });
-
+  // Note that the row stays until an older item the list displays stands: rows kept for another workspace and rows in a folded run hide nothing.
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
 
   const keptOlder = useMemo(() => {
@@ -330,8 +317,8 @@ export function useInboxListing(view: {
     const runs = inboxPinnedRuns(list);
     const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
 
-    return instantHere && holdsDrawn(olderHeld, displayed);
-  }, [instantHere, olderHeld, list]);
+    return holdsDrawn(olderHeld, displayed);
+  }, [olderHeld, list]);
 
   const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
   const olderPages = listsOlder ? olderPaging : undefined;

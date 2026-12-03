@@ -1,24 +1,3 @@
-/**
- * session-line.tsx -- the quiet lines a coding agent's transcript keeps where its harness's session changed: compacted, let go for a fresh one, moved, or carried on after a turn was cut off.
- *
- * Each is a step (`NoteLine`'s `STEP`): a trail, as a transcript's
- * "Forked to" and "Continued in" are, since it says what followed in the
- * session rather than asking anything, standing among the transcript's
- * rows at a row's height so it keeps their rhythm: where the harness folded the conversation
- * into a summary to free up its context, with the tokens it held before
- * where the harness counted them; where the agent's harness was
- * started on a fresh session (`/clear`), the messages above it no longer
- * the session's; and where the agent moved between the cloud and a Mac.
- *
- * A carry-on is the one step that folds: where a turn was cut off before it
- * ended and the agent carried on by itself, it says what cut the turn off
- * on the same line, at a call's row's height and in its columns, and the
- * words the agent was sent to carry on stand folded under it, as a
- * thought's do, since they are the app's word to the model rather than
- * anything the reader asked for. Closed, it reads as the steps around it;
- * open, the words stand where the line's do, past its glyph, keeping their
- * breaks.
- */
 import { compactedWords, movedWords, NEW_SESSION_WORDS } from "@repo/features/agent-notice-words";
 import type { CompactedNotice } from "@repo/wire/ui-messages";
 import { ICON_SIZE } from "../../icons/icon-size.js";
@@ -34,7 +13,6 @@ import { LineSummary } from "../line-button/line-button.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-/** The line where the harness compacted its session. */
 export function CompactedLine({ notice }: { notice: CompactedNotice }): React.JSX.Element {
   return (
     <NoteLine look={NOTE_LINE_LOOK.STEP} glyph={<GLYPH.COMPACT />} data-compacted="">
@@ -43,7 +21,6 @@ export function CompactedLine({ notice }: { notice: CompactedNotice }): React.JS
   );
 }
 
-/** The line where the agent moved between the cloud and one of its starter's Macs, naming where it runs now, as its caller calls that place; the cloud where it names none. */
 export function MovedLine({ to }: { to: string | undefined }): React.JSX.Element {
   return (
     <NoteLine look={NOTE_LINE_LOOK.STEP} glyph={<GLYPH.MOVE />} data-agent-moved="">
@@ -52,7 +29,6 @@ export function MovedLine({ to }: { to: string | undefined }): React.JSX.Element
   );
 }
 
-/** The line where the agent's harness was started on a fresh session. */
 export function NewSessionLine(): React.JSX.Element {
   return (
     <NoteLine look={NOTE_LINE_LOOK.STEP} glyph={<GLYPH.NEW_SESSION />} data-session-cleared="">
@@ -61,16 +37,13 @@ export function NewSessionLine(): React.JSX.Element {
   );
 }
 
-/** What a carry-on's line hints a press does. */
 const CARRY_ON_HINT = {
   SHOW: "Show what the agent was sent",
   HIDE: "Hide what the agent was sent",
 } as const;
 
-/** The marks a caller finds its line by, as `data-` attributes. */
 type DataMarks = { [mark: `data-${string}`]: string | undefined };
 
-/** A carry-on's line, which opens and closes the words under it, hanging the hint that says so. */
 function CarryOnSummary({ line }: { line: string }): React.JSX.Element {
   const { open } = useDisclosureState();
 
@@ -86,15 +59,12 @@ function CarryOnSummary({ line }: { line: string }): React.JSX.Element {
   );
 }
 
-/** The line where a turn was cut off and carried on by itself: `line` says what cut it off, and the words the agent was sent (`sent`) fold under it. */
 export function CarryOnLine({
   line,
   sent,
   ...marks
 }: DataMarks & {
-  /** What cut the turn off and that it went on, in the transcript's words. */
   line: string;
-  /** The words the agent was sent to carry on, folded under the line. */
   sent: string;
 }): React.JSX.Element {
   return (

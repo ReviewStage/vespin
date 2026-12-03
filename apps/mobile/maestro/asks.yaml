@@ -1,7 +1,3 @@
-# asks.yaml -- every kind of open ask in the box under its thread, as the asks Inbox stages them, at the default text size; `asks-ax5.yaml` shoots the same at the largest accessibility size (AX5): a decide's yes or no as two presses where they fit one line and as rows where they don't, the recommended tag with its own option, under a title cut inside a link that reads as its names; three options with details; six long options; a pick of several; a do's steps with Mark done and Couldn't do it; an answer's fields of each type; and an answer in words. Each shot is checked for an option squeezed, a word broken a letter to a line, a tag loose from its option, or raw Markdown in a title.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
 - runFlow:

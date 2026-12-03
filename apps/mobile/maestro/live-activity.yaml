@@ -1,23 +1,3 @@
-# live-activity.yaml -- the Live Activity of the member's running agents: the Lock Screen's presentation as Notification Center shows it, and the Dynamic Island's compact and expanded presentations.
-#
-# No push reaches a simulator, so the launch asks the fixture run for an
-# activity of its own (`-liveActivity true`, `src/live-activity/`), four
-# agents working, three under two Managers and one under none, and an ask
-# waiting; a member with no Managers sees the agents alone, as
-# `live-activity-one.yaml` shoots them. The minimal presentation shows only
-# beside another app's activity, so its preview stands for it
-# (`live-activity/AgentsLiveActivity.swift`). An iPad has no Live
-# Activities, so its shots show the Home Screen and it asserts none of the
-# activity's words; on an iPhone each presentation's words are required, each
-# where that presentation draws them: the Managers' rows and the agent's own
-# on the Lock Screen, the Inbox glyph and a timer on the compact island, and
-# "4 working" with the rows once expanded. A device with no Dynamic Island, an iPad, an iPhone with a
-# notch, or the folded iPhone Duo (`DYNAMIC_ISLAND` false, from
-# `scripts/simulator-screenshots.sh`), has no island to shoot or press, so
-# it shoots and requires only the Lock Screen: a long press where the island
-# would stand opened the Duo's wallpaper Customize instead, which the island
-# shot then kept (run 46763338728). Where the variable is unset, as in a run
-# by hand, the island is taken to be there.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -28,15 +8,6 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000
-# A swipe down from the top's left opens Notification Center, which draws the
-# Lock Screen's presentation. iOS asks there, under the app's first activity,
-# whether to allow its Live Activities; allowed here, the prompt is gone from
-# the shot and the activity stands for every later run of this flow.
-# Note that iOS may ask again later whether to continue to allow them,
-# drawn over the activity, which only "Always Allow" clears. Note too that
-# the prompt can come late, with Notification Center first drawing no card
-# at all (run 46843129849's dark pass), so a miss closes it and opens it
-# again once, which takes the prompt that came meanwhile.
 - retry:
     maxRetries: 1
     commands:
@@ -63,10 +34,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: live-activity-lock-screen
 - pressKey: Home
-# The island draws the app's activity once the app is in the background,
-# after its own animation in. Note that the compact island says no words
-# to wait on, only a glyph and a timer, so it waits for the island to settle.
-# A long press on the island expands it.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
@@ -82,8 +49,6 @@ appId: dev.vespin.ios
       - assertVisible: "1 needs you"
       - takeScreenshot: live-activity-expanded
       - pressKey: Home
-# Launched again without the argument, the fixture run ends its activity, so
-# no other flow draws it.
 - launchApp:
     arguments:
       fixture: inbox

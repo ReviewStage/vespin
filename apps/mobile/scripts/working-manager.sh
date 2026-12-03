@@ -1,26 +1,9 @@
 #!/usr/bin/env bash
-# working-manager.sh -- one run of the installed app on a simulator with the fixture's release Manager at work, its turn streaming at a live rate, and what its page cost the JS thread over a minute: the long tasks, the page's and its composer's draws, and the document's changes (`src/rig-agent-load.ts`).
-#
-# Usage: scripts/working-manager.sh [--stream-ms <ms>] [--type] [--trace] <simulator udid> <output directory>
-#
-# The app must already be installed on the booted simulator, built from the
-# same commit as this tree. The run:
-#   1. launches it on the Inbox fixture, opened on the release Manager's
-#      chat, with `-streamTurn <ms>` (150 unless named: the service answers
-#      a turn's follow in bursts about 100 ms apart, and the host polls again
-#      100 ms after each, so a phone hears some 5 to 10 changes a second),
-#      through maestro/rig/working-manager.yaml, which with --type also types
-#      a sentence into the composer key by key while the turn streams;
-#   2. with --trace, records Instruments' Time Profiler on every thread from
-#      the flow's end until the page writes its measure, as its window ends;
-#   3. waits for the page's measure, written once its window from the page's
-#      first draw ends, and copies it to the output directory.
 set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 USAGE="usage: $0 [--stream-ms <ms>] [--type] [--trace] <simulator udid> <output directory>"
 BUNDLE_ID=dev.vespin.ios
-# How long the measure may take to stand after the flow: the page's window (`WINDOW_MS`) with room for a slow launch.
 MEASURE_WAIT_SECONDS=150
 
 stream_ms=150
@@ -43,7 +26,6 @@ fi
 udid=$1
 output=$2
 mkdir -p "$output"
-# Note that an earlier run's measure and trace are let go first, so a run that writes none never leaves an older one standing as its own.
 rm -f "$output/agent-load.json" "$output/xctrace.log"
 rm -rf "$output/working.trace"
 
@@ -72,7 +54,6 @@ until [[ -f "$measure" ]]; do
     sleep 1
     waited=$((waited + 1))
 done
-# Note that the recording stops as the measure stands, so the trace holds no work past the page's window; its time limit stands only for a run that writes none.
 if [[ -n "$recorder" ]]; then
     kill -INT "$recorder" 2>/dev/null || true
 fi

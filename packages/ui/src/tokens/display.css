@@ -1,20 +1,10 @@
-/* display.css -- the site's marketing display styles, named apart from the
-   product's type roles: a page's hero and the wordmark beside the mark.
-
-   They are the site's alone, so they are set under the web profile and read
-   by the public pages; the window has no display type. */
-
 [data-ui-profile="web"] {
-  /* The landing page's one line, which steps down once on a phone. */
   --ui-display-hero-size: 2.25rem;
   --ui-display-hero-size-narrow: 1.75rem;
   --ui-display-hero-leading: 1.1;
   --ui-display-hero-weight: 600;
   --ui-display-hero-tracking: -0.02em;
 
-  /* The landing's own scale, larger than a page's: its one line beside the
-     ball, each feature's heading, and the sentence under either, each
-     stepping down once on a phone. */
   --ui-display-landing-size: 3.75rem;
   --ui-display-landing-size-narrow: 2.375rem;
   --ui-display-landing-leading: 1.03;
@@ -27,13 +17,8 @@
   --ui-display-lead-size-narrow: 1rem;
   --ui-display-lead-leading: 1.55;
 
-  /* The landing's own headings: the product's sans rather than the
-     wordmark's face, set light and close, so a line reads friendly and
-     precise rather than engineered. The display face stays the wordmark's
-     and the public pages'. */
   --ui-display-landing-face: var(--ui-font-sans);
   --ui-display-landing-title-size: 4rem;
-  /* The hero's line, which grows with the page (its container's width) so its two lines span most of the row on any desktop width. */
   --ui-display-landing-hero-size: clamp(3.25rem, 4.4cqw, 4.25rem);
   --ui-display-landing-title-leading: 1.04;
   --ui-display-landing-title-weight: 450;
@@ -41,30 +26,19 @@
   --ui-display-landing-feature-size: 2.75rem;
   --ui-display-landing-feature-tracking: -0.026em;
 
-  /* The landing's warmth over the brand's warm near-black: the line of
-     light along the top edge of the floating bar and the hero's Inbox, of the
-     warm gray, and the soft warm-gray glow round a product screen. */
   --ui-display-landing-edge: inset 0 1px 0
     color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
   --ui-display-landing-screen-glow:
     0 0 0 1px color-mix(in srgb, var(--ui-color-text-muted) 6%, transparent),
     0 0 96px -24px color-mix(in srgb, var(--ui-color-text-muted) 12%, transparent);
-  /* The bar over the page: the page's own warm ground, a share see-through,
-     so what scrolls under it blurs rather than shows. */
   --ui-display-landing-bar: color-mix(in srgb, var(--ui-color-ground) 76%, transparent);
 
-  /* The landing's devices: a Mac window's corners, and a phone's outer
-     corners and its screen's, which follow them inside the bezel, as
-     shares of the phone's width (`landing.css`'s devices). */
   --ui-display-window-radius: 0.875rem;
-  /* The landing's bar once it floats: half its 56px height, a pill round
-     the 44px call it holds 6px in from its end. */
   --ui-display-bar-radius: 1.75rem;
   --ui-display-phone-radius: 19cqw;
   --ui-display-phone-screen-radius: 15.7cqw;
   --ui-display-island-radius: 0.75rem;
 
-  /* The product's name beside the mark, in the wordmark's face. */
   --ui-display-wordmark-size: 1rem;
   --ui-display-wordmark-weight: 700;
   --ui-display-wordmark-tracking: -0.01em;

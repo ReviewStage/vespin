@@ -1,13 +1,3 @@
-# config.yaml -- the workspace config every iOS flow runs under: the whole of maestro/'s top-level flows, as Maestro's default takes them, read through XCTest's whole tree.
-#
-# Note that XCTest is told not to honor modal views, so a view marked
-# accessibility-modal no longer cuts its siblings from the snapshot Maestro
-# reads. With it honored, the Model sheet over the full-screen New agent page
-# was missing from the iPhone 18 Pro's tree though it stood on screen, and
-# `new-agent.yaml` could not find its Effort (runs 45733853908 and 46376965990);
-# a probe run with it off passed (45733857657). Note too that this means an
-# element behind a sheet or an alert now counts as visible where it stands on
-# screen, so a flow tells a sheet is open by what the sheet alone holds.
 platform:
   ios:
     snapshotKeyHonorModalViews: false
