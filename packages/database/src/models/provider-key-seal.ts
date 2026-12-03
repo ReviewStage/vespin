@@ -37,6 +37,10 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/slack-bot-token/data-key",
     SECRET: "luke/slack-bot-token/token",
   },
+  CUSTOM_MCP_SERVER: {
+    DATA_KEY: "luke/custom-mcp-server/data-key",
+    SECRET: "luke/custom-mcp-server/credential",
+  },
 } as const;
 
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
@@ -72,6 +76,17 @@ export interface SealedWorkspaceVariable {
   readonly keyVersion: number;
   readonly sealedDataKey: string;
   readonly sealedValue: string;
+}
+
+export interface SealedCustomMcpCredential {
+  readonly keyVersion: number;
+  readonly sealedDataKey: string;
+  readonly sealedCredential: string;
+}
+
+export interface CustomMcpCredentialOwner {
+  readonly userId: string;
+  readonly serverId: string;
 }
 
 export interface WorkspaceVariableOwner {
@@ -487,6 +502,23 @@ export function openWorkspaceVariable(
   );
 
   return value === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(value);
+}
+
+export function sealCustomMcpCredential(
+  ring: KeyRing,
+  owner: CustomMcpCredentialOwner,
+  credential: Redacted.Redacted<string>,
+): SealedCustomMcpCredential {
+  const names = [owner.userId, owner.serverId];
+
+  const { sealed, ...wrapped } = sealSecret(
+    ring,
+    SEAL_PURPOSE.CUSTOM_MCP_SERVER,
+    names,
+    credential,
+  );
+
+  return { ...wrapped, sealedCredential: sealed };
 }
 
 export function sealSlackBotToken(

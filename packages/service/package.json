@@ -264,6 +264,7 @@
     "effect": "catalog:",
     "pg": "catalog:",
     "request-filtering-agent": "3.3.1",
+    "undici": "8.14.0",
     "ws": "catalog:"
   },
   "devDependencies": {
