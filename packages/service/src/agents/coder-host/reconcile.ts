@@ -462,7 +462,7 @@ const reapLapsedBoots = (now: Date, late?: LateCatches) =>
     for (const boot of boots) {
       if (yield* failAgentBoot(boot.agentId, BOOT_FAILURE.NO_RESPONSE, now, boot.attempt)) {
         failed += 1;
-        late?.add(lateAmong([boot.deadlineAt.getTime()], now.getTime()));
+        late?.add(lateAmong([boot.deadlineAt.getTime()], yield* Clock.currentTimeMillis));
         yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
           Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
         );

@@ -420,7 +420,7 @@ const AwaitingRunnerSchema = Schema.Struct({
 
 const QueuedAwaitingSchema = Schema.Struct({
   ...AwaitingRunnerSchema.fields,
-  queuedAt: Schema.Date,
+  leaseUntil: Schema.Date,
 });
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
@@ -432,7 +432,7 @@ const findAwaitingRunner = SqlSchema.findAll({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
-          queuedAt: turns.queuedAt,
+          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))

@@ -1,6 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, QueuedTurnListener } from "@repo/database/models/writer";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
 import { send } from "@vercel/queue";
@@ -221,13 +222,18 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
       { concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY, discard: true },
     );
 
-    // Note that a turn's due time is when it had been queued long enough to be republished.
+    // Note that a turn's pickup deadline starts when it is queued, or when its limit's reset released it, so a republish is due a delay after that start.
+    const read = yield* Clock.currentTimeMillis;
+
     late?.add(
       lateAmong(
         turns.map(
-          (turn) => turn.queuedAt.getTime() + Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER),
+          (turn) =>
+            turn.leaseUntil.getTime() -
+            TURN_DEADLINE.PICKUP_MS +
+            Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER),
         ),
-        now,
+        read,
       ),
     );
 

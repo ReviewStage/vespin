@@ -472,7 +472,7 @@ export function releaseHeldPushes(
             (hold.lastActiveAt?.getTime() ?? Number.NEGATIVE_INFINITY) + PRESENCE.WINDOW_MS,
           ),
         ),
-        now,
+        yield* Clock.currentTimeMillis,
       ),
     );
     yield* Effect.forEach(

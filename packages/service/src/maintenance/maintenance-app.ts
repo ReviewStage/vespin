@@ -5,7 +5,7 @@ import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-stor
 import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
-import { Duration, Effect, Layer } from "effect";
+import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp, reconcileAgents } from "../agents/coder-host/reconcile.js";
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
@@ -40,16 +40,17 @@ const SWEEP_MONITOR: CronMonitor = {
 };
 
 // Note that a device is due away once its last beat is a fresh window old.
-function lateAway(seen: readonly Date[], freshMs: number, now: number, late: LateCatches): number {
-  late.add(
-    lateAmong(
-      seen.map((at) => at.getTime() + freshMs),
-      now,
-    ),
-  );
+const lateAway = (seen: readonly Date[], freshMs: number, late: LateCatches) =>
+  Effect.map(Clock.currentTimeMillis, (read) => {
+    late.add(
+      lateAmong(
+        seen.map((at) => at.getTime() + freshMs),
+        read,
+      ),
+    );
 
-  return seen.length;
-}
+    return seen.length;
+  });
 
 const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEffect")(function* (
   request: Request,
@@ -76,11 +77,11 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     refreshLiveActivities: () => refreshLiveActivities(),
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
-        Effect.map((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, now, late)),
+        Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
       ),
     markCommandsAway: (now, late) =>
       markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
-        Effect.map((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), now, late)),
+        Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
       ),
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,

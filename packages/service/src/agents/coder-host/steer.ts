@@ -782,7 +782,7 @@ export const resumeWaitedTurns = /* @__PURE__ */ Effect.fn("web/resumeWaitedTurn
   late?.add(
     lateAmong(
       released.map((turn) => turn.waitedUntil.getTime()),
-      now,
+      yield* Clock.currentTimeMillis,
     ),
   );
   yield* handWaitedTurnsOn(released);
