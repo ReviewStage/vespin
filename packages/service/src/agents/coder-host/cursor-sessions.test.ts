@@ -5,6 +5,7 @@ import { CURSOR_SDK_ENTRY } from "@repo/agent-runner/pins";
 import { PERMISSION_MODE, RUNNER_ENV, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { registerDevice } from "@repo/database/models/device-store";
 import {
   type KeyRing,
   parseKeyRing,
@@ -14,9 +15,9 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
@@ -27,13 +28,15 @@ import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
+import { writtenLine } from "../../testing/runner-rig.js";
 import {
   readCursorConfig,
   runnerSandboxApi,
   stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
+import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
-import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
 import { cursorSessions } from "./cursor-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -49,6 +52,18 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const INSTRUCTIONS = "You are a Vespin coding agent.";
+
+const OPTIONS = {
+  eventsUrl: "https://app.test/api/agents/runner-events",
+  linesUrl: "https://app.test/api/agents/runner-lines",
+  mcpUrl: "https://app.test/api/agents/mcp",
+  transcriptsUrl: "https://app.test/api/agents/runner-transcripts",
+  picturesUrl: "https://app.test/api/agents/runner-pictures",
+  tokenUrl: "https://app.test/api/agents/runner-token",
+  integrations: () => Effect.succeed([]),
+  instructions: () => Effect.succeed(INSTRUCTIONS),
+  nextSequence: () => Effect.succeed(0),
+};
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -146,18 +161,9 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
 
         const api = runnerSandboxApi();
 
-        const sessions = yield* cursorSessions({
-          userId,
-          eventsUrl: "https://app.test/api/agents/runner-events",
-          linesUrl: "https://app.test/api/agents/runner-lines",
-          mcpUrl: "https://app.test/api/agents/mcp",
-          transcriptsUrl: "https://app.test/api/agents/runner-transcripts",
-          picturesUrl: "https://app.test/api/agents/runner-pictures",
-          tokenUrl: "https://app.test/api/agents/runner-token",
-          integrations: () => Effect.succeed([]),
-          instructions: () => Effect.succeed(INSTRUCTIONS),
-          nextSequence: () => Effect.succeed(0),
-        }).pipe(Effect.provide(services(api)));
+        const sessions = yield* cursorSessions({ userId, ...OPTIONS }).pipe(
+          Effect.provide(services(api)),
+        );
 
         // The Start's line, written awaiting the turn its send queues, and that turn delivered.
         const clientKey = randomUUID();
@@ -215,6 +221,62 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
         assert.equal(config.permissionMode, PERMISSION_MODE.AUTO);
         assert.equal(config.instructions, INSTRUCTIONS);
         assert.equal(JSON.stringify([command, api.sandboxes]).includes(apiKey), false);
+      }),
+  );
+
+  it.effect(
+    "an agent in Auto on a Mac whose runner reads no mode is refused by name rather than run with full access",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, {
+          id: deviceId,
+          name: "Studio",
+          ...DEVICE_LAYOUT,
+          cursorSdk: "/Users/fixture/Library/Application Support/Vespin/cursor/sdk.js",
+        });
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: "start-key",
+          model: "cursor/grok-4.7-fast",
+          effort: "high",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CURSOR,
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          permissionMode: AGENT_PERMISSION_MODE.AUTO,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        assert.ok(Option.isSome(started));
+        const agent = started.value.agent;
+        const http = fakeHttpClientLayer(() => assert.fail("a local launch reaches no network"));
+
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(http));
+
+        // Note that the machines are provided innermost, so the Mac's machine answers rather than the fake sandbox's.
+        const sessions = yield* cursorSessions({ userId, ...OPTIONS }).pipe(
+          Effect.provide(machines),
+          Effect.provide(services(runnerSandboxApi())),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+
+        assert.deepEqual(opened, {
+          outcome: SESSION_SEND_OUTCOME.FAILED,
+          status: 422,
+          runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED,
+        });
       }),
   );
 });

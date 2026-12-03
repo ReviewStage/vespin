@@ -608,5 +608,9 @@ export function failedCallRefusal(failed: {
     return localAgentRefused(LOCAL_AGENT_REFUSAL.PERMISSION_MODES);
   }
 
+  if (failed.runtimeRefusal === RUNTIME_REFUSAL.MODE_REFUSED) {
+    return HOSTED_REFUSAL.PERMISSION_MODE_REFUSED;
+  }
+
   return HOSTED_REFUSAL.UNAVAILABLE;
 }
