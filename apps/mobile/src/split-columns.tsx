@@ -215,7 +215,6 @@ export function showPickedPage(): void {
   splitHost?.show(SPLIT_COLUMN.PAGE);
 }
 
-/**
 /** The display mode a wide iPad's folded sidebar steps aside to once a pick is made in it: the list beside the page, as Mail's mailboxes step aside once a mailbox is picked. */
 const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
 

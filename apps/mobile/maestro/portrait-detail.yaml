@@ -203,3 +203,14 @@ onFlowComplete:
       - assertVisible: "Release manager"
       - assertNotVisible: "No conversation selected"
       - takeScreenshot: portrait-dms-back
+      # A task picked in the sidebar shown over the list puts both away, the
+      # task's page standing in front: its words are in reach, as they are
+      # not while an overlay stands over it.
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - tapOn: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - assertNotVisible: "Hide Sidebar"
+      - takeScreenshot: portrait-sidebar-task
