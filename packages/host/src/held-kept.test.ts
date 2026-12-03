@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { keptNested } from "./held-kept.js";
+import { heldKeptDrawnWhen, keptNested } from "./held-kept.js";
 import { memoryKept } from "./testing/memory-kept.js";
 
 interface ButtonKey {
@@ -43,4 +43,30 @@ it.effect(
       assert.equal(yield* kept.loaded(two), undefined);
       assert.equal(yield* kept.loaded(three), "Later", "a forget lets go of its answer alone");
     }),
+);
+
+it.effect("a nested read keeps each answer beside the others while its store draws nothing", () =>
+  Effect.gen(function* () {
+    let drawn = false;
+    const store = heldKeptDrawnWhen(memoryKept(), () => drawn);
+
+    const kept = keptNested(store, {
+      read: "buttons",
+      version: 1,
+      entries: 10,
+      each: 5,
+      outerOf: (key: ButtonKey) => key.agentId,
+      innerOf: (key: ButtonKey) => key.buttonId,
+      schema: Schema.String,
+    });
+
+    const one = { agentId: "agent-1", buttonId: "b1" };
+    const two = { agentId: "agent-1", buttonId: "b2" };
+    yield* kept.keep(one, "Approve");
+    yield* kept.keep(two, "Reject");
+
+    drawn = true;
+    assert.equal(yield* kept.loaded(one), "Approve", "the second keep left the first standing");
+    assert.equal(yield* kept.loaded(two), "Reject");
+  }),
 );

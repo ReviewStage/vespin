@@ -1,4 +1,5 @@
 import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
@@ -58,17 +59,25 @@ function followOrigin(
   const userId = dependencies.accountId();
   /** Whether that account still stands signed in behind an open gate. */
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+  // Whether the last seal was refused as the agent gone or out of the account's reach, which under Instant surfaces lets its kept origin go.
+  let denied = false;
 
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) =>
-            "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
-          )
+        ? Effect.map(dependencies.seal(agentId, poll, userId, after), (sealed) => {
+            denied = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+            return "failure" in sealed ? pushedFailure(sealed, stands()) : sealed;
+          })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.origin),
-    publish: (rows) =>
+    publish: (rows, cause) =>
       Effect.sync(() => {
+        if (rows === undefined && denied && dependencies.instant(agentId)) {
+          return answers.refused(cause);
+        }
+
         const origin = rows === undefined ? undefined : agentOriginOfLive(rows);
 
         if (origin === undefined) return answers.unanswered();

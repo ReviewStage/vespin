@@ -59,6 +59,7 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "@repo/features/workspace-live";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import {
   type WorkspaceSandboxSetupAnswer,
@@ -361,6 +362,13 @@ function slackRefused(
   cause: FailureFacts | undefined,
 ): FailureFacts {
   return { ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }), refusal: failure };
+}
+
+/** Whether the account's list holds `workspaceId` with the reader neither its owner nor an admin. */
+function notManaged(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
+  const workspace = dependencies.tasks.view().workspaces.find((each) => each.id === workspaceId);
+
+  return workspace !== undefined && !managesWorkspace(workspace);
 }
 
 /** The workspaces whose Settings reads a device keeps, the most recently read first. */
@@ -866,6 +874,15 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
               }
 
               if (read.answer.team === undefined) return Effect.succeed(Option.some([]));
+
+              // Note that the service answers the team without its channels to a member no longer its owner or admin, which under Instant surfaces lets the kept copy go as a refusal does, rather than standing as a Slack outage would.
+              if (
+                read.answer.channels === undefined &&
+                dependencies.instant?.(workspaceId) === true &&
+                notManaged(dependencies, workspaceId)
+              ) {
+                return Effect.fail(slackRefused(WORKSPACE_CALL_FAILURE.NOT_PERMITTED, undefined));
+              }
 
               return Effect.succeed(
                 Option.fromNullishOr(read.answer.channels).pipe(

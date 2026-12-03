@@ -54,6 +54,8 @@ export interface HeldKeptStore {
   readonly turnedOn?: TurnedOn | undefined;
   /** Whether every answer kept here is drawn only while Instant surfaces is on (`heldKeptDrawnWhen`). */
   readonly behindExperiment?: boolean | undefined;
+  /** The JSON kept under `name` whether or not it is drawn now (`heldKeptDrawnWhen`), as a read that rewrites part of a kept answer reads it; none takes `loaded`. */
+  readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
 }
 
 /** What a held read keeps of its answers, and how a kept one is laid back (`heldSlice`'s `kept`). */
@@ -257,6 +259,7 @@ export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): H
     forgotten: store.forgotten,
     turnedOn: store.turnedOn,
     behindExperiment: true,
+    stored: store.stored ?? store.loaded,
   };
 }
 
@@ -337,17 +340,20 @@ export function keptNested<Key, Rows>(
     readonly schema: Schema.Codec<Rows, unknown>;
   },
 ): HeldKept<Key, Rows> {
-  const schema = Schema.Record(Schema.String, options.schema);
+  const byOuterOf = (over: HeldKeptStore) =>
+    keptHeld(over, {
+      read: options.read,
+      version: options.version,
+      entries: options.entries,
+      keyOf: (outer: string) => outer,
+      schema: Schema.Record(Schema.String, options.schema),
+      keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
+      rowsOf: (answers): Readonly<Record<string, Rows>> => answers,
+    });
 
-  const byOuter = keptHeld(store, {
-    read: options.read,
-    version: options.version,
-    entries: options.entries,
-    keyOf: (outer: string) => outer,
-    schema,
-    keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
-    rowsOf: (answers): Readonly<Record<string, Rows>> => answers,
-  });
+  const byOuter = byOuterOf(store);
+  // Note that a keep reads the entry it rewrites past any gate on drawing it, so answers kept while none is drawn never drop each other.
+  const stored = byOuterOf({ ...store, loaded: store.stored ?? store.loaded });
 
   const lock = Semaphore.makeUnsafe(1);
 
@@ -359,7 +365,7 @@ export function keptNested<Key, Rows>(
       Effect.suspend(() => {
         const outer = options.outerOf(key);
 
-        return Effect.flatMap(byOuter.loaded(outer), (answers) => {
+        return Effect.flatMap(stored.loaded(outer), (answers) => {
           const next = change(answers ?? {}, options.innerOf(key));
 
           return Object.keys(next).length === 0 ? byOuter.forget(outer) : byOuter.keep(outer, next);

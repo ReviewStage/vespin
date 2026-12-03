@@ -165,11 +165,13 @@ it.effect(
       // One launch holding Acme's Slack channels; what Settings › Slack drew.
       const launch = Effect.scoped(
         Effect.gen(function* () {
-          const { workspaces, pushed, settled } = yield* subject(service, {
+          const { call, workspaces, pushed, settled } = yield* subject(service, {
             held: store,
             instant: () => true,
           });
 
+          yield* call("TASKS_REFRESH", undefined);
+          yield* settled;
           yield* workspaces.acts.WORKSPACE_SLACK_CHANNELS_FOLLOW.hold({ workspaceId: ACME.id });
           yield* settled;
           const told = pushed.filter(([read]) => read === LIVE_READ.SLACK_CHANNELS).at(-1);
@@ -190,8 +192,24 @@ it.effect(
       assert.deepEqual(yield* launch, { rows: [general] });
 
       service.slackBotAnswer = UNANSWERED_WORKSPACE;
-      assert.deepEqual((yield* launch)?.rows, [general], "the kept channels draw while unanswered");
+      assert.deepEqual((yield* launch)?.rows, [general], "a Slack outage leaves the copy standing");
 
+      // A reader no longer its admin is answered the team without its channels, which lets the copy go.
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+      service.slackBotAnswer = {
+        ok: true,
+        answer: { configured: true, team: { id: "T1", name: "Acme" } },
+      };
+      const demoted = yield* launch;
+      assert.equal(demoted?.rows, undefined, "a demoted reader draws no channels");
+      assert.equal(demoted?.cause?.refusal, WORKSPACE_CALL_FAILURE.NOT_PERMITTED);
+
+      service.memberships = [PERSONAL, ACME];
+      service.slackBotAnswer = {
+        ok: true,
+        answer: { configured: true, team: { id: "T1", name: "Acme" }, channels: [general] },
+      };
+      yield* launch;
       service.slackBotAnswer = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
       const refused = yield* launch;
       assert.equal(refused?.rows, undefined, "a refusal draws no channels");
