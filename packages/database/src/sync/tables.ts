@@ -385,7 +385,7 @@ export const deviceSync = defineSyncTable(device, {
  * made leaves Settings › Hosts (`hostsRead`) when its box collects its
  * secret, which deletes the pairing, rather than at the instant the read
  * answered it lapses. A pending pairing names no account and notifies
- * nothing. Note that every column but the host it names and when it lapses
+ * nothing. It is logged, since that read answers deltas. Note that every column but the host it names and when it lapses
  * is ignored, because a box stamps its pairing on every poll and no view
  * reads the rest.
  */
@@ -403,6 +403,7 @@ export const hostPairingSync = defineSyncTable(hostPairing, {
     hostPairing.createdAt,
     hostPairing.polledAt,
   ],
+  log: LOG.EVERY,
 });
 
 /** An invitation to a workspace, pending or settled, on the workspace's topic. */

@@ -252,12 +252,13 @@ import {
 import {
   LIVE_FIRST_PAGE,
   LIVE_POLL,
+  LIVE_POLL_URL,
   LIVE_USER_QUERY,
   liveDigestOf,
   liveDigestOn,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
-import { Duration, Effect, Option, Predicate } from "effect";
+import { Clock, Duration, Effect, Record as EffectRecord, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
 import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
@@ -705,6 +706,8 @@ function wholeBecause(standing: {
   readonly floor: number | undefined;
   readonly rows: number;
   readonly admissionMoved: boolean;
+  /** Whether a row of a read answered whole on every move (`WHOLE_ON_MOVE`) moved for the reader. */
+  readonly moved: boolean;
   readonly firstPageHeld: boolean;
   /** The settled id a read that withholds keys heals its readers at (`WithheldHealedAt`); none for a read that withholds none. */
   readonly withheldHealedAt: number | undefined;
@@ -718,6 +721,8 @@ function wholeBecause(standing: {
   if (standing.rows > SYNC_LOG.MOST) return WHOLE_REASON.TOO_FAR_BEHIND;
 
   if (standing.admissionMoved) return WHOLE_REASON.ADMISSION_MOVED;
+
+  if (standing.moved) return WHOLE_REASON.MOVED;
 
   if (standing.firstPageHeld) return WHOLE_REASON.FIRST_PAGE_HELD;
   const healedAt = standing.withheldHealedAt;
@@ -746,6 +751,27 @@ function syncedParts<Part extends string>(
       return [part, { ...delta, sync, ...(ofPart.length !== 0 && { gone: ofPart }) }];
     }),
   ) as Record<Part, SealedLiveQueryWire>;
+}
+
+/** Each part with no rows, as a read answered whole on every move stands past its reader's id where nothing of its moved: nothing to take and nothing gone. */
+function unmovedParts<Part extends string>(parts: readonly Part[]): Effect.Effect<ReadParts<Part>> {
+  return Effect.map(Clock.currentTimeMillis, (now) => {
+    const none: SealedLiveQueryWire = {
+      capability: LIVE_POLL_URL,
+      queryFingerprint: LIVE_POLL_URL,
+      expiresAt: now,
+      rows: [],
+    };
+
+    // SAFETY: every part named is answered, and no other.
+    return {
+      url: LIVE_POLL_URL,
+      queries: Object.fromEntries(parts.map((part) => [part, none])) as Record<
+        Part,
+        SealedLiveQueryWire
+      >,
+    };
+  });
 }
 
 /** The keys of a part's rows as read, each under the key its part declares. */
@@ -923,6 +949,7 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
         floor: window.floor,
         rows: window.rows.length,
         admissionMoved,
+        moved: delta.wholeOnMove && window.rows.some((row) => row.reached),
         firstPageHeld,
         withheldHealedAt,
       });
@@ -937,8 +964,9 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
       if (standing.whole) return { standing, narrowed: Option.none() };
 
+      // Note that a read answered whole on every move is never narrowed: a window holding a row of its reader's answers it whole, and one holding none is held past.
       const narrowed =
-        standing.window.rows.length === 0
+        standing.window.rows.length === 0 || delta.wholeOnMove
           ? Option.none()
           : Option.some(yield* narrowedParts<Read>(delta, params, standing.window.rows));
 
@@ -992,7 +1020,12 @@ const deltaParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends Any
 
   const { read, gone } = Option.isSome(narrowed)
     ? narrowed.value
-    : yield* narrowedParts<Read>(delta, params, standing.window.rows);
+    : delta.wholeOnMove
+      ? {
+          read: yield* unmovedParts<PartOf<Read>>(EffectRecord.keys(query.declaration.parts)),
+          gone: new Map<PartOf<Read>, readonly string[]>(),
+        }
+      : yield* narrowedParts<Read>(delta, params, standing.window.rows);
 
   const queries = syncedParts(read.queries, { past: String(past), next, ...heldBack }, gone);
 

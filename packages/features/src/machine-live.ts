@@ -22,7 +22,7 @@ export const MACHINES_READ = liveRead({
   name: LIVE_READ.MACHINES,
   path: HOSTED_SERVICE_PATH.LIVE_MACHINES,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     machines: liveRows({
       row: Schema.Struct({
