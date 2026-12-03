@@ -1,4 +1,4 @@
-# description-edit.yaml -- a task's description edited in place on its page, as the desktop and Notion edit one: a press on its words putting the caret there, its blocks drawn with no syntax, a table as a card, the bar over the keyboard, a person mentioned from an `@`, a list's item moved in and back out, Done, a list's second item pressed, and a word selected and formatted from the edit menu's Format.
+# description-edit.yaml -- a task's description edited in place on its page in one view, as the desktop and Notion edit one: a press on its words at rest putting the caret there, its blocks drawn with no syntax, the bar over the keyboard, a person mentioned from an `@`, a list's item moved in and back out, the system's ✓ putting the keyboard away, a list's second item pressed, and a word selected and formatted from the edit menu's Format.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -25,12 +25,11 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-# A press on the description's words puts them in its field where the page
-# read them, the caret where the press landed, the sections around it
-# standing as they stood: headings, bold and italic words, the lists' marks
-# and the quote drawn as the page draws them, with no Markdown syntax, and
-# the table as a card the phone does not edit. The press lands in the middle
-# of the Context's paragraph, read as its words before the field stands.
+# The description stands as one field, read-only at rest, each paragraph
+# reached by its words; a press on Context's paragraph takes the keyboard
+# with the caret where it landed, with no swap to other rows: headings, bold
+# and italic words, the lists' marks and the quote drawn with no Markdown
+# syntax, and the table as its grid, which the phone does not edit.
 # Note that the edit menu's Format is reached last, from a word near the
 # field's top, since a tap at a share of the field's height can land off the
 # screen once it stands as tall as the description.
@@ -59,10 +58,15 @@ env:
           end: "85%, 45%"
           duration: 1200
 - tapOn: "Only an admin can add.*"
+# The words take the keyboard where the press landed, in place, the bar
+# over the keyboard standing while they do.
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
+# The page stands where the press left it, the words pressed still in sight.
+- assertVisible:
+    id: "description-words"
+    text: "(?s).*Only an admin can add.*"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-inline
 # The bar over the keyboard holds the marks, Link, Mention, and Turn into,
@@ -133,11 +137,11 @@ env:
 - inputText: "Ship"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-nested-out
-# Done, in the page's bar on the iPhone and the detail column's on an iPad,
-# saves what is typed and leaves the field once the service holds it, the
-# page reading the words again. Note that the fixture
-# answers the save without changing the description it serves, so the words
-# read afterwards are the fixture's own.
+# The system's ✓, in the page's bar on the iPhone and the detail column's
+# on an iPad, puts the keyboard away and saves what is typed, the words
+# standing at rest again. Note that the fixture answers the save without
+# changing the description it serves, so the words read afterwards are the
+# fixture's own.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -149,8 +153,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-done
@@ -187,8 +190,7 @@ env:
     text: ".*A withdrawn link grants nothing.*"
     point: "97%,75%"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - inputText: " for "
 - tapOn: "Mention"
@@ -214,8 +216,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 # A press on a list's second item puts the caret in that item, never in
 # the item before it, where it once went, the press's place read from the
@@ -243,8 +244,7 @@ env:
             BESIDE: "true"
 - tapOn: "The teammate joins the workspace.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - inputText: "zq"
@@ -262,8 +262,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 # A word selected opens the system's edit menu, its Format after the
 # system's own acts: Bold, Italic, Strikethrough, Code and Link, then Turn
@@ -300,8 +299,7 @@ env:
             BESIDE: "true"
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn:
@@ -350,6 +348,5 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000

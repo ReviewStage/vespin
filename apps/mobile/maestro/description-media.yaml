@@ -33,8 +33,9 @@ env:
 # picture while its words rest, then the words beside it are pressed, since a
 # scroll while the words are typed puts the keyboard away and leaves the
 # field (#11373). Each screenshot asserts the field and the picture first, so
-# it is the field's own drawing, never the read rows'. Note that the field is
-# waited on by its id, since an iPad's Done is heard as Done alone. Note that an
+# it is the field's own drawing. Note that the description stands in its
+# field at rest too, so the press is known to have taken the keyboard by the
+# bar over it, its Bold, as an iPad's Done is heard as Done alone. Note that an
 # iPhone centers the words to press, clear of the floating tab bar, and an
 # iPad scrolls its detail column beside the list and draws them up from its
 # foot.
@@ -64,8 +65,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Links"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "Send the invite"
@@ -83,8 +83,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
     when:
@@ -112,8 +111,7 @@ env:
 # word "Picture".
 - tapOn: "Checks"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "Invite flow spec.*"
@@ -131,8 +129,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 # The picture, under the checks, is drawn as the picture, heard by its
 # words. Note that the page is drawn up until the picture stands high in the
@@ -165,8 +162,7 @@ env:
     text: "A withdrawn link grants nothing"
     point: "80%,50%"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "The invite page"
@@ -184,8 +180,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 # The diagram stands under its Flow head as the picture the app's Mermaid
 # renderer drew, where it once drew a card saying to edit it on the desktop.
@@ -215,8 +210,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Each invite takes one path through it."
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - extendedWaitUntil:
@@ -238,8 +232,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 # A press on Context's paragraph puts the description in its field there,
 # and lines typed there stand in the words, which stay one element of their
@@ -278,8 +271,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - inputText: "A line typed above. "
 - pressKey: Enter
@@ -307,8 +299,7 @@ env:
     commands:
       - tapOn: "Done"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 # At rest, the follow-up pull request's chip, which `descriptionDiagram`
 # stands merged, draws and is heard by its state, in its state's color. Note

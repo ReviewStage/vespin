@@ -2,7 +2,7 @@
 
 import { requireNativeView } from "expo";
 import type { ComponentType, Ref } from "react";
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
+import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import type { CaretLine } from "./caret-at-word.js";
 import type { NativeLook, NativePill, NativeWord } from "./pill-field-native.js";
 
@@ -173,15 +173,6 @@ export interface NativeDocumentFieldDoors {
   rewriteWord(text: string, word: NativeWord | undefined): Promise<void>;
 }
 
-/** Where a field takes the keyboard as it comes to stand: at its words' start, or on the line at `line`, `x` and `y` points in from its first line's start. */
-export interface NativeOpening {
-  readonly nonce: number;
-  readonly start: boolean;
-  readonly line: number;
-  readonly x: number;
-  readonly y: number;
-}
-
 /** The edit menu's Comment on the words selected: its words, and its glyph's name in the asset catalog. */
 export interface NativeCommentAct {
   readonly title: string;
@@ -211,10 +202,35 @@ interface NativeDocumentFieldProps {
   readonly placeholder?: string | undefined;
   readonly editable?: boolean | undefined;
   readonly formats?: NativeFormats | undefined;
+  /** Whether the field stands read-only until a press on its words, which takes the keyboard there, as a description stands on its page; a press on a link, a mention or a picture opens it. */
+  readonly tapsToEdit?: boolean | undefined;
+  /** A drawn picture or a read file pressed while the field stands at rest, by the address its Markdown names and its words. */
+  readonly onOpenMedia?:
+    | ((event: NativeSyntheticEvent<{ readonly address: string; readonly alt: string }>) => void)
+    | undefined;
+  /** A link's or a mention's address pressed while the field stands at rest. */
+  readonly onOpenLink?:
+    | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
+    | undefined;
   /** The edit menu's Comment on the words selected; none where the document takes no comments. */
   readonly comment?: NativeCommentAct | undefined;
   /** Comment on the caret's block, offered from the ⋯ at the block's trailing edge while the field holds the keyboard; none where no thread can be placed on a block. */
   readonly blockComment?: NativeCommentAct | undefined;
+  /** The words threads stand on as the field draws them, underlined in `ink` at rest, a press on them opening their thread (`onOpenMarked`); none marks nothing. */
+  readonly marked?:
+    | {
+        readonly ink: ColorValue;
+        readonly spans: readonly {
+          readonly from: number;
+          readonly to: number;
+          readonly id: string;
+        }[];
+      }
+    | undefined;
+  /** Marked words pressed at rest, by their thread's id. */
+  readonly onOpenMarked?:
+    | ((event: NativeSyntheticEvent<{ readonly id: string }>) => void)
+    | undefined;
   /** The blocks of the document as read a thread can be started on, whose words the comment sheet can quote; the ⋯ stands on these alone. */
   readonly commentableBlocks?: readonly number[] | undefined;
   /** Comment pressed in the caret's block's ⋯, by the block of the document as read. */
@@ -225,8 +241,6 @@ interface NativeDocumentFieldProps {
   readonly fitsWords?: boolean | undefined;
   /** How far over the keyboard the caret's line keeps clear while something stands over the field's foot; none while nothing does. */
   readonly keepClear?: number | undefined;
-  /** Where the field takes the keyboard as it comes to stand, laid once for each `nonce` once it stands in a window; none leaves the keyboard alone. */
-  readonly opening?: NativeOpening | undefined;
   readonly testID?: string | undefined;
   /** The height the words ask for, while the field grows to them. */
   readonly onHeight?:

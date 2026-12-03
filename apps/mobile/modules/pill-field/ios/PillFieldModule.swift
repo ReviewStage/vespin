@@ -100,7 +100,7 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onMediaElsewhere", "onMediaFailed")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onOpenLink", "onOpenMedia", "onMediaElsewhere", "onMediaFailed", "onOpenMarked")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
@@ -130,8 +130,16 @@ public final class PillFieldModule: Module {
         view.formats = formats
       }
 
+      Prop("tapsToEdit") { (view: DocumentFieldView, taps: Bool?) in
+        view.tapsToEdit = taps ?? false
+      }
+
       Prop("comment") { (view: DocumentFieldView, comment: CommentActRecord?) in
         view.comment = comment
+      }
+
+      Prop("marked") { (view: DocumentFieldView, marked: MarkedRecord?) in
+        view.takeMarked(marked)
       }
 
       Prop("blockComment") { (view: DocumentFieldView, comment: CommentActRecord?) in
@@ -212,6 +220,8 @@ struct PillRecord: Record {
   @Field var emojiFillDark: UIColor? = nil
   /// The hairline the disc stands inside in the light alone; none where none is given.
   @Field var emojiEdge: UIColor? = nil
+  /// The ink its glyph stands in, a GitHub page's state's, as its chip draws it; none stands it in the look's glyph ink.
+  @Field var tint: UIColor? = nil
 }
 
 struct RunRecord: Record {
@@ -253,6 +263,19 @@ struct OpeningRecord: Record {
   @Field var y: Double = 0
 }
 
+/// Words a thread stands on, as the field draws them, and the thread's id.
+struct MarkedSpanRecord: Record {
+  @Field var from: Int = 0
+  @Field var to: Int = 0
+  @Field var id: String = ""
+}
+
+/// The words threads stand on, as the field draws them, and the ink they are underlined in.
+struct MarkedRecord: Record {
+  @Field var ink: UIColor? = nil
+  @Field var spans: [MarkedSpanRecord] = []
+}
+
 struct LookRecord: Record {
   @Field var text: UIColor? = nil
   @Field var placeholder: UIColor? = nil
@@ -272,6 +295,8 @@ struct Pill: Equatable {
   let heard: String
   /// The file a picture's pill draws its thumbnail from, where JavaScript has written one.
   let thumbnail: String?
+  /// The ink its glyph stands in, where its state names one.
+  let tint: UIColor?
   /// A Manager's emoji face, its emoji and its disc's fill in the light and the dark, which stands in the glyph's place; none for every other pill.
   let emoji: EmojiFace?
 
@@ -283,13 +308,14 @@ struct Pill: Equatable {
     let edge: UIColor?
   }
 
-  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil) {
+  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil, tint: UIColor? = nil) {
     self.markdown = markdown
     self.words = words
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
     self.emoji = emoji
+    self.tint = tint
   }
 
   init(_ record: PillRecord) {
@@ -303,6 +329,7 @@ struct Pill: Equatable {
     } else {
       self.emoji = nil
     }
+    tint = record.tint
   }
 }
 
@@ -442,6 +469,10 @@ final class PillAttachment: NSTextAttachment {
   let look: Look
   /// What a press on a picture's pill does, which opens the picture; none where the field opens nothing, so a press places the caret.
   let onPress: ((Pill) -> Void)?
+  /// The views a document field at rest reaches as elements beside its words, which the pill's view joins as a link; none in a field whose words are always typed in, where the text view hears the pill among them.
+  weak var standing: NSHashTable<UIView>?
+  /// Opens what the pill names, as a press on it at rest does, from VoiceOver's double tap on its link; answers whether it opened anything.
+  var opens: ((Pill) -> Bool)?
 
   init(pill: Pill, look: Look, onPress: ((Pill) -> Void)? = nil) {
     self.pill = pill
@@ -476,7 +507,16 @@ final class PillAttachment: NSTextAttachment {
 final class PillViewProvider: NSTextAttachmentViewProvider {
   override func loadView() {
     guard let attachment = textAttachment as? PillAttachment else { return }
-    view = PillView(pill: attachment.pill, look: attachment.look, onPress: attachment.onPress)
+    let shown = PillView(pill: attachment.pill, look: attachment.look, onPress: attachment.onPress)
+    if let standing = attachment.standing {
+      shown.isAccessibilityElement = true
+      shown.accessibilityLabel = attachment.pill.heard
+      shown.accessibilityTraits = .link
+      let pill = attachment.pill
+      shown.activates = { [weak attachment] in attachment?.opens?(pill) ?? false }
+      standing.add(shown)
+    }
+    view = shown
   }
 
   override func attachmentBounds(
@@ -512,6 +552,12 @@ final class PillView: UIView {
   private let label = UILabel()
   private let pill: Pill
   private let onPress: ((Pill) -> Void)?
+  /// What VoiceOver's double tap on the pill does where it stands as a link of its own; none leaves it to the text view.
+  var activates: (() -> Bool)?
+
+  override func accessibilityActivate() -> Bool {
+    activates?() ?? false
+  }
 
   init(pill: Pill, look: Look, onPress: ((Pill) -> Void)? = nil) {
     self.pill = pill
@@ -524,7 +570,8 @@ final class PillView: UIView {
     isUserInteractionEnabled = pill.thumbnail != nil && onPress != nil
     isAccessibilityElement = false
     glyph.image = Self.image(named: pill.glyph)
-    glyph.tintColor = look.pillGlyph
+    // Note that a GitHub page's glyph stands in its state's ink, as the read rows' chip stands it, merged in purple and closed in red.
+    glyph.tintColor = pill.tint ?? look.pillGlyph
     // Note that a picture, such as a Manager's face, is fit to the glyph's square, where a symbol stands at its font's own size.
     glyph.contentMode = glyph.image?.isSymbolImage == false ? .scaleAspectFit : .center
     label.text = pill.words

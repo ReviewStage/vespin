@@ -1,4 +1,4 @@
-# description-comment.yaml -- a task's description drawn block by block, a block's count of the open comment threads on it, and a long press on a block offering Comment, which opens a new thread on that block in the comment sheet with its words quoted and the comment field taking the keyboard; Send opens the thread at once in the sheet with the words as its first comment, and Close lets the sheet go; and words selected in the description's field offering Comment in the system's edit menu, which opens a new thread on those words, underlined once read, a press on them opening their thread; and, while the field holds the keyboard, the caret's block's ⋯ offering Comment on that block.
+# description-comment.yaml -- a task's description in one view, read a paragraph at a time at rest, a block's count of the open comment threads on it, and words selected offering Comment in the system's edit menu, a word a long press selects at rest and words selected while typed alike, which opens a new thread on those words in the comment sheet with them quoted and the comment field taking the keyboard; Send opens the thread at once with the words as its first comment; and, while the words are typed, the caret's block's ⋯ offering Comment on that block. At rest a block without comments is reached through a tap, which puts the caret in it and stands its ⋯.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -40,8 +40,8 @@ env:
 - assertVisible: "Goal"
 - waitForAnimationToEnd
 - takeScreenshot: description-blocks
-# A long press on a block lifts it over the system's menu, which offers
-# Comment.
+# A long press on a paragraph's words at rest selects one and opens the
+# system's edit menu, which offers Comment on the word selected.
 - longPressOn: "Goal"
 - assertVisible: "Comment"
 - waitForAnimationToEnd
@@ -175,7 +175,7 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible: "Should an owner be able to resend an expired invite from this page?"
 - takeScreenshot: comment-row-resolved
-# Words selected in the description, edited in place, offer Comment in the
+# Words selected in the description while it is typed in offer Comment in the
 # system's edit menu before its own acts, as a document's selection offers
 # one, which opens a new thread on those words in the comment sheet. The word
 # is selected as `description-edit.yaml` selects one: a press on the first
@@ -207,8 +207,7 @@ env:
           duration: 1200
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn:
@@ -233,20 +232,19 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: description-words-comment-sent
 # Note that the field left editing as the comment sheet took the keyboard,
-# saving the words, so Close stands the description read again.
+# saving the words, so Close finds the description at rest again.
 - tapOn: "Close"
 - waitForAnimationToEnd
-# Read again, the words the thread stands on are underlined in the attention
+# At rest, the words the thread stands on are underlined in the attention
 # ink, and a press on them opens their thread in the comment sheet.
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-words-marked
 # Note that the press lands on the word, near the heading's start, since the
 # heading's words stand as one element as wide as the page, whose center is
-# past the word, where a press opens the field.
+# past the word, where a press takes the keyboard.
 - tapOn:
     text: "Context"
     point: "8%,50%"

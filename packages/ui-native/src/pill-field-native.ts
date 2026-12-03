@@ -17,6 +17,8 @@ export interface NativePill {
   readonly emojiFillDark?: string | undefined;
   /** The hairline the disc stands inside in the light alone. */
   readonly emojiEdge?: string | undefined;
+  /** The ink its glyph stands in, a GitHub page's state's, as its chip draws it; none stands it in the look's glyph ink. */
+  readonly tint?: ColorValue | undefined;
 }
 
 /** A run of the words as the view takes it: plain words, or one pill. */

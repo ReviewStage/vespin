@@ -321,6 +321,15 @@ struct DocumentLine {
     facts.drawsAs(other.facts) && runs == other.runs
   }
 
+  /// Whether two lines write the same words, their pills written as the same Markdown however each draws, as a chip's GitHub state changing leaves them.
+  func writesAs(_ other: DocumentLine) -> Bool {
+    guard facts.drawsAs(other.facts), runs.count == other.runs.count else { return false }
+    return zip(runs, other.runs).allSatisfy { run, next in
+      if case .pill(let pill) = run, case .pill(let other) = next { return pill.markdown == other.markdown }
+      return run == next
+    }
+  }
+
   var told: [String: Any] {
     var line = facts.told
     line["runs"] = runs.map(\.told)
@@ -636,7 +645,7 @@ extension UIFont {
 
 // MARK: - The field
 
-final class DocumentFieldView: ExpoView, UITextViewDelegate {
+final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizerDelegate {
   let onLines = EventDispatcher()
   let onHeight = EventDispatcher()
   let onFocusChange = EventDispatcher()
@@ -646,13 +655,22 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   let onCaret = EventDispatcher()
   let onCommentOpen = EventDispatcher()
   let onBlockComment = EventDispatcher()
+  let onOpenMarked = EventDispatcher()
+
+  /// The words threads stand on, as the field draws them, by their thread's id, oldest first, underlined at rest in `markedInk`, as the read rows underlined them.
+  private var marked: [(range: NSRange, id: String)] = []
+  private var markedInk: UIColor = .systemOrange
   let onComment = EventDispatcher()
+  let onOpenLink = EventDispatcher()
+  let onOpenMedia = EventDispatcher()
 
   private let textView = UITextView(usingTextLayoutManager: true)
   /// What each picture the lines name holds, which JavaScript hands apart from the words, since a picture lands after them.
   private let media = MediaShelf()
   /// The tables standing in the words, each a container of its cells, which VoiceOver reaches beside the words.
   private let tables = NSHashTable<UIView>.weakObjects()
+  /// The pills standing in the words while they rest, each a link VoiceOver and a press reach beside the words.
+  private let pills = NSHashTable<UIView>.weakObjects()
   /// The page the field stands in scrolling, which tells each picture whether it stands near the window.
   private var pageScrolled: NSKeyValueObservation?
   /// The count of each block's open comment threads, standing at its first line's trailing edge.
@@ -692,7 +710,123 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   var editable = true {
-    didSet { textView.isEditable = editable }
+    didSet { standEditable() }
+  }
+
+  /// Whether the field stands read-only until a press on its words, as a description stands on its page, as Notion's does: a press on a link, a mention or a picture opens it, a long press selects words to copy or comment on, and a press on words takes the keyboard with the caret where it landed. The words stand editable while the keyboard does, and read-only again once it goes.
+  var tapsToEdit = false {
+    didSet {
+      guard tapsToEdit != oldValue else { return }
+      restTap.isEnabled = tapsToEdit
+      // Note that the words are drawn again, so each pill at rest stands as a link of its own.
+      if textView.textStorage.length > 0 { redraw(heldLines()) }
+      textView.accessibilityCustomActions = tapsToEdit
+        ? [UIAccessibilityCustomAction(name: "Edit") { [weak self] _ in self?.focusAtEnd(); return true }]
+        : nil
+      standEditable()
+    }
+  }
+
+  /// The press on the words at rest, which opens what it lands on or takes the keyboard there.
+  private lazy var restTap: UITapGestureRecognizer = {
+    let tap = UITapGestureRecognizer(target: self, action: #selector(pressedAtRest(_:)))
+    tap.cancelsTouchesInView = false
+    tap.delegate = self
+    tap.isEnabled = false
+    return tap
+  }()
+
+  /// Stands the words editable where the field takes keys, and, where it stands read-only until a press, only while the keyboard stands.
+  private func standEditable() {
+    textView.isEditable = editable && (!tapsToEdit || textView.isFirstResponder)
+  }
+
+  /// Takes the keyboard, the words made editable first where they stand read-only at rest.
+  private func takeKeyboard() {
+    textView.isEditable = editable
+    textView.becomeFirstResponder()
+  }
+
+  /// Takes the keyboard with the caret at the words' end, as VoiceOver's Edit asks.
+  private func focusAtEnd() {
+    editAt(textView.textStorage.length)
+  }
+
+  /// Takes the keyboard with the caret at `location` in the words, as a double tap on a paragraph at rest asks.
+  private func editAt(_ location: Int) {
+    takeKeyboard()
+    textView.selectedRange = NSRange(location: min(location, textView.textStorage.length), length: 0)
+    revealCaret()
+  }
+
+  /// A press on the words at rest: a link or a mention opens its address, a picture opens in the app's viewer and a file in Quick Look, and anything else takes the keyboard with the caret where the press landed.
+  @objc private func pressedAtRest(_ tap: UITapGestureRecognizer) {
+    guard tapsToEdit, tap.state == .ended, !textView.isFirstResponder else { return }
+    let point = tap.location(in: textView)
+    if let at = pressedCharacter(point), openedAtRest(at, point: point) { return }
+    guard editable else { return }
+    let landed = textView.closestPosition(to: point) ?? textView.endOfDocument
+    takeKeyboard()
+    textView.selectedTextRange = textView.textRange(from: landed, to: landed)
+    revealCaret()
+  }
+
+  /// The character a press at `point` landed on, where it landed on one rather than beside the words.
+  private func pressedCharacter(_ point: CGPoint) -> Int? {
+    guard let range = textView.characterRange(at: point) else { return nil }
+    let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
+    return at < textView.textStorage.length ? at : nil
+  }
+
+  /// Opens what the character at `at` is, told to JavaScript: a link's address or a mention's, which it opens as a link the app reads, or a picture's or a file's, which it opens in the app's viewer or in Quick Look, as the read rows' picture and file chip open. Answers whether it opened anything.
+  private func openedAtRest(_ at: Int, point: CGPoint) -> Bool {
+    let attributes = textView.textStorage.attributes(at: at, effectiveRange: nil)
+
+    // Note that words a thread stands on open their thread, as the read rows' underlined words did, before the link they may stand in; a chip, a picture or a table standing among them opens as itself.
+    if attributes[.attachment] == nil, let thread = marked.first(where: { NSLocationInRange(at, $0.range) })?.id {
+      onOpenMarked(["id": thread])
+      return true
+    }
+
+    // Note that a table's linked words open where the press landed on them, as the read rows' cell opened them; a press elsewhere on the table takes the keyboard beside it.
+    if let table = attributes[.attachment] as? TableAttachment, let address = table.shown?.link(at: point, from: textView) {
+      onOpenLink(["address": address])
+      return true
+    }
+
+    if let address = attributes[linkKey] as? String {
+      onOpenLink(["address": address])
+      return true
+    }
+
+    if let pill = attributes[.attachment] as? PillAttachment, let address = pillAddress(pill.pill.markdown) {
+      onOpenLink(["address": address])
+      return true
+    }
+
+    if let shown = attributes[.attachment] as? MediaAttachment, media.opensAtRest(shown.run.address) {
+      onOpenMedia(["address": shown.run.address, "alt": shown.run.alt])
+      return true
+    }
+
+    return false
+  }
+
+  /// Takes a touch for the press at rest only where it lands on the words, never on a count, a play button, or another control standing over them.
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    var view = touch.view
+    while let current = view, current !== textView {
+      if current is UIControl { return false }
+      view = current.superview
+    }
+    return true
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+  ) -> Bool {
+    true
   }
 
   /// The edit menu's Comment on the words selected, which tells JavaScript the field's words and the selection in them; none where the document takes no comments.
@@ -803,6 +937,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     textView.delegate = self
+    textView.addGestureRecognizer(restTap)
     media.relay = { [weak self] address in self?.relayMedia(address) }
     media.elsewhere = { [weak self] address in self?.onMediaElsewhere(["address": address]) }
     media.failed = { [weak self] address, generation in self?.onMediaFailed(["address": address, "generation": generation]) }
@@ -850,6 +985,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     super.layoutSubviews()
     // Note that words laid out at another width wrap anew, so they are laid out whole again.
     if textView.frame.width != bounds.width { laidWhole = false }
+    if textView.frame.size != bounds.size { forgetRestParagraphs() }
     textView.frame = bounds
     // Note that a field grown to its words keeps the caret's line in sight as it grows around it, because a press opens the field at words low on the page before its height, and each picture's size, reaches the page: the caret's line was revealed in a field still short, then pushed below the keyboard as it grew. The page lays out the new height first, so the caret is brought back once this layout ends.
     let resized = bounds.height != laidHeight
@@ -989,22 +1125,108 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       return
     }
 
-    if textView.markedTextRange != nil {
+    // Note that a handing that only changes how a pill draws, such as its chip's GitHub state landing while the words are typed, lays the pills' looks on in place, so the words' undo history stands.
+    let looksOnly = held.count == lines.count && zip(held, lines).allSatisfy { $0.writesAs($1) }
+
+    if textView.markedTextRange != nil, !looksOnly {
       quiet = true
       textView.unmarkText()
       quiet = false
     }
 
-    redraw(lines)
+    redraw(lines, keepUndo: looksOnly)
   }
 
   /// What VoiceOver and the flows reach in the field, in reading order: the text view, which iOS hears as one element of its words, and each view standing in its words, which that element would hide, such as a picture or a video under its play button.
+  ///
+  /// Note that words at rest are reached a paragraph at a time, as the read rows' blocks were, each framed where TextKit lays it out, so VoiceOver reads them block by block and a flow presses the words it names; while they are typed, the text view alone stands for them, so VoiceOver reads, moves the caret through and edits them as the system's own field.
   override var accessibilityElements: [Any]? {
     get {
       let standing: [UIView] = standingViews().filter { $0.window != nil }
-      return [textView] + standing.sorted { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }
+      let placed = standing.map { (view: $0 as Any, top: convert($0.bounds, from: $0).minY) }
+      guard tapsToEdit, !textView.isFirstResponder else {
+        return [textView] + placed.sorted { $0.top < $1.top }.map { $0.view }
+      }
+      let paragraphs = restParagraphs().map { (view: $0 as Any, top: $0.accessibilityFrameInContainerSpace.minY) }
+      // Note that words holding no paragraph, as an empty description holds none, stand as the text view, heard by its placeholder, whose Edit takes the keyboard, so a reader can start writing them.
+      let words = paragraphs.isEmpty ? [(view: textView as Any, top: CGFloat(0))] : paragraphs
+      return (words + placed).sorted { $0.top < $1.top }.map { $0.view }
     }
     set {}
+  }
+
+  /// The paragraphs of the words at rest as VoiceOver and the flows reach them, kept until the words or their layout change, so VoiceOver's place among them holds.
+  private var restKept: [UIAccessibilityElement]?
+
+  /// Each paragraph of the words at rest that holds any: its words, a pill heard by its own words among them, framed where TextKit lays it out in the field's space.
+  private func restParagraphs() -> [UIAccessibilityElement] {
+    if let restKept { return restKept }
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return [] }
+    let string = textView.textStorage.string as NSString
+    var elements: [UIAccessibilityElement] = []
+    var location = 0
+
+    while location < string.length {
+      let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
+      location = NSMaxRange(paragraph)
+      let words = heardWords(in: paragraph)
+      guard !words.isEmpty,
+        let start = content.location(content.documentRange.location, offsetBy: paragraph.location),
+        let fragment = layout.textLayoutFragment(for: start)
+      else { continue }
+      let laid = fragment.layoutFragmentFrame.offsetBy(dx: textView.textContainerInset.left, dy: textView.textContainerInset.top)
+      let element = RestParagraph(accessibilityContainer: self)
+      element.accessibilityLabel = words
+      element.accessibilityTraits = .staticText
+      element.accessibilityHint = editable ? "Double-tap to edit." : nil
+      // Note that a double tap on a paragraph takes the keyboard with the caret at its words' end, as its hint says, since the text view holding Edit stands hidden behind the paragraphs.
+      let end = NSMaxRange(paragraph) - (string.substring(with: paragraph).hasSuffix("\n") ? 1 : 0)
+      element.activates = { [weak self] in
+        guard let self, self.editable else { return false }
+        self.editAt(end)
+        return true
+      }
+      element.accessibilityFrameInContainerSpace = textView.convert(laid, to: self)
+      // Note that each thread the paragraph's words stand under is offered once among its actions, as the read rows' line offered "Open comment on …".
+      var offered: Set<String> = []
+      element.accessibilityCustomActions = marked.compactMap { span in
+        let within = NSIntersectionRange(span.range, paragraph)
+        guard within.length > 0, offered.insert(span.id).inserted else { return nil }
+        let words = string.substring(with: within).replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return UIAccessibilityCustomAction(name: "Open comment on \(words)") { [weak self] _ in
+          self?.onOpenMarked(["id": span.id])
+          return true
+        }
+      }
+      elements.append(element)
+    }
+
+    restKept = elements
+    return elements
+  }
+
+  /// A paragraph's words as VoiceOver hears them: its words, a task box's heard among them, a card by its words; a pill, a picture and a table stand as elements of their own, and a rule as none.
+  private func heardWords(in paragraph: NSRange) -> String {
+    let storage = textView.textStorage
+    var heard: [String] = []
+    storage.enumerateAttributes(in: paragraph) { attributes, range, _ in
+      switch attributes[.attachment] {
+      // Note that a pill at rest is a link of its own beside its paragraph, so the paragraph leaves it out rather than say it twice.
+      case is PillAttachment: break
+      case let box as TaskBoxAttachment: heard.append(box.accessibilityLabel ?? "")
+      case let block as BlockAttachment: if block.card != nil { heard.append(block.accessibilityLabel ?? "") }
+      case is NSTextAttachment: break
+      default: heard.append((storage.string as NSString).substring(with: range))
+      }
+    }
+    return heard.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Lets the paragraphs at rest go, the words or their layout changed, and tells VoiceOver the field's elements changed.
+  private func forgetRestParagraphs() {
+    guard restKept != nil else { return }
+    restKept = nil
+    UIAccessibility.post(notification: .layoutChanged, argument: nil)
   }
 
   /// The name a flow finds the field by, which the text view carries too, so a find of the words by it reaches the element that reads and types them.
@@ -1014,7 +1236,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// The views standing in the words that VoiceOver reaches beside them.
   private func standingViews() -> [UIView] {
-    media.shownViews() + tables.allObjects + comments.shown + (blockMenu.isHidden ? [] : [blockMenu])
+    media.shownViews() + tables.allObjects + comments.shown + (tapsToEdit ? pills.allObjects : []) + (blockMenu.isHidden ? [] : [blockMenu])
   }
 
   /// Takes what each picture the lines name holds, drawing again only the pictures that changed.
@@ -1025,6 +1247,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Lays out again the lines a picture stands in, once its size is read, and tells the height they now ask for: only those lines, never the words around them.
   private func relayMedia(_ address: String) {
+    forgetRestParagraphs()
     guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
     let storage = textView.textStorage
     storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
@@ -1051,6 +1274,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Lays each paragraph of `blocks` in its style again, which holds its words short of a count where one stands; only their looks, never their words or the caret. Note that a paragraph's room for a count or the ⋯ may wrap its words anew, so those paragraphs are laid out again, the height the words ask for told, and the counts below them moved with them.
   private func restyle(_ blocks: Set<Int>) {
+    forgetRestParagraphs()
     let storage = textView.textStorage
     var touched: NSRange?
     quiet = true
@@ -1171,7 +1395,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       return
     }
 
-    textView.becomeFirstResponder()
+    takeKeyboard()
     revealCaret()
   }
 
@@ -1223,14 +1447,14 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
 
     guard let start = textView.position(from: textView.beginningOfDocument, offset: min(location, string.length)) else {
-      textView.becomeFirstResponder()
+      takeKeyboard()
       return
     }
 
     let top = textView.caretRect(for: start).minY
     let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
     let landed = textView.closestPosition(to: point) ?? start
-    textView.becomeFirstResponder()
+    takeKeyboard()
     textView.selectedRange = NSRange(location: textView.offset(from: textView.beginningOfDocument, to: landed), length: 0)
     revealCaret()
   }
@@ -1263,6 +1487,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidChange(_ textView: UITextView) {
     guard !quiet else { return }
+    forgetRestParagraphs()
     let edit = landed ?? typed
     // Note that the words the text itself saw laid in are the ones carried on to, the range asked about being the field's guess before the keyboard lays them.
     if let piece = landed ?? typed {
@@ -1291,13 +1516,23 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
+    // Note that the words being typed stand as the text view alone, so VoiceOver is told the field's elements changed.
+    if tapsToEdit { UIAccessibility.post(notification: .layoutChanged, argument: textView) }
     onFocusChange(["focused": true])
+    layMarks()
     followCaret()
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
+    // Note that words at rest stand read-only again once the keyboard goes, so a press on a link opens it rather than placing the caret.
+    if tapsToEdit {
+      textView.isEditable = false
+      restKept = nil
+      UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
     onFocusChange(["focused": false])
     followCaret()
+    layMarks()
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -1326,7 +1561,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     editMenuForTextIn range: NSRange,
     suggestedActions: [UIMenuElement]
   ) -> UIMenu? {
-    let format: UIMenuElement? = editable ? formatMenu() : nil
+    // Note that words at rest offer no Format, which only words being typed take.
+    let format: UIMenuElement? = editable && textView.isEditable ? formatMenu() : nil
     let leading: [UIMenuElement] = [commentAction(range)].compactMap { $0 }
     let trailing: [UIMenuElement] = [format].compactMap { $0 }
     guard !(leading.isEmpty && trailing.isEmpty) else { return nil }
@@ -1353,8 +1589,22 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   // MARK: Drawing
 
+  /// A pill as the words hold it, drawn or picked from an `@` alike: at rest, reached as a link of its own beside its paragraph, which a press and VoiceOver's double tap open.
+  private func pillAttachment(_ pill: Pill) -> PillAttachment {
+    let attachment = PillAttachment(pill: pill, look: look)
+    guard tapsToEdit else { return attachment }
+    attachment.standing = pills
+    attachment.opens = { [weak self] pill in
+      guard let self, let address = pillAddress(pill.markdown) else { return false }
+      self.onOpenLink(["address": address])
+      return true
+    }
+    return attachment
+  }
+
   /// Draws the lines anew, keeping the caret where it stood, as near as the new words allow. Words laid in whole leave nothing for undo's earlier steps to stand on, so they are let go, but where the words are the same as before, as a block's change of kind leaves them, which keeps its own undo.
   private func redraw(_ lines: [DocumentLine], keepUndo: Bool = false) {
+    forgetRestParagraphs()
     let selected = textView.selectedRange
     quiet = true
     pendingLine = nil
@@ -1395,7 +1645,35 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     forgetTypedFacts()
     quiet = false
     placeholderLabel.isHidden = length > 0
+    layMarks()
     setNeedsLayout()
+  }
+
+  /// Takes the words threads stand on, as the field draws them, and the ink they are underlined in.
+  func takeMarked(_ record: MarkedRecord?) {
+    marked = (record?.spans ?? []).map { (range: NSRange(location: $0.from, length: max(0, $0.to - $0.from)), id: $0.id) }
+    if let ink = record?.ink { markedInk = ink }
+    forgetRestParagraphs()
+    layMarks()
+  }
+
+  /// Underlines the words threads stand on while the words rest, as the read rows did, as TextKit 2's rendering looks, which lay nothing in the words themselves, so neither their looks told back nor their undo history changes; and takes them off while the words are typed, as the words under them move.
+  private func layMarks() {
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
+    let whole = content.documentRange
+    layout.removeRenderingAttribute(.underlineStyle, for: whole)
+    layout.removeRenderingAttribute(.underlineColor, for: whole)
+    guard tapsToEdit, !textView.isFirstResponder else { return }
+    let length = textView.textStorage.length
+
+    for span in marked where NSMaxRange(span.range) <= length && span.range.length > 0 {
+      guard let start = content.location(whole.location, offsetBy: span.range.location),
+        let end = content.location(start, offsetBy: span.range.length),
+        let range = NSTextRange(location: start, end: end)
+      else { continue }
+      layout.addRenderingAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, for: range)
+      layout.addRenderingAttribute(.underlineColor, value: markedInk, for: range)
+    }
   }
 
   /// Lays each handed line's facts on the line held in its place, which only renames blocks and where they came from.
@@ -1463,9 +1741,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
         case .words(let text, let marks, let link):
           piece.append(NSAttributedString(string: text, attributes: wordAttributes(kind, line.facts.level, marks, link)))
         case .pill(let pill):
-          let character = NSMutableAttributedString(
-            attributedString: NSAttributedString(attachment: PillAttachment(pill: pill, look: look))
-          )
+          let character = NSMutableAttributedString(attributedString: NSAttributedString(attachment: pillAttachment(pill)))
           character.addAttributes(wordAttributes(kind, line.facts.level, [], nil), range: NSRange(location: 0, length: 1))
           piece.append(character)
         case .card(let card):
@@ -2506,7 +2782,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     storage.setAttributes(attributes, range: laid)
     for (index, pill) in pills.enumerated() {
       let character = NSRange(location: laid.location + index * 2, length: 1)
-      storage.addAttribute(.attachment, value: PillAttachment(pill: pill, look: look), range: character)
+      storage.addAttribute(.attachment, value: pillAttachment(pill), range: character)
     }
     storage.endEditing()
     quiet = false
@@ -2666,5 +2942,21 @@ extension DocumentFieldView: NSTextLayoutManagerDelegate {
     in textElement: NSTextElement
   ) -> NSTextLayoutFragment {
     ItemMarkFragment(textElement: textElement, range: textElement.elementRange)
+  }
+}
+
+/// The address a mention's Markdown links to, `[@Name](address)`; none where it names none.
+func pillAddress(_ markdown: String) -> String? {
+  guard let open = markdown.range(of: "](", options: .backwards), markdown.hasSuffix(")") else { return nil }
+  let address = markdown[open.upperBound..<markdown.index(before: markdown.endIndex)]
+  return address.isEmpty ? nil : String(address)
+}
+
+/// A paragraph of the words at rest as VoiceOver reaches it, whose double tap takes the keyboard there.
+final class RestParagraph: UIAccessibilityElement {
+  var activates: (() -> Bool)?
+
+  override func accessibilityActivate() -> Bool {
+    activates?() ?? false
   }
 }
