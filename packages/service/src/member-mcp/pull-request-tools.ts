@@ -1,27 +1,3 @@
-/**
- * pull-request-tools.ts -- `read_pull_request` and `mark_pull_request_files_viewed`: a pull request of a coding agent's repository by the agent's id and its number, or any pull request of a repository the member's workspace reaches by its repository and number, read a part at a time and its files marked viewed, as the hosted pull request reads and change make them.
- *
- * A pull request named by its repository and number is reached through the
- * operation the hosted procedures run (`../github/repository-pull-request.ts`),
- * so a call refuses exactly what `GET /api/pull-requests` refuses: a
- * workspace the member is not in and a number the repository holds none
- * under alike, as no pull request. One named by an agent is the one its
- * Pull request tab reads, through the operations `agentPullRequests.*` run
- * (`../agents/agent-pull-request-procedures.ts`): the pull request of the
- * agent's repository its number names, the agent's own or another, since a
- * call always names the number; one its repository holds none of is
- * refused as such.
- *
- * A read answers one part a call, so a long conversation or a large diff
- * never lands whole in a model's context: the overview (the pull request
- * and its description), its checks and deployments, its conversation a
- * page at a time, newest first, each page held to a bound of characters,
- * or its changed files a page at a time, each with where the member's
- * viewed mark stands, and one file's patch where the call names its path.
- * A file is marked viewed or unmarked as the member, on their own GitHub
- * sign-in, as GitHub's own Viewed box does.
- */
-
 import type { Agent } from "@repo/database/models/agent-store";
 import type {
   AgentOverviewConversation,
@@ -71,7 +47,6 @@ import {
 } from "../github/repository-pull-request.js";
 import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
 
-/** The part of a pull request one read answers. */
 const PULL_REQUEST_PART = {
   OVERVIEW: "overview",
   CHECKS: "checks",
@@ -81,25 +56,18 @@ const PULL_REQUEST_PART = {
 
 type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];
 
-/** The most changed files one page lists. */
 const FILES_PAGE = 100;
 
-/** Why the member's viewed marks were not read where GitHub or the store did not answer their read, beside the outcomes a read that landed may say. */
 const VIEWED_UNREAD = { UNANSWERED: "unanswered" } as const;
 
-/** The most conversation entries one page carries, before its bound of characters. */
 const ENTRIES_PAGE = 20;
 
-/** The most characters of one comment's or review's words a page carries, and of a description. */
 const WORDS_CHARS = 8_000;
 
-/** The most characters of a review thread's frozen hunk a page carries, its end kept, where the line it is on stands. */
 const HUNK_CHARS = 2_000;
 
-/** The most paths one call marks. */
 const MAX_MARKED_PATHS = 50;
 
-/** Why a call answered nothing, in words for one acting for the member. */
 const PULL_REQUEST_TOOL_REFUSAL = {
   NOT_FOUND: (not: string) =>
     `${not}: the member belongs to no such workspace, or the repository holds no pull request ` +
@@ -120,7 +88,6 @@ const PULL_REQUEST_TOOL_REFUSAL = {
   REFUSED: (words: string) => `Not marked: GitHub refused, saying: ${words}`,
 } as const;
 
-/** The pull request a call names, always by its number: of an agent's repository by the agent's id, or of a repository named, beside the workspace the caller names. */
 const PULL_REQUEST_FIELDS = {
   agentId: Schema.optionalKey(
     describeWire(
@@ -144,7 +111,6 @@ const PULL_REQUEST_FIELDS = {
   ),
 };
 
-/** What a read names beside the pull request: the part, and where in it. */
 export const READ_PULL_REQUEST_FIELDS = {
   ...PULL_REQUEST_FIELDS,
   part: Schema.optionalKey(
@@ -171,7 +137,6 @@ export const READ_PULL_REQUEST_FIELDS = {
   ),
 };
 
-/** What a mark names beside the pull request: its files, and whether to mark or unmark them. */
 export const MARK_FILES_VIEWED_FIELDS = {
   ...PULL_REQUEST_FIELDS,
   paths: describeWire(
@@ -189,23 +154,14 @@ export const MARK_FILES_VIEWED_FIELDS = {
 const ReadPullRequestInputSchema = Schema.Struct(READ_PULL_REQUEST_FIELDS);
 const MarkFilesViewedInputSchema = Schema.Struct(MARK_FILES_VIEWED_FIELDS);
 
-/** A read's own fields, past the workspace and the pull request. */
 type ReadPullRequestInput = Omit<typeof ReadPullRequestInputSchema.Type, PullRequestNamed>;
 
-/** A mark's own fields, past the workspace and the pull request. */
 type MarkFilesViewedInput = Omit<typeof MarkFilesViewedInputSchema.Type, PullRequestNamed>;
 
-/** The fields that name the pull request, which the call resolves before its own. */
 type PullRequestNamed = keyof typeof PULL_REQUEST_FIELDS;
 
-/** The two ways a call reaches its pull request. */
 const REACHED_BY = { REPOSITORY: "repository", AGENT: "agent" } as const;
 
-/**
- * The pull request a call reached: by its repository and number, read
- * afresh; or by the agent that published it, or another of the agent's
- * repository, as its Pull request tab asks.
- */
 type Reached =
   | {
       readonly by: typeof REACHED_BY.REPOSITORY;
@@ -218,7 +174,6 @@ type Reached =
       readonly published: AgentPullRequestAnswer & { readonly pullRequest: AgentPullRequest };
     };
 
-/** A reach or a read that did not land, in the model's words, opening on what was not done; not found as the way it was reached says it. */
 function unreachedWords(not: string, by: Reached["by"], refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -232,7 +187,6 @@ function unreachedWords(not: string, by: Reached["by"], refusal: HostedRefusal):
   }
 }
 
-/** Words cut on a line to a bound, with how many were left out where any were. */
 function cutWords(text: string, maximumChars: number) {
   const cut = cutOnLine(text, maximumChars);
 
@@ -241,7 +195,6 @@ function cutWords(text: string, maximumChars: number) {
     : { body: cut.text, leftOutChars: cut.leftOutChars };
 }
 
-/** A hunk's last lines up to a bound, since it ends on the line its thread is on. */
 function hunkTail(hunk: string): string {
   if (hunk.length <= HUNK_CHARS) return hunk;
   const from = hunk.indexOf("\n", hunk.length - HUNK_CHARS);
@@ -249,7 +202,6 @@ function hunkTail(hunk: string): string {
   return hunk.slice(from < 0 ? hunk.length - HUNK_CHARS : from + 1);
 }
 
-/** The overview as a model reads it: its description as written, cut to a bound, and none of GitHub's rendering. */
 function overviewWords(overview: AgentOverviewPullRequest) {
   const { html: _html, body, ...rest } = overview;
 
@@ -263,7 +215,6 @@ function overviewWords(overview: AgentOverviewPullRequest) {
   };
 }
 
-/** A review thread as a page carries it: its comments' words cut, its hunk's end. */
 function threadWords(thread: ReviewThread) {
   return {
     ...thread,
@@ -277,7 +228,6 @@ function threadWords(thread: ReviewThread) {
   };
 }
 
-/** One entry of the conversation as a page carries it: its words as written, cut, and none of GitHub's rendering. */
 function entryWords({
   html: _html,
   subject: _subject,
@@ -293,11 +243,6 @@ function entryWords({
   };
 }
 
-/**
- * One page of the conversation, newest first from `offset`: up to the
- * page's count, and as many as fit the page's bound of characters, one at
- * least; and the offset of the next page where more stand.
- */
 function conversationPage(conversation: AgentOverviewConversation, offset: number) {
   const newestFirst = conversation.conversation.toReversed();
   const entries: ReturnType<typeof entryWords>[] = [];
@@ -318,7 +263,6 @@ function conversationPage(conversation: AgentOverviewConversation, offset: numbe
     reviewers: conversation.reviewers,
     entries,
     ...(next < newestFirst.length && { nextOffset: next }),
-    // Note that GitHub holds entries older than the read carries, which no page reaches.
     earlier: conversation.earlier,
     ...(conversation.pendingReview !== undefined &&
       conversation.pendingReview !== null && {
@@ -327,40 +271,33 @@ function conversationPage(conversation: AgentOverviewConversation, offset: numbe
   };
 }
 
-/** The pull request reached as GitHub holds it now, with its head's checks, and the branch it is from. */
 function publishedPart(reached: Reached) {
   return reached.by === REACHED_BY.REPOSITORY ? publishedOf(reached.reached) : reached.published;
 }
 
-/** One part of the overview of the pull request reached; none where the repository no longer holds it. */
 const overviewOfReached = <A, R>(reached: Reached, userId: string, read: OverviewRead<A, R>) =>
   reached.by === REACHED_BY.REPOSITORY
     ? overviewOf(reached.reached, userId, read)
     : overviewPart(reached.agent, reached.published.pullRequest, userId, read);
 
-/** The changed files of the pull request reached, who it names, and the commits they are read at. */
 const changesOfReached = (reached: Reached, userId: string) =>
   reached.by === REACHED_BY.REPOSITORY
     ? changesOf(reached.reached)
     : agentChangesOf(userId, reached.agent, reached.published.pullRequest);
 
-/** Which of the files of the pull request reached the member marked viewed, on their own GitHub sign-in. */
 const viewedOfReached = (reached: Reached, userId: string) =>
   reached.by === REACHED_BY.REPOSITORY
     ? viewedOf(userId, reached.query)
     : viewedOfAgent(userId, reached.agent, reached.published.pullRequest);
 
-/** The changed files from `offset`, each with the member's viewed mark where it was read, and one file's patch where a path is named. */
 const changesPart = (reached: Reached, userId: string, asked: ReadPullRequestInput) =>
   Effect.gen(function* () {
     const { pullRequest: changes } = yield* changesOfReached(reached, userId);
 
-    // An agent with no repository names no pull request to list the files of.
     if (changes === null) {
       return agentToolRejected(PULL_REQUEST_TOOL_REFUSAL.NO_PULL_REQUEST("Not read"));
     }
 
-    // Note that the files are answered even where the marks could not be read, since they were read already.
     const viewed = yield* viewedOfReached(reached, userId).pipe(
       Effect.orElseSucceed(() => ({ outcome: VIEWED_UNREAD.UNANSWERED })),
     );
@@ -409,7 +346,6 @@ const changesPart = (reached: Reached, userId: string, asked: ReadPullRequestInp
     };
   });
 
-/** One part of the pull request reached, as the call asked for it. */
 const partOf = (
   part: PullRequestPart,
   reached: Reached,
@@ -447,14 +383,12 @@ const partOf = (
   }
 };
 
-/** The pull request a repository's number names, reached in the workspace given. */
 const reachedByRepository = (userId: string, query: PullRequestQuery) =>
   Effect.map(
     reachedPullRequest(userId, query),
     (reached): Reached => ({ by: REACHED_BY.REPOSITORY, reached, query }),
   );
 
-/** The pull request of the number given of an agent the member reached; not found where its repository holds none. */
 const reachedByAgent = (
   published: Effect.Effect<PublishedCache>,
   userId: string,
@@ -473,7 +407,6 @@ const reachedByAgent = (
         });
   });
 
-/** A read of the part asked of the pull request reached, or why there is none. */
 const readReached = <E extends HostedRefusal, R>(
   by: Reached["by"],
   reach: Effect.Effect<Reached, E, R>,
@@ -490,7 +423,6 @@ const readReached = <E extends HostedRefusal, R>(
     ),
   );
 
-/** One call of `read_pull_request` naming a repository's pull request, as the member, in the workspace given: the part asked, or why there is none. */
 export const runReadPullRequest = (
   userId: string,
   workspaceId: string,
@@ -504,7 +436,6 @@ export const runReadPullRequest = (
     asked,
   );
 
-/** One call of `read_pull_request` naming a pull request of an agent's repository by its number, as the member: the part asked, or why there is none. */
 export const runReadAgentPullRequest = (
   published: Effect.Effect<PublishedCache>,
   userId: string,
@@ -513,7 +444,6 @@ export const runReadAgentPullRequest = (
   asked: ReadPullRequestInput,
 ) => readReached(REACHED_BY.AGENT, reachedByAgent(published, userId, agent, number), userId, asked);
 
-/** A mark GitHub did not make, in the model's words, with the paths marked before it. */
 function unmarkedWords(answer: PullRequestWriteAnswer, done: readonly string[]) {
   const words =
     answer.outcome === PULL_REQUEST_WRITE_OUTCOME.REFUSED
@@ -523,7 +453,6 @@ function unmarkedWords(answer: PullRequestWriteAnswer, done: readonly string[]) 
   return done.length === 0 ? words : `${words} Marked before it: ${done.join(", ")}.`;
 }
 
-/** Each path marked or unmarked in turn through `change`, stopping at the first GitHub did not take, or why none was. */
 const markEach = <E extends HostedRefusal, R>(
   by: Reached["by"],
   asked: MarkFilesViewedInput,
@@ -554,7 +483,6 @@ const markEach = <E extends HostedRefusal, R>(
   );
 };
 
-/** One call of `mark_pull_request_files_viewed` naming a repository's pull request, as the member, in the workspace given. */
 export const runMarkFilesViewed = (
   userId: string,
   workspaceId: string,
@@ -566,12 +494,6 @@ export const runMarkFilesViewed = (
   return markEach(REACHED_BY.REPOSITORY, asked, (request) => actionOn(userId, query, request));
 };
 
-/**
- * One call of `mark_pull_request_files_viewed` naming a pull request of an
- * agent's repository by its number, as the member: the pull request asked
- * once, then each path changed on it as its Pull request tab's Viewed box
- * changes it.
- */
 export const runMarkAgentFilesViewed = (
   published: Effect.Effect<PublishedCache>,
   userId: string,
