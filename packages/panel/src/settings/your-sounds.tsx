@@ -173,8 +173,10 @@ interface SoundManage {
 interface Slot {
   readonly menu: ChoiceMenu;
   readonly upload: React.ReactNode;
-  /** Writes the setting back to its default where it played the sound removed. */
-  readonly forget: (id: string) => void;
+  /** Whether the setting plays `id` as the account's own now, read as a removal of it begins. */
+  readonly plays: (id: string) => boolean;
+  /** Writes the setting back to its default where it played the sound removed as its removal began, and still does. */
+  readonly forget: (id: string, played: boolean) => void;
   /** Stores the setting as the account's own and chooses `id` for it. */
   readonly choose: (id: string) => void;
 }
@@ -273,11 +275,12 @@ function useSlot(
         <IconButton icon={<PlusIcon />} label={SOUND_WORDS.ADD_HINT} onClick={() => add(slot)} />
       </Tooltip>
     ),
-    // Note that the row goes back to its default only while it still plays the sound removed, or none where the host has already taken that sound away; a pick made since, a built-in or another of the account's, stands.
-    forget: (id) => {
+    plays: (id) => stored && chosen === id,
+    // Note that the row goes back to its default only where this removal's own sound played in it as the removal began, and it still plays that sound, or none where the host has already taken it away; a pick made since, a built-in or another of the account's, stands, and a row another removal emptied is that removal's to reset.
+    forget: (id, played) => {
       const now = standsNow.current;
 
-      if (now.stored && (now.chosen === id || now.chosen === undefined)) {
+      if (played && now.stored && (now.chosen === id || now.chosen === undefined)) {
         write.run(APP_SETTING_DEFAULTS[field]);
       }
     },
@@ -539,10 +542,13 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
       if (sound === undefined) return Promise.resolve();
 
+      // Note that which rows played the sound is read as the removal begins, before the host takes it away, so only those rows are reset once it is gone.
+      const played = { finish: finish.plays(sound.id), ask: ask.plays(sound.id) };
+
       const forget = (answer: ActResult<typeof ACT_KIND.SOUND_REMOVE>) => {
         if ("failure" in answer) return;
-        finish.forget(sound.id);
-        ask.forget(sound.id);
+        finish.forget(sound.id, played.finish);
+        ask.forget(sound.id, played.ask);
       };
 
       if (!instant) return removal.mutateAsync({ id: sound.id }).then(forget);
