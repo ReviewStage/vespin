@@ -108,26 +108,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "a kind held in memory draws its writes in a collection of its own too, holding a write's row by the time the watchers hear",
-  () =>
-    Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
-      yield* standing(pool);
-
-      // Note that the phone reads a kind from memory where its database would not open, laying the writes over it from this collection as it does over one kept on disk.
-      const names = () => [...(pool.standing(ROW)?.drawn.values() ?? [])].map((row) => row.name);
-      const heard: string[][] = [];
-      const stop = pool.watch(() => heard.push(names()));
-      const write = yield* Effect.forkChild(pool.write(MAKES, { id: "1", name: "Made", runs: 0 }));
-      yield* settled;
-      stop();
-
-      assert.deepEqual(heard[0], ["Made"]);
-      yield* Fiber.interrupt(write);
-    }).pipe(Effect.scoped),
-);
-
 it.effect("two reads hold one row, which leaves the pool only once the last lets it go", () =>
   Effect.gen(function* () {
     const pool = yield* entityPool();
@@ -739,6 +719,148 @@ it.effect(
         "Triage read",
       ]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write that cannot wait, asked behind a write on its keys still waiting, goes only once that one reaches the service",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const reachable = { now: false };
+
+      const resolve: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return reachable.now
+              ? { answer: "resolved", txid: undefined }
+              : { refused: "not resolved", unanswered: true as const };
+          }),
+        queue: {
+          name: "resolve",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      // As an Undo of an Inbox Resolve is: sent at once, never kept to wait.
+      const takeBack: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return { answer: "taken back", txid: undefined };
+          }),
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+      yield* pool.write(resolve, { id: "2", name: "Deploy resolved", runs: 0 });
+      yield* pool.write(resolve, { id: "1", name: "Triage resolved", runs: 0 });
+      yield* settled;
+
+      const undo = yield* Effect.forkChild(
+        pool.write(takeBack, { id: "1", name: "Triage open", runs: 0 }),
+      );
+
+      yield* settled;
+      const whileWaiting = [...sent];
+      reachable.now = true;
+      yield* pool.resend;
+      yield* Fiber.join(undo);
+      yield* settled;
+
+      assert.ok(!whileWaiting.includes("Triage open"), `sent ${whileWaiting.join(", ")}`);
+      assert.deepEqual(sent.slice(whileWaiting.length), [
+        "Deploy resolved",
+        "Triage resolved",
+        "Triage open",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a waiting write sent again behind a write that cannot wait steps aside once the write that one is held on is laid to wait",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const gate = yield* Deferred.make<void>();
+      const unanswered = new Set(["Deploy 0", "Triage read"]);
+
+      const mark: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.gen(function* () {
+            sent.push(row.name);
+
+            if (row.name === "Triage read") yield* Deferred.await(gate);
+
+            if (unanswered.delete(row.name)) {
+              return { refused: "not marked", unanswered: true as const };
+            }
+
+            return { answer: "marked", txid: undefined };
+          }),
+        queue: {
+          name: "mark",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      // As a reply on an Inbox item is: sent at once, never kept to wait.
+      const reply: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return { answer: "replied", txid: undefined };
+          }),
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+
+      // A read mark on row 1 is held in flight, and a write on row 2 waits; a reply on row 1 is then held on the mark, and a reminder on row 1 is laid behind the write waiting and sent again from there, waiting on the reply.
+      const marked = yield* Effect.forkChild(
+        pool.write(mark, { id: "1", name: "Triage read", runs: 0 }),
+      );
+
+      yield* settled;
+      yield* pool.write(mark, { id: "2", name: "Deploy 0", runs: 0 });
+
+      const replied = yield* Effect.forkChild(
+        pool.write(reply, { id: "1", name: "Triage replied", runs: 0 }),
+      );
+
+      yield* settled;
+      yield* pool.write(mark, { id: "1", name: "Triage reminded", runs: 0 });
+      yield* settled;
+      const whileOut = [...sent];
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(marked);
+      yield* settled;
+      yield* settled;
+
+      assert.deepEqual(whileOut, ["Triage read", "Deploy 0", "Deploy 0"]);
+      assert.deepEqual(sent.slice(whileOut.length), [
+        "Triage read",
+        "Triage replied",
+        "Triage reminded",
+      ]);
+      assert.deepEqual(pool.queued(), []);
+      yield* Fiber.interrupt(replied);
     }).pipe(Effect.scoped),
 );
 

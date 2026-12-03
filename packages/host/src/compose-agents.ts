@@ -1,7 +1,8 @@
-import type {
-  HostedAgentClient,
-  HostedAgentPortsClient,
-  HostedPullRequestClient,
+import {
+  HOSTED_API_ERROR,
+  type HostedAgentClient,
+  type HostedAgentPortsClient,
+  type HostedPullRequestClient,
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
@@ -62,7 +63,7 @@ import {
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -92,7 +93,9 @@ import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-reque
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
+
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
@@ -110,6 +113,7 @@ import {
 } from "@repo/sync";
 import {
   Clock,
+  Data,
   Deferred,
   Effect,
   FiberHandle,
@@ -243,6 +247,7 @@ import {
   transcriptDenied,
   transcriptFollows,
   windowsPage,
+  withGapPage,
   withOlderPage,
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
@@ -348,6 +353,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptManagerThreads?: HeldKeptStore | undefined;
   keptPullRequests?: HeldKeptStore | undefined;
   reader?: () => InboxReader | undefined;
+  drawsGaps?: boolean;
   inboxKeeping?: InboxKeeping;
   taskListKinds?: TaskListKinds;
   keptWords?: KeptWords;
@@ -541,6 +547,7 @@ export function composeAgents(
                       asked(client.messagesNow(key.agentId, after, key.callId, true)),
                   },
                   held,
+                  dependencies.drawsGaps === true,
                 ),
               ),
           ),
@@ -651,6 +658,7 @@ export function composeAgents(
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
       held: dependencies.held,
+      drawsGaps: dependencies.drawsGaps === true,
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -832,6 +840,7 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
+  readonly replyButtons: HeldFetch<ReplyButtonKey, ReplyButtonView>;
 }
 
 const KEPT_SHOWN_AGENTS = 40;
@@ -868,6 +877,32 @@ function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
     schema: agentPageAnswerSchema.fields.agent,
     keptOf: keptAgentOf,
     rowsOf: (agent: AgentPage) => agent,
+  });
+}
+
+class ReplyButtonKey extends Data.Class<{
+  readonly agentId: string;
+  readonly buttonId: string;
+}> {}
+
+function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
+  return {
+    ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
+    refusal: HOSTED_API_ERROR.NOT_FOUND,
+  };
+}
+
+const KEPT_REPLY_BUTTONS = 200;
+
+function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
+  return keptHeld(store, {
+    read: "replyButton",
+    version: 1,
+    entries: KEPT_REPLY_BUTTONS,
+    keyOf: ({ agentId, buttonId }: ReplyButtonKey) => JSON.stringify([agentId, buttonId]),
+    schema: replyButtonViewSchema,
+    keptOf: (view: ReplyButtonView) => view,
+    rowsOf: (view): ReplyButtonView => view,
   });
 }
 
@@ -928,11 +963,30 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
     });
 
+    const replyButtons = yield* heldFetch<typeof LIVE_READ.REPLY_BUTTONS, ReplyButtonKey>({
+      empty: NO_KEYS_HELD,
+      path: ({ agentId, buttonId }) => [agentId, buttonId],
+      gate,
+      focus,
+      fetch: (key) =>
+        Effect.flatMap(asked(client.replyButton(key)), (answer) => {
+          if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
+
+          return answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+            ? Effect.fail(buttonRefused(answer.cause))
+            : unfetched(answer.cause);
+        }),
+      kept: dependencies.held === undefined ? undefined : keptReplyButtons(dependencies.held),
+      refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
+    });
+
     return {
       tools,
       models,
       modelsHold: yield* accountHeld(models, accountId),
       shownAgents,
+      replyButtons,
     };
   });
 }
@@ -952,7 +1006,7 @@ function composed(
     searchFibers,
   }: SessionReads,
   { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
-  { tools, models, modelsHold, shownAgents }: FetchedReads,
+  { tools, models, modelsHold, shownAgents, replyButtons }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -1616,7 +1670,14 @@ function composed(
 
         if ("failure" in answer) return answer;
         const key = new TranscriptKey({ agentId, callId });
-        const laid = withOlderPage(transcriptSlice.rowsOf(key), before, answer);
+        // Note that the page is laid only while the messages held still begin where it was asked, so one answering after a newer page took their place leaves no gap.
+        const held = transcriptSlice.rowsOf(key);
+        const gap = held?.gaps?.find((each) => each.before === before);
+
+        const laid =
+          held !== undefined && gap !== undefined
+            ? withGapPage(held, gap, answer)
+            : withOlderPage(held, before, answer);
 
         if (laid !== undefined) transcriptSlice.lay(key, laid);
 
@@ -1678,7 +1739,15 @@ function composed(
       ),
     AGENTS_UNSEND: (params) => queues.unsend(params),
     AGENTS_REPLY_BUTTON: (params) => asked(client.replyButton(params)),
-    AGENTS_REPLY_BUTTON_PRESS: declaredWrite(dependencies.pool, pressed),
+    AGENTS_REPLY_BUTTON_PRESS: (params) =>
+      Effect.tap(declaredWrite(dependencies.pool, pressed)(params), (answer) =>
+        "failure" in answer
+          ? Effect.void
+          : replyButtons.answered(
+              new ReplyButtonKey({ agentId: params.agentId, buttonId: params.buttonId }),
+              answer,
+            ),
+      ),
     AGENTS_PORTS: ({ agentId }) => asked(dependencies.ports.list(agentId)),
     AGENTS_PORT_SHARED: ({ agentId }) => asked(dependencies.ports.shared(agentId)),
     AGENTS_PORT_SHARE: ({ agentId, port }) => asked(dependencies.ports.share(agentId, port)),
@@ -1738,6 +1807,9 @@ function composed(
 
           return userId === undefined ? Effect.void : managerThreads.retry(userId);
         }),
+    },
+    AGENTS_REPLY_BUTTON_FOLLOW: {
+      hold: ({ agentId, buttonId }) => replyButtons.hold(new ReplyButtonKey({ agentId, buttonId })),
     },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
@@ -1846,6 +1918,7 @@ function composed(
     yield* tools.end;
     yield* shownAgents.end;
     yield* models.end;
+    yield* replyButtons.end;
     yield* parts.end;
     yield* repositoryParts.end;
   });
@@ -1864,6 +1937,7 @@ function composed(
     yield* modelsHold.open;
     yield* tools.open;
     yield* shownAgents.open;
+    yield* replyButtons.open;
     yield* parts.open;
     yield* repositoryParts.open;
   });

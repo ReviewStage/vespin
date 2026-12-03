@@ -1,3 +1,4 @@
+
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
@@ -20,6 +21,7 @@ const LAUNCH_ARGUMENT = {
   LAND_ROWS: "landRows",
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
+  SUGGESTION: "suggestion",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -107,6 +109,10 @@ export function launchSetupOwed(): boolean {
 
 export function launchInboxOff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
+}
+
+export function launchSuggestion(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
 }
 
 export function launchInboxFeed(): boolean {

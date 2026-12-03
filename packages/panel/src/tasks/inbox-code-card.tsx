@@ -2,12 +2,17 @@ import { fileRefText } from "@repo/features/code-ref-words";
 import type { InboxCodeBlock } from "@repo/features/inbox-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { CodeRef } from "@repo/features/task-wire";
-import { TASK_CALL_FAILURE, type TasksFileAnswer } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
 import { ANNOUNCE, ErrorState, FileCodeCard, SpinnerRegion, TabNotice } from "@repo/ui";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { copyThroughShell } from "../copy-feedback.js";
 import { unreadShown } from "../failure-report.js";
+import {
+  repositoryFileQuery,
+  repositoryFileRetryMutation,
+  repositoryReadPlace,
+  useHeld,
+} from "../live-reads.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { CodeSnippet } from "./code-snippet.js";
 import { FileRef } from "./file-ref.js";
@@ -18,35 +23,13 @@ import {
   type CodeRead,
   codeNotice,
   codeReadOf,
-  codeWindow,
 } from "./inbox-model.js";
-import { ReadRefused, taskFileQueryOptions } from "./repository-reads.js";
 import type { FileReadPlace } from "./use-side-panel.js";
-
-const UNREAD_FILE: TasksFileAnswer = { failure: TASK_CALL_FAILURE.UNANSWERED };
 
 export interface InboxCodeDoors {
   readonly repository: string | null;
   readonly place: FileReadPlace | undefined;
   readonly onOpenFile: (ref: CodeRef, commit: string) => void;
-}
-
-function codeReadFrom(
-  block: InboxCodeBlock,
-  place: FileReadPlace | undefined,
-  file: UseQueryResult<TasksFileAnswer>,
-): CodeRead {
-  if (place === undefined) return codeReadOf(block, UNREAD_FILE);
-
-  if (file.isPending || file.isFetching) return { kind: CODE_READ.READING };
-
-  if (file.isError) {
-    return file.error instanceof ReadRefused
-      ? codeReadOf(block, file.error.answer)
-      : CODE_READ_FAILED;
-  }
-
-  return codeReadOf(block, file.data);
 }
 
 export function InboxCodeCard({
@@ -60,12 +43,18 @@ export function InboxCodeCard({
   const { path, sha, startLine, endLine } = block;
   const codeRef = { path, startLine, endLine };
 
-  const file = useQuery({
-    ...taskFileQueryOptions(code.place, codeWindow(block)),
-    enabled: unread === undefined,
-  });
+  const place =
+    unread === undefined && code.place !== undefined
+      ? repositoryReadPlace(code.place, code.repository)
+      : undefined;
 
-  const read = codeReadFrom(block, code.place, file);
+  const held = useHeld(repositoryFileQuery(place, path, sha));
+  const retry = useMutation(repositoryFileRetryMutation());
+  const read = code.place === undefined ? CODE_READ_FAILED : codeReadOf(block, held);
+
+  const readAgain = () => {
+    if (place !== undefined) retry.mutate({ ...place, path, ref: sha });
+  };
 
   const shown: CodeRead =
     unread === undefined ? read : { kind: CODE_READ.NOTICE, line: unread, again: false };
@@ -94,7 +83,7 @@ export function InboxCodeCard({
             {shown.again ? (
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.INBOX_CODE_READ)}
-                onRetry={() => void file.refetch()}
+                onRetry={readAgain}
               >
                 {shown.line}
               </ErrorState>

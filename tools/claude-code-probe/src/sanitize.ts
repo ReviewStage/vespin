@@ -1,6 +1,6 @@
 import { isRecord, isWireString, type WireValue } from "@repo/wire";
 
-export const REDACTED = {
+const REDACTED = {
   SECRET: "[redacted-secret]",
   CREDENTIAL: "[redacted-credential]",
   EMAIL: "[redacted-email]",

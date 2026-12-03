@@ -37,7 +37,6 @@ import type { ColorCode } from "@repo/host/task-code-remote";
 import { HOST_CAPABILITY, NO_EXPERIMENTS } from "@repo/settings";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { app, BrowserWindow, net, type WebContents } from "electron";
-import { buildForEndToEnd } from "../bootstrap";
 import { registerDesktopIpc } from "../ipc/register-desktop-ipc";
 import { moveToApplications } from "../move-to-applications";
 import { createElectronUpdaterEngine } from "../update-installer";
@@ -146,10 +145,7 @@ export function composeDesktop(
         Effect.runPromiseWith(services)(Effect.withErrorReporting(effect, { defectsOnly: true }));
 
       const updateEngine =
-        config.packaged &&
-        config.runMode.sendsNetwork &&
-        config.platform === "darwin" &&
-        !buildForEndToEnd()
+        config.packaged && config.runMode.sendsNetwork && config.platform === "darwin"
           ? createElectronUpdaterEngine()
           : undefined;
 

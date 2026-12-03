@@ -58,10 +58,10 @@ import {
   replyButtonLinkOf,
 } from "@repo/features/reply-button-wire";
 import {
-  TASK_FILE_REFUSAL,
   TASK_TREE_ENTRY,
   type TaskPullRequestLine,
   type TaskSummary,
+  type TaskTreeAnswer,
   type TaskTreeEntry,
 } from "@repo/features/task-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
@@ -78,11 +78,13 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppHeldById,
   type AppPages,
+  type AppRepositoryFiles,
   type AppRepositoryPullRequestHeld,
   type AppStateSnapshot,
   type AppTranscript,
   type AppTranscripts,
   type AppWorkspaceTools,
+  AT_HEAD,
   OWN_TRANSCRIPT,
   RUN_PROFILE,
 } from "@repo/host/app-state";
@@ -1205,33 +1207,7 @@ const ANSWERS: StagedAnswers = {
 
     return { shared: null };
   },
-  [ACT_KIND.TASKS_FILE]: ({ path, firstLine, lastLine, raw }) => {
-    const lines = FILES.get(path);
-
-    if (lines === undefined) return { refusal: TASK_FILE_REFUSAL.MISSING };
-    const place = { path, repository: REPOSITORY, branch: PULL_REQUEST.head };
-
-    if (raw === true) return { text: { ...place, text: `${lines.join("\n")}\n` } };
-
-    return {
-      file: {
-        ...place,
-        commit: PULL_REQUEST.headSha,
-        firstLine,
-        lineCount: lines.length,
-        lines: lines.slice(firstLine - 1, lastLine),
-      },
-    };
-  },
-  [ACT_KIND.TASKS_TREE]: ({ path }) => ({
-    folder: {
-      path,
-      repository: REPOSITORY,
-      branch: PULL_REQUEST.head,
-      entries: treeAt(path),
-      truncated: false,
-    },
-  }),
+  [ACT_KIND.TASKS_TREE]: ({ path }) => listedAt(path, treeAt(path)),
   [ACT_KIND.TERMINAL_CREATE]: (_payload, stage) => {
     const terminal = terminalStage(stage);
 
@@ -1317,6 +1293,79 @@ export function agentColumnTab(profile: string): MainTab | undefined {
 }
 
 const STAGED_PAGES = new WeakMap<AppPages, AppPages>();
+
+function branchFolders(): readonly string[] {
+  const folders = new Set([""]);
+
+  for (const file of FILES.keys()) {
+    const segments = file.split("/").slice(0, -1);
+
+    for (const [at] of segments.entries()) folders.add(segments.slice(0, at + 1).join("/"));
+  }
+
+  return [...folders];
+}
+
+function listedAt(path: string, entries: readonly TaskTreeEntry[]): TaskTreeAnswer {
+  const place = { repository: REPOSITORY, branch: PULL_REQUEST.head };
+
+  return { folder: { path, ...place, entries, truncated: false } };
+}
+
+function everyPath(): readonly TaskTreeEntry[] {
+  return [
+    ...branchFolders()
+      .filter((folder) => folder !== "")
+      .map((name) => ({ name, kind: TASK_TREE_ENTRY.FOLDER })),
+    ...[...FILES.keys()].map((name) => ({ name, kind: TASK_TREE_ENTRY.FILE })),
+  ];
+}
+
+function heldFiles(): AppRepositoryFiles[string] {
+  const at = (path: string, lines: readonly string[]) => ({
+    rows: {
+      text: {
+        path,
+        repository: REPOSITORY,
+        branch: PULL_REQUEST.head,
+        text: `${lines.join("\n")}\n`,
+      },
+      commit: PULL_REQUEST.headSha,
+    },
+  });
+
+  const files = Object.fromEntries([...FILES].map(([path, lines]) => [path, at(path, lines)]));
+
+  return {
+    [REPOSITORY]: {
+      [AT_HEAD]: files,
+      [PULL_REQUEST.headSha]: files,
+      [PULL_REQUEST.baseSha]: files,
+    },
+  };
+}
+
+const BRANCH = {
+  files: heldFiles(),
+  folders: Object.fromEntries(
+    branchFolders().map((path) => [path, { rows: listedAt(path, treeAt(path)) }]),
+  ),
+  paths: { rows: listedAt("", everyPath()) },
+} as const;
+
+function stagedBranch(state: AppStateSnapshot, taskId: string): Partial<AppStateSnapshot> {
+  return {
+    [LIVE_READ.REPOSITORY_FILE]: { ...state[LIVE_READ.REPOSITORY_FILE], [taskId]: BRANCH.files },
+    [LIVE_READ.REPOSITORY_FOLDER]: {
+      ...state[LIVE_READ.REPOSITORY_FOLDER],
+      [taskId]: { [REPOSITORY]: BRANCH.folders },
+    },
+    [LIVE_READ.REPOSITORY_PATHS]: {
+      ...state[LIVE_READ.REPOSITORY_PATHS],
+      [taskId]: { [REPOSITORY]: BRANCH.paths },
+    },
+  };
+}
 
 const STAGED_TRANSCRIPTS = new WeakMap<AppTranscripts, WeakMap<AppTranscript, AppTranscripts>>();
 
@@ -1537,6 +1586,7 @@ export function agentAppState(
 
   return {
     ...state,
+    ...stagedBranch(state, taskId),
     [LIVE_READ.PAGES]: staged,
     [LIVE_READ.TRANSCRIPT]: stagedTranscripts(state[LIVE_READ.TRANSCRIPT], stagedTranscript(stage)),
     [LIVE_READ.WORKSPACE_TOOLS]: stagedRunOnMac(state[LIVE_READ.WORKSPACE_TOOLS]),

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
@@ -58,7 +58,7 @@ it.layer(getTestDB())("a member's Chief of Staff", (it) => {
 
       const made = yield* ensureChiefOfStaff({ userId: stranger, workspaceId }, CHOICE);
 
-      assert.equal(made, false);
+      assert.ok(Option.isNone(made));
       assert.deepEqual(yield* ownedAgents(stranger), []);
     }),
   );

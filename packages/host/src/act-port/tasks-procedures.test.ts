@@ -106,7 +106,6 @@ const DECLARED: readonly {
   { name: "ADMIN_FAVORITE", payload: { id: "user-ada", favorite: true } },
   { name: "GITHUB_DISCONNECT", payload: undefined },
   { name: "TASKS_SET_STANDING", payload: { ...TASK, status: "done" } },
-  { name: "TASKS_FILE", payload: { ...TASK, path: "README.md", firstLine: 1, lastLine: 2 } },
   { name: "TASKS_TREE", payload: { ...PLAN, path: "src" } },
   { name: "TASKS_SKILLS", payload: PLAN },
   {

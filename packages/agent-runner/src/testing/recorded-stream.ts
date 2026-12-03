@@ -95,8 +95,6 @@ function result(subtype: string, said: { readonly local_command?: string } = {})
   } satisfies Recorded;
 }
 
-export const STRAY_RESULT = result("success");
-
 export interface StopReport {
   readonly background_tasks: BackgroundTaskSummary[];
   readonly session_crons: SessionCronSummary[];
@@ -112,7 +110,7 @@ const BACKGROUND_SLEEP: BackgroundTaskSummary = {
   command: `sleep 45 && echo agent-probe-background-${NONCE}`,
 };
 
-export const WAKEUP: SessionCronSummary = {
+const WAKEUP: SessionCronSummary = {
   id: "cron_1",
   schedule: "17 12 21 10 *",
   recurring: false,
@@ -172,15 +170,6 @@ export const STOPPED_TURN: readonly Step[] = [
   { emit: result("error_during_execution") },
 ];
 
-export const GOAL_CLEARED_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: said("Working toward the goal.") },
-  { untilInterrupted: true },
-  { emit: result("error_during_execution") },
-  { awaitPrompt: true },
-  { emit: result("success") },
-];
-
 export const FOLLOW_UP_TURNS: readonly Step[] = [
   { emit: INIT },
   { emit: said("Working on the first message.") },
@@ -193,143 +182,11 @@ export const FOLLOW_UP_TURNS: readonly Step[] = [
   { emit: result("success") },
 ];
 
-export const WAKEUP_STOPPED_TURN: readonly Step[] = [
-  { emit: INIT },
-  {
-    emit: toolUse("ScheduleWakeup", {
-      delaySeconds: 60,
-      reason: "wait",
-      prompt: "go",
-      noop: false,
-    }),
-  },
-  { stopHook: { background_tasks: [], session_crons: [WAKEUP] } },
-  { emit: result("success") },
-  { emit: toolUse("Bash", { command: STOPPED_COMMAND }) },
-  { untilInterrupted: true },
-  { emit: result("error_during_execution") },
-];
-
 export const SHORT_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: said("Done.") },
   { stopHook: NOTHING_IN_FLIGHT },
   { emit: result("success") },
-];
-
-export const GOAL_REFUSED_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: said("/goal is unavailable.") },
-  { emit: result("success", { local_command: "goal" }) },
-];
-
-function unrecoverableWarning() {
-  return {
-    type: "system",
-    subtype: "informational",
-    content:
-      "Goal cleared after an unrecoverable error: credit balance is too low. Run /goal again to continue",
-    level: "warning",
-    session_id: SESSION,
-    uuid: nextUuid(),
-  } satisfies Recorded;
-}
-
-export const GOAL_UNRECOVERABLE_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: unrecoverableWarning() },
-  { emit: result("error_during_execution") },
-];
-
-export const GOAL_REPLACED_PAST_UNRECOVERABLE: readonly Step[] = [
-  { emit: INIT },
-  { emit: said("Working toward the goal.") },
-  { untilInterrupted: true },
-  { awaitPrompt: true },
-  { emit: unrecoverableWarning() },
-  { emit: result("error_during_execution"), namesNoPrompt: true },
-  { emit: said("Working toward the new goal.") },
-  { emit: result("success") },
-];
-
-export const STRAY_RESULT_THEN_GOAL_REFUSED: readonly Step[] = [
-  { emit: INIT },
-  { emit: STRAY_RESULT, namesNoPrompt: true },
-  { emit: said("/goal is unavailable.") },
-  { emit: result("success", { local_command: "goal" }) },
-];
-
-export const STRAY_RESULT_THEN_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: STRAY_RESULT, namesNoPrompt: true },
-  { emit: said("Done.") },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
-];
-
-export const STRAY_RESULT_THEN_SILENCE: readonly Step[] = [
-  { emit: INIT },
-  { emit: STRAY_RESULT, namesNoPrompt: true },
-  { untilReleased: true },
-];
-
-export const WARM_TURNS: readonly Step[] = [
-  ...SHORT_TURN,
-  { awaitPrompt: true },
-  { emit: said("Done with the second.") },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
-];
-
-const CONNECTION_LOST_RESULT = {
-  ...result("success"),
-  is_error: true,
-  result: "API Error: Connection error.",
-} as const;
-
-const CREDENTIAL_REFUSED_RESULT = {
-  ...result("success"),
-  is_error: true,
-  result: "API Error: 401 Invalid API key · Please run /login",
-  api_error_status: 401,
-} as const;
-
-export const CONNECTION_LOST_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: said("Working on it.") },
-  { emit: CONNECTION_LOST_RESULT },
-  { awaitPrompt: true },
-  { emit: said("Done.") },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
-];
-
-export const CONNECTION_LOST_TWICE: readonly Step[] = [
-  { emit: INIT },
-  { emit: said("Working on it.") },
-  { emit: CONNECTION_LOST_RESULT },
-  { awaitPrompt: true },
-  { emit: CONNECTION_LOST_RESULT },
-];
-
-export const CREDENTIAL_REFUSED_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: CREDENTIAL_REFUSED_RESULT },
-];
-
-export const WAKEUP_WAIT: readonly Step[] = [
-  { emit: INIT },
-  {
-    emit: toolUse("ScheduleWakeup", {
-      delaySeconds: 600,
-      reason: "wait",
-      prompt: "go",
-      noop: false,
-    }),
-  },
-  { stopHook: { background_tasks: [], session_crons: [WAKEUP] } },
-  { emit: result("success") },
-  { untilReleased: true },
 ];
 
 export const ASKED_COMMAND = `cat > notes.md <<'EOF'\n${"A line the agent wrote.\n".repeat(400)}EOF`;
@@ -364,16 +221,4 @@ export const ASKED_STOPPED_TURN: readonly Step[] = [
   { emit: toolUse("Bash", BASH_ASK.input) },
   { askPermission: BASH_ASK },
   { emit: result("error_during_execution") },
-];
-
-export const ASKED_THEN_MESSAGE: readonly Step[] = [
-  { emit: INIT },
-  { emit: toolUse("Bash", BASH_ASK.input) },
-  { askPermission: BASH_ASK },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
-  { awaitPrompt: true },
-  { emit: said("Done with the second.") },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
 ];
