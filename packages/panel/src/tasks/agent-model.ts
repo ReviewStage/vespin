@@ -328,14 +328,6 @@ export function refusedAtLimit(cause: unknown): boolean {
   );
 }
 
-export function offersStop(agent: Pick<AgentSummary, "status" | "stoppable">): boolean {
-  return turnUnderWay(agent);
-}
-
-export function turnUnderWay(agent: Pick<AgentSummary, "status" | "stoppable">): boolean {
-  return agent.status === AGENT_STATUS.RUNNING && agent.stoppable !== false;
-}
-
 export const START_NEEDS_TASK = "Open a task to start an agent";
 
 export const UNHEARD_OFFLINE = {

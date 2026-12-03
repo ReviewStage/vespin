@@ -11,6 +11,7 @@ import {
   endLineReason,
 } from "@repo/features/agent-continue-model";
 import { endLineOffersTryAgain, RETRY_LINE } from "@repo/features/agent-end-line";
+import { offersStop } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -19,7 +20,7 @@ import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { type ReactNode, useMemo } from "react";
 import { useToast } from "../toast.js";
 import { TryAgainPress } from "./agent-end-row.js";
-import { endLineOffersOtherModel, offersStop, tabTurnOf } from "./agent-model.js";
+import { endLineOffersOtherModel, tabTurnOf } from "./agent-model.js";
 import {
   ContinueAgent,
   ContinuedComposerNote,

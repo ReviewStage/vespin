@@ -1,3 +1,4 @@
+import { offersStop } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -2225,7 +2226,10 @@ function agentSwipes(
 ): readonly RowSwipe[] {
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
+  // Note that a working agent is never swiped to Archive, so one that may not be stopped yet offers nothing.
   if (agentStillWriting(agent.status)) {
+    if (!offersStop(agent)) return [];
+
     return [
       {
         label: WORDS.STOP,
@@ -2312,7 +2316,7 @@ function agentMenu({
       }),
   };
 
-  const stop: readonly RowAction[] = agentStillWriting(agent.status)
+  const stop: readonly RowAction[] = offersStop(agent)
     ? [
         {
           label: WORDS.STOP,
