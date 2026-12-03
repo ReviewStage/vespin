@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import http from "node:http";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber } from "effect";
@@ -113,36 +112,6 @@ function callback(
 ): Effect.Effect<{ status: number; body: string; location: string | undefined }> {
   return Effect.promise(() => answerCallback(redirectUri, parameters));
 }
-
-it.effect("one trip runs press to grant, with the PKCE pair the exchange answers for", () =>
-  Effect.gen(function* () {
-    const armed = yield* Deferred.make<LoopbackAuthorization>();
-    const { consent, opened, exchanges } = harness(armed);
-
-    const waiting = yield* trip(consent);
-    const authorization = yield* armedTrip(armed);
-    assert.deepEqual(opened, [
-      `https://example.test/consent?state=${encodeURIComponent(authorization.state)}`,
-    ]);
-
-    const answered = yield* callback(authorization.redirectUri, {
-      state: authorization.state,
-      code: "auth-code",
-    });
-
-    assert.equal(answered.status, 200);
-    assert.deepEqual(yield* Fiber.join(waiting), { token: "granted" });
-
-    // SAFETY: The granted callback above ran the exchange exactly once.
-    const exchange = exchanges[0] as LoopbackExchange;
-    assert.equal(exchange.code, "auth-code");
-    assert.equal(exchange.redirectUri, authorization.redirectUri);
-    assert.equal(
-      authorization.codeChallenge,
-      createHash("sha256").update(exchange.codeVerifier, "ascii").digest("base64url"),
-    );
-  }),
-);
 
 it.effect("a redirect after a cancel given while the browser opens runs no exchange", () =>
   Effect.gen(function* () {

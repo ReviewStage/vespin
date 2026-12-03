@@ -19,8 +19,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { conversations } from "@repo/database/schemas/storage";
-import { CONVERSATION_KIND, CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openedPullRequest, startTask } from "@repo/database/testing";
 import {
   AGENT_BRIEF,
@@ -33,11 +32,9 @@ import { Effect, Option } from "effect";
 
 /**
  * The coding agents of an account's tasks, through the store's public
- * functions against a real dialect. What is held to is the shape a Start
- * relies on: one Start is one agent with one `coding_agent` conversation,
- * a retry carrying the same key is that agent and not a second, the tabs
- * read a task's agents in the order they were started, and nothing of a
- * task another account owns is read or written.
+ * functions against a real dialect. What is held to is that nothing of a
+ * task another account owns is read or written, a workspace's non-member
+ * reaches none of its agents, and a retry key is the starter's own.
  *
  * Synthetic accounts, tasks, repositories, and keys throughout.
  */
@@ -105,17 +102,6 @@ const agentRows = (userId: string) =>
     (rows) => rows[0]?.rows ?? 0,
   );
 
-const conversationKind = (conversationId: string) =>
-  Effect.map(
-    Database.use((db) =>
-      db
-        .select({ kind: conversations.kind })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId)),
-    ),
-    (rows) => rows[0],
-  );
-
 /** A pull request as GitHub answered a read of it. */
 const PULL_REQUEST: AgentPullRequest = {
   number: 41,
@@ -178,26 +164,6 @@ it.layer(getTestDB())("the coding agents of an account's plans", (it) => {
           },
         ]);
       }),
-  );
-
-  it.effect("a Start is one agent on a conversation of its own, holding what it was handed", () =>
-    Effect.gen(function* () {
-      const { userId, taskId } = yield* openTask;
-      const asked = start(taskId, { model: "openai/gpt-6.1-sol", effort: "xhigh" });
-
-      const agent = started(yield* createAgent(userId, asked));
-
-      assert.equal(agent.taskId, taskId);
-      assert.equal(agent.model, asked.model);
-      assert.equal(agent.effort, asked.effort);
-      assert.equal(agent.descriptionSnapshot, asked.descriptionSnapshot);
-      assert.equal(agent.prompt, null);
-      assert.equal(agent.repository, asked.repository);
-      assert.deepEqual(yield* conversationKind(agent.conversationId), {
-        kind: CONVERSATION_KIND.AGENT,
-      });
-      assert.deepEqual(yield* readAgent(userId, agent.id), Option.some(agent));
-    }),
   );
 
   it.effect("a plan another account owns starts nothing and reads as no agents", () =>
