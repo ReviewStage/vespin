@@ -479,10 +479,12 @@ function managerRepositoryOf(repositories: readonly string[]): string {
 /**
  * Where a Manager in a cloud sandbox finds its repositories: the workspace's
  * drive, forked onto its machine, holds each at `/workspace/<owner>/<name>`
- * (`workspaceFolderOf`). Note that a repository missing there is one whose
- * copy could not be made, its fill failed or its token was not read, so it
- * is told to say that, because a Manager that looked for its repositories
- * elsewhere told its member it had none.
+ * (`workspaceFolderOf`). Note that a repository missing there is one the
+ * drive's fill has not landed yet, since a Manager never waits for it, so it
+ * is told to clone that one there itself, its workspace's token standing at
+ * its firewall, and to say it could not be copied only where that clone
+ * fails, because a Manager that looked for its repositories elsewhere told
+ * its member it had none.
  */
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
   if (place.inSandbox !== true || place.repositories.length === 0) return [];
@@ -493,7 +495,7 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there is one whose copy could not be made on your machine: say that, never that the workspace has no repositories.`,
+    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there has not been copied onto your machine yet: clone it there yourself when you need it, with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 
