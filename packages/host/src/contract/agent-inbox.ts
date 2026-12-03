@@ -20,6 +20,8 @@ import {
   agentInboxStartParamsSchema,
   agentInboxTakeBackParamsSchema,
   agentInboxTakenBackViewSchema,
+  agentInboxThreadOlderAnswerSchema,
+  agentInboxThreadOlderParamsSchema,
   agentPictureParamsSchema,
 } from "@repo/features/agent-view";
 import {
@@ -103,6 +105,14 @@ export const AGENT_INBOX_ACTS = declaredActs({
     input: agentInboxOlderPageParamsSchema,
     output: agentInboxOlderPageAnswerSchema,
     refusal: "Could not read the older inbox items on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
+  AGENTS_INBOX_THREAD_OLDER: hostAct({
+    input: agentInboxThreadOlderParamsSchema,
+    output: EffectSchema.toType(agentInboxThreadOlderAnswerSchema),
+    refusal: "Could not read the thread's earlier messages on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: UNANSWERED,

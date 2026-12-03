@@ -28,7 +28,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@cursor/sdk": "1.5.2",
+    "@cursor/sdk": "1.5.3",
     "@effect/vitest": "catalog:",
     "@sentry/cli": "2.58.6",
     "@types/node": "catalog:",

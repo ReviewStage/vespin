@@ -11,6 +11,7 @@ import {
   WORKSPACE_CALL_FAILURE,
   type WorkspaceCallResult,
 } from "@repo/features";
+import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
@@ -97,6 +98,7 @@ import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandb
 import {
   WORKSPACE_ROLE,
   type Workspace,
+  type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
 } from "@repo/features/workspace-wire";
@@ -207,6 +209,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   tokenRepositorySet: { readonly ok: true; readonly answer: readonly [] } | undefined;
   /** The sandbox setup every workspace answers; none answers it unanswered. */
   sandboxSetup: WorkspaceSandboxSetupAnswer | undefined;
+  /** The machines every member's read answers; none answers it unanswered. */
+  machines: WorkspaceMachinesAnswer | undefined;
+  /** The billing every workspace's read answers; none answers it unanswered. */
+  billing: BillingStatusAnswer | undefined;
   /** What an install script's save waits on before it answers, refused as not permitted where `notPermitted` says. */
   installScriptAnswered: Effect.Effect<void>;
   pullRequestGate: Deferred.Deferred<void> | undefined;
@@ -617,6 +623,8 @@ export function fakeService(tasks: Task[]): FakeService {
     pullRequestQuota: undefined,
     tokenRepositorySet: undefined,
     sandboxSetup: undefined,
+    machines: undefined,
+    billing: undefined,
     installScriptAnswered: Effect.void,
     pullRequestGate: undefined,
     issues: {},
@@ -789,6 +797,7 @@ export function fakeService(tasks: Task[]): FakeService {
     workspaces: {
       tokenRepositories: () => Effect.succeed(UNANSWERED_WORKSPACE),
       setTokenRepository: () => Effect.succeed(service.tokenRepositorySet ?? UNANSWERED_WORKSPACE),
+      setAppRepository: () => Effect.succeed(UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
       saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
@@ -803,7 +812,12 @@ export function fakeService(tasks: Task[]): FakeService {
             ? UNANSWERED_WORKSPACE
             : ({ ok: true, answer: service.sandboxSetup } as const),
         ),
-      machines: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      machines: () =>
+        Effect.sync(() =>
+          service.machines === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.machines } as const),
+        ),
       putInstallScript: () =>
         Effect.andThen(
           service.installScriptAnswered,
@@ -815,7 +829,12 @@ export function fakeService(tasks: Task[]): FakeService {
       putRunActions: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putSandboxSize: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      billingStatus: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingStatus: () =>
+        Effect.sync(() =>
+          service.billing === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.billing } as const),
+        ),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.

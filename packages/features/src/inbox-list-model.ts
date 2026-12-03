@@ -53,6 +53,13 @@ import type { TaskSummary } from "./task-wire.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
+/** What the line under an Inbox thread's first message says of the messages older than those its item carries, on every client. */
+export const INBOX_EARLIER_WORDS = {
+  EARLIER_MESSAGES: "Earlier messages",
+  READING_EARLIER: "Reading earlier messages…",
+  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+} as const;
+
 export const INBOX_READ_MARK = {
   READ: "Mark as read",
   UNREAD: "Mark as unread",

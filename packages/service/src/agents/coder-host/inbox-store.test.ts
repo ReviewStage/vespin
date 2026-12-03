@@ -281,7 +281,9 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
       inboxItemsRead.statements({
         userId,
         since: String(since),
+        threads: "",
         settledSince: String(settledSince),
+        threadsPaged: "",
       }),
     );
 

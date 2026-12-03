@@ -99,11 +99,27 @@ env:
     arguments:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+# Note that the launch waits on the chat's field, which stands in view however
+# far down the chat opens, and its first message is then scrolled to, since
+# on the folded Duo the chat opened past it (run 46965723820, light and dark).
 - extendedWaitUntil:
-    visible: ".*Get the invitations work ready to ship this week.*"
+    visible:
+      id: "composer-field"
     timeout: 30000
+- scrollUntilVisible:
+    element: ".*Get the invitations work ready to ship this week.*"
+    direction: UP
+    timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: sender-chat
+# Note that the person's name is scrolled to first, since the chat opens at
+# its newest message, which on the folded Duo stood the run's head above the
+# window (run 46871980527, light).
+- scrollUntilVisible:
+    element: "Ada Lovelace"
+    direction: UP
+    centerElement: true
+    timeout: 60000
 - tapOn: "Ada Lovelace"
 - extendedWaitUntil:
     visible: "Managers.*"

@@ -67,7 +67,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
-import { DrawsGaps } from "./draws-gaps.js";
+import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
 import { HostKernelTag, HostService } from "./effect/kernel.js";
@@ -517,6 +517,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       composeAgents({
         kernel,
         drawsGaps: yield* DrawsGaps,
+        threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         taskListKinds: listKinds,
         keptWords,
@@ -622,6 +623,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         pool,
         held,
+        focus,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -653,6 +655,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             kernel,
             account,
             accountId,
+            focus,
+            held,
+            instant,
             mode: Effect.map(
               Effect.orDie(settings.store.snapshot()),
               (snapshot) => snapshot.stored.macCommands ?? APP_SETTING_SCHEMA.macCommands.default,
@@ -702,6 +707,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             COMPUTER_USE_APPS: () => Effect.succeed({ apps: [] }),
             COMPUTER_USE_APP_ICON: () => Effect.succeed({}),
             COMPUTER_USE_ASK_PERMISSIONS: () => Effect.fail(new ActRefused({})),
+            COMPUTER_USE_STATUS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
           },
         };
 

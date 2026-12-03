@@ -155,8 +155,11 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { type AppRepositoryWrites, appRepositoryWrites } from "./app-repository-writes.js";
 import {
   type AppLinkStanding,
+  type AppPersonPage,
+  type AppRepositoryLists,
   EVERY_WORKSPACE,
   NO_BROWSER_TABS,
   NO_KEYS_HELD,
@@ -209,6 +212,7 @@ import {
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
 import { pageVersionsKept } from "./page-versions-kept.js";
+import { keptPersonPages, PersonPageKey } from "./person-page-reads.js";
 import {
   type ListDrawing,
   type PullRequestListing,
@@ -817,6 +821,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_LINK_STANDING_FOLLOW),
   });
 
+  let repositoryListsFetched: AppRepositoryLists = NO_KEYS_HELD;
+  const toldRepositoryLists = liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW);
+
+  const tellRepositoryLists = (): void =>
+    toldRepositoryLists(appRepositoryWritten.drawn(repositoryListsFetched));
+
   const repositoryLists = yield* heldFetch<typeof LIVE_READ.REPOSITORY_LISTS, string>({
     empty: NO_KEYS_HELD,
     path: (workspace) => [workspace],
@@ -830,7 +840,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ),
     kept: dependencies.held === undefined ? NOT_STORED : keptRepositoryLists(dependencies.held),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
-    tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
+    tell: (held: AppRepositoryLists) => {
+      repositoryListsFetched = held;
+      tellRepositoryLists();
+    },
   });
 
   const repositoryFiles = yield* repositoryFileReads({
@@ -859,6 +872,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     repositoryLists.wake(
       (workspace) => workspace === EVERY_WORKSPACE || workspaceIds.has(workspace),
     );
+
+  // Note that the account's first workspace, listed with no workspace named, is woken rather than laid, since it may be the one checked.
+  const appRepositoryWritten: AppRepositoryWrites = yield* appRepositoryWrites({
+    pool: dependencies.pool,
+    fetched: () => repositoryListsFetched,
+    tell: Effect.sync(() => tellRepositoryLists()),
+    answered: (workspaceId, listing) =>
+      Effect.andThen(
+        repositoryLists.answered(workspaceId, listing),
+        repositoryLists.wake((workspace) => workspace === EVERY_WORKSPACE),
+      ),
+  });
 
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const late = yield* lateService<TasksLinks>();
@@ -1280,6 +1305,73 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const coldPending = new Set<string>();
   const coldWaiting = new Set<string>();
 
+  /**
+   * One person's page read from the service: how many of their tasks and
+   * agents it counted, and the newest of theirs, laid into the task list as
+   * rows read outside it (`cold`); none where it did not answer, or the
+   * list does not stand yet, since a cold read lays nothing before it does.
+   */
+  const readPersonPage = (
+    workspaceId: string,
+    personId: string,
+  ): Effect.Effect<AppPersonPage | undefined> =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
+
+      if (!gate() || userId === undefined || view.listStatus !== TASKS_READ.READY) return undefined;
+      const mark = collections.mark();
+
+      const sealed = yield* served(
+        client.liveRead(PERSON_PAGE_READ, { workspaceId, personId, userId }, {}),
+      );
+
+      if ("failure" in sealed) return undefined;
+      const { counts, tasks, agents } = sealed.queries;
+
+      const rows = decodePersonPage({
+        counts: counts.rows,
+        tasks: tasks.rows,
+        agents: agents.rows,
+      });
+
+      const counted = Option.isNone(rows) ? undefined : rows.value.counts[0];
+
+      if (Option.isNone(rows) || counted === undefined) return undefined;
+      const page = { tasks: rows.value.tasks, agents: rows.value.agents };
+
+      if (taskList.collections === collections) yield* collections.cold(page, mark);
+      const { assigned, created, agents: started } = counted;
+
+      return { counts: { assigned, created, agents: started } };
+    });
+
+  /**
+   * Each person's page a window holds under Instant surfaces, by the
+   * workspace and the person: read as `TASKS_PERSON_PAGE` reads it, as a
+   * window holds it, on each focus, as the task list first stands, and as
+   * the page asks again when what the list holds of theirs moves; and its
+   * counts kept across a launch. Note that the tasks it reads are laid into
+   * the task list alone, never kept beside it: the list keeps their newest
+   * itself, and a task kept here would stand against the list's own word.
+   */
+  const personPages = yield* heldFetch<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
+    kept: keptPersonPages({
+      store: dependencies.held,
+      instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
+      readerId: dependencies.accountId,
+    }),
+    empty: NO_KEYS_HELD,
+    path: ({ workspaceId, personId }) => [workspaceId, personId],
+    gate,
+    focus: dependencies.focus,
+    fetch: ({ workspaceId, personId }) =>
+      Effect.map(readPersonPage(workspaceId, personId), (read) =>
+        read === undefined ? Option.none() : Option.some({ counts: read.counts }),
+      ),
+    tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PERSON_PAGE_FOLLOW),
+  });
+
   const readableOutside = (): boolean =>
     gate() && dependencies.accountId() !== undefined && view.listStatus === TASKS_READ.READY;
 
@@ -1610,6 +1702,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         Effect.gen(function* () {
           // Note that a list still drawing its kept rows together finishes first, so the service's first answer never stands a task with only some of its agents drawn.
           if (view.listKept === true) yield* taskList.collections.keptDrawn;
+          const stoodBefore = view.listStatus === TASKS_READ.READY;
           const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {
             ...held,
@@ -1645,6 +1738,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
           publish();
 
+          // Note that a person's page held before the list stood read nothing, so it is read now.
+          if (!stoodBefore) yield* personPages.wake(() => true);
           yield* resendQueued;
         }),
       failed: (cause) => {
@@ -1765,8 +1860,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         yield* Effect.forkIn(
           Effect.andThen(
             collections.keptDrawn,
-            Effect.sync(() => {
-              if (view.listStatus === TASKS_READ.READY) return;
+            Effect.suspend(() => {
+              if (view.listStatus === TASKS_READ.READY) return Effect.void;
               const { listKept: _drawn, ...held } = view;
               view = held;
               write({
@@ -1775,6 +1870,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
                   ? undefined
                   : { taskWorkspaces: kept.taskWorkspaces }),
               });
+
+              // Note that a person's page held before the list stood read nothing, so it is read now.
+              return personPages.wake(() => true);
             }),
           ),
           scope,
@@ -2695,43 +2793,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         return answer;
       }),
     TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
-      Effect.gen(function* () {
-        const userId = dependencies.accountId();
-        const { collections } = taskList;
-
-        if (!gate() || userId === undefined || view.listStatus !== TASKS_READ.READY) {
-          return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        }
-
-        const mark = collections.mark();
-
-        const sealed = yield* served(
-          client.liveRead(PERSON_PAGE_READ, { workspaceId, personId, userId }, {}),
-        );
-
-        if ("failure" in sealed) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        const { counts, tasks, agents } = sealed.queries;
-
-        const rows = decodePersonPage({
-          counts: counts.rows,
-          tasks: tasks.rows,
-          agents: agents.rows,
-        });
-
-        const counted = Option.isNone(rows) ? undefined : rows.value.counts[0];
-
-        if (Option.isNone(rows) || counted === undefined) {
-          return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        }
-
-        if (taskList.collections === collections) {
-          yield* collections.cold({ tasks: rows.value.tasks, agents: rows.value.agents }, mark);
-        }
-
-        const { assigned, created, agents: started } = counted;
-
-        return { counts: { assigned, created, agents: started } };
-      }),
+      Effect.map(
+        readPersonPage(workspaceId, personId),
+        (read) => read ?? { failure: TASK_CALL_FAILURE.UNANSWERED },
+      ),
     TASKS_REVISIONS: ({ taskId, before }) =>
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
@@ -2933,6 +2998,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   };
 
   const taskFollows: HostActTable<typeof TASKS_FOLLOWS> = {
+    TASKS_PERSON_PAGE_FOLLOW: {
+      hold: (key) => personPages.hold(new PersonPageKey(key)),
+      retry: (key) => personPages.retry(new PersonPageKey(key)),
+    },
     TASKS_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => repositoryLists.hold(workspaceId ?? EVERY_WORKSPACE),
       retry: ({ workspaceId }) => repositoryLists.retry(workspaceId ?? EVERY_WORKSPACE),
@@ -2991,6 +3060,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       view: () => view,
       draw: write,
       repositoriesMovedIn,
+      appRepositoryWritten,
       openTaskLeaving,
     },
     open: Effect.gen(function* () {
@@ -2999,6 +3069,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* heldHistories.open;
       yield* comments.open;
       yield* linkStandings.open;
+      yield* personPages.open;
       yield* repositoryLists.open;
       yield* repositoryFiles.files.open;
       yield* repositoryFiles.folders.open;
@@ -3042,10 +3113,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* heldHistories.end;
       yield* comments.end;
       yield* linkStandings.end;
+      yield* personPages.end;
       yield* repositoryLists.end;
       yield* repositoryFiles.files.end;
       yield* repositoryFiles.folders.end;
       yield* repositoryFiles.paths.end;
+      yield* appRepositoryWritten.letGo;
       yield* FiberMap.clear(editWaits);
       yield* documents.end;
       yield* FiberHandle.clear(listFollow);

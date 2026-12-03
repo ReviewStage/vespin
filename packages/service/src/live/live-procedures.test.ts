@@ -90,7 +90,7 @@ import {
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
-import { INBOX_ITEMS_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
+import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
@@ -100,6 +100,7 @@ import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/in
 import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
+  INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_POLL_URL,
@@ -1362,6 +1363,7 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
                 {
                   keys: (_table, column) => (column === member.id ? [newcomerHere] : []),
                   topics: () => [newcomerId],
+                  named: () => [],
                 },
               ) ?? {};
 
@@ -2452,7 +2454,109 @@ const openItem = (userId: string) =>
 const clientKeysOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly clientKey: string | null }).clientKey);
 
+/** The account's inbox items asked past `sync` by a build naming `apiVersion`, asking its threads paged (`INBOX_THREADS`), its parts decoded. */
+const askPagedItems = (bearer: string, sync: string, apiVersion: string) =>
+  Effect.map(
+    askHeld(
+      bearer,
+      `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`,
+      sync,
+      undefined,
+      {
+        build: {
+          [CLIENT_HEADER.CLIENT]: "desktop/0.48.0",
+          [CLIENT_HEADER.API_VERSION]: apiVersion,
+        },
+      },
+    ),
+    (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+  );
+
+/** The words of a messages part's rows, in the order answered. */
+// SAFETY: a messages part's rows are the read's own rows, each carrying its words.
+const textsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  (part.rows ?? []).map((row) => (row as { readonly text: string }).text);
+
 it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it) => {
+  it.effect(
+    "a reply past the sync id carries the new message alone to a reader paging threads, and the thread whole to a released build",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const task = yield* startTask(dana, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(dana, task.workspaceId, task.id);
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: task.id, agentId },
+          { key: "review", title: "Review the invite flow", body: "It is up." },
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+
+        for (const text of ["Looking", "Two nits", "Fixed"]) {
+          yield* postInboxMessage(dana, itemId, { text, clientKey: randomUUID() });
+        }
+
+        const current = String(INBOX_THREADS.API_VERSION);
+        const released = String(INBOX_THREADS.API_VERSION - 1);
+        const pagedPast = (yield* askPagedItems(dana, "", current)).stamps.sync?.next;
+        const releasedPast = (yield* askPagedItems(dana, "", released)).stamps.sync?.next;
+        assert.ok(pagedPast !== undefined && releasedPast !== undefined);
+
+        yield* postInboxMessage(dana, itemId, { text: "Shipped", clientKey: randomUUID() });
+        const paged = yield* askPagedItems(dana, pagedPast, current);
+        const whole = yield* askPagedItems(dana, releasedPast, released);
+
+        assert.deepEqual(idsOf(paged.items), [itemId]);
+        assert.deepEqual(textsOf(paged.messages), ["Shipped"]);
+        assert.deepEqual(idsOf(whole.items), [itemId]);
+        assert.deepEqual(textsOf(whole.messages).toSorted(), [
+          "Fixed",
+          "It is up.",
+          "Looking",
+          "Shipped",
+          "Two nits",
+        ]);
+      }),
+  );
+
+  it.effect("a thread's messages are read by none who may not read its item", () =>
+    Effect.gen(function* () {
+      const dana = yield* openUser;
+      const erin = yield* openUser;
+      const itemId = yield* openItem(dana);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* postInboxMessage(dana, itemId, { text: "On it", clientKey: randomUUID() });
+      const path = "/api/live/inbox-thread";
+      const decoded = Schema.decodeUnknownSync(INBOX_THREAD_READ.answer);
+      const own = yield* askTask({ bearer: dana, taskId: itemId, path });
+      assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
+
+      // SAFETY: a messages part's rows are the read's own rows, each naming its id and when it was said.
+      const said = (decoded(own.body).queries.messages.rows ?? []) as readonly {
+        readonly id: string;
+        readonly createdAt: number;
+      }[];
+
+      const [first, reply] = said.toSorted((one, other) => one.createdAt - other.createdAt);
+
+      assert.ok(first !== undefined && reply !== undefined);
+      const below = `${path}?before=${reply.id}`;
+      const older = yield* askTask({ bearer: dana, taskId: itemId, path: below });
+      assert.equal(older.status, HOSTED_HTTP_STATUS.OK);
+      assert.deepEqual(idsOf(decoded(older.body).queries.messages), [first.id]);
+      assert.equal(decoded(older.body).older, false);
+
+      const refused = {
+        status: HOSTED_HTTP_STATUS.NOT_FOUND,
+        body: { error: HOSTED_API_ERROR.NOT_FOUND },
+      };
+
+      assert.deepEqual(yield* askTask({ bearer: erin, taskId: itemId, path }), refused);
+      assert.deepEqual(yield* askTask({ bearer: erin, taskId: itemId, path: below }), refused);
+    }),
+  );
+
   it.effect(
     "a thread another member's Chief of Staff posts past the reader's sync id is answered neither moved nor gone",
     () =>
@@ -2847,6 +2951,7 @@ const selectedIds = (statement: Option.Option<LiveStatement> | undefined) =>
 const itemsMoved = (ids: readonly string[]): SyncMoved => ({
   keys: (table) => (table === inboxItemSync ? ids : []),
   topics: () => [],
+  named: () => [],
 });
 
 it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {

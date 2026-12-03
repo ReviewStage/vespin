@@ -33,13 +33,28 @@ env:
           text: "More"
           index: -1
 # Note that the menu settles before Select is tapped, because a tap while it
-# still springs open lands on nothing, as it did on the iPhone Duo.
+# still springs open lands on nothing, as it did on the iPhone Duo; the item
+# itself is waited for too, since the animation's end came before the menu's
+# spring on the Duo in dark, and the tap landed in it (#12056's run on
+# 7585083970).
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Select"
+    timeout: 5000
 - waitForAnimationToEnd
 - tapOn: "Select"
 - waitForAnimationToEnd
 - assertVisible: "Done"
 # With none chosen, the bar says so and leads with Select all, as Mail's does.
-- assertVisible: "Select items"
+# Note that where the bar draws no title, an iPad's 340 pt list column
+# after its bar's change (run 46883658643, where run 46871980527 drew it),
+# the bar is read by the title it carries as its identifier.
+- runFlow:
+    when:
+      notVisible: "Select items"
+    commands:
+      - assertVisible:
+          id: "Select items"
 - assertVisible: "Select all"
 - takeScreenshot: select-none
 # A tap on a row ticks it rather than opening it. Note that the two rows are
@@ -47,7 +62,12 @@ env:
 # ticked, covers a row low on a phone's screen.
 - tapOn: "Who can withdraw an invite\\?"
 - tapOn: "Recorded the invite flow"
-- assertVisible: "2 selected"
+- runFlow:
+    when:
+      notVisible: "2 selected"
+    commands:
+      - assertVisible:
+          id: "2 selected"
 - assertNotVisible: "Reply"
 - waitForAnimationToEnd
 - takeScreenshot: select-two
@@ -55,4 +75,8 @@ env:
 - tapOn: "Done"
 - waitForAnimationToEnd
 - assertNotVisible: "2 selected"
+# Note that the count is held gone from the bar's identifier too, where a
+# narrow iPad column carries it with no words drawn.
+- assertNotVisible:
+    id: "2 selected"
 - takeScreenshot: select-done

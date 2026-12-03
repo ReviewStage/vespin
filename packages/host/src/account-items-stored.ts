@@ -3,14 +3,13 @@ import {
   type AccountInboxItemsLiveAnswer,
   type AccountInboxItemsLiveRows,
   INBOX_ITEMS_READ,
-  inboxOfLiveRows,
 } from "@repo/features/inbox-live";
-import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { INBOX_STATUS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
-import type { EntityPool, HeldRows } from "@repo/sync";
+import { type EntityPool, type HeldRows, rowOf } from "@repo/sync";
 import { and, createLiveQueryCollection, inArray, isUndefined, lt, or } from "@tanstack/db";
 import { Clock, Effect, Option, Schema, type Scope } from "effect";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
@@ -20,7 +19,13 @@ import {
   type PlacedInboxRow,
   placedRow,
 } from "./inbox-collections.js";
-import { INBOX_MESSAGE, type ThreadMessage, threadMessagesOf } from "./inbox-messages.js";
+import {
+  INBOX_MESSAGE,
+  type ThreadMessage,
+  threadMessagesOf,
+  threadOfRows,
+} from "./inbox-messages.js";
+import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { type KeptWords, messageWordsOf } from "./kept-words.js";
 import {
   followTakingRows,
@@ -111,10 +116,13 @@ function cursorOf(holders: Holders, standing: SyncStanding | undefined): StoredC
   return standing === undefined ? kept : { at: standing.next, ...kept };
 }
 
-function placedOf(rows: AccountInboxItemsLiveRows): readonly PlacedItem[] {
+function placedOf(
+  rows: AccountInboxItemsLiveRows,
+  items: readonly InboxItem[],
+): readonly PlacedItem[] {
   const taskOf = new Map(rows.stamps.map((stamp) => [stamp.id, stamp.taskId]));
 
-  return inboxOfLiveRows(rows).flatMap((item) => {
+  return items.flatMap((item) => {
     const taskId = taskOf.get(item.id);
 
     return taskId === undefined ? [] : [{ item, taskId }];
@@ -196,6 +204,44 @@ function threadMessageIds(
   );
 }
 
+/** The messages kept of each thread `threadIds` names, oldest first, by the thread. */
+function keptThreads(
+  pool: EntityPool,
+  threadIds: readonly string[],
+): Effect.Effect<ReadonlyMap<string, readonly InboxMessage[]>> {
+  if (threadIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.flatMap(pool.collection(INBOX_MESSAGE), (collection) =>
+    Effect.promise(async () => {
+      const kept = createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ message: collection })
+            .where(({ message }) => inArray(message.threadId, [...threadIds])),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      try {
+        await kept.preload();
+        const threads = new Map<string, ThreadMessage[]>();
+
+        for (const stored of kept.toArray) {
+          const row = rowOf<ThreadMessage, object>(stored);
+          const thread = threads.get(row.threadId);
+
+          if (thread === undefined) threads.set(row.threadId, [row]);
+          else thread.push(row);
+        }
+
+        return new Map([...threads].map(([id, rows]) => [id, threadOfRows(rows)] as const));
+      } finally {
+        await kept.cleanup();
+      }
+    }),
+  );
+}
+
 function movedMessages(
   pool: EntityPool,
   placed: readonly PlacedItem[],
@@ -222,6 +268,12 @@ export interface StoredItemsFollow {
   readonly seal: (
     sync: string | undefined,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
+  /** Whether the answer last sealed was asked with its threads paged (`INBOX_THREADS`). */
+  readonly paged: () => boolean;
+  /** One thread read by itself, for one a paged answer left short (`threadsLaid`). */
+  readonly thread: InboxThreadRead;
+  /** Takes whether an answer's threads were laid whole (`threadsLaid`), answering whether its sync id is kept: none until an answer read whole lands after one left a thread short. */
+  readonly laidAt: (whole: boolean, standing: SyncStanding | undefined) => boolean;
   readonly pool: EntityPool;
   readonly items: HeldRows<PlacedInboxRow, InboxChange>;
   readonly messages: Effect.Effect<HeldRows<ThreadMessage, never>, never, Scope.Scope>;
@@ -282,11 +334,17 @@ export function followStoredItems(
 
     const landed = (rows: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
-        const placed = placedOf(rows);
+        const paged = follow.paged() && standing?.past !== undefined;
+        const ids = rows.items.map((item) => item.id);
+        const held = paged ? yield* keptThreads(pool, ids) : new Map<string, never>();
+        const heldThread = (id: string) => held.get(id);
+        const laid = yield* threadsLaid(rows, standing, follow.paged(), heldThread, follow.thread);
+        const placed = placedOf(rows, laid.items);
         const threads = rowsOf(placed);
         holders = holdersAfter(holders, threads, follow.tasksListed);
         const at = syncIdOf(standing);
-        const cursor = cursorOf(holders, standing);
+        const keptAt = follow.laidAt(laid.whole, standing) ? standing : undefined;
+        const cursor = cursorOf(holders, keptAt);
 
         const whole = standing?.past === undefined;
 

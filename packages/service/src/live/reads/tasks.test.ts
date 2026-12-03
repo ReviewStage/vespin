@@ -864,6 +864,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           keys: (table) => (table === taskSync ? [shipped.id] : []),
           topics: (table, kind) =>
             table === taskSync && kind === TOPIC.TASK_PARENT ? [parent.id, other.id] : [],
+          named: () => [],
         };
 
         const { delta } = tasksRead;
@@ -926,6 +927,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const moved: SyncMoved = {
           keys: (table) => (table === agentSync ? [manager.id] : []),
           topics: () => [],
+          named: () => [],
         };
 
         const { delta } = tasksRead;

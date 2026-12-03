@@ -23,6 +23,7 @@ import { type CaretAtWord, caretAtWord, drawnPill, sameAtWord, toldWord } from "
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
 import { KeyHeardContext } from "./key-heard.js";
+import { type FieldOffer, offerPressOf } from "./offer-tree.js";
 import {
   NativePillField,
   type NativePillFieldDoors,
@@ -101,6 +102,8 @@ interface PillFieldProps {
   /** The `@` word the caret stands in as it changes, which a mention offer reads; none once the caret stands in none. */
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
+  /** What an `@` offers, as the trees the field's native list draws, and where its presses go; none where the field offers nothing natively. */
+  readonly offer?: FieldOffer | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -134,6 +137,7 @@ export function PillField({
   autoFocus,
   onAtWord,
   onFocusChange,
+  offer,
   testID,
 }: PillFieldProps) {
   const colors = useColors();
@@ -279,6 +283,13 @@ export function PillField({
       }}
       onFocusChange={({ nativeEvent }) => onFocusChange?.(nativeEvent.focused)}
       onPillPress={onPillPress}
+      offer={offer?.trees.offer}
+      offerBare={offer?.trees.bare}
+      onOffer={({ nativeEvent }) => {
+        const press = offerPressOf(nativeEvent);
+
+        if (press !== undefined) offer?.onPress(press);
+      }}
     />
   );
 }

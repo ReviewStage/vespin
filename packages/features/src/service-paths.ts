@@ -198,6 +198,13 @@ export const HOSTED_SERVICE_PATH = {
    * `inbox-live.ts` declares the answer.
    */
   LIVE_INBOX_OLDER: "/api/live/inbox-older",
+  /**
+   * One inbox thread's messages under `?id=`: the newest the items read
+   * carries of it, or, past `?before=`, the page of those older than that
+   * message, each with its files: none of an item the account may not
+   * read. `inbox-live.ts` declares the answer.
+   */
+  LIVE_INBOX_THREAD: "/api/live/inbox-thread",
   /** One task's pages and calls under `?id=`, each part's mark sealed for following over Neon Realtime (GET), or `not-found` or `unavailable`. */
   LIVE_TASK_RECORD: "/api/live/task-record",
   /** One task's pages under `?id=`, each at its newest version, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. */
@@ -218,6 +225,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
   /** One page of a Manager's chat under `?id=`, its newest messages or with `&before=` those older than a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. `manager-chat-live.ts` declares the answer. */
   LIVE_MANAGER_CHAT: "/api/live/manager-chat",
+  LIVE_MANAGER_CHAT_THREAD: "/api/live/manager-chat-thread",
   /** One page of the Manager chat threads the reader is in, across every Manager they reach, the latest active first, or with `?before=` those last active before a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline. `manager-threads-live.ts` declares the answer. */
   LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   /** One agent's transcript under `?id=`, or one of its workers' under `&call=`, sealed for following over Neon Realtime (GET): what its pages are read from, or `not-found` or `unavailable`. */
@@ -507,6 +515,13 @@ export const HOSTED_SERVICE_PATH = {
    * `github-repositories-wire.ts` declares the answer.
    */
   GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace (PUT), answered with the workspace's
+   * repositories as they then stand, as `GITHUB_REPOSITORIES` lists them.
+   * `github-repositories-wire.ts` declares the answer.
+   */
+  GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
   /** Whether the account has connected its GitHub (GET). `github-connection-wire.ts` declares the answer. */
   GITHUB_CONNECTION: "/api/github/connection",
   /**

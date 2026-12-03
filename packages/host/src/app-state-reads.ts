@@ -52,6 +52,7 @@ import {
   type AppHostRead,
   type AppInboxItems,
   type AppManagerChat,
+  type AppManagerChatThread,
   type AppMemories,
   type AppState,
   type AppStateDelivery,
@@ -861,6 +862,14 @@ export function selectManagerChat(
   agentId: string,
 ): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
   return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
+}
+
+/** One thread of a Manager's chat as a window holds its read apart, kept or answered; none where none holds it. */
+export function selectManagerChatThread(
+  agentId: string,
+  root: string,
+): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
+  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
