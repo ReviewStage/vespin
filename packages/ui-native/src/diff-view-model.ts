@@ -4,7 +4,7 @@ import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agen
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
 
 /** What a row of the drawn diff is, one letter each, as the view reads them: a hunk's header, a line of context, one added, one removed, or git's note on the line above it. */
-const DRAWN_ROW = {
+export const DRAWN_ROW = {
   HUNK: "h",
   CONTEXT: "c",
   ADDED: "a",

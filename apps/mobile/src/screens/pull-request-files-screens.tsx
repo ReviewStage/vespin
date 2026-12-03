@@ -25,8 +25,8 @@ import {
   BAR_TITLE,
   BUTTON_LOOK,
   ChangedFileRow,
-  changesSubtitle,
   Composer,
+  changesSubtitle,
   DiffView,
   diffLineText,
   EmptyState,
@@ -405,7 +405,6 @@ export function PullRequestFileScreen() {
   );
 }
 
-/** What a new comment's screen says, in the panel's words where it has them. */
 const COMMENT_WORDS = {
   PLACEHOLDER: "Leave a comment",
   line: (line: number) => `Comment on line ${line}`,
@@ -415,29 +414,16 @@ const COMMENT_WORDS = {
   MOVED: "The pull request changed since you picked this line. Go back and pick it again.",
 } as const;
 
-/** What each way of sending a comment is called, as its capsule says it: added to the member's pending review, as GitHub's Start a review, or sent at once. */
 const MODE_WORDS = {
   [REVIEW_COMMENT_MODE.REVIEW]: "Add to review",
   [REVIEW_COMMENT_MODE.SINGLE]: "Comment now",
 } as const satisfies Record<ReviewCommentMode, string>;
 
-/** The side a comment is written on, as GitHub takes it, for the side a diff's line counts on. */
 const COMMENT_SIDE_OF = {
   [DIFF_SIDE.LEFT]: REVIEW_COMMENT_SIDE.LEFT,
   [DIFF_SIDE.RIGHT]: REVIEW_COMMENT_SIDE.RIGHT,
 } as const satisfies Record<DiffSide, string>;
 
-/**
- * A new review comment on one line of a pull request's file, named by the
- * file's path, the line, and the side it counts on in the route's query,
- * opened from the line's long press in its diff: the line quoted in the
- * monospaced face under the file's name, and the comment field docked under
- * it, taking the keyboard as it opens. Its capsule says how Send sends it,
- * Add to review by default, as Dean picked, which adds it to the member's
- * pending review on GitHub, or Comment now, which posts it alone. A comment
- * GitHub took closes the screen, the conversation read again behind it; one
- * it would not take says why above the line and keeps the words.
- */
 export function PullRequestLineCommentScreen() {
   const key = usePullRequestKey();
 
@@ -461,11 +447,9 @@ export function PullRequestLineCommentScreen() {
   const patch = file?.patch ?? null;
   const quoted = patch === null ? undefined : diffLineText(patch, lineNumber, diffSide);
   const { name } = folderAndName(path);
-  // Note that the comment is written at the head its line was picked at, and a push since leaves it unsent, because the same number may name other code by then.
   const headSha = head === "" ? changes.headSha : head;
   const moved = head !== "" && changes.headSha !== undefined && changes.headSha !== head;
 
-  // Note that Send hands the words it took out of the field, and they go back in it where GitHub refused them, as a thread's reply does.
   const send = (typed: string) => {
     const body = typed.trim();
 
