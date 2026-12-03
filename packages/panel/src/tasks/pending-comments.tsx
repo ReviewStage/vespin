@@ -24,36 +24,12 @@ import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
 import { ReplyForm, type ReplyFormWords } from "./reply-form.js";
 
-/**
- * pending-comments.tsx -- the member's own pending review comments, which nobody else sees until they submit the review, drawn as GitHub draws them: on their lines in Files changed, each marked Pending, with Edit and Delete in its ⋯.
- *
- * The conversation's read carries them beside the review they hold
- * pending, read on their own token (`pendingReview.drafts`). Each is drawn
- * where a review thread is drawn, so it is placed as threads are, on its
- * line, a gap opened over it included, or above the diff, and counted in a
- * minimized line's chip (`@repo/features/pending-review`'s `pendingThreadsOf`): a reply on a published thread
- * as that thread's last comment, and one that starts a thread as a thread
- * of its own, keyed by the comment's own id, which no thread's page is. A
- * comment drawn so is told apart by that key (`PendingCommentsProvider`),
- * and draws itself Pending, in the member's own name, with a ⋯ where every
- * comment wears one (`CommentMenu`): beside a reply's name, and at the head
- * of the card a thread it starts stands in, its Pending right after its
- * name, as GitHub says it. Its Edit opens its words in
- * place, and its Delete asks first, since it cannot be undone. Each is one change on GitHub as the member
- * (`PULL_REQUEST_ACTION.EDIT_REVIEW_COMMENT`, `DELETE_REVIEW_COMMENT`),
- * which the service holds to their own pending review on this pull
- * request; GitHub's refusal stands under the comment in its words, and the
- * tab reads the conversation again whatever GitHub answered.
- */
-
-/** What a pending comment says of itself and its presses. */
 export const PENDING_WORDS = {
   PENDING: PENDING_WORD,
   EDIT: "Edit",
   DELETE: "Delete",
 } as const;
 
-/** What the edit's form is named, asks for, and says. */
 const EDIT_WORDS: ReplyFormWords = {
   field: "Pending comment",
   placeholder: "Edit comment",
@@ -62,7 +38,6 @@ const EDIT_WORDS: ReplyFormWords = {
   sending: "Saving",
 };
 
-/** What Delete asks before it takes a pending comment out of the review. */
 const DELETE_QUESTION: DialogQuestion = {
   title: "Delete this pending comment?",
   body: IRREVERSIBLE_WORDS,
@@ -72,15 +47,12 @@ const DELETE_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
-/** The member's pending comments by the key each is drawn under, its own id. */
 export type PendingComments = ReadonlyMap<string, PendingReviewComment>;
 
 const PendingCommentsContext = createContext<PendingComments>(new Map());
 
-/** Tells every comment drawn under it which of them are the member's pending ones. */
 export const PendingCommentsProvider = PendingCommentsContext.Provider;
 
-/** The member's pending comment drawn under `key`; none for any other comment. */
 export function usePendingComment(key: string | undefined): PendingReviewComment | undefined {
   const pending = useContext(PendingCommentsContext);
 
@@ -89,19 +61,12 @@ export function usePendingComment(key: string | undefined): PendingReviewComment
 
 const PendingSurfaceContext = createContext(true);
 
-/**
- * Whether the surface the pending comments under it are drawn on is shown:
- * Files changed hidden behind another view of the tab is not, and a
- * Delete's question asked there goes with it.
- */
 export const PendingSurfaceProvider = PendingSurfaceContext.Provider;
 
-/** Whether a thread is one a pending comment starts, which has no id to reply or resolve by, and no page on GitHub yet. */
 export function usePendingThread(thread: ReviewThread): boolean {
   return usePendingComment(thread.comments[0]?.url) !== undefined;
 }
 
-/** The Pending words a pending comment and a thread it starts wear, a pull request's and a page's alike: the app's own words, unmasked. */
 export function PendingWords(): React.JSX.Element {
   return (
     <QuietWords>
@@ -110,24 +75,13 @@ export function PendingWords(): React.JSX.Element {
   );
 }
 
-/** A pending comment's acts, as whatever draws it places them: its ⋯, at the end of the head that names it, and its body, its words or the field editing them. */
 export interface PendingActs {
-  /** Its ⋯ with Edit and Delete; nothing outside a tab that writes, or while its words are edited. */
   readonly menu: ReactNode;
-  /** Its words, or the field over them while Edit is open; GitHub's refusal under them; and Delete's question. */
   readonly body: (words: ReactNode) => ReactNode;
 }
 
-/**
- * The acts on one of the member's pending comments, none where `draft` is
- * none: a ⋯, as every comment's (`CommentMenu`), with Edit, which opens its
- * words in place, Esc keeping what was written for the next Edit and Cancel
- * keeping nothing, and Delete, which asks first, since GitHub keeps no
- * pending comment it deletes. Outside a tab that writes, it offers neither.
- */
 export function usePendingActs(
   draft: PendingReviewComment | undefined,
-  /** Opens the card the comment stands in, folded or not, so what Edit or Delete opens is in view. */
   onAct?: (() => void) | undefined,
 ): PendingActs {
   const writing = useThreadWriting();
@@ -184,7 +138,6 @@ export function usePendingActs(
             start={writing.edits.of(draft.id) ?? draft.body}
             busy={out !== undefined}
             sending={out === PULL_REQUEST_ACTION.EDIT_REVIEW_COMMENT}
-            // Note that words written back to the comment's own are no edit, so none are held.
             onWrite={(next) => writing.edits.keep(draft.id, next === draft.body ? undefined : next)}
             onSend={(next) =>
               writes.write(
@@ -221,16 +174,13 @@ export function usePendingActs(
   return { menu: <CommentMenu groups={groups} />, body };
 }
 
-/** One of the member's pending comments as the Review panel lists it, a comment of its own: its head, marked Pending, with its ⋯, then its body (`usePendingActs`). */
 export function PendingComment({
   draft,
   head,
   words,
 }: {
   draft: PendingReviewComment;
-  /** Who wrote it and when, as every comment's head names them (`Comment`). */
   head: { readonly person: GitHubPerson; readonly at: number; readonly now: number };
-  /** Its words as every comment's are drawn. */
   words: ReactNode;
 }): React.JSX.Element {
   const acts = usePendingActs(draft);
