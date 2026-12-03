@@ -91,6 +91,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -1198,6 +1199,12 @@ export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenReposi
 
 export type TasksWorkspaceTokenRepositorySetParams =
   typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
+
+/** A repository the workspace's GitHub App installation reaches, checked or unchecked for the workspace, as setup's Connect GitHub asks it. */
+export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
+
+export type TasksWorkspaceAppRepositorySetParams =
+  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
 
 /** A workspace's token repositories, as the window hears them after a read, an add, or a removal: as they then stand, or why there are none. */
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([

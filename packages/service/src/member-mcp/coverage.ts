@@ -350,6 +350,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     claim: NEEDS_BROWSER,
     // Note that Better Auth's unlink asks a fresh session, which no OAuth token is, so it stays the app's.
     disconnect: SECURITY,
+    // Which of the App's repositories a workspace reaches is checked in setup's Connect GitHub; a tool for it could follow.
+    setAppRepository: NOT_YET_BUILT,
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {

@@ -1,9 +1,13 @@
 import { billingStatusAnswerSchema } from "@repo/features/billing-wire";
-import { workspaceTokenRepositorySchema } from "@repo/features/github-repositories-wire";
+import {
+  githubRepositoriesAnswerSchema,
+  workspaceTokenRepositorySchema,
+} from "@repo/features/github-repositories-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
+  tasksWorkspaceAppRepositorySetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
   tasksWorkspaceExperimentSetParamsSchema,
@@ -223,6 +227,13 @@ export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_TOKEN_REPOSITORY_SET: hostAct({
     input: tasksWorkspaceTokenRepositorySetParamsSchema,
     output: EffectSchema.Array(workspaceTokenRepositorySchema),
+    refusal: "Could not change that workspace's repositories on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
+  WORKSPACE_APP_REPOSITORY_SET: hostAct({
+    input: tasksWorkspaceAppRepositorySetParamsSchema,
+    output: githubRepositoriesAnswerSchema,
     refusal: "Could not change that workspace's repositories on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,

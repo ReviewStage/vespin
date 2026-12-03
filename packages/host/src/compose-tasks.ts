@@ -155,9 +155,11 @@ import {
   Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { type AppRepositoryWrites, appRepositoryWrites } from "./app-repository-writes.js";
 import {
   type AppLinkStanding,
   type AppPersonPage,
+  type AppRepositoryLists,
   EVERY_WORKSPACE,
   NO_BROWSER_TABS,
   NO_KEYS_HELD,
@@ -819,6 +821,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_LINK_STANDING_FOLLOW),
   });
 
+  let repositoryListsFetched: AppRepositoryLists = NO_KEYS_HELD;
+  const toldRepositoryLists = liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW);
+
+  const tellRepositoryLists = (): void =>
+    toldRepositoryLists(appRepositoryWritten.drawn(repositoryListsFetched));
+
   const repositoryLists = yield* heldFetch<typeof LIVE_READ.REPOSITORY_LISTS, string>({
     empty: NO_KEYS_HELD,
     path: (workspace) => [workspace],
@@ -832,7 +840,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ),
     kept: dependencies.held === undefined ? NOT_STORED : keptRepositoryLists(dependencies.held),
     refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
-    tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
+    tell: (held: AppRepositoryLists) => {
+      repositoryListsFetched = held;
+      tellRepositoryLists();
+    },
   });
 
   const repositoryFiles = yield* repositoryFileReads({
@@ -861,6 +872,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     repositoryLists.wake(
       (workspace) => workspace === EVERY_WORKSPACE || workspaceIds.has(workspace),
     );
+
+  // Note that the account's first workspace, listed with no workspace named, is woken rather than laid, since it may be the one checked.
+  const appRepositoryWritten: AppRepositoryWrites = yield* appRepositoryWrites({
+    pool: dependencies.pool,
+    fetched: () => repositoryListsFetched,
+    tell: Effect.sync(() => tellRepositoryLists()),
+    answered: (workspaceId, listing) =>
+      Effect.andThen(
+        repositoryLists.answered(workspaceId, listing),
+        repositoryLists.wake((workspace) => workspace === EVERY_WORKSPACE),
+      ),
+  });
 
   const serial = (yield* Semaphore.make(1)).withPermits(1);
   const late = yield* lateService<TasksLinks>();
@@ -3037,6 +3060,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       view: () => view,
       draw: write,
       repositoriesMovedIn,
+      appRepositoryWritten,
       openTaskLeaving,
     },
     open: Effect.gen(function* () {
@@ -3094,6 +3118,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* repositoryFiles.files.end;
       yield* repositoryFiles.folders.end;
       yield* repositoryFiles.paths.end;
+      yield* appRepositoryWritten.letGo;
       yield* FiberMap.clear(editWaits);
       yield* documents.end;
       yield* FiberHandle.clear(listFollow);

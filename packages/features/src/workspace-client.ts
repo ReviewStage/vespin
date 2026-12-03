@@ -11,7 +11,10 @@ import {
 } from "./account-call.js";
 import type { BillingStatusAnswer } from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
-import type { WorkspaceTokenRepository } from "./github-repositories-wire.js";
+import type {
+  GitHubRepositoriesAnswer,
+  WorkspaceTokenRepository,
+} from "./github-repositories-wire.js";
 import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
@@ -66,6 +69,7 @@ import {
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -524,6 +528,29 @@ export class HostedWorkspaceClient {
     return resultOf(
       hostedCall(this.#hosted.github.setTokenRepository, admitted, { as: WORKSPACE_RENAMES }),
       (answer) => answer.repositories,
+    );
+  }
+
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace, answering the workspace's repositories as
+   * they then stand; a request the service would refuse by shape never
+   * travels.
+   */
+  setAppRepository(
+    workspaceId: string,
+    repository: string,
+    checked: boolean,
+  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceAppRepositoryRequestSchema)({ workspaceId, repository, checked }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
+      (answer) => answer,
     );
   }
 
