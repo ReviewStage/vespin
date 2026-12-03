@@ -1,3 +1,5 @@
+import { cutText } from "@repo/wire";
+
 export const DIAGRAM_LANGUAGE = "mermaid";
 
 export const DIAGRAM_WORDS = {
@@ -69,7 +71,7 @@ function silentLine(line: string): boolean {
 function altWords(line: string): string {
   const words = line.replace(/^["']|["']$/gu, "").trim();
 
-  return words.length > ALT_LIMIT ? `${words.slice(0, ALT_LIMIT).trimEnd()}…` : words;
+  return cutText(words, ALT_LIMIT, { trimEnd: true });
 }
 
 export function diagramAlt(code: string): string {

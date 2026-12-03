@@ -7,7 +7,7 @@ import {
   NodeRuntime,
 } from "@effect/platform-node";
 import { Effect, Exit, Layer, Stream } from "effect";
-import { AGY_MCP_RELAY_ARG, relayBearerOf, runAgyMcpRelay } from "./agy-mcp.js";
+import { AGY_MCP_RELAY_ARG, relayBearerOf, relayListedMarkOf, runAgyMcpRelay } from "./agy-mcp.js";
 import { checkoutSnapshotsLive } from "./checkout-snapshot.js";
 import { claudeCodeLive } from "./claude-code.js";
 import { RunnerUnconfigured } from "./launch.js";
@@ -70,6 +70,7 @@ const relay = Effect.gen(function* () {
     stdin: process.stdin,
     stdout: process.stdout,
     stderr: process.stderr,
+    onListed: relayListedMarkOf(process.env, relayServer),
   });
 
   return RUNNER_EXIT.ENDED;

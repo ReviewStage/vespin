@@ -10,7 +10,6 @@ export const EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
-  INSTANT_SURFACES: "instant-surfaces",
   UNIFIED_SURFACES: "unified-surfaces",
 } as const;
 
@@ -63,16 +62,6 @@ export const EXPERIMENTS = [
     detail: "Screens and actions that were built twice behave one way everywhere.",
     owner: "Charles",
     since: "2026-12-03",
-  },
-  {
-    key: EXPERIMENT.INSTANT_SURFACES,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Instant surfaces",
-    detail:
-      "Every list and page draws at once from what the device kept, takes only what changed, and shows your changes before the server answers.",
-    owner: "Charles",
-    since: "2026-12-02",
   },
   {
     key: EXPERIMENT.GEMINI,

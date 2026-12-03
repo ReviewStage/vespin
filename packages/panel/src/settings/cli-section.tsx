@@ -321,7 +321,7 @@ function SignedInRow({
   onRefused: () => void;
 }): React.JSX.Element {
   // Note that the row is never drawn revoked: it leaves the section once its grant does.
-  const { rejection, confirm } = useMcpClientRevoke(
+  const confirm = useMcpClientRevoke(
     grant.clientId,
     PAGE_LINE.SIGN_OUT_REFUSED,
     onSignedOut,
@@ -337,7 +337,6 @@ function SignedInRow({
         row={{
           label: <ReplayMask>{email}</ReplayMask>,
           description: <GrantLine grant={grant} />,
-          error: refusedShown(rejection, FAILURE_SURFACE.MCP_CLIENT_REVOKE),
         }}
       />
       <ConfirmDialog

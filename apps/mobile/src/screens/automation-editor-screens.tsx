@@ -99,11 +99,10 @@ import {
   selectAccount,
   selectAgentDefault,
   selectIntegrations,
-  selectWorkspaceExperiment,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { EXPERIMENT, SETTINGS_PAGE } from "@repo/settings";
+import { SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
   BAR_TITLE,
@@ -902,12 +901,6 @@ function EditorForm({
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const write = useWrite();
 
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES),
-    [workspace.id],
-  );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
   // Note that the sheet takes a beat to go once left, so a second tap meanwhile is held here rather than saving twice.
   const sentAtOnce = useRef(false);
 
@@ -1004,8 +997,8 @@ function EditorForm({
       draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK &&
       saved?.triggerKind !== AUTOMATION_TRIGGER.WEBHOOK;
 
-    // Note that under Instant surfaces the host draws the save at once, so the sheet goes; a refusal takes the row back and says why in the failure notice.
-    if (instant && !mints) {
+    // Note that the host draws the save at once, so the sheet goes; a refusal takes the row back and says why in the failure notice.
+    if (!mints) {
       if (sentAtOnce.current) return;
       sentAtOnce.current = true;
       leave();

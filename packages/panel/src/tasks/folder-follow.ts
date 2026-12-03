@@ -1,7 +1,7 @@
 /**
  * folder-follow.ts -- a file tree's folders listed from what the host holds of them and followed while the tree stands, so a listing kept from an earlier launch draws at once and a live answer lands in place.
  *
- * Behind Instant surfaces, the host keeps each folder's last listing on the
+ * The host keeps each folder's last listing on the
  * account's disk (`@repo/host`'s `repository-file-reads.ts`). A tree lists a
  * folder through `read`, which answers the listing the host holds at once,
  * a kept one included, and holds the folder from then on, its follow open,

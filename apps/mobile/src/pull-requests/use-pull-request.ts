@@ -388,10 +388,9 @@ interface OlderAsk {
  * The page of `key`'s conversation older than the entries held, read as the
  * reader scrolls to its earlier entries' row and laid below them by the host
  * (`PULL_REQUESTS_CONVERSATION_OLDER`), so no row drawn moves; none where
- * the conversation offers none (`conversationOlderBefore`), as with Instant
- * surfaces off, or where the host laid nothing below the entry it was asked
- * below, as where nothing pageable stands there, so the row links the
- * earlier entries on GitHub. Note that it is asked once below each entry the
+ * the conversation offers none (`conversationOlderBefore`), or where the
+ * host laid nothing below the entry it was asked below, as where nothing
+ * pageable stands there, so the row links the earlier entries on GitHub. Note that it is asked once below each entry the
  * entries begin at, a failed ask again on Try again alone, and an ask is
  * let go as that entry moves, so a whole newest page that brings the same
  * first entry back asks anew. The screen is drawn for one pull request, so

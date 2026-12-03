@@ -16,14 +16,12 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -32,7 +30,6 @@ import { useWrite } from "../use-write.js";
 import { useFollowedAgent } from "./use-agent.js";
 
 const QUERY_ROOT = {
-  SETUP: "workspace-sandbox-setup",
   SHELLS: "agent-shells",
 } as const;
 
@@ -66,18 +63,12 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     workspaceId !== undefined &&
     runActionsAsked({ machine: agent.machine, repository: agent.repository });
 
-  // Note that under Instant surfaces the setup is the host's held read, as the panel's run actions button reads it: drawn at once from what the phone kept, and asked again as a teammate saves it.
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
-  const heldId = asks && instant ? workspaceId : undefined;
+  // Note that the setup is the host's held read, as the panel's run actions button reads it: drawn at once from what the phone kept, and asked again as a teammate saves it.
+  const heldId = asks ? workspaceId : undefined;
 
   useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }));
 
-  const held = heldValue(
+  const setup = heldValue(
     useHeld(
       useCallback(
         (state: AppStateSnapshot) =>
@@ -86,14 +77,6 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       ),
     ),
   );
-
-  const { data: asked } = useQuery({
-    queryKey: [QUERY_ROOT.SETUP, accountId, workspaceId],
-    enabled: asks && !instant,
-    queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]({ workspaceId: workspaceId ?? "" }),
-  });
-
-  const setup = instant ? held : asked;
 
   const actions = asks
     ? runActionsIn(

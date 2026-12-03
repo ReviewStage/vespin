@@ -17,7 +17,6 @@ import {
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -48,8 +47,7 @@ import {
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
-import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
@@ -408,12 +406,10 @@ function useSlackChannels(
 /**
  * Why the team's channels could not be read, its refusal named in words
  * where the read named one (`slackChannelsFailedWords`), with Try again, where
- * Instant surfaces is on in the workspace and the read failed with nothing
- * kept to draw; none otherwise, as before, where no channels draw.
+ * the read failed with nothing kept to draw; none otherwise.
  */
 function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
-  const instant = useWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES);
-  const held = useHeld(slackChannelsQuery(instant ? workspace.id : undefined));
+  const held = useHeld(slackChannelsQuery(workspace.id));
   const { mutate: retry } = useMutation(slackChannelsRetryMutation());
 
   if (held.standing !== HELD_STANDING.NEVER_FAILED) return null;
@@ -507,8 +503,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
 
   const workspaceId = workspace.id;
 
-  // Note that under Instant surfaces the question goes as Disconnect is pressed, the bot already drawn gone, and a refusal, the bot back, is said in a toast.
-  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
+  // Note that the question goes as Disconnect is pressed, the bot already drawn gone, and a refusal, the bot back, is said in a toast.
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SLACK_BOT_DISCONNECT);
 
   const disconnectAct = useConfirmAct(
@@ -518,7 +513,7 @@ function SlackDisconnect({ workspace }: { workspace: Workspace }): React.JSX.Ele
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
-    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
   );
 
   const disconnect = useConfirmDialog(
@@ -720,8 +715,7 @@ function SentryDisconnects({
     leaving !== undefined &&
     sentry.installations.some((one) => one.installationId === leaving.installationId);
 
-  // Note that under Instant surfaces the question goes as Disconnect is pressed, the installation already drawn gone, and a refusal, the installation back, is said in a toast.
-  const disconnectAtOnce = useInstantWorkspaceWrites(workspaceId);
+  // Note that the question goes as Disconnect is pressed, the installation already drawn gone, and a refusal, the installation back, is said in a toast.
   const disconnectRefusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_SENTRY_DISCONNECT);
 
   const disconnectAct = useConfirmAct(
@@ -734,7 +728,7 @@ function SentryDisconnects({
       answered: () => ANSWER_ACCEPTED,
       failed: refusedWith,
     },
-    { on: disconnectAtOnce, answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
+    { answered: () => ANSWER_ACCEPTED, said: disconnectRefusalToast },
   );
 
   const disconnect = useConfirmDialog(

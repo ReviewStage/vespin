@@ -97,7 +97,7 @@ import { leftMark } from "../draft-mark.js";
 import { confirmFailure } from "../failure-report.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { renameWrite } from "../rename-write.js";
-import { useInstantWorkspaceWrites, useRefusalToast } from "../settings/instant-writes.js";
+import { useRefusalToast } from "../settings/instant-writes.js";
 import {
   placedSubject,
   SHORTCUT_PLACE,
@@ -176,7 +176,6 @@ import {
 } from "./task-card.js";
 import { type StandingDoor, taskSubject, useStandingDoor } from "./task-row-parts.js";
 import { ChosenTasksContext, chosenRowMenu } from "./tasks-selection.js";
-import { useRefusalHeard } from "./use-refusal-heard.js";
 
 /**
  * task-actions.tsx -- one task's menu, built once (`taskActionGroups`) for every door that offers it: the task's topbar, from a right-click on its name, and a row of the task, in the sidebar, the Tasks list, the Board, and the Recent list, from its ⋯, a right-click, and the menu key.
@@ -984,24 +983,17 @@ export function useTaskMenuItems(
   const markRead = useReadMark();
   const standingWrites = useStandingWrites(tasks.typedNamesNow);
 
-  // Note that a delete asked is drawn at once, which may take the row the question stands on with it.
-  const heard = useRefusalHeard(task !== undefined && tasks.shown, {
-    surface: FAILURE_SURFACE.TASK_DELETE,
-    about: { taskId },
-  });
-
   const deleting = useMutation(useTaskDelete());
-  // Note that under Instant surfaces the question goes as Delete is pressed, the task already drawn gone, and a refusal, the task back, is said in a toast.
-  const deleteAtOnce = useInstantWorkspaceWrites(task?.workspaceId);
+  // Note that the question goes as Delete is pressed, the task already drawn gone, and a refusal, the task back, is said in a toast.
   const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_DELETE, { taskId });
 
   const deletionAct = useConfirmAct(
     deleting,
     {
-      send: () => deleting.mutateAsync(taskId).then(deleteAtOnce ? sameAnswer : heard),
+      send: () => deleting.mutateAsync(taskId),
       answered: sameAnswer,
     },
-    { on: deleteAtOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: deleteRefusalToast },
+    { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: deleteRefusalToast },
   );
 
   const deletion = useConfirmDialog(

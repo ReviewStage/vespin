@@ -1,11 +1,11 @@
 /**
- * use-thread-older.ts -- an Inbox thread's messages older than those the account's items carry of it, held by the host and read a page at a time as the reader scrolls up to the earliest drawn, under Instant surfaces, as the panel's `use-thread-older.ts` reads them.
+ * use-thread-older.ts -- an Inbox thread's messages older than those the account's items carry of it, held by the host and read a page at a time as the reader scrolls up to the earliest drawn, as the panel's `use-thread-older.ts` reads them.
  *
  * The account's items carry a thread's newest `MAX_MESSAGES_READ` messages,
- * its first, and its open ask. Behind Instant surfaces in the thread's
- * workspace a thread carrying more than its newest run holds its earlier
- * pages in the host (`LIVE_READ.INBOX_THREAD_OLDER`), which keeps them
- * across a launch, so a thread opened again draws them at once. A page is
+ * its first, and its open ask. A thread carrying more than its newest run
+ * holds its earlier pages in the host (`LIVE_READ.INBOX_THREAD_OLDER`),
+ * which keeps them across a launch, so a thread opened again draws them at
+ * once. A page is
  * asked through the host (`AGENTS_INBOX_THREAD_OLDER`) below the oldest
  * message drawn, and laid on the held pages as it lands. They are drawn
  * among the thread's messages by its own order (`inboxThreadWithOlder`), so
@@ -39,8 +39,6 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -51,7 +49,7 @@ import { useLiveFollowsOf } from "../host/live-follow.js";
 export interface ThreadOlder {
   /** The messages read older than those the thread carries, oldest first. */
   readonly messages: readonly InboxMessage[];
-  /** Asks the next page; none where nothing older stands to read, or the experiment is off. */
+  /** Asks the next page; none where nothing older stands to read, or no workspace is named. */
   readonly load: (() => void) | undefined;
   /** Asks the page again once its ask failed, as Try again does. */
   readonly retry: () => void;
@@ -80,7 +78,7 @@ function sameKey(one: OlderKey, other: OlderKey): boolean {
   return one.workspaceId === other.workspaceId && one.itemId === other.itemId;
 }
 
-/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, held and read where Instant surfaces is on in its workspace, `workspaceId`. */
+/** The older messages of the thread of `itemId`, `thread` as the account's items carry it, held and read in its workspace, `workspaceId`. */
 export function useThreadOlder(
   itemId: string,
   workspaceId: string | undefined,
@@ -88,16 +86,11 @@ export function useThreadOlder(
 ): ThreadOlder {
   const acts = useHostActs();
 
-  const instantSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: on = false } = useQuery({ ...appStateQuery, select: instantSelect });
+  const on = workspaceId !== undefined;
 
   const keys = useMemo(
-    () => (on && workspaceId !== undefined ? [{ workspaceId, itemId }] : NO_KEYS),
-    [on, workspaceId, itemId],
+    () => (workspaceId !== undefined ? [{ workspaceId, itemId }] : NO_KEYS),
+    [workspaceId, itemId],
   );
 
   useLiveFollowsOf(keys, sameKey, (key) => acts[ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW](key));
@@ -142,11 +135,11 @@ export function useThreadOlder(
 
     if (told === undefined || from === undefined || !told.froms.includes(from)) return;
 
-    if (workspaceId === undefined || !on) return;
+    if (workspaceId === undefined) return;
     slid({ workspaceId, itemId, from, top: told.top, messages: told.messages }).catch(
       (cause: unknown) => console.error("Keeping the thread's earlier messages did not go.", cause),
     );
-  }, [seen.slides, from, itemId, workspaceId, on, slid]);
+  }, [seen.slides, from, itemId, workspaceId, slid]);
 
   const drawn = inboxThreadOlderDrawn(inboxThreadOlderWithSlides(pages, slides), thread);
   const cursor = drawn.before;
@@ -156,7 +149,7 @@ export function useThreadOlder(
 
   const ask = useCallback(
     (again: boolean) => {
-      if (!on || workspaceId === undefined || cursor === undefined) return;
+      if (workspaceId === undefined || cursor === undefined) return;
 
       if (inboxOlderAskHeldOff(out.current, itemId, cursor, again)) return;
       const asking: InboxOlderAsk = { itemId, before: cursor, standing: INBOX_OLDER_ASK.READING };
@@ -181,7 +174,7 @@ export function useThreadOlder(
         ...(continues === undefined ? undefined : { continues }),
       }).then(landed, () => settled(INBOX_OLDER_ASK.FAILED));
     },
-    [on, itemId, workspaceId, cursor, continues, readOlder],
+    [itemId, workspaceId, cursor, continues, readOlder],
   );
 
   const load = useCallback(() => ask(false), [ask]);

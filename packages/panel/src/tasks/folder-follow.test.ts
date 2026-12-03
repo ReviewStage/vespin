@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * folder-follow.test.ts -- a file tree's folder under Instant surfaces: the listing kept from an earlier launch answers as soon as a launch lays it, and the host's answer that replaces it is told to the tree.
+ * folder-follow.test.ts -- a file tree's folder: the listing kept from an earlier launch answers as soon as a launch lays it, and the host's answer that replaces it is told to the tree.
  */
 
 import assert from "node:assert/strict";

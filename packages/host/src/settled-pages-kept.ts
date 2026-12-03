@@ -1,11 +1,10 @@
 /**
- * settled-pages-kept.ts -- the pages of a workspace's settled tasks its Tasks list read, kept behind Instant surfaces so the next launch draws them at once and pages on past them.
+ * settled-pages-kept.ts -- the pages of a workspace's settled tasks its Tasks list read, kept so the next launch draws them at once and pages on past them.
  *
  * A list showing finished work in full reads a workspace's Done and
  * Canceled tasks past what the task list holds a page at a time
  * (`TASKS_SETTLED_PAGE`, `compose-tasks.ts`), each drawn into the list as a
- * cold task for the session. Behind Instant surfaces in that workspace the
- * pages read are held as well as a log of their own
+ * cold task for the session. The pages read are held as well as a log of their own
  * (`kept-older-pages.ts`), and the newest of them a bound allows are kept on
  * the account's disk (`keptSettledPages`), each task with its agents as the
  * page answered them.
@@ -101,11 +100,6 @@ interface SettledPagesKeep {
       readonly gone: (taskIds: readonly string[]) => Effect.Effect<void>;
     },
   ) => Effect.Effect<SettledPageAnswer>;
-  /** Lets go through `gone` of the tasks a launch before kept that drew and no page has said of since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says, or the account no longer reads, and of what its pages held. */
-  readonly instantMoved: (
-    instantIn: (workspaceId: string) => boolean,
-    gone: (taskIds: readonly string[]) => Effect.Effect<void>,
-  ) => Effect.Effect<void>;
   /** Lets go of every workspace's pages held, as a list drawn anew, or a sign-out, does. */
   readonly clear: () => void;
 }
@@ -306,18 +300,8 @@ export function settledPagesKeep(
       return answerOf(span.window.before);
     });
 
-  const instantMoved: SettledPagesKeep["instantMoved"] = (instantIn, gone) =>
-    Effect.suspend(() => {
-      const off = [...holdings].filter(([workspaceId]) => !instantIn(workspaceId));
-
-      for (const [workspaceId] of off) holdings.delete(workspaceId);
-
-      return gone(off.flatMap(([, held]) => held.unverified.map((task) => task.id)));
-    });
-
   return {
     page,
-    instantMoved,
     clear: () => {
       holdings = new Map();
     },

@@ -10,7 +10,6 @@ import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-fa
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -49,7 +48,6 @@ import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuAction } from "./action-menu.js";
 import { AutomationRows } from "./automations-page.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
@@ -511,22 +509,21 @@ interface ManagerPage {
 
 /**
  * The Manager's page, read while `reading` on the one-shot read of its page,
- * as before. Under Instant surfaces in its workspace, the shown agent's held
- * read, kept across a launch, stands beside it, so its instructions draw at
- * once, but `kept` until the one-shot read answers. Note that the held read
+ * with the shown agent's held read, kept across a launch, beside it, so its
+ * instructions draw at once, but `kept` until the one-shot read answers. Note that the held read
  * alone never confirms them, since a model chosen meanwhile lays the kept
  * page back as answered and drops the ask that was out (`choiceShown`), so a
  * draft typed over it would replace a teammate's later save whole.
  */
-function useManagerPage(agentId: string, reading: boolean, instant: boolean): ManagerPage {
+function useManagerPage(agentId: string, reading: boolean): ManagerPage {
   const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
-  const held = useHeld(shownAgentQuery(reading && instant ? agentId : undefined));
+  const held = useHeld(shownAgentQuery(reading ? agentId : undefined));
   const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
   const answer = read.data;
   const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
   const readFailed = read.isError || (answer !== undefined && "failure" in answer);
 
-  if (instant && answered === undefined) {
+  if (answered === undefined) {
     const standing = heldValue(held);
     const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
@@ -550,7 +547,7 @@ function useManagerPage(agentId: string, reading: boolean, instant: boolean): Ma
     failed: readFailed,
     cause: agentPageFailure(read),
     retry: () => {
-      if (instant) retryHeld({ agentId });
+      retryHeld({ agentId });
       void read.refetch();
     },
   };
@@ -566,8 +563,7 @@ export function useManagerSettingsDialog(
   const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
-  const instant = useWorkspaceExperiment(agent.workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const page = useManagerPage(agent.id, open && shown, instant);
+  const page = useManagerPage(agent.id, open && shown);
   const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
   const unread = workspaceId === undefined && page.failed;
 

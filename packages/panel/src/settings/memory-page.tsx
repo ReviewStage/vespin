@@ -45,7 +45,6 @@ import {
   Checkbox,
   ChoiceBar,
   CONFIRM_LOSS,
-  type ComposerNote,
   ConfirmDialog,
   DIALOG_SIZE,
   Dialog,
@@ -85,7 +84,7 @@ import { ACTOR_KIND, type Actor, DELETED_ACCOUNT_ACTOR, personActor } from "@rep
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
@@ -107,7 +106,7 @@ import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
-import { rejectedWith, useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -486,7 +485,6 @@ interface MemoryMenu {
 /** A memory's own acts, in its ⋯ and its right-click: Edit and Copy text, then Delete. */
 function memoryMenu(
   shown: ShownMemory,
-  locked: boolean,
   doors: {
     readonly onEdit: () => void;
     readonly onCopy: () => void;
@@ -508,7 +506,7 @@ function memoryMenu(
         label: MEMORY_ACT.FORGET,
         icon: <TrashIcon />,
         danger: true,
-        disabled: !memory.forgettable || locked,
+        disabled: !memory.forgettable,
         detail: memory.forgettable ? undefined : forgetterOf(memory, actor),
         // Note that the detail names who may forget it, which masks the item's words with it.
         replayMasked: !memory.forgettable,
@@ -596,15 +594,12 @@ function NothingShown({
 
 /**
  * Memories forgotten in `place`, as Forget's question holds its own
- * mutation over them: one after another through the port, each sent once
- * the one before answered, the first refusal stopping the rest. Note that
- * the host draws a forget gone the moment it is asked and keeps it gone
- * until the read carries it, so the answer only says whether it was taken.
- * Under Instant surfaces (`atOnce`) every forget is laid at once, the
- * question going as it is pressed, and the answer is the first refusal
- * among them, each refused memory coming back on its own.
+ * mutation over them. Note that the host draws a forget gone the moment it
+ * is asked and keeps it gone until the read carries it, so every forget is
+ * laid at once, the question going as it is pressed, and the answer is the
+ * first refusal among them, each refused memory coming back on its own.
  */
-function memoriesForgetMutation(place: MemoriesFollowParams, atOnce: boolean) {
+function memoriesForgetMutation(place: MemoriesFollowParams) {
   return mutationOptions({
     mutationKey: [ACT_KIND.MEMORIES_FORGET, place.workspaceId, place.managerId],
     mutationFn: (ids: readonly string[]): Promise<ActionResult> => {
@@ -618,19 +613,10 @@ function memoriesForgetMutation(place: MemoriesFollowParams, atOnce: boolean) {
                 : ANSWER_ACCEPTED,
           );
 
-      return atOnce
-        ? Promise.all(ids.map((id) => forgetOne(id))).then(
-            (answers) =>
-              answers.find((each) => each.status !== ACTION_RESULT_STATUS.ACCEPTED) ??
-              ANSWER_ACCEPTED,
-          )
-        : ids.reduce<Promise<ActionResult>>(
-            (before, id) =>
-              before.then((result) =>
-                result.status !== ACTION_RESULT_STATUS.ACCEPTED ? result : forgetOne(id),
-              ),
-            Promise.resolve(ANSWER_ACCEPTED),
-          );
+      return Promise.all(ids.map((id) => forgetOne(id))).then(
+        (answers) =>
+          answers.find((each) => each.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ANSWER_ACCEPTED,
+      );
     },
   });
 }
@@ -662,9 +648,7 @@ interface Editing {
   /** The memory whose words are edited; none for a new one's draft. */
   readonly replaces: MemorySummary | undefined;
   readonly text: string;
-  /** Why the service refused the last save, said under the field; none while it refused none. */
-  readonly refusal: ComposerNote | undefined;
-  /** Which opening of the card this is, which a save's answer must still find standing to act on. */
+  /** Which opening of the card this is, so each opens afresh. */
   readonly opening: number;
 }
 
@@ -679,16 +663,14 @@ const CARD_SELECTOR = '[aria-modal="true"]';
  * window, its head naming what it does, over the
  * agent's box (`MessageBox` as `agent-composer.tsx` draws it), its words,
  * dictation, and round send, which saves. ⌘↩ saves, since a bare Return
- * writes a line; Esc in the words and a press outside put it away, which a
- * save out holds back, as the card is held. The service's refusal stands
- * under the words. Note that the field is the editor the box mounts once
+ * writes a line; Esc in the words and a press outside put it away. Note
+ * that the field is the editor the box mounts once
  * its bundle has landed, so the card hands focus to it by where it stands,
  * as New task's does.
  */
 function MemoryCard({
   open,
   editing,
-  busy,
   onChange,
   onSave,
   onDismiss,
@@ -697,8 +679,6 @@ function MemoryCard({
   /** Whether the card stands; falling, it fades out, then tells its owner it is gone. */
   open: boolean;
   editing: Editing;
-  /** Whether a save is out, which holds the card. */
-  busy: boolean;
   onChange: (text: string) => void;
   onSave: () => void;
   onDismiss: () => void;
@@ -728,12 +708,10 @@ function MemoryCard({
     label: title,
     maxLength: MEMORY_BOUNDS.MAX_CHARS,
     onSubmit: onSave,
-    // Note that the words' Escape goes through the dialog, so a save out holds it back as it holds the card's own.
     onLeave: () => dialog.current?.dismiss(),
     enterWrites: true,
     takesFiles: false,
     focusedByOwner: true,
-    held: busy,
   });
 
   return (
@@ -742,7 +720,6 @@ function MemoryCard({
       size={DIALOG_SIZE.COMPOSER}
       labelledBy={titleId}
       ref={dialog}
-      busy={busy}
       initialFocus={field}
       replayUnmasked
       onDismiss={onDismiss}
@@ -760,9 +737,7 @@ function MemoryCard({
             send={{
               label: MEMORY_EDITOR_WORDS.SAVE,
               empty: editing.text.trim() === "",
-              held: busy,
             }}
-            notes={[editing.refusal]}
           />
         </ReplayMask>
       </div>
@@ -770,53 +745,29 @@ function MemoryCard({
   );
 }
 
-/** A refused save as the card says it under its words, reported once on its surface. */
-function refusalNote(result: ActionResult): ComposerNote | undefined {
-  if (result.status !== ACTION_RESULT_STATUS.REJECTED) return undefined;
-
-  return { words: result.reason, failure: confirmFailure(FAILURE_SURFACE.MEMORY_SAVE)(result) };
-}
-
 /**
  * The card a memory's words are edited in, or a new one's written in, and
  * its save through the one save act, naming the memory it replaces where it
- * edits one. The card stands until the service takes the words, and says
- * under them why it refused while they stay written; nothing puts it away,
- * and no other Edit or Add opens over it, while a save is out. An edit goes
- * with its memory: one deleted meanwhile puts the card away, and the answer
- * that follows finds no opening of its own standing, so it opens nothing
- * again. Under Instant surfaces the card goes as Save is pressed, the host
- * drawing the words at once, and a refusal is said in a toast.
+ * edits one. The card goes as Save is pressed, the host drawing the words at
+ * once, and a refusal is said in a toast. An edit goes with its memory: one
+ * deleted meanwhile puts the card away.
  */
 function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>) {
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
   const [openings, setOpenings] = useState(0);
-  const instant = useInstantWorkspaceWrites(place.workspaceId);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
   const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
-
-  const saving = useMutation({
-    mutationKey: [ACT_KIND.MEMORIES_SAVE, place.workspaceId, place.managerId],
-    mutationFn: (save: { readonly text: string; readonly replaces: string | undefined }) =>
-      sendAct(ACT_KIND.MEMORIES_SAVE, {
-        ...place,
-        text: save.text,
-        ...(save.replaces !== undefined && { replaces: save.replaces }),
-      }),
-  });
 
   if (editing?.replaces !== undefined && !kept.has(editing.replaces.id)) setEditing(undefined);
 
   const open = (memory: MemorySummary | undefined) => {
-    // Note that a save out keeps its card, so its answer, or its refusal, still finds it.
-    if (saving.isPending) return;
     const opening = openings + 1;
     setOpenings(opening);
-    setEditing({ replaces: memory, text: memory?.text ?? "", refusal: undefined, opening });
+    setEditing({ replaces: memory, text: memory?.text ?? "", opening });
   };
 
   const save = () => {
-    if (editing === undefined || saving.isPending) return;
+    if (editing === undefined) return;
     const words = editing.text.trim();
 
     if (words === "" || editing.text.length > MEMORY_BOUNDS.MAX_CHARS) return;
@@ -828,35 +779,15 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
       return;
     }
 
-    const { opening } = editing;
-
-    // Note that the host draws the words over the memory as they are asked, so the card goes at once, its save sent apart from the card's own mutation so nothing holds it busy, and a refusal, the old words back, is said in a toast.
-    if (instant) {
-      setEditing(undefined);
-      void saveAtOnce({
-        ...place,
-        text: words,
-        ...(editing.replaces !== undefined && { replaces: editing.replaces.id }),
-      })
-        .then(saveAnswered, (cause: unknown) => rejectedWith(actFailureWords(cause)))
-        .then(refusalToast);
-
-      return;
-    }
-
-    void saving
-      .mutateAsync({ text: words, replaces: editing.replaces?.id })
-      .then(saveAnswered, (cause: unknown): ActionResult => {
-        return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(cause) };
-      })
-      .then((result) => {
-        const refusal = refusalNote(result);
-        setEditing((was) => {
-          if (was?.opening !== opening) return was;
-
-          return refusal === undefined ? undefined : { ...was, refusal };
-        });
-      });
+    // Note that the host draws the words over the memory as they are asked, so the card goes at once, and a refusal, the old words back, is said in a toast.
+    setEditing(undefined);
+    void saveAtOnce({
+      ...place,
+      text: words,
+      ...(editing.replaces !== undefined && { replaces: editing.replaces.id }),
+    })
+      .then(saveAnswered, (cause: unknown) => rejectedWith(actFailureWords(cause)))
+      .then(refusalToast);
   };
 
   // The card is drawn through its fade, on the words it last held.
@@ -869,13 +800,9 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
         key={held.opening}
         open={editing !== undefined}
         editing={held}
-        busy={saving.isPending}
         onChange={(text) => setEditing((was) => (was === undefined ? was : { ...was, text }))}
         onSave={save}
-        // Note that a save out holds the card until it answers, so its refusal has a card to stand under.
-        onDismiss={() => {
-          if (!saving.isPending) setEditing(undefined);
-        }}
+        onDismiss={() => setEditing(undefined)}
         onExited={onExited}
       />
     );
@@ -905,13 +832,8 @@ function MemoryList({
   /** The step the workspace's links name it by, which a memory's source is written under. */
   workspaceStep: string;
 }): React.JSX.Element {
-  const atOnce = useInstantWorkspaceWrites(place.workspaceId);
   const forgetRefusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_FORGET);
-  const forgets = memoriesForgetMutation(place, atOnce);
-  const forgettingAll = useMutation(forgets);
-  const out = useIsMutating({ mutationKey: forgets.mutationKey }) > 0;
-  // Note that a forget out locks every Forget in its workspace until it answers, but under Instant surfaces, where the host has already drawn it gone and each forget is its own write.
-  const forgetting = out && !atOnce;
+  const forgettingAll = useMutation(memoriesForgetMutation(place));
   const { members, former } = useMemberDirectory();
   const agents = useKnownNames().agents;
   const copy = useCopyToast();
@@ -980,7 +902,7 @@ function MemoryList({
       send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
       answered: sameAnswer,
     },
-    { on: atOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
+    { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
   );
 
   const forgetConfirm = useConfirmDialog(
@@ -1003,7 +925,7 @@ function MemoryList({
     );
 
   const acts: readonly SelectionAct[] = [
-    ...(chosen.some((memory) => memory.forgettable) && !forgetting
+    ...(chosen.some((memory) => memory.forgettable)
       ? [
           {
             label: MEMORY_ACT.FORGET,
@@ -1037,7 +959,7 @@ function MemoryList({
 
     return rowMenuOf(
       several !== undefined && standing.has(memory.id) ? several : undefined,
-      memoryMenu(row, forgetting, {
+      memoryMenu(row, {
         onEdit: () => editor.edit(memory),
         onCopy: () => copyAll([memory]),
         onForget: () => askForget([memory]),

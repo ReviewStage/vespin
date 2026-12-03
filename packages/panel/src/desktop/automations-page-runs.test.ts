@@ -137,8 +137,7 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
 });
 
 // Note that the queued run a Run now stands as is the host's to draw, and to take back on a refusal (`compose-automations.test.ts`); the window says why.
-test("with Instant surfaces on, a refused Run now says why", async () => {
-  world.instant = true;
+test("a refused Run now says why", async () => {
   world.runHeld = true;
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
   await settle();
@@ -154,8 +153,7 @@ test("with Instant surfaces on, a refused Run now says why", async () => {
   );
 });
 
-test("with Instant surfaces on, a workspace's earlier runs that could not be read say so under the runs with Try again, which asks for them again", async () => {
-  world.instant = true;
+test("a workspace's earlier runs that could not be read say so under the runs with Try again, which asks for them again", async () => {
   world.workspaceRuns = [
     {
       id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
