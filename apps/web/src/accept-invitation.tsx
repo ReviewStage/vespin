@@ -103,7 +103,6 @@ type View =
 
 const WORKING: View = { kind: VIEW.WORKING };
 
-/** How the offer names the role it joins as: an admin alone, since a member is what joining makes anyone. */
 const SPENT: View = said(
   "This invitation is no longer valid",
   "It has expired, already been used, or been canceled.",
