@@ -13,8 +13,8 @@ import {
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
-import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";

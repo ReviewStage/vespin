@@ -700,7 +700,7 @@ export function repositoryPullRequestParts(
       focus: UNHEARD_FOCUS,
       fetch: askChanges,
       denied: isDenied,
-      kept: kept?.changes,
+      kept: kept?.changes ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
     });
 
