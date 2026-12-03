@@ -1518,3 +1518,26 @@ it.effect(
       assert.equal(thread?.unread, false);
     }),
 );
+
+it.effect(
+  "behind Instant surfaces, an older item kept before a relaunch that moved since to All's newest page lets go of none of the kept items it stood beside",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
+      yield* olderReadTwoPages(stateRoot);
+
+      // Note that the demo item, the oldest kept, was answered again since, so it now stands on the newest page.
+      const answered = { ...DEMO_ITEM, updatedAt: ITEM.updatedAt - 39 * 86_400_000 };
+      const after = yield* olderLaunch(stateRoot, true);
+      after.answerOlder(undefined, olderPage([answered, RENAME_ITEM], "page-2"));
+      after.answerOlder("page-2", olderPage([STANDUP_ITEM], "page-3"));
+      after.answerOlder("page-3", olderPage([RETRO_ITEM]));
+      yield* after.acts.AGENTS_INBOX_OLDER_PAGE({});
+
+      assert.deepEqual(
+        olderTold(after.olderItems().at(-1)).ids.toSorted(),
+        [RENAME_ITEM.id, STANDUP_ITEM.id, DEMO_ITEM.id, RETRO_ITEM.id].toSorted(),
+      );
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);

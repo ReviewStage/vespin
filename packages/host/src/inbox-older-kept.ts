@@ -28,7 +28,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type PlacedInboxItem, placedInboxItemSchema } from "./inbox-collections.js";
 import type { OlderInboxItems } from "./inbox-older-items.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
-import { keptPages, spanReadAgain, withPageRead } from "./kept-older-pages.js";
+import { keptPages, reconciled, spanReadAgain, withPageRead } from "./kept-older-pages.js";
 
 /** The most characters of item JSON the older pages keep beyond their newest page, which stands whole. */
 const KEPT_ITEMS_ROOM = 192 * 1024;
@@ -74,6 +74,8 @@ export interface InboxOlderKeep {
     read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
   ) => Effect.Effect<OlderPageAnswer>;
+  /** Lets go of the items a launch before kept that drew and no page has said of since, in each workspace Instant surfaces is no longer on in or the account no longer reads, and keeps what is left. */
+  readonly instantMoved: Effect.Effect<void>;
   /** Lets go of the pages held, as a sign-out does. */
   readonly clear: () => void;
 }
@@ -123,12 +125,23 @@ function holdersOf(rows: readonly PlacedInboxItem[], holders: Holders): Holders 
   };
 }
 
-/** Each holder of `more` laid over `held`'s by its id. */
+/** Each holder of `more` laid over `held`'s by its id, each task's agents those `more` answered in place of those held, since a page answers every agent of each task it holds. */
 function holdersWith(held: Holders, more: Holders): Holders {
   const tasks = new Map([...held.tasks, ...more.tasks].map((task) => [task.id, task]));
-  const agents = new Map([...held.agents, ...more.agents].map((agent) => [agent.id, agent]));
+  const answered = new Set(more.tasks.map((task) => task.id));
+
+  const standing = held.agents.filter(
+    (agent) => agent.taskId === null || !answered.has(agent.taskId),
+  );
+
+  const agents = new Map([...standing, ...more.agents].map((agent) => [agent.id, agent]));
 
   return { tasks: [...tasks.values()], agents: [...agents.values()] };
+}
+
+/** When `item` last moved, as the older pages order it. */
+function movedAt(item: PlacedInboxItem): number {
+  return item.updatedAt;
 }
 
 /** `window` with only the rows `stands` keeps, each as it gives it, and the starts whose row still stands. */
@@ -152,11 +165,12 @@ function windowOfStanding(
   };
 }
 
-/** One account's older pages as the session holds them: the log they laid, none before one is read, and the holders read beside them. */
+/** One account's older pages as the session holds them: the log they laid, none before one is read, the holders read beside them, and the items a launch before kept that drew and no page read since has said of (`reconciled`). */
 interface Holding {
   readonly userId: string;
   window: OlderWindow | undefined;
   holders: Holders;
+  unverified: readonly PlacedInboxItem[];
 }
 
 /** An account's older pages held and kept, none held until All reads one. */
@@ -207,6 +221,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       older.took(drawn.rows, true);
       held.window = drawn;
       held.holders = holders;
+      held.unverified = drawn.rows;
     });
 
   /** Reads the page below `before` through `read`, its holders taken beside those `held` holds. */
@@ -224,7 +239,12 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
   const page: InboxOlderKeep["page"] = (userId, before, read, drawHolders) =>
     Effect.gen(function* () {
       if (holding?.userId !== userId) {
-        holding = { userId, window: undefined, holders: { tasks: [], agents: [] } };
+        holding = {
+          userId,
+          window: undefined,
+          holders: { tasks: [], agents: [] },
+          unverified: [],
+        };
       }
 
       const held = holding;
@@ -233,8 +253,17 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         const landed = yield* readInto(held, read, before);
 
         if (landed === undefined) return UNANSWERED;
-        older.took(landed.items);
         held.window = withPageRead(held.window, before, pageOf(landed)) ?? held.window;
+
+        // Note that a page below says of each item a launch before drew that it reaches past.
+        if (held.window !== undefined && held.unverified.length > 0) {
+          const said = reconciled(held.unverified, held.window, movedAt);
+          held.unverified = said.unverified;
+          older.gone(said.gone);
+        }
+
+        older.took(landed.items, held.unverified.length > 0);
+
         yield* keepNow(held);
 
         return landed.next === undefined ? {} : { next: landed.next };
@@ -255,23 +284,44 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         return landed.next === undefined ? {} : { next: landed.next };
       }
 
-      const span = yield* spanReadAgain(stood, (at) =>
-        Effect.map(readInto(held, read, at), (landed) =>
-          landed === undefined ? undefined : pageOf(landed),
-        ),
+      const span = yield* spanReadAgain(
+        stood,
+        (at) =>
+          Effect.map(readInto(held, read, at), (landed) =>
+            landed === undefined ? undefined : pageOf(landed),
+          ),
+        movedAt,
       );
 
       if (span === undefined || holding !== held) return UNANSWERED;
+      // Note that an item the span did not reach stays drawn but unverified, said of as All pages down to it.
+      const unverified = new Set(held.unverified.map((item) => item.id));
       older.gone(span.gone);
-      older.took(span.window.rows);
+      held.unverified = span.unverified.filter((item) => unverified.has(item.id));
+      older.took(span.window.rows, held.unverified.length > 0);
       held.window = span.window;
       yield* keepNow(held);
 
       return span.window.before === undefined ? {} : { next: span.window.before };
     });
 
+  const instantMoved = Effect.suspend(() => {
+    const held = holding;
+
+    if (held === undefined || held.unverified.length === 0) return Effect.void;
+    const off = held.unverified.filter((item) => !instantRow(item, held.holders));
+
+    if (off.length === 0) return Effect.void;
+    const ids = new Set(off.map((item) => item.id));
+    held.unverified = held.unverified.filter((item) => !ids.has(item.id));
+    older.gone([...ids]);
+
+    return keepNow(held);
+  });
+
   return {
     page,
+    instantMoved,
     clear: () => {
       holding = undefined;
     },

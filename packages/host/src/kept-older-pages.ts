@@ -11,13 +11,15 @@
  * A window drawing a kept run pages on past it, never through it again: as
  * its list asks for the newest page, the run is read again from its newest
  * page down, each page below the cursor the fresh page before it named,
- * until a page reaches the run's oldest row or the list's end, a bound
- * apart (`spanReadAgain`). Note that this is what lets a row deleted or
- * refused since go: a settled list is ordered by when each row last moved,
- * so a page joined by id over what is held cannot say which rows between it
- * left, while the span read again in full answers every row that still
- * stands in it, and what it holds no more is gone. The fresh run takes the
- * kept one's place, and the list pages on below its cursor.
+ * until a page reaches when the run's oldest row last moved, or the
+ * list's end, a bound apart (`spanReadAgain`). Note that this is what lets a
+ * row deleted or refused since go: a settled list is ordered by when each
+ * row last moved, so a page joined by id over what is held cannot say which
+ * rows between it left, while fresh pages answer every row that still stands
+ * newer than the oldest they hold, and a kept row they reach past and hold no
+ * more is gone (`reconciled`). One the bound left them short of stays drawn,
+ * unverified, until a page below reaches it. The fresh run takes the kept
+ * one's place, and the list pages on below its cursor.
  */
 
 import { Effect } from "effect";
@@ -34,10 +36,18 @@ import {
 /** The most pages a kept run is read again by before its list pages on past what they reached, beyond the pages it began with. */
 const SPAN_PAGES_BEYOND = 1;
 
-/** A kept run read again: its fresh window, and the rows the kept one held that the fresh one no longer does, which are gone where the span was read in full. */
-interface SpanRead<Row, Cursor> {
-  readonly window: LogWindow<Row, Cursor>;
+/** When a row last moved, as its list orders it, newest first: an Inbox item's last update, a task's finish. */
+export type RowTime<Row> = (row: Row) => number;
+
+/** The rows a launch before drew that a fresh read now says of: those gone from it, and those it has not yet reached, still to be said of. */
+export interface Reconciled<Row> {
   readonly gone: readonly string[];
+  readonly unverified: readonly Row[];
+}
+
+/** A kept run read again: its fresh window, and what it says of the rows the kept one drew (`reconciled`). */
+interface SpanRead<Row, Cursor> extends Reconciled<Row> {
+  readonly window: LogWindow<Row, Cursor>;
 }
 
 /** How the newest page of a span read fresh is laid: over nothing, so the page stands whole. */
@@ -63,19 +73,52 @@ export function withPageRead<Row extends LogRow, Cursor>(
 }
 
 /**
+ * What `window`, read fresh, says of `drawn`, rows a launch before kept:
+ * each it holds is the service's again; each it does not hold is gone where
+ * `window` reaches past when it last moved, as `timeOf` read it as kept,
+ * since the fresh pages answer every row that still stands newer than the
+ * oldest they hold, or every row at all once they reach the list's end; and
+ * each older than that stays unverified until a page below reaches it.
+ * Note that a row is judged by when it moved as kept, never by where it was
+ * drawn, so one that moved since, as a task finished again, still stands
+ * among the fresh rows, and its old neighbors are not taken for gone; and
+ * that a row as old as the fresh rows' oldest stays unverified, since the
+ * service breaks such a tie by more than the time a row carries.
+ */
+export function reconciled<Row extends LogRow, Cursor>(
+  drawn: readonly Row[],
+  window: LogWindow<Row, Cursor>,
+  timeOf: RowTime<Row>,
+): Reconciled<Row> {
+  const fresh = new Set(window.rows.map((row) => row.id));
+
+  const floor =
+    window.before === undefined
+      ? Number.NEGATIVE_INFINITY
+      : Math.min(...window.rows.map((row) => timeOf(row)));
+
+  const left = drawn.filter((row) => !fresh.has(row.id));
+
+  return {
+    gone: left.flatMap((row) => (timeOf(row) > floor ? [row.id] : [])),
+    unverified: left.filter((row) => timeOf(row) <= floor),
+  };
+}
+
+/**
  * `stood`'s span read again fresh through `read`, from its newest page
  * down, each page below the cursor the fresh page before it named, until a
- * page reaches the oldest row it held or the list's end, or as many pages
- * as it held and one more were read; none where a page was not
- * answered. Note that only a span read in full says which of its rows are
- * gone, so one the bound cut short lets none go.
+ * page reaches when the oldest row it held last moved, or the list's
+ * end, or as many pages as it held and one more were read; none where a page
+ * was not answered. What it says of the rows `stood` held is `reconciled`'s.
  */
 export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
   stood: LogWindow<Row, Cursor>,
   read: (before: Cursor | undefined) => Effect.Effect<LogPage<Row, Cursor> | undefined, E, R>,
+  timeOf: RowTime<Row>,
 ): Effect.Effect<SpanRead<Row, Cursor> | undefined, E, R> {
   return Effect.gen(function* () {
-    const oldest = stood.rows[0]?.id;
+    const oldest = Math.min(...stood.rows.map((row) => timeOf(row)));
     // Note that an older page's start is the row the page above it began at, so the pages held are one more than their starts.
     const most = (stood.starts?.length ?? 0) + 1 + SPAN_PAGES_BEYOND;
     let window: LogWindow<Row, Cursor> | undefined;
@@ -87,14 +130,12 @@ export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
 
       if (page === undefined) return undefined;
       window = withPageRead(window, before, page) ?? window;
-      reached = page.before === undefined || page.rows.some((row) => row.id === oldest);
+      reached = page.before === undefined || page.rows.some((row) => timeOf(row) <= oldest);
     }
 
     if (window === undefined) return undefined;
-    const fresh = new Set(window.rows.map((row) => row.id));
-    const gone = reached ? stood.rows.flatMap((row) => (fresh.has(row.id) ? [] : [row.id])) : [];
 
-    return { window, gone };
+    return { window, ...reconciled(stood.rows, window, timeOf) };
   });
 }
 

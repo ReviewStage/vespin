@@ -2190,6 +2190,9 @@ function composed(
     // Note that a Manager's followers whose workspace turned Instant surfaces off are followed and kept no longer, though another workspace keeps it on.
     yield* followers.drop((key) => dependencies.instantIn?.(key.workspaceId) !== true);
 
+    // Note that All's older items a launch before kept are let go where their workspace turned it off or the account no longer reads it, whether or not it is on elsewhere.
+    yield* olderKeep.instantMoved;
+
     // Note that a gate turned on again, as a refused Settings write draws it back, lays the kept answer again while the service has still not answered.
     if (dependencies.instantSurfaces?.() === true) return yield* layKept;
     yield* FiberHandle.clear(accountLaid);

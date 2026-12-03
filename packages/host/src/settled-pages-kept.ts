@@ -27,7 +27,7 @@ import {
 import { Effect, Schema } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
-import { keptPages, spanReadAgain, withPageRead } from "./kept-older-pages.js";
+import { keptPages, reconciled, spanReadAgain, withPageRead } from "./kept-older-pages.js";
 
 /** How many workspaces' settled pages are kept, the most recently kept first. */
 const KEPT_WORKSPACES = 8;
@@ -72,10 +72,11 @@ type SettledWindow = LogWindow<SettledTask, SettledPageCursor>;
 /** Where a list's settled pages stand as a page is answered: the cursor the next is read below, none after the last, or that the service did not answer. */
 type SettledPageAnswer = { readonly next?: SettledPageCursor } | { readonly failed: true };
 
-/** One workspace's settled pages as the session holds them: the log they laid, none before one is read, and the agents of their tasks by id. */
+/** One workspace's settled pages as the session holds them: the log they laid, none before one is read, the agents of their tasks by id, and the tasks a launch before kept that drew and no page read since has said of (`reconciled`). */
 interface Holding {
   window: SettledWindow | undefined;
   readonly agents: Map<string, SettledAgent>;
+  unverified: readonly SettledTask[];
 }
 
 interface SettledPagesKeep {
@@ -91,6 +92,11 @@ interface SettledPagesKeep {
       readonly gone: (taskIds: readonly string[]) => Effect.Effect<void>;
     },
   ) => Effect.Effect<SettledPageAnswer>;
+  /** Lets go through `gone` of the tasks a launch before kept that drew and no page has said of since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says, or the account no longer reads, and of what its pages held. */
+  readonly instantMoved: (
+    instantIn: (workspaceId: string) => boolean,
+    gone: (taskIds: readonly string[]) => Effect.Effect<void>,
+  ) => Effect.Effect<void>;
   /** Lets go of every workspace's pages held, as a list drawn anew, or a sign-out, does. */
   readonly clear: () => void;
 }
@@ -121,6 +127,11 @@ function sameCursor(one: SettledPageCursor | undefined, other: SettledPageCursor
   return one?.finishedAt === other.finishedAt && one.taskId === other.taskId;
 }
 
+/** When `task` was finished, as its list orders settled tasks (`settledPageCursorOf`). */
+function finishedAt(task: SettledTask): number {
+  return task.completedAt ?? task.updatedAt;
+}
+
 /** The answer that pages on below `next`, none after the last. */
 function answerOf(next: SettledPageCursor | undefined): SettledPageAnswer {
   return next === undefined ? {} : { next };
@@ -136,16 +147,35 @@ export function settledPagesKeep(
     const held = holdings.get(workspaceId);
 
     if (held !== undefined) return held;
-    const fresh: Holding = { window: undefined, agents: new Map() };
+    const fresh: Holding = { window: undefined, agents: new Map(), unverified: [] };
     holdings.set(workspaceId, fresh);
 
     return fresh;
   };
 
-  /** `held` with `rows`' agents taken beside those it holds. */
+  /** `held` with `rows`' agents in place of those it held of their tasks, since a page answers every agent of each task it holds. */
   const withAgents = (held: Holding, rows: SettledPageRows) => {
+    const taskIds = new Set(rows.tasks.map((task) => task.id));
+
+    for (const [id, agent] of held.agents) {
+      if (agent.taskId !== null && taskIds.has(agent.taskId)) held.agents.delete(id);
+    }
+
     for (const agent of rows.agents) held.agents.set(agent.id, agent);
   };
+
+  /** Lets go through `gone` of the tasks `held` drew from a launch before that its pages now say are gone, those they have not reached still unverified. */
+  const reconcile = (
+    held: Holding,
+    gone: (taskIds: readonly string[]) => Effect.Effect<void>,
+  ): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      if (held.window === undefined || held.unverified.length === 0) return Effect.void;
+      const said = reconciled(held.unverified, held.window, finishedAt);
+      held.unverified = said.unverified;
+
+      return gone(said.gone);
+    });
 
   // Note that only a holding still the session's is kept, so a page answering after the list was drawn anew keeps nothing.
   const keepNow = (workspaceId: string, held: Holding): Effect.Effect<void> =>
@@ -195,6 +225,7 @@ export function settledPagesKeep(
             withPageRead(held.window, held.window.before, pageOf(landed)) ?? held.window;
         }
 
+        yield* reconcile(held, io.gone);
         yield* keepNow(workspaceId, held);
 
         return answerOf(landed.next);
@@ -209,6 +240,7 @@ export function settledPagesKeep(
           yield* io.drawKept({ tasks, agents });
           withAgents(held, { tasks, agents });
           held.window = { rows: tasks, ...window };
+          held.unverified = tasks;
         }
       }
 
@@ -224,21 +256,37 @@ export function settledPagesKeep(
         return answerOf(landed.next);
       }
 
-      const span = yield* spanReadAgain(stood, (at) =>
-        Effect.map(read(at), (landed) => (landed === undefined ? undefined : pageOf(landed))),
+      const span = yield* spanReadAgain(
+        stood,
+        (at) =>
+          Effect.map(read(at), (landed) => (landed === undefined ? undefined : pageOf(landed))),
+        finishedAt,
       );
 
       if (span === undefined || holdings.get(workspaceId) !== held)
         return { failed: true } as const;
+      // Note that a task the span did not reach stays drawn but unverified, said of as the list pages down to it.
+      const unverified = new Set(held.unverified.map((task) => task.id));
       yield* io.gone(span.gone);
+      held.unverified = span.unverified.filter((task) => unverified.has(task.id));
       held.window = span.window;
       yield* keepNow(workspaceId, held);
 
       return answerOf(span.window.before);
     });
 
+  const instantMoved: SettledPagesKeep["instantMoved"] = (instantIn, gone) =>
+    Effect.suspend(() => {
+      const off = [...holdings].filter(([workspaceId]) => !instantIn(workspaceId));
+
+      for (const [workspaceId] of off) holdings.delete(workspaceId);
+
+      return gone(off.flatMap(([, held]) => held.unverified.map((task) => task.id)));
+    });
+
   return {
     page,
+    instantMoved,
     clear: () => {
       holdings = new Map();
     },

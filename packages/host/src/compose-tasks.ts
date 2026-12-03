@@ -449,6 +449,8 @@ export interface TasksComposer extends Composer {
   inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
   coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   repositoriesMoved: Effect.Effect<void>;
+  /** Lets go of what Instant surfaces drew from a launch before in a workspace it is no longer on in, or the account no longer reads, as the workspaces are drawn anew. */
+  instantMoved: Effect.Effect<void>;
 }
 
 function pageSourceLines(html: string): CodeLines {
@@ -2962,6 +2964,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     methods,
     snapshot: () => view,
     link: (links) => Effect.asVoid(late.set(links)),
+    // Note that a workspace drawn anew may turn Instant surfaces off, or be one the account no longer reads, so the settled tasks a launch before kept of it that drew and no page has said of since are let go.
+    instantMoved: Effect.suspend(() => {
+      const { collections } = taskList;
+
+      if (settledFor !== collections) return Effect.void;
+
+      return settledKeep.instantMoved(
+        (workspaceId) => dependencies.instant?.(workspaceId) === true,
+        (taskIds) =>
+          taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+      );
+    }),
     workspaces: {
       view: () => view,
       draw: write,
