@@ -97,8 +97,8 @@ too.
 
 ### Improvements
 
-- A new Chief of Staff now wears 👨‍💼 on blue and offers suggestions to pick
-  from ([#12533](https://github.com/ReviewStage/vespin/pull/12533),
+- A new Chief of Staff now wears 👨‍💼 on blue and asks how you'd like to
+  start ([#12533](https://github.com/ReviewStage/vespin/pull/12533),
   [#12508](https://github.com/ReviewStage/vespin/pull/12508),
   [#12509](https://github.com/ReviewStage/vespin/pull/12509))
 - Setup now asks its survey first, with simpler steps and a quieter key check
