@@ -2074,20 +2074,16 @@ it.effect(
     Effect.gen(function* () {
       const { after, keptRoots, joined } = yield* relaunchedPastKept();
 
-      // Note that since the launch before, the thread rooted at 140 was read on another device, the one rooted at 120 was deleted, and the one rooted at 130 took a reply as the gap was read, so the gap's page reads the first anew and carries neither of the others.
+      // Note that since the launch before, the thread rooted at 140 was read on another device and the one rooted at 120 was deleted, so the gap's page reads the first anew and skips the second.
       after.live.managerThreadsOlder.set(
         gapRows((thread) => {
-          if (thread.rootId === "root-120" || thread.rootId === "root-130") return undefined;
+          if (thread.rootId === "root-120") return undefined;
 
           return thread.rootId === "root-140" ? { ...thread, unread: false } : thread;
         }),
       );
 
       const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
-      const filled = toldThreads(after);
-
-      // The newest page carries the thread that took a reply, at the top.
-      after.live.managerThreads.set(threadsRows([[130, 270], ...threadsDown(261, 212)]));
       yield* nextPoll;
 
       assert.deepEqual(
@@ -2095,26 +2091,49 @@ it.effect(
           keptRoots,
           joined,
           gap,
-          filled,
           read: toldThread(after, "root-140")?.unread,
-          settled: toldThreads(after),
+          filled: toldThreads(after),
         },
         {
           keptRoots: threadRoots(151, 52),
           joined: { roots: [...threadRoots(260, 211), ...threadRoots(151, 52)], before: 211 },
           gap: { landed: true },
-          filled: { roots: [...threadRoots(260, 200), ...threadRoots(151, 52)], before: 52 },
           read: false,
-          settled: {
+          filled: {
             roots: [
-              "root-130",
-              ...threadRoots(261, 200),
-              ...threadRoots(151, 52).filter((root) => root !== "root-120" && root !== "root-130"),
+              ...threadRoots(260, 200),
+              ...threadRoots(151, 52).filter((root) => root !== "root-120"),
             ],
             before: 52,
           },
         },
       );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "with Instant surfaces on, a kept thread the gap's page skips because it took a reply as the page was read stays drawn when more than a page of threads moved past it since",
+  () =>
+    Effect.gen(function* () {
+      const { after } = yield* relaunchedPastKept();
+      after.live.managerThreadsOlder.set(
+        gapRows((thread) => (thread.rootId === "root-130" ? undefined : thread)),
+      );
+      const liveRead = after.client.liveRead;
+
+      // The thread rooted at 130 takes a reply as the gap is read, and more than a page of threads after it, so the newest page next read carries none of them it held.
+      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
+        params.before === undefined
+          ? liveRead(read, params, poll)
+          : Effect.tap(liveRead(read, params, poll), () =>
+              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(400, 350)))),
+            ),
+      );
+
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* nextPoll;
+
+      assert.ok(toldThread(after, "root-130"));
     }).pipe(Effect.provide(localPlatform)),
 );
 
