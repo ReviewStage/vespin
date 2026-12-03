@@ -48,7 +48,7 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { LIVE_USER_QUERY } from "./live-wire.js";
+import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
@@ -530,7 +530,7 @@ export const PERSON_PAGE_AGENTS = 50;
  * with is counted as having none.
  */
 export const PERSON_PAGE_READ = liveRead({
-  name: "personPage",
+  name: LIVE_READ.PERSON_PAGE,
   path: HOSTED_SERVICE_PATH.LIVE_PERSON_PAGE,
   params: {
     workspaceId: LIVE_PARAM.TEXT,
