@@ -1093,6 +1093,44 @@ export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined)
   );
 }
 
+/** The revision of an item a reader last opened, which opening it again leaves as it is. */
+export interface InboxOpened {
+  readonly id: string;
+  readonly revision: number;
+}
+
+/** What opening an item does: the revision it now stands opened at, and whether opening it acknowledges it now. */
+export interface InboxOpening {
+  readonly opened: InboxOpened;
+  readonly nods: boolean;
+}
+
+/**
+ * What `readerId` opening `item`, `was` the revision last opened, does: it
+ * acknowledges the item once for each revision, where opening it settles it
+ * (`acknowledgedOnOpen`) and the reply box holds no words or files, which
+ * stay a reply to send. Note that a revision opened over a draft is opened
+ * all the same, so a box emptied of its draft does not settle it under the
+ * reader's hands; it is acknowledged only once it is opened again.
+ */
+export function nodOnOpen(
+  was: InboxOpened | undefined,
+  item: InboxRow,
+  readerId: string,
+  draft: { readonly note: string; readonly attachments: readonly unknown[] },
+): InboxOpening {
+  if (was !== undefined && was.id === item.id && was.revision === item.revision) {
+    return { opened: was, nods: false };
+  }
+
+  const empty = draft.note.trim() === "" && draft.attachments.length === 0;
+
+  return {
+    opened: { id: item.id, revision: item.revision },
+    nods: empty && acknowledgedOnOpen(item, readerId),
+  };
+}
+
 export function settledOnRead(item: InboxRow, readerId: string | undefined, now: number): boolean {
   return acknowledgedOnOpen(item, readerId) && !remindsLater(item, now);
 }

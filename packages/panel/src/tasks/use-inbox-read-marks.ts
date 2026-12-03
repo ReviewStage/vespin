@@ -1,10 +1,11 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
 import {
-  acknowledgedOnOpen,
   type InboxAnyHolder,
   type InboxListed,
+  type InboxOpened,
   isUnread,
+  nodOnOpen,
   settledOnRead,
 } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS, remindWords } from "@repo/features/inbox-remind-times";
@@ -289,7 +290,7 @@ export function useReadOnOpen({
 /**
  * Acknowledges the notice an Inbox shows as it is opened, as Got it did,
  * once for each revision each time it is shown, where opening it settles it
- * (`inbox-model.ts`'s `acknowledgedOnOpen`): the reader's own, messaging
+ * (`@repo/features/inbox-list-model`'s `nodOnOpen`): the reader's own, messaging
  * nobody, and its box holding no words or files, which stay a reply to send. `shown` is the item the pane
  * draws, none while the Inbox is hidden or shows its list alone; `control`
  * is its holder's control, which the item is waited on until its board
@@ -308,11 +309,11 @@ export function useNodOnOpen({
   readerId: string | undefined;
   control: Pick<TaskInboxControl, "drawn" | "failed" | "draftOf" | "onAcknowledge">;
 }): void {
-  const nodded = useRef<{ readonly id: string; readonly revision: number } | undefined>(undefined);
+  const opened = useRef<InboxOpened | undefined>(undefined);
   const { drawn, failed, draftOf, onAcknowledge } = control;
   useEffect(() => {
     if (shown === undefined) {
-      nodded.current = undefined;
+      opened.current = undefined;
 
       return;
     }
@@ -320,15 +321,9 @@ export function useNodOnOpen({
     // Note that nothing is settled until a read of the holder and the reader's id stand, so neither an older revision nor a teammate's notice is acknowledged.
     if (!drawn || failed || readerId === undefined) return;
     const { item } = shown;
-    const was = nodded.current;
+    const opening = nodOnOpen(opened.current, item, readerId, draftOf(item));
+    opened.current = opening.opened;
 
-    if (was !== undefined && was.id === item.id && was.revision === item.revision) return;
-    nodded.current = { id: item.id, revision: item.revision };
-
-    if (!acknowledgedOnOpen(item, readerId)) return;
-    const draft = draftOf(item);
-
-    if (draft.note.trim() !== "" || draft.attachments.length > 0) return;
-    afterPaint(() => onAcknowledge(item));
+    if (opening.nods) afterPaint(() => onAcknowledge(item));
   }, [shown, readerId, drawn, failed, draftOf, onAcknowledge]);
 }

@@ -251,6 +251,7 @@
     "./mention-kind": "./src/mention-kind.js",
     "./mention-offer": "./src/mention-offer.js",
     "./mermaid-diagram": "./src/mermaid-diagram.js",
+    "./older-reads": "./src/older-reads.js",
     "./open-address": "./src/open-address.js",
     "./integration-row-wire": "./src/integration-row-wire.js",
     "./integration-view": "./src/integration-view.js",

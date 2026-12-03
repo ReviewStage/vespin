@@ -1,4 +1,3 @@
-import { agentAtWork } from "@repo/features/agent-status";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxWaiting } from "@repo/features/inbox-list-model";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
@@ -8,7 +7,7 @@ import { PERSON_PAGE_WORDS } from "@repo/features/person-page-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
 import { searchTokens } from "@repo/features/search-tokens";
-import { agentsOfTask, inAgentListOrder } from "@repo/features/task-agents-model";
+import { inAgentListOrder, taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
   type ChildTaskCount,
   childTaskCounts,
@@ -165,13 +164,8 @@ function workingAgentsIn(
   listed: readonly ListedAgent[] | undefined,
   tasks: readonly TaskSummary[],
 ): (taskId: string) => number {
-  return (taskId) => {
-    if (listed !== undefined) {
-      return agentsOfTask(listed, taskId).filter((agent) => agentAtWork(agent.status)).length;
-    }
-
-    return tasks.find((task) => task.id === taskId)?.agents?.working ?? 0;
-  };
+  return (taskId) =>
+    taskAgentsWorking(listed, tasks.find((task) => task.id === taskId) ?? { id: taskId });
 }
 
 type HeldStatuses = ReadonlyMap<string, TaskStatus>;
