@@ -24,7 +24,16 @@ import {
   sameRepository,
 } from "@repo/features/github-repositories-wire";
 import type { TasksWorkspaceAppRepositorySetParams } from "@repo/features/tasks-view";
-import type { EntityPool, HeldRows, Refused, RowKind, WriteDeclaration, Written } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  type HeldRows,
+  NOT_KEPT,
+  type Refused,
+  type RowKind,
+  type WriteDeclaration,
+  type Written,
+} from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import type { AppRepositoryLists } from "./app-state.js";
 
@@ -122,6 +131,7 @@ export function appRepositoryWrites(
 
     const beside: HeldRows<RepositoryListRow, RepositoryListChange> =
       yield* dependencies.pool.stand(REPOSITORY_LISTS, {
+        kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => dependencies.tell,
         confirmation: () => undefined,
         beside: {
