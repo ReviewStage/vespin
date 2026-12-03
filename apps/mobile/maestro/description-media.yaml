@@ -37,59 +37,6 @@ env:
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd
 - takeScreenshot: description-media-chip
-# A press on the Context heading puts the description in its field there,
-# and lines typed there stand in the words, which stay one element of their
-# own beside the pictures, cells and counts the field lists. The count of the
-# open thread on Context, the description's first block, stands at its
-# line's trailing edge in the field, as the read rows stand it, heard as its
-# count of comments, in sight above the caret's line.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Context"
-          direction: UP
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - runFlow:
-          file: subflows/scroll-in.yaml
-          env:
-            ELEMENT: "Context"
-            DIRECTION: UP
-            BESIDE: "true"
-- waitForAnimationToEnd
-- tapOn: "Context"
-- extendedWaitUntil:
-    visible:
-      id: "description-words"
-    timeout: 10000
-- inputText: "A line typed above. "
-- pressKey: Enter
-- inputText: "And another."
-- waitForAnimationToEnd
-- assertVisible:
-    id: "description-words"
-    text: "(?s).*A line typed above.*And another.*"
-- assertVisible: "1 comment"
-- takeScreenshot: description-media-comments
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
-- extendedWaitUntil:
-    notVisible:
-      id: "description-words"
-    timeout: 10000
 # Each picture is drawn in the field where a press on the words near it puts
 # them, as `description-edit.yaml` presses them: the page is scrolled to the
 # picture while its words rest, then the words beside it are pressed, since a
@@ -289,3 +236,73 @@ env:
     text: "1 comment"
     above: "Diagram"
 - takeScreenshot: description-media-diagram
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
+# A press on the Context heading puts the description in its field there,
+# and lines typed there stand in the words, which stay one element of their
+# own beside the pictures, cells and counts the field lists. The count of the
+# open thread on Context, the description's first block, stands at its
+# line's trailing edge in the field, as the read rows stand it, heard as its
+# count of comments, in sight above the caret's line.
+# Note that Context's field comes last, since once its typed lines were
+# saved the page stood at the description's end (run 46991503940), and
+# every press before it walks the page down from its top.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Context"
+          direction: UP
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Context"
+            DIRECTION: UP
+            BESIDE: "true"
+- waitForAnimationToEnd
+- tapOn: "Context"
+- extendedWaitUntil:
+    visible:
+      id: "description-words"
+    timeout: 10000
+- inputText: "A line typed above. "
+- pressKey: Enter
+- inputText: "And another."
+- waitForAnimationToEnd
+- assertVisible:
+    id: "description-words"
+    text: "(?s).*A line typed above.*And another.*"
+- assertVisible: "1 comment"
+- takeScreenshot: description-media-comments
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
