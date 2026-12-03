@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { beginAgentBoot, failAgentBoot } from "@repo/database/models/agent-boot-store";
 import {
   archiveAgent,
   createAgent,
@@ -32,6 +33,7 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import {
   AGENT_FAILURE,
@@ -332,7 +334,12 @@ const liveListOf = (userId: string, now: number) =>
 const heldTaskAgentsOf = (userId: string, taskId: string, now: number) =>
   Effect.gen(function* () {
     const agents = yield* listAgents(userId, taskId, { includeArchived: true });
-    const standing = yield* standingsOf(agents.map((agent) => agent.conversationId));
+
+    const standing = yield* standingsOf(
+      agents.map((agent) => agent.conversationId),
+      agents,
+    );
+
     const names = yield* readAccountNames(agents.flatMap(summaryAccounts));
 
     const continuedBy = yield* continuedByOf(
@@ -555,6 +562,11 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* openAgent(owner, { taskId: runs.id }, 10 * 60_000, {
           startedFrom: { agentId: local.id, messageId: randomUUID(), steps: 1, totalSteps: 2 },
         });
+
+        // One whose first launch failed inside its starting grace: failed, as the agent's own summary says, never starting.
+        const unbooted = yield* openAgent(owner, { taskId: runs.id }, 60_000);
+        yield* beginAgentBoot(unbooted.id, new Date(NOW - 60_000), undefined);
+        yield* failAgentBoot(unbooted.id, BOOT_FAILURE.CHECKOUT_FAILED, new Date(NOW - 30_000));
 
         // One the local agent started with its own start_agent, which names that agent as its starter.
         const helper = yield* openAgent(owner, { taskId: runs.id }, 5 * 60_000, {

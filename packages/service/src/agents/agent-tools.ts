@@ -1,11 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { agentBootsOf } from "@repo/database/models/agent-boot-store";
 import {
   type Agent,
   type AgentLatestTurn,
   continuationsOf,
   type LineSent,
-  latestTurnsOfReached,
   lineSendersOf,
   type NativeRoute,
   nativeRouteOfReached,
@@ -159,8 +157,12 @@ import {
   type StartWhere,
   startAgent,
 } from "./coder-host/start.js";
-import { agentFailureOf, agentStatusOf, startedBlank } from "./coder-host/status.js";
-import { stoppedAgent, standingsOf as turnStandingsOf } from "./coder-host/stop.js";
+import { agentFailureOf, statusOfStanding } from "./coder-host/status.js";
+import {
+  standingsReached,
+  stoppedAgent,
+  standingsOf as turnStandingsOf,
+} from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
@@ -1343,24 +1345,20 @@ interface AgentReading {
 
 const standingsOf = (agents: readonly Agent[]) =>
   Effect.gen(function* () {
-    const ids = agents.map((agent) => agent.conversationId);
-    const turns = yield* latestTurnsOfReached(ids);
-    const boots = yield* agentBootsOf(agents.map((agent) => agent.id));
+    const standingOf = yield* standingsReached(
+      agents.map((agent) => agent.conversationId),
+      agents.map(({ id, conversationId }) => ({ id, conversationId })),
+    );
+
     const now = yield* Clock.currentTimeMillis;
 
     return (agent: Agent) => {
-      const turn = turns.get(agent.conversationId);
-
-      const status = agentStatusOf(turn, {
-        createdAt: agent.createdAt,
-        now,
-        blank: startedBlank(agent),
-        boot: boots.get(agent.id)?.phase,
-      });
+      const standing = standingOf(agent.conversationId);
+      const status = statusOfStanding(agent, standing, now);
 
       return {
         status,
-        failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(turn) : undefined,
+        failureReason: status === AGENT_STATUS.FAILED ? agentFailureOf(standing.turn) : undefined,
       };
     };
   });
@@ -2888,12 +2886,7 @@ const stopOf = (call: AgentCall, agent: Agent) =>
 
     const after = (yield* turnStandingsOf([agent.conversationId], [agent]))(agent.conversationId);
 
-    const status = agentStatusOf(after.turn, {
-      createdAt: agent.createdAt,
-      now: yield* Clock.currentTimeMillis,
-      blank: startedBlank(agent),
-      boot: after.boot,
-    });
+    const status = statusOfStanding(agent, after, yield* Clock.currentTimeMillis);
 
     const standing = stopStands(before.turn) && after.turn?.id === before.turn?.id;
 
