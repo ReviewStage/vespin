@@ -11,8 +11,10 @@
  * A coding agent's line awaits a turn from the moment it is written
  * (`messages.awaits_turn_id`): the open turn it joins, where one stands that
  * no Stop was asked of, or a turn queued for it in the same transaction,
- * with a pickup deadline that runs from its queueing and never moves, however
- * often the agent's runner is launched. A line written past an open turn's
+ * with a pickup deadline that runs from its queueing, however often the
+ * agent's runner is launched, but where a Mac reports its launch of the
+ * runner still under way, which pushes it on to that step's bound
+ * (`pushQueuedPickup`). A line written past an open turn's
  * deadline joins nothing, since that turn is over by its record, and queues a
  * turn of its own. A runner that takes the line starts that turn under its
  * own launch (`turns.attempt`), and from then every move of the turn
@@ -658,6 +660,25 @@ const WaitedTurnSchema = Schema.Struct({
   status: TurnStatusSchema,
 });
 
+/** The conversation's queued turns no Stop was asked of whose pickup deadline falls before the instant given, their deadline moved on to it. */
+const pushQueued = SqlSchema.void({
+  Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .update(turns)
+        .set({ leaseUntil: row.until })
+        .where(
+          and(
+            eq(turns.conversationId, row.conversationId),
+            eq(turns.status, TURN_STATUS.QUEUED),
+            isNull(turns.cancelRequestedAt),
+            lt(turns.leaseUntil, row.until),
+          ),
+        ),
+    ),
+});
+
 /** The running and queued turns no Stop was asked of whose wait has passed at the instant given, their wait cleared, soonest reset first, at most `limit` of them. */
 const releaseWaited = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
@@ -1296,6 +1317,16 @@ export function holdQueuedTurns(
   return Effect.map(holdQueued({ conversationId: target.conversationId, until }), (held) =>
     held.map((row) => row.id),
   );
+}
+
+/**
+ * Pushes the pickup deadline of the conversation's queued turns, no Stop
+ * asked of, on to `until` where it falls sooner, as a Mac reports a step of
+ * its launch of their runner still under way, so a slow first clone there
+ * is not failed as a line no runner took while the Mac still makes it.
+ */
+export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffect<void> {
+  return pushQueued({ conversationId: target.conversationId, until });
 }
 
 /** A turn whose wait for a limit's reset the sweep released: the account, the conversation, the turn, and whether it stood running or queued. */

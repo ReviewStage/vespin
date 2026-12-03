@@ -15,6 +15,7 @@ import {
 } from "@repo/features/checkout-identity";
 import { CHECKOUT_RESTORE_SCRIPT, checkoutRestoreEnv } from "@repo/features/checkout-restore";
 import {
+  DEVICE_AGENT_BOUNDS,
   DEVICE_AGENT_LINE_KIND,
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
@@ -98,7 +99,7 @@ const REREAD = Duration.seconds(2);
 
 const KILL_GRACE = Duration.seconds(3);
 
-const WORKTREE_DEADLINE = Duration.minutes(25);
+const WORKTREE_DEADLINE = Duration.millis(DEVICE_AGENT_BOUNDS.WORKTREE_MS);
 
 const RESTORE_DEADLINE = Duration.minutes(2);
 

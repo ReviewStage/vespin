@@ -3,22 +3,28 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
+import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
+import { lapsedTurnsOf } from "@repo/database/models/turn-state";
+import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
+  DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
+  DEVICE_LAUNCH_STEP,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
-import { Clock, type Context, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, type Context, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOST_VERSION } from "../auth/device-secret.js";
+import { TURN_ORIGIN } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import {
   recordingProductAnalytics,
@@ -28,6 +34,7 @@ import {
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deviceAgentsProcedures } from "./device-agents-procedures.js";
 import { hostsProcedures } from "./hosts-procedures.js";
 
@@ -38,6 +45,7 @@ const PATH = {
   PRESENCE: "/api/device-agents/presence",
   LINES: "/api/device-agents/lines",
   LINE_CLAIM: "/api/device-agents/lines/claim",
+  LINE_STEP: "/api/device-agents/lines/step",
   LIVE_AGENTS: "/api/device-agents/live-agents",
   ENROLL_OWN: "/api/device-agents/devices/enroll",
   LEAVE: "/api/device-agents/devices/leave",
@@ -503,6 +511,71 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         });
         assert.equal(othersRead, HOSTED_HTTP_STATUS.OK);
         assert.equal(after, HOSTED_HTTP_STATUS.OK);
+      }),
+  );
+
+  it.effect(
+    "a Mac still making an agent's worktree past a pickup keeps its queued turn awaited, through the worktree's bound and a pickup after it",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* account();
+        const host = yield* pairedHost(owner);
+        const task = yield* startTask(owner, { name: "Invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Invitations\n",
+          prompt: null,
+          repository: null,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId: host.deviceId,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const target = { userId: owner, conversationId: agent.conversationId };
+        const queuedAt = yield* Clock.currentTimeMillis;
+        yield* writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" });
+
+        const line = Option.getOrThrow(
+          yield* queueDeviceAgentLine(owner, {
+            agentId: agent.id,
+            kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
+            payload: {},
+          }),
+        );
+
+        const onHost = (path: string, body: Readonly<Record<string, string>>) =>
+          statusOf(request(host.secret, path, { version: HOST_VERSION.FLOOR, body }));
+
+        const claimed = yield* onHost(PATH.LINE_CLAIM, { deviceId: host.deviceId, id: line.id });
+        yield* TestClock.adjust(Duration.minutes(5));
+
+        const stepped = yield* onHost(PATH.LINE_STEP, {
+          deviceId: host.deviceId,
+          id: line.id,
+          step: DEVICE_LAUNCH_STEP.FETCHING,
+        });
+
+        const lapsedAt = (minutes: number) =>
+          Effect.map(
+            lapsedTurnsOf(
+              agent.conversationId,
+              new Date(queuedAt + Duration.toMillis(Duration.minutes(minutes))),
+            ),
+            (turns) => turns.length,
+          );
+
+        assert.equal(claimed, HOSTED_HTTP_STATUS.OK);
+        assert.equal(stepped, HOSTED_HTTP_STATUS.OK);
+        // A ten-minute pickup from its queueing, then fetching from 5 minutes on, with a 25-minute worktree and a pickup after it.
+        assert.equal(yield* lapsedAt(11), 0);
+        assert.equal(yield* lapsedAt(39), 0);
+        assert.equal(yield* lapsedAt(41), 1);
       }),
   );
 });

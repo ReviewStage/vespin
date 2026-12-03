@@ -7,6 +7,8 @@ import { HOST_TARGET } from "./host-release.js";
 import { wireUuidSchema } from "./service-wire.js";
 
 export const DEVICE_AGENT_BOUNDS = {
+  /** How long a Mac gives a launch to make its agent's worktree, a first clone among it, before it gives the launch up; its turn awaits the runner that long (`TURN_DEADLINE.PICKUP_MS`). */
+  WORKTREE_MS: 25 * 60 * 1000,
   MAX_ANSWER_BYTES: 8 * 1024 * 1024,
   MAX_DIFF_CHARS: 8 * 1024 * 1024,
   DIFF_WAIT_MS: 60_000,
