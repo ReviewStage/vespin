@@ -208,7 +208,7 @@ const LAUNCH_UNSTARTED_DETAIL = ", because of ";
  * model's failure, and a newer window names the host from the page's
  * `hostLost`, or the step from its `launch`.
  */
-export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
+const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [
     AGENT_FAILURE.GITHUB,
     [
@@ -251,7 +251,7 @@ export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]]
  * reads as one that ran out of time, as an abandoned one does. Every failure word neither here nor the
  * model's reads as `other`.
  */
-export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
+const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
   [TURN_FAILURE.ABANDONED, AGENT_FAILURE.ABANDONED],
   [TURN_FAILURE.DEADLINE, AGENT_FAILURE.ABANDONED],
   [TURN_FAILURE.SESSION_ENDED, AGENT_FAILURE.SESSION_ENDED],
