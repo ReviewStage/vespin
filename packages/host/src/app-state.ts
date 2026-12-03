@@ -548,9 +548,7 @@ export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
 
 /** Each skill read whole the windows hold, by its workspace and then the skill. */
-export type AppInstalledSkillContents = Readonly<
-  Record<string, AppHeldById<InstalledSkillContentView>>
->;
+type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
 
 export const WORKSPACE_OWN_MEMORIES = "workspace";
 
