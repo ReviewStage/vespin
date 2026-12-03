@@ -357,12 +357,13 @@ export function useAgentActions(
   // Note that a Chief of Staff keeps its name and is never archived or deleted, so it is offered none of the three.
   const lasting = isChiefOfStaff(agent);
   const renamable = listed && !lasting;
+  const deleting = lasting ? undefined : deletion.action;
+
   const archiving = lasting
     ? undefined
     : agent.archivedAt === undefined
       ? archive.action
       : unarchive;
-  const deleting = lasting ? undefined : deletion.action;
 
   const settings = useManagerSettingsDialog(
     agent,
