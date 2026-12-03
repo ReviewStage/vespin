@@ -12,7 +12,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      instantSurfaces: true
+      instantSurfaces: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:

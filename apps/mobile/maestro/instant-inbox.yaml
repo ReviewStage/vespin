@@ -13,7 +13,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      instantSurfaces: true
+      instantSurfaces: "true"
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000

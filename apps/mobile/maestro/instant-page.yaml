@@ -20,7 +20,7 @@ env:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-      instantSurfaces: true
+      instantSurfaces: "true"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
