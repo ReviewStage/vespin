@@ -1884,21 +1884,26 @@ export function accountItemsDeltaStatements(
  * selected as `id`, which answer the account's items whole to a reader
  * that lays each thread over the one it holds, since a gone row names no
  * item to let it go from: only where it may have stood in a thread the
- * reader carries, an item on a task or of an agent the moved messages
- * name, so a message gone in a workspace the reader never reads answers
- * nothing whole. Note that a file leaves only with its message, so a gone
- * file, as a description comment's picture removed, answers nothing; none
- * where no message moved.
+ * reader carries, an item on the task or of the agent its own log row
+ * names, so a message gone in a workspace the reader never reads answers
+ * nothing whole, whatever else moved beside it. Note that a file leaves
+ * only with its message, so a gone file, as a description comment's
+ * picture removed, answers nothing; none where no message moved.
  */
 export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMoved) {
-  const messages = moved.keys(inboxMessageSync, inboxMessage.id);
+  const tasks = moved.named(inboxMessageSync, inboxMessage.id, TOPIC.TASK);
 
-  if (messages.length === 0) return undefined;
+  if (tasks.length === 0) return undefined;
 
-  const reached = or(
-    liveKeysIn(inboxItem.taskId, moved.topics(inboxMessageSync, TOPIC.TASK)),
-    liveKeysIn(inboxItem.agentId, moved.topics(inboxMessageSync, TOPIC.AGENT)),
+  const agents = new Map(
+    moved.named(inboxMessageSync, inboxMessage.id, TOPIC.AGENT).map((row) => [row.key, row.topics]),
   );
+
+  const rows = JSON.stringify(
+    tasks.map((row) => ({ id: row.key, tasks: row.topics, agents: agents.get(row.key) ?? [] })),
+  );
+
+  const reached = sql`(${inboxItem.taskId}::text in (select jsonb_array_elements_text(moved.tasks)) or ${inboxItem.agentId}::text in (select jsonb_array_elements_text(moved.agents)))`;
 
   const carried = queryBuilder
     .select({ one: inboxItem.id })
@@ -1907,7 +1912,7 @@ export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMo
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
-    .from(sql`jsonb_array_elements_text(${JSON.stringify(messages)}::jsonb) as moved(id)`)
+    .from(sql`jsonb_to_recordset(${rows}::jsonb) as moved(id text, tasks jsonb, agents jsonb)`)
     .where(
       and(
         sql`not exists (select 1 from ${inboxMessage} where ${inboxMessage.id} = moved.id::uuid)`,

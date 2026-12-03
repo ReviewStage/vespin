@@ -1363,6 +1363,7 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
                 {
                   keys: (_table, column) => (column === member.id ? [newcomerHere] : []),
                   topics: () => [newcomerId],
+                  named: () => [],
                 },
               ) ?? {};
 
@@ -2950,6 +2951,7 @@ const selectedIds = (statement: Option.Option<LiveStatement> | undefined) =>
 const itemsMoved = (ids: readonly string[]): SyncMoved => ({
   keys: (table) => (table === inboxItemSync ? ids : []),
   topics: () => [],
+  named: () => [],
 });
 
 it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {

@@ -309,6 +309,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
         const movedTasks = (ids: readonly string[]): SyncMoved => ({
           keys: (table) => (table === taskSync ? ids : []),
           topics: () => [],
+          named: () => [],
         });
 
         const lost = (reader: string, moved: SyncMoved) =>
