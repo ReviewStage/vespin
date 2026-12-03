@@ -212,8 +212,14 @@ pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.
 
 # The loopback sign-in page the desktop and the CLI serve is @repo/ui's
 # AuthPage, rendered with its sheet, face, and favicon into
-# @repo/credentials' generated module; --check fails if it drifted.
+# @repo/features' generated module, which the preview pages draw too;
+# --check fails if it drifted.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
+
+# The loading frame the web's app.html and the desktop's renderer index.html
+# draw before the panel is @repo/ui's BootFrame, written into both by its
+# script; --check fails if either drifted from it.
+pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
 
 # The constants clients build /api/ URLs from are the other half of that
 # table: a path constant can outlive its route and nothing fails until

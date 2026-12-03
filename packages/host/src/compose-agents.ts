@@ -79,7 +79,12 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem, InboxItemRemindRequest } from "@repo/features/inbox-wire";
+import {
+  type InboxItem,
+  type InboxItemRemindRequest,
+  type InboxThreadOlder,
+  inboxThreadOlderSlidOn,
+} from "@repo/features/inbox-wire";
 import {
   acknowledgedNow,
   answeredNow,
@@ -246,6 +251,7 @@ import {
   type OlderPageRead,
 } from "./inbox-older-kept.js";
 import { inboxStarts } from "./inbox-starts.js";
+import { heldThreadsOlder, InboxThreadOlderKey, withThreadPage } from "./inbox-thread-older.js";
 import { threadPageOf } from "./inbox-threads-laid.js";
 import {
   AgentPictureKey,
@@ -589,6 +595,20 @@ function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean 
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
 }
 
+/**
+ * The service's answer to a write on one thread of a Manager's chat, its
+ * transaction left out. Note that such a write moves the member's mark of
+ * that thread alone (`thread_read`), which the task list the agent's row
+ * stands on never reads, so a wait there for its transaction only ran out,
+ * holding the write ten seconds and logging that it never arrived.
+ */
+function threadAnswerUnwaited(answer: AgentAgentAnswer): AgentAgentAnswer {
+  if (!("agent" in answer)) return answer;
+  const { txid: _txid, ...unwaited } = answer;
+
+  return unwaited;
+}
+
 /** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, as the task list holds it, which its chat and its threads keep their older pages behind; off where the list holds it not. */
 function managerInstant(dependencies: AgentsDependencies, agentId: string): boolean {
   const workspaceId = dependencies.agentListed?.(agentId)?.workspaceId;
@@ -685,7 +705,9 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptTranscripts(dependencies.held, (agentId) => transcriptInstant(dependencies, agentId)),
+          : keptTranscripts(dependencies.held, (agentId) =>
+              transcriptInstant(dependencies, agentId),
+            ),
       denied: transcriptDenied,
     });
 
@@ -811,6 +833,16 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_FOLLOWERS_FOLLOW),
       held: dependencies.held,
       instantIn: dependencies.instantIn,
+    });
+
+    const threadsOlder = yield* heldThreadsOlder({
+      gate,
+      instantIn: (workspaceId) => dependencies.instantIn?.(workspaceId) === true,
+      held: dependencies.held,
+      tell: liveTold(
+        dependencies.kernel.emit,
+        AGENT_INBOX_FOLLOWS.AGENTS_INBOX_THREAD_OLDER_FOLLOW,
+      ),
     });
 
     const managerChats = yield* heldManagerChats({
@@ -1006,7 +1038,15 @@ export function composeAgents(
         olderKeep,
         searchFibers,
       },
-      { repositoryChapters, origins, followers, managerChats, managerThreads, managerThreadsHold },
+      {
+        repositoryChapters,
+        origins,
+        followers,
+        threadsOlder,
+        managerChats,
+        managerThreads,
+        managerThreadsHold,
+      },
       fetched,
       { parts, repositoryParts },
     );
@@ -1060,6 +1100,8 @@ interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
   readonly origins: HeldSlice<string>;
   readonly followers: HeldAgentFollowers;
+  readonly threadsOlder: HeldSlice<InboxThreadOlderKey> &
+    HeldRows<InboxThreadOlderKey, InboxThreadOlder>;
   readonly managerChats: HeldManagerChats;
   readonly managerThreads: HeldManagerThreads;
   readonly managerThreadsHold: AccountHeld;
@@ -1357,6 +1399,7 @@ function composed(
     repositoryChapters,
     origins,
     followers,
+    threadsOlder,
     managerChats,
     managerThreads,
     managerThreadsHold,
@@ -1451,12 +1494,23 @@ function composed(
       : dependencies.instantIn?.(workspaceId) === true;
   };
 
-  /** The page of a thread's messages older than `before`, read behind Instant surfaces in the item's workspace alone, as no window asks for one with it off. */
-  const threadOlder = (itemId: string, before: string) =>
+  /** Whether Instant surfaces is on where a thread's older page is read: in the workspace the window names, else in the item's own (`itemInstant`), as a build before the pages were held asks. */
+  const threadOlderOn = (itemId: string, workspaceId: string | undefined) =>
+    workspaceId === undefined
+      ? itemInstant(itemId)
+      : dependencies.instantIn?.(workspaceId) === true;
+
+  /** The page of a thread's messages older than `before`, read behind Instant surfaces alone, as no window asks for one with it off, and laid on the thread's held pages where the window names its workspace. */
+  const threadOlder = (
+    itemId: string,
+    before: string,
+    workspaceId: string | undefined,
+    continues: string | undefined,
+  ) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
 
-      if (!gate() || userId === undefined || !itemInstant(itemId)) {
+      if (!gate() || userId === undefined || !threadOlderOn(itemId, workspaceId)) {
         return olderUnanswered;
       }
 
@@ -1464,9 +1518,17 @@ function composed(
         yield* asked(client.liveRead(INBOX_THREAD_READ, { userId, id: itemId, before }, {})),
       );
 
-      return page === undefined
-        ? olderUnanswered
-        : { messages: page.item.thread ?? [], older: page.older === true };
+      if (page === undefined) return olderUnanswered;
+      const answer = { messages: page.item.thread ?? [], older: page.older === true };
+
+      // Note that a page answering after a sign-out is laid for nobody.
+      if (workspaceId !== undefined && dependencies.accountId() === userId) {
+        threadsOlder.paged(new InboxThreadOlderKey({ workspaceId, itemId }), (held) =>
+          withThreadPage(held, { before, continues }, answer),
+        );
+      }
+
+      return answer;
     });
 
   /** The page of older items below `before`, its holders drawn and each item placed on its plan; none where the service did not answer it. */
@@ -1840,7 +1902,12 @@ function composed(
 
       return Effect.andThen(
         managerThreads.markingThread(press),
-        Effect.tap(sent, (answer) => ("failure" in answer ? managerThreads.redrawn : Effect.void)),
+        Effect.map(
+          Effect.tap(sent, (answer) =>
+            "failure" in answer ? managerThreads.redrawn : Effect.void,
+          ),
+          threadAnswerUnwaited,
+        ),
       );
     },
   );
@@ -2374,7 +2441,15 @@ function composed(
     AGENTS_INBOX_REMIND: inboxWrites.remind,
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
     AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
-    AGENTS_INBOX_THREAD_OLDER: ({ itemId, before }) => threadOlder(itemId, before),
+    AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
+      threadOlder(itemId, before, workspaceId, continues),
+    AGENTS_INBOX_THREAD_OLDER_SLID: ({ workspaceId, itemId, ...slid }) =>
+      Effect.sync(() => {
+        if (!threadOlderOn(itemId, workspaceId)) return;
+        threadsOlder.paged(new InboxThreadOlderKey({ workspaceId, itemId }), (held) =>
+          inboxThreadOlderSlidOn(held, slid),
+        );
+      }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
     AGENTS_INBOX_READ_ALL: inboxWrites.readAll,
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
@@ -2414,6 +2489,9 @@ function composed(
     AGENTS_TURN_CHANGES_FOLLOW: {
       hold: (key) => turnChanges.hold(new TurnChangesKey(key)),
       retry: (key) => turnChanges.retry(new TurnChangesKey(key)),
+    },
+    AGENTS_INBOX_THREAD_OLDER_FOLLOW: {
+      hold: (key) => threadsOlder.hold(new InboxThreadOlderKey(key)),
     },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
@@ -2491,6 +2569,8 @@ function composed(
   const instantMoved = Effect.gen(function* () {
     // Note that a Manager's followers whose workspace turned Instant surfaces off are followed and kept no longer, though another workspace keeps it on.
     yield* followers.drop((key) => dependencies.instantIn?.(key.workspaceId) !== true);
+    // Note that a thread's earlier pages in a workspace that turned it off are held no longer, so none is drawn as it was read with it on.
+    yield* threadsOlder.drop((key) => dependencies.instantIn?.(key.workspaceId) !== true);
 
     // Note that All's older items a launch before kept are let go where their workspace turned it off or the account no longer reads it, whether or not it is on elsewhere.
     yield* olderKeep.instantMoved;
@@ -2600,6 +2680,7 @@ function composed(
     yield* repositoryChapters.end;
     yield* origins.end;
     yield* followers.end;
+    yield* threadsOlder.end;
     yield* managerChats.end;
     yield* managerThreads.end;
     accountReader = undefined;
@@ -2642,6 +2723,7 @@ function composed(
     yield* repositoryChapters.open;
     yield* origins.open;
     yield* followers.open;
+    yield* threadsOlder.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
     yield* modelsHold.open;

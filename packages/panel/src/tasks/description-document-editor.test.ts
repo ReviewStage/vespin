@@ -394,7 +394,7 @@ test("words whose save is refused as the developer leaves the description are ke
   await settle();
 
   assert.equal(sent.length, 1, "the save went as the description was left");
-  assert.equal(newestToastSays(), "Your description edits could not be saved.Retry");
+  assert.equal(newestToastSays(), "Your description edits could not be saved.Try again");
 
   render(DOCUMENT_TASK);
   await settle();
@@ -409,7 +409,7 @@ test("words whose save is refused as the developer leaves the description are ke
   assert.equal(sent.length, 1, "nothing saves them on its own");
 });
 
-test("words a description was left with go once another account signs in, so neither Retry nor coming back saves them as it", async () => {
+test("words a description was left with go once another account signs in, so neither Try again nor coming back saves them as it", async () => {
   const { container, sent, render } = mount([{ failure: TASK_CALL_FAILURE.UNANSWERED }]);
   const other = { ...DOCUMENT_TASK, id: "0c4f2e9a-7d1b-4a3e-8f6c-2b9d5e1a7c40" };
   act(() => block(container, "Goal").click());

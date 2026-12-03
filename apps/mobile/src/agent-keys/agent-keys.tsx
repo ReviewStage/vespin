@@ -187,7 +187,7 @@ function HarnessSection({
       key={key.id}
       harness={provider}
       words={key.label ?? apiKeyName(key)}
-      line={keyLineWords(provider, key) ?? WORDS.CONNECTED}
+      line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
       remove={
         key.sending === true
           ? undefined

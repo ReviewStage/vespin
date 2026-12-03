@@ -13,6 +13,7 @@ import {
   type PullRequestActionRequest,
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
+import { VERB } from "@repo/features/words";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
@@ -165,7 +166,7 @@ function optionsNote(options: ReviewOptions, offered: number, none: string): Rea
       <MenuNoteRow
         glyph={<GLYPH.RETRY aria-hidden="true" />}
         label={PICKER_WORDS.FAILED}
-        end={{ action: PICKER_WORDS.RETRY, onClick: options.ask }}
+        end={{ action: VERB.TRY_AGAIN, onClick: options.ask }}
       />
     );
   }

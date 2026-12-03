@@ -1,3 +1,4 @@
+import { VERB } from "@repo/features/words";
 import type { ReactNode } from "react";
 import { AlertIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
 import type { ReportedFailure, Unreported } from "../../reported-failure.js";
@@ -11,6 +12,7 @@ import {
   Card,
 } from "../card/card.js";
 import { FailureCopy } from "../failure-copy/failure-copy.js";
+import { RetryButton } from "../retry-button/retry-button.js";
 import { SPINNER_INK, SPINNER_SIZE, Spinner, SpinnerRing } from "../spinner/spinner.js";
 import { UPLOAD_METER_PLACE, UploadMeter } from "./upload-meter.js";
 
@@ -33,8 +35,8 @@ import { UPLOAD_METER_PLACE, UploadMeter } from "./upload-meter.js";
  *   to `progress` where its caller can say how far the bytes have gone and
  *   sweeping where it cannot; failed, a card at its middle on the ground a
  *   menu floats on, so it reads on any picture: the failure's glyph and its
- *   sentence, then Retry, Copy details, and Remove, each a real button
- *   named for the file. A refusal Retry cannot mend is drawn without one.
+ *   sentence, then Try again, Copy details, and Remove, each a real button
+ *   named for the file. A refusal Try again cannot mend is drawn without one.
  * - `CHIP`, a thumbnail in a chip (`AttachmentChip`): the spinner, or a
  *   failure's Retry glyph, at the thumbnail's middle; the chip says the
  *   rest, its meter and its face's press, so the cover says nothing to a
@@ -60,7 +62,6 @@ export const UPLOAD_COVER_SIZE = {
 export type UploadCoverSize = (typeof UPLOAD_COVER_SIZE)[keyof typeof UPLOAD_COVER_SIZE];
 
 const WORDS = {
-  RETRY: "Retry",
   REMOVE: "Remove",
 } as const;
 
@@ -88,7 +89,7 @@ const ACTIONS = "ui-upload-cover-actions flex flex-wrap justify-center gap-ui-4"
 /** A chip's thumbnail holds its glyph at the small spinner's size. */
 const CHIP_GLYPH = "inline-flex size-spinner-small [&_svg]:size-full";
 
-/** A block's failure on its veil: why, then Retry where it can mend it, Copy details, and Remove. */
+/** A block's failure on its veil: why, then Try again where it can mend it, Copy details, and Remove. */
 function BlockFailure({
   name,
   failure,
@@ -118,15 +119,7 @@ function BlockFailure({
         </span>
         <span className={ACTIONS}>
           {onRetry === undefined ? null : (
-            <Button
-              variant={BUTTON_VARIANT.QUIET}
-              icon={<RetryIcon />}
-              turns
-              label={`Retry ${name}`}
-              onClick={onRetry}
-            >
-              {WORDS.RETRY}
-            </Button>
+            <RetryButton name={`${VERB.TRY_AGAIN}: ${name}`} onRetry={onRetry} />
           )}
           <FailureCopy failure={failure} />
           {onRemove === undefined ? null : (

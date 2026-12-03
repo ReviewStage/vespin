@@ -41,6 +41,7 @@ import {
   ROW_ACTION_TONE,
   Screen,
   ThreadPage,
+  TRY_AGAIN_WORDS,
   useColors,
   useFailureNotices,
 } from "@repo/ui-native";
@@ -212,8 +213,6 @@ const READING_DESCRIPTION = readingWords("the description");
 
 const DESCRIPTION_UNREAD = readFailedWords("the description");
 
-const TRY_AGAIN = "Try again";
-
 type Reopening = {
   readonly taskId: string;
   readonly from: string;
@@ -279,7 +278,7 @@ function BlockState({ overview }: { readonly overview: TaskOverview | undefined 
       title={DESCRIPTION_UNREAD}
       symbol={GLYPH.COMMENT}
       readFailed
-      action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+      action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
     />
   );
 }
@@ -305,7 +304,7 @@ function ThreadMissing({
         title={COMMENTS_UNREAD}
         symbol={GLYPH.COMMENT}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }

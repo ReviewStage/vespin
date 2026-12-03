@@ -30,12 +30,7 @@ import {
   adminReadsAnswering,
 } from "./admin-doors.js";
 import { AdminCollectionPage } from "./chrome/page-header.js";
-
-/** What the page says where the gate refused the read, in place of the view. */
-const GATE_WORDS = {
-  SIGNED_OUT: "Your session has ended. Sign in again to read the admin dashboard.",
-  FORBIDDEN: "This account does not have the admin role, which is set in the database.",
-} as const;
+import { ADMIN_GATE_WORDS } from "./gate-words.js";
 
 /** The service's admin reads through the host, each `admin.read` on the window's act port, and the star `admin.favorite`. */
 const APP_ADMIN_READS: AdminReads = adminReadsAnswering(
@@ -72,8 +67,8 @@ const APP_ADMIN_DOORS: AdminDoors = {
   reads: APP_ADMIN_READS,
   gate: {
     heldAtGate: () => false,
-    signedOut: () => <GateRefusal words={GATE_WORDS.SIGNED_OUT} />,
-    forbidden: () => <GateRefusal words={GATE_WORDS.FORBIDDEN} />,
+    signedOut: () => <GateRefusal words={ADMIN_GATE_WORDS.SIGNED_OUT} />,
+    forbidden: () => <GateRefusal words={ADMIN_GATE_WORDS.forbidden(undefined)} />,
   },
   address: {
     accountHref: () => undefined,

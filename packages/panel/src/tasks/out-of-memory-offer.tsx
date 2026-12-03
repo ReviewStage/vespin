@@ -21,18 +21,7 @@ import {
   sandboxMemoryGb,
 } from "@repo/features/sandbox-size";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import {
-  BANNER_GLYPH,
-  BANNER_LOOK,
-  Banner,
-  BUTTON_VARIANT,
-  Button,
-  STATUS_TONE,
-  TEXT_ELEMENT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
-} from "@repo/ui";
+import { BANNER_GLYPH, BUTTON_VARIANT, Button, NoticeCard, STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -87,21 +76,19 @@ export function OutOfMemoryOffer({ outOfMemory }: { outOfMemory: OutOfMemory }):
 
   return (
     <div className="mt-list-gap mr-0 mb-item-gap ml-transcript-gutter" data-out-of-memory-offer="">
-      <Banner
-        look={BANNER_LOOK.CARD}
+      <NoticeCard
         tone={STATUS_TONE.DANGER}
         glyph={<GLYPH.FAILED />}
         glyphLook={BANNER_GLYPH.MARK}
         actions={action}
-      >
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.LABEL}>
-          {OUT_OF_MEMORY_WORDS.KILLED}
-        </Text>
-        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {captionOf(offer, sandboxMemoryGb(size.vcpus))}
-          {choose.isError ? ` ${actFailureWords(choose.error)}` : null}
-        </Text>
-      </Banner>
+        title={OUT_OF_MEMORY_WORDS.KILLED}
+        line={
+          <>
+            {captionOf(offer, sandboxMemoryGb(size.vcpus))}
+            {choose.isError ? ` ${actFailureWords(choose.error)}` : null}
+          </>
+        }
+      />
     </div>
   );
 }

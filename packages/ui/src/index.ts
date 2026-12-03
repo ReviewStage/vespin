@@ -52,6 +52,8 @@ export * from "./components/banner/banner.js";
 
 export * from "./components/banner/connection-lost-notice.js";
 
+export * from "./components/banner/notice-card.js";
+
 export * from "./components/banner/usage-limit-notice.js";
 
 export * from "./components/banner/viewing-as-banner.js";

@@ -9,7 +9,7 @@
 # iPhone 18 Pro), while the inline title stands centered in the switcher's
 # row and the tab bar's item further in. The rest's check finds it there, so
 # a device whose margins differ fails loudly rather than passing blind, and
-# the scroll's check fails wherever it stays, as the Activity feed's did in
+# the scroll's check fails wherever it stays, as the Inbox feed's did in
 # TestFlight 107 (y 119 under a switcher at 68, x 16 left of its 22).
 # Note too that the inline title is checked by the scrolled screenshot
 # alone, since nothing Maestro names tells it from the tab bar's item: both

@@ -1,4 +1,4 @@
-# activity.yaml -- the Activity tab's rows (`ActivityRow`): who did what beside their face, its task and its title, and a decide's short options as capsules, one press answering it in place.
+# activity.yaml -- the Inbox tab's rows (`ActivityRow`): who did what beside their face, its task and its title, and a decide's short options as capsules, one press answering it in place.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.

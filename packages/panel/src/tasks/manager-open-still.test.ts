@@ -812,7 +812,7 @@ test("a new message whose ask rides on the chat's own read is drawn with it from
   assertStill(frames);
 });
 
-test("a gap in a log that does not scroll is read as the reader turns the wheel over it, and offers Retry where the read did not answer", async () => {
+test("a gap in a log that does not scroll is read as the reader turns the wheel over it, and offers Try again where the read did not answer", async () => {
   const { container, older } = await openKept(
     { messages: [...said_(152, 151), ...said_(3, 1)], before: 1, gaps: [{ above: 151, below: 3 }] },
     [],
@@ -829,7 +829,7 @@ test("a gap in a log that does not scroll is read as the reader turns the wheel 
   await settleQueries();
 
   assert.ok(older.includes(151), "the gap is read below the oldest message over it");
-  assert.match(container.textContent ?? "", /Retry/u);
+  assert.match(container.textContent ?? "", /Try again/u);
 });
 
 test("an agent's log with an older page out leaves the reader's wheel to the gap in view", async () => {

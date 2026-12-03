@@ -14,6 +14,7 @@ import {
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { followAppState } from "@repo/panel/use-app-state";
+import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
 import type { ReactNode } from "react";
 import { DESKTOP_PLATFORM } from "./desktop-platform";
@@ -81,6 +82,8 @@ export function mountWindow(
       return;
     }
 
+    // Note that the loading frame is lifted before the first draw is watched for, because lifting it out of the root is itself a change there.
+    liftBootFrame(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     draw(
       <PanelRoot failure={WINDOW_FAILED} onReload={reloadWindow} taskList={taskList}>

@@ -18,7 +18,6 @@ import {
   fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
-  modelSearchRows,
   offeredModels,
   readModelChoice,
   speedsOf,
@@ -46,7 +45,6 @@ import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-
 import {
   CHOICE_BAR_LOOK,
   ChoiceBar,
-  ErrorState,
   HarnessMark,
   SavedTick,
   SETTINGS_SKELETON_CONTROL,
@@ -55,7 +53,6 @@ import {
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
-  Spinner,
   TEXT_BUTTON_TONE,
   TEXT_LINK_LOOK,
   TextButton,
@@ -65,20 +62,19 @@ import { type UseMutationResult, useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
-import { refusalShown, unreadShown } from "../failure-report.js";
+import { refusalShown } from "../failure-report.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
   FAST_ACCESS_URL,
   longWindowNote,
-  MODELS_READ_FAILED,
   modelConnectFailure,
-  modelConnectWords,
   modelLabel,
   unrunnableChoice,
   windowLabel,
 } from "../tasks/agent-model.js";
+import { modelRows, modelsNote } from "../tasks/model-menu.js";
 import { useRepositoryRemedy } from "../tasks/repository-remedy.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { AgentAuthSection } from "./agent-auth-section.js";
@@ -270,34 +266,10 @@ function DefaultRows({
         value={read.base}
         valueLabel={modelLabel(read.base, models)}
         valueIcon={listed !== undefined ? <HarnessMark provider={listed.provider} /> : null}
-        rows={
-          models === undefined
-            ? []
-            : modelSearchRows(models, read.base).map(({ model, label, terms, searchOnly }) => ({
-                id: model.id,
-                label,
-                icon: <HarnessMark provider={model.provider} />,
-                terms,
-                searchOnly,
-                end: modelConnectWords(model),
-              }))
-        }
+        rows={models === undefined ? [] : modelRows(models, choice, false)}
         placeholder={MODELS_SEARCH_PROMPT}
         noMatch={MODELS_NO_MATCH}
-        note={
-          models === undefined ? (
-            modelsRetrying ? (
-              <Spinner delay label={readingWords("models")} />
-            ) : (
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.MODELS_READ)}
-                onRetry={onRetryModels}
-              >
-                {MODELS_READ_FAILED}
-              </ErrorState>
-            )
-          ) : undefined
-        }
+        note={modelsNote(models, !modelsRetrying, onRetryModels)}
         anchor={SETTINGS_SEARCH_ROW.AGENT_MODEL}
         onPick={(id) => {
           // The pick keeps the speed chosen where the model has a version at it, and drops to standard where it has none.

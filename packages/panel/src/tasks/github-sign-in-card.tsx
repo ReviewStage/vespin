@@ -1,17 +1,15 @@
 import { TRY_AGAIN_LABEL, TRYING_AGAIN_LABEL } from "@repo/features/agent-end-line";
 import {
   BANNER_GLYPH,
-  BANNER_LOOK,
-  Banner,
   BUTTON_VARIANT,
   Button,
   COPY_FIELD_PROMPT,
   COPY_FIELD_WIDTH,
   CopyField,
+  NoticeCard,
   STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_FONT,
-  TEXT_TONE,
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
@@ -57,8 +55,7 @@ export function GitHubSignInCard({
   };
 
   return (
-    <Banner
-      look={BANNER_LOOK.CARD}
+    <NoticeCard
       tone={STATUS_TONE.DANGER}
       glyph={<GLYPH.FAILED />}
       glyphLook={BANNER_GLYPH.MARK}
@@ -73,28 +70,28 @@ export function GitHubSignInCard({
           {TRY_AGAIN_LABEL}
         </Button>
       }
+      title={
+        <>
+          {host === undefined ? (
+            GITHUB_SIGN_IN_WORDS.UNNAMED_MAC
+          ) : host.deviceId === undefined ? (
+            host.name
+          ) : (
+            <OnMachine machine={{ id: host.deviceId, name: host.name }} />
+          )}{" "}
+          can't reach{" "}
+          {repository === undefined ? (
+            GITHUB_SIGN_IN_WORDS.UNNAMED_REPOSITORY
+          ) : (
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} font={TEXT_FONT.MONO}>
+              {repository}
+            </Text>
+          )}{" "}
+          on GitHub.
+        </>
+      }
+      line={GITHUB_SIGN_IN_WORDS.HOW}
     >
-      <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.LABEL}>
-        {host === undefined ? (
-          GITHUB_SIGN_IN_WORDS.UNNAMED_MAC
-        ) : host.deviceId === undefined ? (
-          host.name
-        ) : (
-          <OnMachine machine={{ id: host.deviceId, name: host.name }} />
-        )}{" "}
-        can't reach{" "}
-        {repository === undefined ? (
-          GITHUB_SIGN_IN_WORDS.UNNAMED_REPOSITORY
-        ) : (
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.INHERIT} font={TEXT_FONT.MONO}>
-            {repository}
-          </Text>
-        )}{" "}
-        on GitHub.
-      </Text>
-      <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-        {GITHUB_SIGN_IN_WORDS.HOW}
-      </Text>
       <CopyField
         label={GITHUB_SIGN_IN_WORDS.COMMAND_LABEL}
         value={GITHUB_SIGN_IN_WORDS.COMMAND}
@@ -103,6 +100,6 @@ export function GitHubSignInCard({
         width={COPY_FIELD_WIDTH.FULL}
         prompt={COPY_FIELD_PROMPT.SHELL}
       />
-    </Banner>
+    </NoticeCard>
   );
 }

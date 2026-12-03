@@ -84,7 +84,7 @@ struct Media: Equatable {
   let detail: String?
   /// Its own size in points, where JavaScript knows it, as a diagram's renderer does.
   let natural: CGSize?
-  /// Whether a recording the system's player cannot play opens where it plays, as the read rows' Open in Safari does.
+  /// Whether a recording the system's player cannot play opens where it plays, as the read rows' Open in browser does.
   let elsewhere: Bool
 
   init(_ record: MediaRecord) {

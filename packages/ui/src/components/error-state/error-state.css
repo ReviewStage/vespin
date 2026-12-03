@@ -3,21 +3,15 @@
     text-overflow: ellipsis;
   }
 
+  /* Note that a narrow line folds its retry to the glyph alone, as a bar
+     short of room folds a FoldingButton, so its hint then says the words. */
   @container ui-error-state (width < 360px) {
-    .ui-error-state-retry > .ui-button {
-      --ui-button-ink: var(--ui-color-text-muted);
-      width: var(--ui-control-height);
-      padding: 0;
+    .ui-error-state-retry {
+      --ui-fold: folded;
     }
 
-    .ui-error-state-retry > .ui-button .ui-button-words {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      margin: -1px;
-      clip-path: inset(50%);
-      white-space: nowrap;
+    .ui-error-state-retry .ui-button {
+      --ui-button-ink: var(--ui-color-text-muted);
     }
   }
 
