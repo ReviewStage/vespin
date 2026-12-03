@@ -10,6 +10,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
 import {
@@ -106,6 +107,39 @@ it.effect(
       );
       assert.deepEqual(service.renameKeys, ["rename-key", "rename-key"]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "at a relaunch the kept tasks draw before their agents, and the list is said drawn only once its agents are",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-agents-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const agent = agentListRow(INVITES, 20);
+      const launched = launchedOver(directory, "agents-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([agent]);
+      yield* Scope.close(quit, Exit.void);
+
+      const { pool } = yield* launched;
+      const relaunched = yield* subject(service, { pool });
+      yield* relaunched.settled;
+
+      const said = relaunched.told.filter((view) => view.listed === true);
+      assert.ok(said.length > 0, "the kept list is said drawn");
+
+      for (const view of said) {
+        assert.deepEqual(
+          view.taskAgents?.map((each) => each.id),
+          [agent.id],
+          "a list said drawn carries its kept agent",
+        );
+      }
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
@@ -227,6 +261,46 @@ it.effect(
 
       assert.deepEqual(service.createRequests, [{ ...asked, id: INVITES }]);
     }),
+);
+
+it.effect(
+  "a sub-task started naming no assignee or Manager is drawn under its parent's, as the service writes it",
+  () =>
+    Effect.gen(function* () {
+      const manager = {
+        agentId: "5d2e7f10-8a3b-4c6d-9e1f-2a4b6c8d0e13",
+        name: "Rollout",
+        face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+      };
+
+      const billing = {
+        ...task(BILLING, "Billing export", "# Billing", 20),
+        assignee: { userId: "user-ada", name: "Ada Lovelace" },
+        manager,
+      };
+
+      const service = fakeService([billing]);
+      service.createAnswer = {
+        ok: false,
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+        untaken: WRITE_UNTAKEN.UNANSWERED,
+      };
+      const directory = yield* temporaryDirectoryScoped("tasks-start-");
+      const { pool } = yield* launchedOver(directory, "start-key");
+      const { call, listed, last } = yield* subject(service, { pool });
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* call("TASKS_START", {
+        name: "Invoice totals",
+        workspaceId: billing.workspaceId,
+        parentTaskId: BILLING,
+      });
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(drawn?.assignee, { userId: "user-ada", name: "Ada Lovelace" });
+      assert.deepEqual(drawn?.manager, manager);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect(

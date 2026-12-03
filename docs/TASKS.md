@@ -560,7 +560,7 @@ The service lays each save over what others wrote meanwhile
   place on each save that lands.
 - **Failures.** A save that fails keeps the words and says why under the
   editor ("Not saved: the service did not answer.", "Not saved: this task no
-  longer exists.", or "Not saved: the description is too long."), with Retry; it is tried again
+  longer exists.", or "Not saved: the description is too long."), with Try again; it is tried again
   when the developer asks or types on, and the editor stays open until it
   saves. Words not yet saved are sent to their task when the developer
   leaves it or opens another. Unsaved words live in the window's memory

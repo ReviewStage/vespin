@@ -66,7 +66,7 @@ function Landing(): React.JSX.Element {
       badge={<LandingBackedBy href="https://www.ycombinator.com/companies" />}
       title="The unified workspace for teams and agents."
       lead="Designed to keep every task moving, day and night."
-      actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for macOS</Button>}
+      actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>}
       close={{
         title: "Free and open source.",
         lead: "The app and the service behind it are one repository.",

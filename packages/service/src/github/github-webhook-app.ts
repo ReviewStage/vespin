@@ -16,6 +16,7 @@ import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
+import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
 import { EXCESS_KEYS, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
@@ -255,8 +256,8 @@ const PULL_REQUEST_ACTIONS: ReadonlySet<string> = new Set([
   "dequeued",
 ]);
 
-/** GitHub caps a delivery at 25 MB; a pull request's is a few kilobytes, so this is generous and still bounded. */
-const MAXIMUM_DELIVERY_BYTES = 5 * 1024 * 1024;
+/** GitHub caps a delivery at 25 MB and the platform refuses a body past its own limit first; a pull request's is a few kilobytes, so the platform's limit is generous and still bounded. */
+const MAXIMUM_DELIVERY_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 /** The most agents one delivery reads again, newest started first, so a delivery answers inside GitHub's ten seconds. */
 const MAXIMUM_AGENTS_PER_DELIVERY = 10;

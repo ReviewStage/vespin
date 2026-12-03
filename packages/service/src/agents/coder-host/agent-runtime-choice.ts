@@ -230,14 +230,15 @@ function keptPlans(
  * Whether a credential has room for a turn at `now`: one its provider did
  * not refuse and the deployment can open, as `UNUSABLE_SIGN_IN` says of a
  * sign-in and a key alike; a subscription at no limit that still stands, and
- * a key its provider did not last refuse for quota. Note that a launch falls
- * back to the first key where no key has room (`turnPayerOf`), as before.
+ * a key its provider did not last refuse for quota, nor at a limit whose
+ * named reset is still to come (a Gemini key's, `gemini-moments.ts`). Note
+ * that a launch falls back to the first key where no key has room
+ * (`turnPayerOf`), as before.
  */
 const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
   !UNUSABLE_SIGN_IN.has(row.status) &&
-  (row.kind === PROVIDER_KEY_KIND.API_KEY
-    ? row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
-    : planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED);
+  planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+  (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
 /**
  * The subscription a turn is refused on where none has room and no key

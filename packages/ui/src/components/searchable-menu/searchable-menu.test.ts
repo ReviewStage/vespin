@@ -27,7 +27,7 @@ import {
  * never reaches what stands behind it, keys an input method is composing
  * with pick and move nothing, and a list too short to search reads the
  * same keys itself. A read that failed says so in the list's place with
- * Retry rather than that nothing matches. A submenu turns left where it
+ * Try again rather than that nothing matches. A submenu turns left where it
  * would run past the room its menu keeps to; and a row's own end marks
  * stand at its end, drawn in place as well. In a phone's layout the menu
  * rises as a sheet whose list, not its field, takes the focus as it opens,
@@ -299,7 +299,7 @@ test("an Enter held with Command picks the highlighted row as a bare one does", 
   assert.deepEqual(asked.said, ["pick haiku"]);
 });
 
-test("a read that failed says so in the list's place with Retry, and never that nothing matches", () => {
+test("a read that failed says so in the list's place with Try again, and never that nothing matches", () => {
   const retried: string[] = [];
   mount({
     placeholder: "Search repositories",
@@ -315,8 +315,8 @@ test("a read that failed says so in the list's place with Retry, and never that 
   const list = document.querySelector('[role="listbox"]') ?? assert.fail("the list stands");
 
   const retry =
-    [...list.querySelectorAll("button")].find((button) => button.textContent === "Retry") ??
-    assert.fail("Retry stands in the note");
+    [...list.querySelectorAll("button")].find((button) => button.textContent === "Try again") ??
+    assert.fail("Try again stands in the note");
 
   act(() => retry.click());
 

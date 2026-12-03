@@ -105,6 +105,7 @@ import {
   shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
+  TRY_AGAIN_WORDS,
   type TranscriptItem,
   type TranscriptReveal,
   type TranscriptToggles,
@@ -242,7 +243,7 @@ const TRANSCRIPT_WORDS = {
   READING: "Reading the transcript",
   EMPTY: TRANSCRIPT_EMPTY_LINE,
   FAILED: "The transcript could not be read.",
-  RETRY: "Try again",
+  RETRY: TRY_AGAIN_WORDS,
 } as const;
 
 const MENU_WORDS = {

@@ -115,7 +115,7 @@ function Buttons(): React.JSX.Element {
       <CatalogSection id="buttons-turn" title="Turning once at a press">
         <Inline>
           <Button icon={<RetryIcon />} turns>
-            Retry
+            Try again
           </Button>
           <IconButton icon={<RetryIcon />} label="Reload" turns />
         </Inline>
@@ -197,7 +197,7 @@ function Buttons(): React.JSX.Element {
             Restart
           </Button>
           <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.OUTLINE}>
-            Retry
+            Try again
           </Button>
           <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.ATTENTION}>
             3 new

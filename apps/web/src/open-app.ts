@@ -9,17 +9,19 @@
  */
 
 import { APP_HOME_LINK } from "@repo/features/link-home";
-import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
+import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_MAC_APP } from "@repo/features/link-open";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { AuthAction } from "@repo/ui";
 import { browserLinkPlatform } from "./link-platform";
 
-/** The words every way back is offered in. */
+/** The words a way back to the app's own tab is offered in; the Mac app's is `OPEN_IN_MAC_APP`. */
 export const OPEN_APP = `Open ${PRODUCT_NAME}`;
 
 /** The Open link as the Mac app at its home, on a Mac; nothing on any other platform. */
 export function openMacApp(platform: LinkPlatform): AuthAction | undefined {
-  return platform === LINK_PLATFORM.MAC ? { label: OPEN_APP, href: APP_HOME_LINK } : undefined;
+  return platform === LINK_PLATFORM.MAC
+    ? { label: OPEN_IN_MAC_APP, href: APP_HOME_LINK }
+    : undefined;
 }
 
 /** The Open link on a page a flow the Mac started passes through, on the browser's own platform. */

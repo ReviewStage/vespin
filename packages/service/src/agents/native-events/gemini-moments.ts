@@ -15,14 +15,14 @@ import {
 } from "@repo/features/agent-tools";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
 import { isRecord, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
-import { Option, Schema } from "effect";
+import { DateTime, Duration, Option, Schema } from "effect";
 import { storedServerCall } from "../../integrations/connection-tools.js";
 import {
+  LIMIT_RESET,
   NATIVE_MOMENT,
   type NativeHeld,
   type NativeMoment,
   PLAN_STATUS,
-  type PlanStatus,
 } from "./native-moments.js";
 import {
   blocksAnswer,
@@ -63,15 +63,51 @@ const STOP_REFUSAL = "refusal";
 
 const STOP_DONE: ReadonlySet<string> = new Set(["end_turn"]);
 
-const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly status: PlanStatus }> = [
+/** Where Google's daily quotas (requests per day) reset: "RPD quotas reset at midnight Pacific time" (aistudio.google.com/docs/rate-limits.md). */
+const QUOTA_DAY_ZONE = DateTime.zoneMakeNamedUnsafe("America/Los_Angeles");
+
+/** Google's spend caps run on a rolling 10 minutes, the nearest reset it documents for a limit that reaches us. */
+const ROLLING_LIMIT = Duration.minutes(10);
+
+/** What agy's words for a refused model call say of the key or plan it ran on. */
+type KeyRefusal = Omit<Extract<NativeMoment, { kind: typeof NATIVE_MOMENT.PLAN }>, "kind">;
+
+/**
+ * How agy's words for a refused model call read where they name no limit
+ * that lifts, first match wins. Note that we match Google's older wording
+ * (`RESOURCE_EXHAUSTED`) and its documented codes (`quota_exceeded`,
+ * `rate_limit_exceeded`, `too_many_requests`, `payment_required`,
+ * `permission_denied`) alike, because no doc promises the text agy passes on.
+ */
+const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly refusal: KeyRefusal }> = [
+  // A 429 against a limit of 0 is a tier that cannot run the model at all, such as Neon on the free tier, which no wait lifts.
+  { said: /\blimit:\s*0\b/, refusal: { status: PLAN_STATUS.INELIGIBLE } },
+  // A 402 is a depleted Prepay balance, which Google says not to retry, so it names no reset and reads as out of credit.
   {
-    said: /RESOURCE_EXHAUSTED|\bError 429\b|"code":\s*429\b|exceeded your current quota/i,
-    status: PLAN_STATUS.LIMIT_REACHED,
+    said: /payment_required|\b(?:Error|HTTP|code|status)\W{0,3}402\b|credit balance is depleted/i,
+    refusal: { status: PLAN_STATUS.LIMIT_REACHED },
   },
-  { said: /API_KEY_INVALID|API key not valid|API key expired/i, status: PLAN_STATUS.INVALID },
+  // A 403 is a key Google refuses: its project unverified or its payment needed, or the key leaked or blocked.
+  {
+    said: /PERMISSION_DENIED|\b(?:Error|HTTP|code|status)\W{0,3}403\b/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
+  {
+    said: /API_KEY_INVALID|API key not valid|API key expired/i,
+    refusal: { status: PLAN_STATUS.INVALID },
+  },
 ];
 
+const LIMITED =
+  /RESOURCE_EXHAUSTED|quota_exceeded|rate_limit_exceeded|too_many_requests|\b(?:Error|HTTP|code|status)\W{0,3}429\b|exceeded your current quota/i;
+
+/** Google's `quota_exceeded` is "You have exceeded your daily quota" (aistudio.google.com/docs/api-errors.md), as an older quota id's `PerDay` says. */
+const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
+
 const MCP_TOOL_PREFIX = "mcp_";
+
+/** agy's tool that calls a lazily loaded MCP tool, by its server and name (`@repo/agent-runner`'s `agy-mcp.ts`). */
+const CALL_MCP_TOOL = "call_mcp_tool";
 
 const TOOL_SUMMARY = "toolSummary";
 
@@ -157,6 +193,14 @@ const readCommandOutput = Schema.decodeUnknownOption(
 
 const readCommandInput = Schema.decodeUnknownOption(Schema.Struct({ CommandLine: Schema.String }));
 
+const readLazyMcpInput = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ServerName: Schema.String,
+    ToolName: Schema.String,
+    Arguments: Schema.optionalKey(WireValueSchema),
+  }),
+);
+
 const readPlan = Schema.decodeUnknownOption(
   Schema.Struct({
     entries: Schema.Array(Schema.Struct({ content: Schema.String, status: Schema.String })),
@@ -233,9 +277,31 @@ function diffsOf(call: ToolCall): readonly WireValue[] {
   );
 }
 
+/**
+ * A lazily loaded MCP tool's call, which agy makes through `call_mcp_tool`,
+ * read as the call its eager declaration would have made
+ * (`mcp_<server>_<tool>`), so a workspace tool's call reads as one however
+ * agy loaded it; none for any other call.
+ */
+function lazyMcpCall(call: ToolCall): StoredCall | undefined {
+  if ((call.name ?? call.title) !== CALL_MCP_TOOL) return undefined;
+  const read = readLazyMcpInput(call.rawInput);
+
+  if (Option.isNone(read)) return undefined;
+  const { ServerName, ToolName, Arguments } = read.value;
+
+  return storedMcpCall(
+    call.toolCallId,
+    `${MCP_TOOL_PREFIX}${ServerName}_${ToolName}`,
+    mcpArguments(Arguments),
+  );
+}
+
 function storedCall(call: ToolCall): StoredCall {
   const name = call.name ?? call.title ?? "";
-  const mcp = storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
+
+  const mcp =
+    lazyMcpCall(call) ?? storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
 
   if (mcp !== undefined) return mcp;
   const tool = KIND_TOOL.get(call.kind ?? "");
@@ -474,28 +540,38 @@ function promptEndedMoments(
   ];
 }
 
-function keyRefusalOf(message: WireValue): PlanStatus | undefined {
+function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
   const detail = Option.getOrUndefined(readFailedEnd(message))?.detail;
 
   if (detail === undefined) return undefined;
 
-  if (detail === GEMINI_PLAN_SIGNED_OUT_DETAIL) return PLAN_STATUS.INVALID;
+  if (detail === GEMINI_PLAN_SIGNED_OUT_DETAIL) return { status: PLAN_STATUS.INVALID };
 
-  return KEY_REFUSALS.find(({ said }) => said.test(detail))?.status;
+  const refused = KEY_REFUSALS.find(({ said }) => said.test(detail))?.refusal;
+
+  if (refused !== undefined || !LIMITED.test(detail)) return refused;
+
+  // Note that agy itself waits out a limit that lifts within 4 minutes, so a 429 that reaches us is a daily quota, a spend cap, or one its words do not name, which reads as the nearer reset.
+  return {
+    status: PLAN_STATUS.LIMIT_REACHED,
+    keyResets: DAILY.test(detail)
+      ? { kind: LIMIT_RESET.MIDNIGHT, timeZone: QUOTA_DAY_ZONE }
+      : { kind: LIMIT_RESET.AFTER, after: ROLLING_LIMIT },
+  };
 }
 
 function withKeyRefusal(
   message: WireValue,
   moments: readonly NativeMoment[],
 ): readonly NativeMoment[] {
-  const status = keyRefusalOf(message);
+  const refusal = keyRefusalOf(message);
 
-  if (status === undefined) return moments;
+  if (refusal === undefined) return moments;
   const at = moments.findIndex((moment) => moment.kind === NATIVE_MOMENT.ENDED);
 
   return at < 0
     ? moments
-    : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, status }, ...moments.slice(at)];
+    : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, ...refusal }, ...moments.slice(at)];
 }
 
 function withOpenCallsSettled(moments: readonly NativeMoment[]): readonly NativeMoment[] {

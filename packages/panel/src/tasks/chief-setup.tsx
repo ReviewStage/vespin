@@ -13,13 +13,13 @@ import type { RepositoryChooser } from "./repository-chip.js";
 import { useRepositoryChooser } from "./task-repository-menus.js";
 
 /**
- * What the chat says over its box where the models' read failed with none listed, with Retry, since nothing then tells whether an agent of the reader's can run it.
+ * What the chat says over its box where the models' read failed with none listed, with Try again, since nothing then tells whether an agent of the reader's can run it.
  * Note that it says Send waits, because that read is all that holds it, and a message sent past it would be refused with nothing to mend it here.
  */
 const MODELS_UNREAD =
   "The models your Chief of Staff runs on could not be read. Send waits until they are.";
 
-/** What the reader's Chief of Staff's box stands on: whether Send may go, and whether the models' read failed, said over the box with Retry. */
+/** What the reader's Chief of Staff's box stands on: whether Send may go, and whether the models' read failed, said over the box with Try again. */
 interface ChiefBox {
   readonly sendable: boolean;
   readonly unread: boolean;
@@ -57,8 +57,8 @@ function agentLeftOf(
  * Send waits until the models are listed, since nothing before tells whether
  * anything of theirs pays for its model, and is held where nothing does
  * (`agentLeftOf`). A read that failed with none listed is said over the box
- * with Retry, wherever the chat stands scrolled, and keeps being said while
- * its Retry is out, since the host clears the failure as it asks again.
+ * with Try again, wherever the chat stands scrolled, and keeps being said while
+ * its Try again is out, since the host clears the failure as it asks again.
  */
 export function useChiefBox(
   agent: Pick<AgentSummary, "model" | "machine">,
@@ -69,7 +69,7 @@ export function useChiefBox(
   const failedNow = !listed && failed;
   const [failedBefore, setFailedBefore] = useState(false);
 
-  // Note that the failure is kept until a read lists the models, so a Retry still out says nothing new.
+  // Note that the failure is kept until a read lists the models, so a Try again still out says nothing new.
   if (failedNow && !failedBefore) setFailedBefore(true);
 
   if (listed && failedBefore) setFailedBefore(false);
@@ -81,7 +81,7 @@ export function useChiefBox(
   };
 }
 
-/** The models' failed read said over the reader's Chief of Staff's box, with Retry; nothing while it stands. */
+/** The models' failed read said over the reader's Chief of Staff's box, with Try again; nothing while it stands. */
 export function ChiefModelsUnread({
   box,
   read,

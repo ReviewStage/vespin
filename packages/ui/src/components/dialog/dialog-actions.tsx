@@ -31,10 +31,18 @@ export interface DialogAct {
   ref?: Ref<HTMLButtonElement> | undefined;
 }
 
-export interface DialogOther {
+export type DialogOther = {
   verb: string;
   onPress: () => void;
-}
+} & (
+  | { busy?: undefined; running?: undefined }
+  | {
+      /** Whether its own answer is under way, which stills the foot. */
+      busy: boolean;
+      /** What the button says while it is. */
+      running: string;
+    }
+);
 
 export type DialogActionsProps =
   | {
@@ -54,6 +62,7 @@ export type DialogActionsProps =
     }
   | {
       onDone: () => void;
+      doneRef?: Ref<HTMLButtonElement> | undefined;
       onCancel?: undefined;
       cancelRef?: undefined;
       other?: undefined;
@@ -65,7 +74,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
 
   if (props.onDone !== undefined) {
     return (
-      <Button variant={BUTTON_VARIANT.PRIMARY} onClick={props.onDone}>
+      <Button ref={props.doneRef} variant={BUTTON_VARIANT.PRIMARY} onClick={props.onDone}>
         <ReplayUnmask>{DONE}</ReplayUnmask>
       </Button>
     );
@@ -84,7 +93,7 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
   }
 
   const { act, other } = props;
-  const settling = act.busy === true || act.landed === true;
+  const settling = act.busy === true || act.landed === true || other?.busy === true;
 
   return (
     <>
@@ -97,7 +106,12 @@ export function DialogActions(props: DialogActionsProps): React.JSX.Element {
         <ReplayUnmask>{CANCEL}</ReplayUnmask>
       </Button>
       {other === undefined ? null : (
-        <Button variant={BUTTON_VARIANT.OUTLINE} disabled={settling} onClick={other.onPress}>
+        <Button
+          variant={BUTTON_VARIANT.OUTLINE}
+          disabled={settling}
+          {...(other.busy === undefined ? {} : { busy: other.busy, busyLabel: other.running })}
+          onClick={other.onPress}
+        >
           <ReplayWords unmasked={unmasked}>{other.verb}</ReplayWords>
         </Button>
       )}

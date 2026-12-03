@@ -279,6 +279,7 @@ export const AGENT_FAILURE = {
   PLAN_LIMIT: "plan_limit",
   REFUSAL: "refusal",
   CONNECTION_LOST: "connection_lost",
+  NO_REPLY: "no_reply",
   OTHER: "other",
 } as const;
 
@@ -357,7 +358,8 @@ export const MAXIMUM_START_BODY_BYTES =
 export function base64Bytes(base64: string): number {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
 
-  return Math.floor(base64.length / 4) * 3 - padding;
+  // Note that we floor first, because unpadded input is not a multiple of four.
+  return Math.floor((base64.length * 3) / 4) - padding;
 }
 
 export function isInlinedText(file: {

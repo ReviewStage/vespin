@@ -268,6 +268,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.AGENT_TURN_CHANGES]: ([agentId = "", messageId = ""]) =>
+    askAct(ACT_KIND.AGENTS_TURN_CHANGES_FOLLOW, {
+      agentId: String(agentId),
+      messageId: String(messageId),
+    }),
   [LIVE_READ.PERSON_MACHINES]: ([workspaceId = "", userId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -291,6 +296,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.AGENTS_FOLLOWERS_FOLLOW, {
       workspaceId: String(workspaceId),
       agentId: String(agentId),
+    }),
+  [LIVE_READ.INBOX_THREAD_OLDER]: ([workspaceId = "", itemId = ""]) =>
+    askAct(ACT_KIND.AGENTS_INBOX_THREAD_OLDER_FOLLOW, {
+      workspaceId: String(workspaceId),
+      itemId: String(itemId),
     }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
@@ -462,6 +472,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.VIEW_CHOICES,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
+  LIVE_READ.AGENT_TURN_CHANGES,
   LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.PERSON_MACHINES,
   LIVE_READ.PERSON_PAGE,
@@ -471,6 +482,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INBOX_ITEMS,
   LIVE_READ.INBOX_OLDER,
   LIVE_READ.INBOX_FOUND,
+  LIVE_READ.INBOX_THREAD_OLDER,
   LIVE_READ.HOLDER_INBOX,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
@@ -798,6 +810,80 @@ export async function readHeld<Read extends LiveReadName>(
   }
 }
 
+/** A folder of a repository listed, as a file tree reads it (`repositoryFolderQuery`). */
+type FolderListed = AppHostReads[typeof LIVE_READ.REPOSITORY_FOLDER];
+
+/** A file tree's read of one folder, as its factory answers it. */
+type FolderQuery = LiveReadQuery<typeof LIVE_READ.REPOSITORY_FOLDER>;
+
+/** The listing the document holds of the folder `query` names now, a copy kept from an earlier launch among it; none where it holds none. */
+function folderNow(client: QueryClient, query: FolderQuery): FolderListed | undefined {
+  const [, ...ids] = query.queryKey;
+
+  return heldAt(client.getQueryData(appStateQuery.queryKey), LIVE_READ.REPOSITORY_FOLDER, ids)
+    ?.rows;
+}
+
+/**
+ * What a file tree reads of a folder to draw it as a surface holding it
+ * draws it (`useHeld`): the listing the document holds now, a copy kept
+ * from an earlier launch among it, at once; else the first one it lays,
+ * kept or answered, as a launch lays the kept copy just after the folder
+ * is held. Note that a folder standing failed with nothing to show is asked
+ * again first, as `readHeld` asks it, and that a kept copy answered here is
+ * replaced in place by whoever follows the folder (`followFolder`), since
+ * the tree keeps what it read.
+ */
+export async function readFolderDrawn(
+  client: QueryClient,
+  query: FolderQuery,
+): Promise<FolderListed> {
+  const listed = folderNow(client, query);
+
+  if (listed !== undefined) return listed;
+  const [, ...ids] = query.queryKey;
+  const document = client.getQueryData(appStateQuery.queryKey);
+
+  if (heldAt(document, LIVE_READ.REPOSITORY_FOLDER, ids)?.failed === true) {
+    return readHeld(client, query);
+  }
+
+  const answer = await client.fetchQuery(query);
+
+  return folderNow(client, query) ?? answer;
+}
+
+/**
+ * Holds the folder `query` names as a surface drawing it does (`useHeld`),
+ * its follow open, until the answer is called, and tells `onListed` each
+ * time the listing the document holds of it changes from the one it held
+ * as it was held or last told, as the service's answer takes a kept copy's
+ * place or a later answer moves. Note that a listing the document drops
+ * tells nothing, so the tree keeps what it drew.
+ */
+export function followFolder(
+  client: QueryClient,
+  query: FolderQuery,
+  onListed: (listed: FolderListed) => void,
+): () => void {
+  const observer = new QueryObserver(client, { ...query, notifyOnChangeProps: [] });
+  const release = observer.subscribe(() => undefined);
+  let told = folderNow(client, query);
+
+  const stop = onDocumentWritten(client, () => {
+    const listed = folderNow(client, query);
+
+    if (listed === undefined || listed === told) return;
+    told = listed;
+    onListed(listed);
+  });
+
+  return () => {
+    stop();
+    release();
+  };
+}
+
 /** The ids of a read keyed by the account signed in: the account, or none while nobody is. */
 function accountIds(accountId: string | undefined): readonly string[] | undefined {
   return accountId === undefined ? undefined : [accountId];
@@ -847,11 +933,28 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
 
+/** The files one of an agent's turns changed, by the agent and the line that opened the turn, which its Turn changes tab holds under Instant surfaces; disabled where either is none. */
+export const agentTurnChangesQuery = (agentId: string | undefined, messageId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.AGENT_TURN_CHANGES,
+    agentId === undefined || messageId === undefined ? undefined : [agentId, messageId],
+  );
+
 /** One Manager's followers, by its workspace and the Manager, which its Settings holds under Instant surfaces; disabled where either is none. */
 export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
   liveReadQuery(
     LIVE_READ.AGENT_FOLLOWERS,
     workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
+  );
+
+/** An Inbox thread's earlier pages, by its workspace and the thread, which a thread drawn under Instant surfaces holds; disabled where either is none. */
+export const inboxThreadOlderQuery = (
+  workspaceId: string | undefined,
+  itemId: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.INBOX_THREAD_OLDER,
+    workspaceId === undefined || itemId === undefined ? undefined : [workspaceId, itemId],
   );
 
 /** A member's machines, by their workspace and them, which their person page holds under Instant surfaces; disabled where either is none. */
@@ -1168,6 +1271,9 @@ export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
 
 /** Try again on a Manager's followers. */
 export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOLLOWERS_RETRY);
+
+/** Try again on a turn's changed files. */
+export const agentTurnChangesRetryMutation = () => actMutation(ACT_KIND.AGENTS_TURN_CHANGES_RETRY);
 
 /** Ask a person's page again, as what the list holds of theirs moves. */
 export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);

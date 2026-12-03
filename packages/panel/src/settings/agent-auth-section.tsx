@@ -1265,7 +1265,7 @@ function KeyRow({
   const removal = useKeyRemoval(provider, apiKey);
   const door = useRef<HTMLButtonElement | null>(null);
   const name = apiKeyName(apiKey);
-  const words = keyLineWords(provider, apiKey);
+  const words = keyLineWords(provider, apiKey, Date.now());
   // Note that a key from a service that names no id has nothing to rename it or replace it by.
   const named = apiKey.id !== undefined && apiKey.sending !== true;
   const rename = useInlineRename(apiKey.id, renames);

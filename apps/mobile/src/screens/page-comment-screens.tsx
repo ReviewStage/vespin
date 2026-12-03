@@ -12,6 +12,7 @@ import {
   RowList,
   Screen,
   ThreadPage,
+  TRY_AGAIN_WORDS,
 } from "@repo/ui-native";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
@@ -52,7 +53,7 @@ const WORDS = {
   NONE: "No comments on this page",
   READING: readingWords("the comments"),
   UNREAD: readFailedWords("the comments"),
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
 } as const;
 
 const NO_THREADS: readonly DescriptionCommentThread[] = [];

@@ -1,35 +1,18 @@
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
 import type { AdminFixture } from "@repo/panel/admin/admin-fixture";
 import { useAdminSignOut } from "@repo/panel/admin/admin-queries";
+import { AdminViews } from "@repo/panel/admin/admin-views";
 import { AdminShell } from "@repo/panel/admin/chrome/admin-shell";
 import type { ViewerAccount } from "@repo/panel/admin/chrome/page-header";
-import { ADMINS_HIDDEN, SIDEBAR_HIDDEN, SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
+import { SIDEBAR_HIDDEN, SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
 import {
-  ADMIN_PAGE,
-  ADMIN_TAB,
   type AdminTab,
   type AdminView,
-  accountHref,
-  dayHref,
-  tabHref,
   viewFromLocation,
+  viewHref,
   windowFromLocation,
   windowHref,
-  workspaceHref,
 } from "@repo/panel/admin/routing";
-import { AccountScreen } from "@repo/panel/admin/screens/account";
-import { AgentsScreen } from "@repo/panel/admin/screens/agents";
-import { BillingScreen } from "@repo/panel/admin/screens/billing";
-import { CostScreen } from "@repo/panel/admin/screens/cost";
-import { DashboardScreen } from "@repo/panel/admin/screens/dashboard";
-import { DayScreen } from "@repo/panel/admin/screens/day";
-import { LimitsScreen } from "@repo/panel/admin/screens/limits";
-import { PromptsScreen } from "@repo/panel/admin/screens/prompts";
-import { ReliabilityScreen } from "@repo/panel/admin/screens/reliability";
-import { ToolsScreen } from "@repo/panel/admin/screens/tools";
-import { UsersScreen } from "@repo/panel/admin/screens/users";
-import { WorkspaceScreen } from "@repo/panel/admin/screens/workspace";
-import { WorkspacesScreen } from "@repo/panel/admin/screens/workspaces";
 import { useCallback, useEffect, useState } from "react";
 import { SignInCard } from "./admin/chrome/gate-cards";
 import { WebAdminDoors } from "./admin/web-admin-doors";
@@ -58,17 +41,6 @@ function AdminDashboardPage({
 }: {
   fixtureViewer: ViewerAccount | undefined;
 }): React.JSX.Element {
-  // Admin accounts are the maintainers' own; their traffic reads as noise in
-  // every count, so admins start hidden and the toggle is the explicit ask to
-  // include them, remembered across visits. The scope is the server's filter —
-  // aggregates cannot be unpicked client-side — so flipping it refetches.
-  const [hideAdmins, setHideAdmins] = useState(ADMINS_HIDDEN.read);
-
-  const changeHideAdmins = (hide: boolean) => {
-    ADMINS_HIDDEN.write(hide);
-    setHideAdmins(hide);
-  };
-
   const session = authClient.useSession();
   const account = session.data?.user;
 
@@ -88,24 +60,9 @@ function AdminDashboardPage({
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const openAccount = useCallback((id: string) => {
-    window.history.pushState(null, "", accountHref(id));
-    setView({ kind: ADMIN_PAGE.ACCOUNT, id });
-  }, []);
-
-  const openWorkspace = useCallback((id: string) => {
-    window.history.pushState(null, "", workspaceHref(id));
-    setView({ kind: ADMIN_PAGE.WORKSPACE, id });
-  }, []);
-
-  const openDay = useCallback((day: string) => {
-    window.history.pushState(null, "", dayHref(day));
-    setView({ kind: ADMIN_PAGE.DAY, day });
-  }, []);
-
-  const navigate = useCallback((tab: AdminTab) => {
-    window.history.pushState(null, "", tabHref(tab));
-    setView({ kind: tab });
+  const open = useCallback((next: AdminView) => {
+    window.history.pushState(null, "", viewHref(next));
+    setView(next);
   }, []);
 
   const changeWindow = useCallback((next: AdminMetricsWindow) => {
@@ -174,7 +131,7 @@ function AdminDashboardPage({
       hidden={sidebarHidden}
       account={viewer}
       onToggleHidden={toggleSidebar}
-      onNavigate={navigate}
+      onNavigate={(next) => open({ kind: next })}
       onSignOut={signOutAndLeave}
     >
       {content}
@@ -183,174 +140,15 @@ function AdminDashboardPage({
 
   if (loggedOut) return <SignInCard />;
 
-  if (view.kind === ADMIN_PAGE.ACCOUNT) {
-    return (
-      <AccountScreen
-        id={view.id}
-        windowDays={windowDays}
-        onWindowDaysChange={changeWindow}
-        account={viewer}
-        onSignOut={signOut}
-        onBack={() => navigate(ADMIN_TAB.USERS)}
-        onOpenWorkspace={openWorkspace}
-        frame={(content) => shell(ADMIN_TAB.USERS, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_PAGE.WORKSPACE) {
-    return (
-      <WorkspaceScreen
-        id={view.id}
-        account={viewer}
-        onSignOut={signOut}
-        onBack={() => navigate(ADMIN_TAB.WORKSPACES)}
-        onOpenAccount={openAccount}
-        frame={(content) => shell(ADMIN_TAB.WORKSPACES, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_PAGE.DAY) {
-    return (
-      <DayScreen
-        day={view.day}
-        hideAdmins={hideAdmins}
-        onHideAdminsChange={changeHideAdmins}
-        account={viewer}
-        onSignOut={signOut}
-        onBack={() => navigate(ADMIN_TAB.DASHBOARD)}
-        onOpenAccount={openAccount}
-        frame={(content) => shell(ADMIN_TAB.DASHBOARD, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.COST) {
-    return (
-      <CostScreen
-        hideAdmins={hideAdmins}
-        onHideAdminsChange={changeHideAdmins}
-        windowDays={windowDays}
-        onWindowDaysChange={changeWindow}
-        account={viewer}
-        onSignOut={signOut}
-        onOpenAccount={openAccount}
-        frame={(content) => shell(ADMIN_TAB.COST, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.BILLING) {
-    return (
-      <BillingScreen
-        account={viewer}
-        onSignOut={signOut}
-        onOpenWorkspace={openWorkspace}
-        frame={(content) => shell(ADMIN_TAB.BILLING, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.RELIABILITY) {
-    return (
-      <ReliabilityScreen
-        hideAdmins={hideAdmins}
-        onHideAdminsChange={changeHideAdmins}
-        windowDays={windowDays}
-        onWindowDaysChange={changeWindow}
-        account={viewer}
-        onSignOut={signOut}
-        onOpenAccount={openAccount}
-        frame={(content) => shell(ADMIN_TAB.RELIABILITY, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.AGENTS) {
-    return (
-      <AgentsScreen
-        hideAdmins={hideAdmins}
-        onHideAdminsChange={changeHideAdmins}
-        windowDays={windowDays}
-        onWindowDaysChange={changeWindow}
-        account={viewer}
-        onSignOut={signOut}
-        frame={(content) => shell(ADMIN_TAB.AGENTS, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.WORKSPACES) {
-    return (
-      <WorkspacesScreen
-        hideAdmins={hideAdmins}
-        onHideAdminsChange={changeHideAdmins}
-        account={viewer}
-        onSignOut={signOut}
-        onOpenAccount={openAccount}
-        onOpenWorkspace={openWorkspace}
-        frame={(content) => shell(ADMIN_TAB.WORKSPACES, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.LIMITS) {
-    return (
-      <LimitsScreen
-        account={viewer}
-        onSignOut={signOut}
-        frame={(content) => shell(ADMIN_TAB.LIMITS, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.TOOLS) {
-    return (
-      <ToolsScreen
-        account={viewer}
-        onSignOut={signOut}
-        frame={(content) => shell(ADMIN_TAB.TOOLS, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.PROMPTS) {
-    return (
-      <PromptsScreen
-        account={viewer}
-        onSignOut={signOut}
-        frame={(content) => shell(ADMIN_TAB.PROMPTS, content)}
-      />
-    );
-  }
-
-  if (view.kind === ADMIN_TAB.USERS) {
-    return (
-      <UsersScreen
-        hideAdmins={hideAdmins}
-        onHideAdminsChange={changeHideAdmins}
-        windowDays={windowDays}
-        onWindowDaysChange={changeWindow}
-        account={viewer}
-        onSignOut={signOut}
-        onOpenAccount={openAccount}
-        frame={(content) => shell(ADMIN_TAB.USERS, content)}
-      />
-    );
-  }
-
   return (
-    <DashboardScreen
-      hideAdmins={hideAdmins}
-      onHideAdminsChange={changeHideAdmins}
+    <AdminViews
+      view={view}
+      onOpen={open}
       windowDays={windowDays}
       onWindowDaysChange={changeWindow}
       account={viewer}
       onSignOut={signOut}
-      onOpenAccount={openAccount}
-      onOpenDay={openDay}
-      frame={(content) => shell(ADMIN_TAB.DASHBOARD, content)}
+      frame={shell}
     />
   );
 }

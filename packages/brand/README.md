@@ -101,9 +101,13 @@ The packaged macOS app's icon is `ios/Vespin.icon`, the iOS app's Icon
 Composer bundle, which electron-builder compiles with Xcode's `actool` into the
 `Assets.car` macOS 26 and later draw in each icon appearance (Default, Dark,
 Clear, Tinted), and into the `.icns` an earlier macOS reads. Before macOS 26,
-and in a development run, `icon/icon-{light,dark}-512.png` are copied into
-`dist/icon/` and handed to `app.dock.setIcon`, the Dock tile swapped between
-the two mode icons as the theme changes.
+and in a development run, the desktop's build draws the same bundle's Default
+and Dark renditions with Icon Composer's `ictool` into `dist/icon/`
+(`apps/desktop/scripts/dock-icons.mjs`), and they are handed to
+`app.dock.setIcon`, the Dock tile swapped between the two as the theme changes,
+so a development run's Dock wears the production icon. Where Icon Composer is
+not installed (Xcode 26 or later), the build copies
+`icon/icon-{light,dark}-512.png` there instead.
 
 The window draws the mark itself, with `@repo/ui`'s `ProductMark`, rather than
 loading these SVGs, so it takes its holder's ink through `currentColor`. Its

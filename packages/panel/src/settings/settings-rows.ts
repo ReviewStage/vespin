@@ -63,8 +63,9 @@ const PAGE_CAPABILITY = {
  * Whether a page stands on this platform, for the account's experiments, and
  * for billing: the sidebar, the command palette, the search, and the page
  * Settings shows all ask it. Note that Billing stands only where `billing`
- * says so, which is where the service answers that billing is on for a
- * workspace the reader manages, read at runtime (`useBillingShown`).
+ * says so, which is where the service answers that billing is on for the
+ * workspace, read at runtime (`useBillingShown`): its owners and admins read
+ * the whole page, and any other member their own usage alone.
  */
 export function settingsPageShown(
   view: SettingsView,

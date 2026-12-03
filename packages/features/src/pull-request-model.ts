@@ -113,7 +113,6 @@ export const REVIEW_PICKER_WORDS = {
   TEAM: "Team",
   READING: "Reading the repository…",
   FAILED: "The repository could not be read.",
-  RETRY: "Retry",
   NO_REVIEWERS: "Nobody else may be asked.",
   NO_LABELS: "This repository has no labels.",
 } as const;

@@ -196,10 +196,12 @@ export const tasksViewSchema = EffectSchema.Struct({
    */
   listFailure: EffectSchema.optionalKey(failureFactsSchema),
   /**
-   * Whether the task list's lists have been drawn, as they are from the
-   * list's first drawing, from disk or followed live: what a reader waiting
-   * on the list's agents or pull requests reads, since the lists themselves
-   * reach a window on their own channel. Absent before the first drawing.
+   * Whether the task list's lists have been drawn, its agents among them,
+   * from disk or followed live: what a reader waiting on the list's agents
+   * or pull requests reads, since the lists themselves reach a window on
+   * their own channel. Absent before the first drawing that holds every
+   * agent, as while the tasks a launch kept are drawn and their agents
+   * still fill in behind them.
    */
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   /**

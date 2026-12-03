@@ -48,7 +48,7 @@ import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
 import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
-import { refusalToast, rowWrite, type SettingRefusal } from "./row-write.js";
+import { rowWrite, type SettingRefusal } from "./row-write.js";
 import { SelectRow } from "./select-row.js";
 import { SwitchRow } from "./switch-row.js";
 
@@ -172,11 +172,8 @@ export function MachineAgentRows({
 }): React.JSX.Element | null {
   const commands = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
 
-  // Note that a switch puts itself back where its write is refused, and a toast says why, as every setting's switch does.
-  const appsSwitch = useMutation({
-    ...actMutation(ACT_KIND.MACHINES_CHANGE),
-    onSettled: refusalToast(changeRefused),
-  });
+  // Note that a switch puts itself back where its write is refused, and says why under its row, as every setting's switch does.
+  const appsSwitch = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
 
   const { mutateAsync: sendRemoveApp } = useMutation(actMutation(ACT_KIND.MACHINES_CHANGE));
   const settings = machine.settings;

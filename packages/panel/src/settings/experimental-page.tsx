@@ -42,7 +42,7 @@ import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { MemberDirectory, usePerson } from "../member-directory.js";
 import { useOpenFeedback } from "../open-feedback.js";
-import { refusalToast, rowWrite } from "./row-write.js";
+import { rowWrite } from "./row-write.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
 
@@ -206,10 +206,7 @@ function AccountExperimentRow({
   entry: ExperimentEntry;
   on: boolean;
 }): React.JSX.Element {
-  const mutation = useMutation({
-    ...actMutation(ACT_KIND.EXPERIMENT_SET),
-    onSettled: refusalToast(actionRefused),
-  });
+  const mutation = useMutation(actMutation(ACT_KIND.EXPERIMENT_SET));
 
   return (
     <SwitchRow

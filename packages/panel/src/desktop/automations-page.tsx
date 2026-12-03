@@ -175,7 +175,11 @@ import { RunsSkeleton, STANDING_GLYPH } from "./automation-runs-panel.js";
 import { runningRuns, runsCount, runsShownChoices, WorkspaceRuns } from "./automation-runs-tab.js";
 import { automationDeleteQuestion } from "./automation-words.js";
 import { PhoneHead, PlaceMore, phoneBar, phoneFindGroups, useMenuAsk } from "./phone-head.js";
-import { useWorkspaceRuns, type WorkspaceRunsRead } from "./use-automation-runs.js";
+import {
+  useWorkspaceOlderRuns,
+  useWorkspaceRuns,
+  type WorkspaceRunsRead,
+} from "./use-automation-runs.js";
 import {
   type AutomationWriteAnswer,
   useAutomationDeletion,
@@ -1226,6 +1230,7 @@ function RunsPage({
   const now = useMinute();
   const workspace = tasks.workspace;
   const { read, reload } = useWorkspaceRuns(workspace?.id);
+  const older = useWorkspaceOlderRuns(workspace?.id, read);
   const workspacesRead = useWorkspacesRead();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
 
@@ -1289,6 +1294,7 @@ function RunsPage({
         {read !== undefined && "runs" in read ? (
           <WorkspaceRuns
             runs={read.runs}
+            older={older}
             shown={shown}
             mine={mine}
             now={now}

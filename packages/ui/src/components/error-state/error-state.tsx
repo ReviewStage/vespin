@@ -1,3 +1,4 @@
+import { VERB } from "@repo/features/words";
 import { createContext, type ReactNode, useContext } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import { AlertIcon, CloseIcon, RetryIcon } from "../../icons/lucide-glyphs.js";
@@ -6,6 +7,7 @@ import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { EmptyState } from "../empty-state/empty-state.js";
 import { FailureCopy } from "../failure-copy/failure-copy.js";
+import { RetryButton } from "../retry-button/retry-button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export const ERROR_STATE_PLACEMENT = {
@@ -78,7 +80,6 @@ const LINE = {
 >;
 
 const WORDS = {
-  RETRY: "Retry",
   OFFLINE: "Available when you're back online.",
   REMOVE: "Remove",
   DISMISS: "Dismiss",
@@ -111,7 +112,7 @@ export function ErrorState(
   }
 
   if (placement === ERROR_STATE_PLACEMENT.CENTERED) {
-    const again = onRetry === undefined ? undefined : { label: WORDS.RETRY, onClick: onRetry };
+    const again = onRetry === undefined ? undefined : { label: VERB.TRY_AGAIN, onClick: onRetry };
 
     return (
       <EmptyState
@@ -151,9 +152,7 @@ export function ErrorState(
         )}
         {onRetry === undefined ? null : (
           <span className="ui-error-state-retry contents">
-            <Button variant={BUTTON_VARIANT.QUIET} icon={<RetryIcon />} turns onClick={onRetry}>
-              {WORDS.RETRY}
-            </Button>
+            <RetryButton onRetry={onRetry} />
           </span>
         )}
         <FailureCopy failure={failure} />
@@ -178,7 +177,7 @@ export function RetryRowLabel({ failure }: { failure: string }): React.JSX.Eleme
       <span role="alert">{failure}</span>{" "}
       <span className="ui-retry-row-label ml-ui-4 inline-flex items-baseline gap-icon-gap-compact font-emphasis">
         <RetryIcon />
-        {WORDS.RETRY}
+        {VERB.TRY_AGAIN}
       </span>
     </>
   );

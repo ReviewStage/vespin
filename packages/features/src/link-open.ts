@@ -2,7 +2,6 @@ import type { UnparsedWireValue } from "@repo/wire";
 import { Schema } from "effect";
 import { openTargetOf } from "./open-address.js";
 import { parsedUrl } from "./parsed-url.js";
-import { PRODUCT_NAME } from "./product-name.js";
 
 export const LINK_OPEN = {
   BROWSER: "browser",
@@ -15,8 +14,11 @@ export const LINK_OPEN_LIST: readonly LinkOpen[] = [LINK_OPEN.BROWSER, LINK_OPEN
 
 export const LINK_OPEN_LABEL = {
   [LINK_OPEN.BROWSER]: "Browser",
-  [LINK_OPEN.MAC_APP]: `${PRODUCT_NAME} for Mac`,
+  [LINK_OPEN.MAC_APP]: "Mac app",
 } as const satisfies Record<LinkOpen, string>;
+
+/** The words every link that opens the Mac app is offered in. */
+export const OPEN_IN_MAC_APP = "Open in the Mac app";
 
 export const LINK_PLATFORM = {
   MAC: "mac",

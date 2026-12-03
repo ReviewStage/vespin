@@ -48,6 +48,12 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Returns every list and page in ${workspace} to waiting on the server before it draws.`,
   },
+  [EXPERIMENT.UNIFIED_SURFACES]: {
+    on: (workspace: string) =>
+      `Makes the screens and actions in ${workspace} that were built twice behave one way everywhere.`,
+    off: (workspace: string) =>
+      `Returns the screens and actions in ${workspace} that were built twice to their earlier behavior on each surface.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

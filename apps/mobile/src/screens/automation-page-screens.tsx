@@ -556,13 +556,19 @@ export function WorkspaceRunsList({
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
 
-  const runs = useMemo(() => {
-    const tokens = searchTokens(search);
+  // Note that a run is narrowed before it is searched, so a run held below the newest page, which `shownRuns` never shows running, does not come back as running once a search leaves fewer runs above it.
+  const narrowed = useCallback(
+    (each: RunsShown) => {
+      const tokens = searchTokens(search);
 
-    return rows?.filter((run) => matchesTokens([run.automation.name], tokens));
-  }, [rows, search]);
+      return rows === undefined
+        ? undefined
+        : shownRuns(rows, each).filter((run) => matchesTokens([run.automation.name], tokens));
+    },
+    [rows, search],
+  );
 
-  const kept = useMemo(() => (runs === undefined ? [] : shownRuns(runs, shown)), [runs, shown]);
+  const kept = useMemo(() => narrowed(shown) ?? [], [narrowed, shown]);
 
   const newAbove = useMemo(
     () => ({ keys: kept.map(runKey), narrowing: [shown, search] }),
@@ -573,15 +579,14 @@ export function WorkspaceRunsList({
     label: AUTOMATIONS_TABS_HEARD.RUNS_SHOWN,
     scopes: Object.values(RUNS_SHOWN).map((each) => ({
       label: RUNS_SHOWN_WORDS[each],
-      count:
-        each === RUNS_SHOWN.ALL || runs === undefined ? undefined : shownRuns(runs, each).length,
+      count: each === RUNS_SHOWN.ALL ? undefined : narrowed(each)?.length,
       selected: shown === each,
       onPress: () => setShown(each),
     })),
   };
 
   const empty =
-    runs === undefined ? (
+    rows === undefined ? (
       read.failed ? (
         <EmptyState
           title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}

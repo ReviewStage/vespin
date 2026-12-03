@@ -96,7 +96,7 @@ const CLOUD_ROW = "cloud";
 /** The cloud, as a request names it. */
 const RUNS_ON_CLOUD: TaskRunsOnRequest = { machine: AGENT_MACHINE.VERCEL };
 
-/** A device's glyph by its platform (`devicePlatformOf`): a server's for Linux, a Mac's otherwise. */
+/** A device's glyph by its platform (`devicePlatformOf`): a server's for Linux, a Mac's otherwise, an unknown platform's among them, wherever a device or a host is drawn. */
 export function DeviceGlyph({
   device,
 }: {

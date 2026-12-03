@@ -258,7 +258,7 @@ export function workspaceHref(id: string): string {
   return hrefWithWindow(params);
 }
 
-export function dayHref(day: string): string {
+function dayHref(day: string): string {
   const params = new URLSearchParams();
   params.set(DAY_VIEW_PARAM, day);
 
@@ -416,4 +416,15 @@ export function adminViewOfLink(fields: {
   if (fields.day !== undefined) return { kind: ADMIN_PAGE.DAY, day: fields.day };
 
   return fields.section === undefined ? undefined : { kind: fields.section };
+}
+
+/** The address of a view, carrying the window the address bar names: what opening it pushes. */
+export function viewHref(view: AdminView): string {
+  if (view.kind === ADMIN_PAGE.ACCOUNT) return accountHref(view.id);
+
+  if (view.kind === ADMIN_PAGE.WORKSPACE) return workspaceHref(view.id);
+
+  if (view.kind === ADMIN_PAGE.DAY) return dayHref(view.day);
+
+  return tabHref(view.kind);
 }

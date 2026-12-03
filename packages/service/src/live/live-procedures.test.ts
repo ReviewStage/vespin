@@ -62,7 +62,9 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  madeChiefOfStaffInPlace,
   openChiefOfStaff,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -197,6 +199,7 @@ import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-confi
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
+import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
@@ -2193,7 +2196,7 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
   );
 });
 
-/** A live read at `path` asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on the test's clock and on `hub` where one is named; its answer's body. */
+/** A live read at `path` asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on the test's clock and on `hub` where one is named, a read that withholds keys healed at `withheldHealedAt` (`WithheldHealedAt`), else at none, below every id the test's database names; its answer's body. */
 const askHeld = (
   bearer: string,
   path: string,
@@ -2205,6 +2208,7 @@ const askHeld = (
     /** The settled id a first page was healed at (`FirstPagesHealedAt`); none, below every id the test's database names. */
     readonly healedAt?: number;
   },
+  withheldHealedAt = 0,
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -2214,6 +2218,7 @@ const askHeld = (
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
       Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
+      Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
     const procedures = liveProcedures({
@@ -2373,6 +2378,38 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.deepEqual(
           [idsOf(whole.agents), idsOf(moved.agents), moved.agents.gone],
           [[danas.id], [danas.id], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "a shared Manager a teammate held, made another member's Chief of Staff in place, is let go from the teammate's list once healed",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const elis = yield* openManagerAgent(eli, workspaceId);
+        const whole = yield* askTasks(dana, "");
+        const past = whole.agents.sync?.next;
+        assert.ok(past !== undefined && idsOf(whole.agents).includes(elis.id));
+
+        // Note that the Manager is made Eli's Chief of Staff as the conversion made one, past Dana's sync id and below the heal.
+        yield* madeChiefOfStaffInPlace(elis.id);
+
+        const asked = yield* Effect.forkChild(
+          askHeld(dana, "/api/live/tasks", past, undefined, undefined, Number(past) + 1),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answered = yield* Fiber.join(asked);
+        const moved = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(answered).queries;
+
+        assert.deepEqual(
+          [moved.agents.sync?.past, idsOf(moved.agents)],
+          [undefined, []],
+          "answered whole, which lets go every agent it leaves out",
         );
       }),
   );

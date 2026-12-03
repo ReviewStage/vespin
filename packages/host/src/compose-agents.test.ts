@@ -43,7 +43,7 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type EntityPool, entityPool } from "@repo/sync";
+import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -61,6 +61,7 @@ import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
 import {
   AGENT,
   AGENT_ID,
@@ -741,6 +742,47 @@ it.effect(
       assert.equal(opened(after)?.rows?.word, undefined, "no word on the agent is kept");
       yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect.each([
+  { name: "on", on: true, kept: true },
+  { name: "off", on: false, kept: undefined },
+])(
+  "with Instant surfaces $name in its task's workspace, a turn's changed files read before a relaunch draw at once after it while the service has not answered",
+  ({ on, kept }) =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const turn = { agentId: AGENT_ID, messageId: "line-7" };
+      const taskWorkspace = planListRow(TASK_ID, "Invites").workspaceId;
+      const instantIn = (workspaceId: string) => on && workspaceId === taskWorkspace;
+
+      const before = yield* subject({ ...LISTED, held: store, instantIn });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_TURN_CHANGES_FOLLOW.hold(turn), settled),
+      );
+
+      const after = yield* subject({ ...LISTED, held: store, instantIn });
+      vi.spyOn(after.client, "turnChanges").mockReturnValue(Effect.never);
+      yield* after.acts.AGENTS_TURN_CHANGES_FOLLOW.hold(turn);
+      yield* settled;
+      const held = after.turnChanges().at(-1)?.[AGENT_ID]?.["line-7"];
+
+      assert.equal(held?.kept, kept);
+      assert.equal(held?.rows !== undefined && "files" in held.rows, on);
+    }),
+);
+
+it.effect("a turn's changed files a window held are let go as the account signs out", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject(LISTED);
+    yield* harness.acts.AGENTS_TURN_CHANGES_FOLLOW.hold({ agentId: AGENT_ID, messageId: "line-7" });
+    yield* settled;
+    const before = harness.turnChanges().at(-1)?.[AGENT_ID]?.["line-7"]?.rows;
+    yield* harness.reset;
+
+    assert.equal(before !== undefined && "files" in before, true);
+    assert.deepEqual(harness.turnChanges().at(-1), {});
+  }),
 );
 
 it.effect(
@@ -2463,6 +2505,41 @@ it.effect.each([
       { ...expected, answered: { failure: "not-found" } },
     );
   }),
+);
+
+it.effect(
+  "with Instant surfaces off, a thread's mark the service took stands over the agent's row on the task list no longer, since that list never reads a thread's mark",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const agentKind = taskListKinds(TASK_LIST_KEEPING.WHOLE).agent;
+
+      // The task list holds the Manager, and its wait settles only on a transaction it reads, which a thread's mark never is.
+      const list = yield* pool.stand(agentKind, {
+        redraw: () => Effect.void,
+        confirmation: () => () => Effect.never,
+        kept: ephemeral(NOT_KEPT.ONE_SHOT),
+      });
+
+      yield* list.answer([{ ...agentListRow(TASK_ID, 1_000), id: AGENT_ID }]);
+      const harness = yield* subject({ pool });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      vi.spyOn(harness.client, "markRead").mockReturnValue(
+        Effect.succeed({ agent: AGENT, txid: "56156850" }),
+      );
+
+      yield* harness.acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: "root-101",
+      });
+
+      yield* settled;
+      assert.equal(pool.standing(agentKind)?.pending.has(AGENT_ID), false);
+    }),
 );
 
 it.effect(

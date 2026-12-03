@@ -66,7 +66,7 @@ import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
-import { EmptyState, type EmptyStateProps } from "./empty-state.js";
+import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
 import { useDockKeyboard, useDockRoom, useDockRoomKnown } from "./glass-bar.js";
@@ -220,9 +220,6 @@ const WORKER_HINT = {
   FOLDS: "Shows or hides the subagent's task and answer",
 } as const;
 
-/** What the spinner over the oldest row is heard as while an older page is read. */
-const READING_OLDER = "Loading earlier messages";
-
 /** How far a row's press reaches past its line, above and below, so a 28 pt line takes a press across the system's least target, 44 pt. */
 const LINE_REACH = { top: 8, bottom: 8 } as const;
 
@@ -244,10 +241,10 @@ const OLDER_REACH = 400;
 /** What stands over the oldest row where the page older than it could not be read, and what reads it again, as the panel says them. */
 const OLDER_WORDS = {
   FAILED: "Earlier messages could not be read.",
-  RETRY: "Try again",
+  RETRY: TRY_AGAIN_WORDS,
 } as const;
 
-/** What a gap between the messages held says while it waits for the reader to reach it, and while its messages are read, as the panel's gap says them, and what VoiceOver hears its press does. */
+/** What a gap between the messages held says while it waits for the reader to reach it, and while its messages are read (as the spinner over the oldest row is heard too), as the panel's gap says them, and what VoiceOver hears its press does. */
 const GAP_WORDS = {
   WAITING: "Earlier messages",
   READING: "Reading earlier messages",
@@ -2846,7 +2843,7 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
         <ActivityIndicator
           size="small"
           color={colors.TEXT_MUTED}
-          accessibilityLabel={READING_OLDER}
+          accessibilityLabel={GAP_WORDS.READING}
         />
       </View>
     );
