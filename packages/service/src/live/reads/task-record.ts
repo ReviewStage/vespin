@@ -7,10 +7,11 @@
  * newest version; the task's calls, which answers no rows now that we take
  * no calls; and the code the task's agents showed, which answers no rows
  * now that no agent shows code. Each statement reads what its held read
- * reads (`listPages`), the account joined through its membership of the
- * task's workspace and held to the task's GitHub access, so a task the
- * account does not reach is no rows. None reads the clock, as a live read
- * must (`live-statement.ts`).
+ * reads (`listPages`): the description held to the task's rule, its
+ * workspace's membership and GitHub access, and the pages to the page rule
+ * (`pageReadableBy`), and the read admits only a reader who reaches the task,
+ * so a task the account does not reach is no rows. None reads the clock, as
+ * a live read must (`live-statement.ts`).
  *
  * It is woken by a save of the task and a page shown on it, both of which
  * name the task, and by what admits the reader to it.

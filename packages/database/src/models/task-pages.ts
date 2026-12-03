@@ -27,9 +27,9 @@ import { pageReadableBy, reachableTask } from "./workspace-store.js";
  * any agent on it and the brain write. A write is a page's next version,
  * taken under the task row's own lock, so two writes of one page never take
  * one number and a task deleted meanwhile reads as gone rather than written
- * back into being; it names the task's workspace. Every statement gates on
- * the one page rule (`pageReadableBy`): membership of the page's workspace
- * and its origin's own rule, so a member reads and writes the pages a
+ * back into being; it names the task's workspace, and the writer must reach
+ * the task. Every statement gates on the one page rule (`pageReadableBy`):
+ * membership of the page's workspace, so every member reads the pages a
  * teammate's agent wrote, and a page outlives its task, read by its id. A
  * version a coding agent showed names it in `agent_id`. A write is read
  * against the wire's own bounds before it touches a row, so nothing is

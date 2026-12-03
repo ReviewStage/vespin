@@ -54,6 +54,7 @@ import { attachment } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
@@ -1894,7 +1895,7 @@ const leaveSections = SqlSchema.void({
 });
 
 /**
- * The task's agents and inbox moved along with it to another workspace, so
+ * The task's agents, inbox, and pages moved along with it to another workspace, so
  * no row of the task's stays tied to the workspace it left, whose deletion
  * would otherwise take them with it.
  */
@@ -1910,6 +1911,12 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   );
   yield* Database.use((db) =>
     db.update(attachment).set({ organizationId }).where(eq(attachment.taskId, taskId)),
+  );
+  yield* Database.use((db) =>
+    db
+      .update(taskPageVersion)
+      .set({ workspaceId: organizationId })
+      .where(eq(taskPageVersion.taskId, taskId)),
   );
 });
 

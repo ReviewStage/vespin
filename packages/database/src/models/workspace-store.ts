@@ -981,28 +981,13 @@ function pageWorkspaceOf(): SQL {
 }
 
 /**
- * The page's origin clause: where it was shown on a task that still stands,
- * the task's own rule (`taskReachableBy`); otherwise nothing more. Note that
- * reading pages by workspace membership alone is this clause dropped.
- */
-function pageOriginReachedBy(userId: string): SQL {
-  const taskReached = exists(
-    queryBuilder
-      .select({ one: task.id })
-      .from(task)
-      .where(and(eq(task.id, taskPageVersion.taskId), taskReachableBy(userId))),
-  );
-
-  return sql`(${isNull(taskPageVersion.taskId)} or ${taskReached})`;
-}
-
-/**
  * The condition that the account may read and write the page version row a
  * statement reads, the one rule every page read and write keeps: it is a
- * member of the page's workspace, and reaches its origin.
+ * member of the page's workspace. Note that where the page was shown, its
+ * task or agent, adds nothing, so a page reads alike to every member.
  */
 export function pageReadableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, pageWorkspaceOf())} and ${pageOriginReachedBy(userId)})`;
+  return memberOfWorkspace(userId, pageWorkspaceOf());
 }
 
 /** The task under this id, where the account is a member of its workspace; any other id reads as no task. */
