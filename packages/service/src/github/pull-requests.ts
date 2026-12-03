@@ -71,6 +71,7 @@ import {
   isFailingConclusion,
 } from "@repo/wire";
 import { Duration, Effect, Fiber, Option, Schema } from "effect";
+import { type ConversationPaging, conversationPage } from "./conversation-pages.js";
 import {
   type GitHubBearer,
   githubRead,
@@ -1272,9 +1273,13 @@ export interface GitHubOverviewRead {
 export interface GitHubOverviewConversation {
   /** Where each reviewer stands by their reviews alone; who the pull request still asks is its own read's. */
   readonly reviewers: readonly GitHubReviewer[];
-  readonly conversation: readonly GitHubConversationEntry[];
+  readonly conversation: readonly (GitHubConversationEntry & { readonly id?: string })[];
   /** How many earlier entries the bounds left on GitHub. */
   readonly earlier: number;
+  /** Where the next newest page is read past, to a client that reads in pages (`conversation-pages.ts`). */
+  readonly cursor?: string;
+  /** The entry the conversation follows, where it carries only those after it. */
+  readonly after?: string;
   /** The reactions the pull request's description wears. */
   readonly descriptionReactions: readonly GitHubReaction[];
   /** GitHub's GraphQL id of the pull request, which a reaction on its description is added to; none where the read named none. */
@@ -2151,18 +2156,17 @@ function threadEntryOf(thread: GitHubReviewThread, pageUrl: string): GitHubConve
   };
 }
 
-/** The conversation as a read carries it: its newest entries, oldest first, and how many earlier ones were left. */
-interface KeptConversation {
-  readonly conversation: readonly GitHubConversationEntry[];
-  readonly earlier: number;
+/** The conversation as a read carries it: every entry it read, oldest first, and how many more the read left on GitHub. */
+interface ReadConversation {
+  readonly entries: readonly GitHubConversationEntry[];
+  readonly left: number;
 }
 
 /**
  * The conversation: every comment that says something and every review
  * that decides, says something, or started a review thread, each thread
- * under the review its first comment was made in, in time order, the newest
- * kept up to the bound and the earlier ones counted with the threads left
- * on GitHub. A review that only commented, said nothing, and started no
+ * under the review its first comment was made in, in time order, and the
+ * threads left on GitHub counted. A review that only commented, said nothing, and started no
  * thread is GitHub's wrapper for a reply in a thread drawn under its own
  * review, and a draft review is its author's alone, so neither is an
  * entry; a thread whose review is no entry stands at its own time.
@@ -2172,7 +2176,7 @@ function conversationOf(
   reviews: typeof ReviewsSchema.Type,
   read: ReadGraph,
   pageUrl: string,
-): KeptConversation {
+): ReadConversation {
   const byReview = new Map<number, GitHubReviewThread[]>();
 
   for (const thread of [...read.threads].sort((a, b) => threadAt(a) - threadAt(b))) {
@@ -2236,10 +2240,10 @@ function conversationOf(
     .filter((thread) => thread.reviewId === null || !placed.has(thread.reviewId))
     .map((thread) => threadEntryOf(thread, pageUrl));
 
-  const entries = [...said, ...reviewed, ...unplaced].sort((a, b) => a.at - b.at);
-  const conversation = entries.slice(-OVERVIEW_BOUNDS.MAX_ENTRIES);
-
-  return { conversation, earlier: entries.length - conversation.length + read.left };
+  return {
+    entries: [...said, ...reviewed, ...unplaced].sort((a, b) => a.at - b.at),
+    left: read.left,
+  };
 }
 
 /**
@@ -2558,6 +2562,7 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
     fullName: string,
     pullRequest: { readonly number: number; readonly url: string },
     viewer: Effect.Effect<ViewerReads | undefined, never, R> = Effect.succeed(undefined),
+    paging?: ConversationPaging,
   ): Effect.fn.Return<GitHubOverviewConversation, PullRequestReadFailure, R> {
     const { number } = pullRequest;
 
@@ -2581,14 +2586,13 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
       Effect.map(Option.getOrUndefined),
     );
 
-    const kept = conversationOf(comments, reviews, graph, pullRequest.url);
+    const read = conversationOf(comments, reviews, graph, pullRequest.url);
     const mark = viewerMarks(viewed?.given);
     const editable = editableOf(viewed?.editable);
 
-    return {
-      reviewers: reviewersOf(reviews, []),
-      earlier: kept.earlier,
-      conversation: kept.conversation.map(({ threads, reactions, subject, ...entry }) => ({
+    // Note that the entries are paged as the member reads them, their own reactions and rights among them, so a cursor's digest moves where those do.
+    const page = conversationPage(
+      read.entries.map(({ threads, reactions, subject, ...entry }) => ({
         ...entry,
         subject,
         reactions: mark(subject, reactions),
@@ -2602,6 +2606,13 @@ export const pullRequestConversation = /* @__PURE__ */ Effect.fn("web/pullReques
           })),
         })),
       })),
+      read.left,
+      paging,
+    );
+
+    return {
+      reviewers: reviewersOf(reviews, []),
+      ...page,
       descriptionReactions: mark(graph.descriptionSubject, graph.descriptionReactions),
       descriptionSubject: graph.descriptionSubject,
     };

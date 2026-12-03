@@ -793,7 +793,7 @@ export function composeAgents(
       ask: {
         pullRequest: (key) => asked(pullRequests.overviewPullRequest(key)),
         checks: (key) => asked(pullRequests.overviewChecks(key)),
-        conversation: (key) => asked(pullRequests.overviewConversation(key)),
+        conversation: (key, paging) => asked(pullRequests.overviewConversation(key, paging)),
         published: (key) => asked(pullRequests.pullRequest(key)),
         reviewOptions: (key) => asked(pullRequests.reviewOptions(key)),
         viewed: (key) => asked(pullRequests.viewed(key)),

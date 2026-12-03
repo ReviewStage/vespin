@@ -86,6 +86,7 @@ import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
   type AppManagerThreads,
+  type AppState,
   type AppTranscript,
   type AppTranscripts,
   OWN_TRANSCRIPT,
@@ -1424,6 +1425,10 @@ export function subject(
     instant?: boolean;
     /** Whether Instant surfaces is on in the workspace named, which an agent's transcript keeps more behind; none reads `instant`. */
     instantIn?: (workspaceId: string) => boolean;
+    /** The pull requests' reads by repository and number; none answers. */
+    pullRequests?: Partial<PullRequestClient>;
+    /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
+    keptPullRequests?: HeldKeptStore;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1468,7 +1473,8 @@ export function subject(
       kept: yield* keptContent(KEPT_CONTENT_CHARACTERS),
       focus,
       client: service.client,
-      pullRequests: NO_PULL_REQUESTS,
+      pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
+      keptPullRequests: options.keptPullRequests,
       ports: {
         list: () => Effect.succeed({ running: false, ports: [] }),
         shared: () => Effect.succeed({ shared: null }),
@@ -1631,6 +1637,11 @@ export function subject(
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
+      pullRequestConversations: () =>
+        // SAFETY: the held conversations are the host's own, told as built.
+        toldLive(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).map(
+          (held) => held as AppState[typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
+        ),
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),

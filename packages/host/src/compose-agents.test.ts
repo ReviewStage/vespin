@@ -4,16 +4,24 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import type { ConversationPaging } from "@repo/features";
 import type { AgentBoot } from "@repo/features/agent-boot";
-import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
 import {
   AGENT_STATUS,
   type AgentNewestAnswer,
   type AgentStatus,
+  CONVERSATION_ENTRY,
+  CONVERSATION_PAGE,
+  type ConversationEntry,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
 import type { TranscriptNowAnswer } from "@repo/features/live-wire";
+import type {
+  RepositoryOverviewConversationAnswerView,
+  RepositoryPullRequestParams,
+} from "@repo/features/pull-request-view";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool } from "@repo/sync";
@@ -23,6 +31,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -845,5 +854,215 @@ it.effect(
         ],
       );
       assert.deepEqual(pool.queued(), []);
+    }),
+);
+
+/** A comment of a pull request's conversation, known by `id`, as its pages carry it. */
+function conversationEntry(id: string, body = id): ConversationEntry {
+  return {
+    id,
+    kind: CONVERSATION_ENTRY.COMMENT,
+    by: { login: "octo-dev", bot: false },
+    html: null,
+    body,
+    at: NOW,
+    url: `https://github.com/acme/relay/pull/42#${id}`,
+  };
+}
+
+/** Where a conversation's page is read past, and the entry it follows where it carries only those after it. */
+interface ConversationPageMarks {
+  readonly cursor: string;
+  readonly after?: string;
+}
+
+/** The pull request a Pull request tab names by its repository and number. */
+const RELAY_PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
+
+it.effect(
+  "under Instant surfaces a pull request's conversation asked again past its cursor is sent only the new comment, laid after those drawn without moving any, and a page sent whole stands in place of every entry it was not read past; with it off, no page is asked",
+  () =>
+    Effect.gen(function* () {
+      const asked: (ConversationPaging | undefined)[] = [];
+
+      const answer = (
+        conversation: readonly ConversationEntry[],
+        earlier: number,
+        more: ConversationPageMarks,
+      ) => ({ pullRequest: { reviewers: [], conversation, earlier, ...more } });
+
+      // The first ask is read whole, the next past its cursor, as a comment below the page left, and the last whole again, as a comment on it was edited.
+      const answers = new Map([
+        [
+          undefined,
+          answer(
+            ["IC_1", "IC_2", "IC_3"].map((id) => conversationEntry(id)),
+            4,
+            { cursor: "c-1" },
+          ),
+        ],
+        ["c-1", answer([conversationEntry("IC_4")], 3, { cursor: "c-2", after: "IC_3" })],
+        [
+          "c-2",
+          answer(
+            [
+              conversationEntry("IC_2", "edited"),
+              conversationEntry("IC_3"),
+              conversationEntry("IC_4"),
+            ],
+            4,
+            { cursor: "c-3" },
+          ),
+        ],
+      ]);
+
+      const overviewConversation = (
+        _key: RepositoryPullRequestParams,
+        paging?: ConversationPaging,
+      ) =>
+        Effect.sync(() => {
+          asked.push(paging);
+
+          return answers.get(paging?.cursor) ?? answer([], 0, { cursor: "c-0" });
+        });
+
+      const conversations = (instant: boolean) =>
+        Effect.gen(function* () {
+          asked.length = 0;
+
+          const harness = yield* subject({
+            instantIn: (workspaceId) => instant && workspaceId === WORKSPACE_ID,
+            pullRequests: { overviewConversation },
+          });
+
+          const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+
+          const heldNow = () => {
+            const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.[
+              "acme/relay"
+            ]?.["42"]?.rows;
+
+            return held === undefined || "failure" in held ? undefined : held.pullRequest;
+          };
+
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+          yield* settled;
+          const followed = heldNow();
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+          yield* settled;
+
+          return { followed, whole: heldNow() };
+        });
+
+      const { followed, whole } = yield* conversations(true);
+
+      assert.deepEqual(
+        asked,
+        [undefined, "c-1", "c-2"].map((cursor) => ({ page: CONVERSATION_PAGE.NEWEST, cursor })),
+      );
+      assert.deepEqual(
+        followed?.conversation.map((entry) => entry.id),
+        ["IC_1", "IC_2", "IC_3", "IC_4"],
+      );
+      assert.equal(followed?.earlier, 3);
+      assert.deepEqual(
+        whole?.conversation.map((entry) => [entry.id, entry.body]),
+        [
+          ["IC_2", "edited"],
+          ["IC_3", "IC_3"],
+          ["IC_4", "IC_4"],
+        ],
+      );
+      assert.equal(whole?.earlier, 4);
+
+      yield* conversations(false);
+      assert.deepEqual(asked, [undefined, undefined, undefined]);
+    }),
+);
+
+/** A store that keeps each read's last answer in memory, as the device's would across a launch. */
+function memoryKept(): HeldKeptStore {
+  /** Each read's kept answers, by the read, then its key. */
+  const kept = new Map<string, Map<string, string>>();
+
+  const readOf = (read: string) => {
+    const keys = kept.get(read) ?? new Map<string, string>();
+    kept.set(read, keys);
+
+    return keys;
+  };
+
+  return {
+    loaded: (name) => Effect.sync(() => kept.get(name.read)?.get(name.key)),
+    kept: (name, json) => Effect.sync(() => void readOf(name.read).set(name.key, json)),
+    forgotten: (name) => Effect.sync(() => void kept.get(name.read)?.delete(name.key)),
+  };
+}
+
+it.effect(
+  "under Instant surfaces a conversation kept trimmed to fewer entries than its cursor vouches for is asked whole on the next launch, so its earlier count stands",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const asked: (string | undefined)[] = [];
+
+      const comments = (from: number, to: number) =>
+        Array.from({ length: to - from }, (_, index) => conversationEntry(`IC_${from + index}`));
+
+      // The first launch reads the newest hundred whole, then a hundred-and-first past its cursor; a launch after reads the newest hundred whole again.
+      const launch = (
+        answers: (cursor: string | undefined) => RepositoryOverviewConversationAnswerView,
+      ) =>
+        Effect.gen(function* () {
+          const harness = yield* subject({
+            instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+            keptPullRequests: store,
+            pullRequests: {
+              overviewConversation: (_key, paging) =>
+                Effect.sync(() => {
+                  asked.push(paging?.cursor);
+
+                  return answers(paging?.cursor);
+                }),
+            },
+          });
+
+          const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+              yield* settled;
+              yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+              yield* settled;
+            }),
+          );
+          yield* settled;
+        });
+
+      yield* launch((cursor) => ({
+        pullRequest:
+          cursor === undefined
+            ? { reviewers: [], conversation: comments(0, 100), earlier: 0, cursor: "c-1" }
+            : {
+                reviewers: [],
+                conversation: comments(100, 101),
+                earlier: 0,
+                cursor: "c-2",
+                after: "IC_99",
+              },
+      }));
+      asked.length = 0;
+
+      yield* launch((cursor) => ({
+        pullRequest:
+          cursor === undefined
+            ? { reviewers: [], conversation: comments(1, 101), earlier: 1, cursor: "c-3" }
+            : { reviewers: [], conversation: [], earlier: 0, cursor: "c-2", after: "IC_100" },
+      }));
+
+      assert.equal(asked[0], undefined);
     }),
 );
