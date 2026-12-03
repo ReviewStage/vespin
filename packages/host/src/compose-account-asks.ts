@@ -6,6 +6,7 @@ import {
   type ChatGptDevicePollAnswerView,
   type GeminiPlanPollAnswerView,
   type GitHubTokenAnswerView,
+  type MemorySaveParams,
   type ProviderKeyRemoveParams,
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
@@ -14,6 +15,7 @@ import {
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { looksLikeCredential } from "@repo/features/credential-shape";
 import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
@@ -81,7 +83,15 @@ import { heldHosts, hostRemove } from "./hosts-follow.js";
 import type { HeldSlice } from "./live-collection.js";
 import { heldMachineAsks } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
-import { heldMemories, MemoriesKey, memoryForget, memorySave } from "./memory-follow.js";
+import {
+  heldMemories,
+  MemoriesKey,
+  type MemoriesMade,
+  type MemorySave,
+  memoryDrawn,
+  memoryForget,
+  memorySave,
+} from "./memory-follow.js";
 import {
   ALLOWED_COMMANDS_KIND,
   allowedCommandWritten,
@@ -161,6 +171,10 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly held?: HeldKeptStore | undefined;
   /** Whether Instant surfaces is on in any of the account's workspaces, behind which its Settings writes are drawn at once and the Settings reads kept here are drawn and written; each waits on the service, and nothing is kept, where not. */
   readonly instant: ExperimentOn;
+  /** The account signed in, by its id and the name it goes by, as a memory drawn at once names its keeper. */
+  readonly member?:
+    | (() => { readonly userId: string; readonly name: string } | undefined)
+    | undefined;
 }
 
 export type AccountAsksAgentAct =
@@ -194,6 +208,7 @@ export interface AccountAsksComposer extends Composer {
 
 interface LiveFollows {
   readonly memories: HeldSlice<MemoriesKey>;
+  readonly memoriesMade: MemoriesMade;
   readonly hosts: HeldSlice<string>;
   readonly hostsHold: AccountHeld;
   readonly machines: HeldSlice<string>;
@@ -286,6 +301,8 @@ function liveFollows(
     const { client, kernel, accountId, pool } = dependencies;
     const gate = gateOf(dependencies);
 
+    const memoriesMade: MemoriesMade = new Map();
+
     const memories = yield* heldMemories({
       seal: ({ workspaceId, managerId }, userId, poll, after) =>
         asked(
@@ -300,6 +317,7 @@ function liveFollows(
       pool,
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.MEMORIES_FOLLOW),
       held: dependencies.held,
+      made: memoriesMade,
     });
 
     const hosts = yield* heldHosts({
@@ -344,6 +362,7 @@ function liveFollows(
 
     return {
       memories,
+      memoriesMade,
       hosts,
       hostsHold: yield* accountHeld(hosts, accountId),
       machines,
@@ -594,6 +613,35 @@ function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant
   };
 }
 
+/**
+ * A memory's save as the pool writes it: a new one, under Instant surfaces
+ * in its workspace with the account gate open, whose words look like no
+ * credential, drawn under a key minted for it, which its read is told it
+ * adopts (`memoriesMade`); any other as asked.
+ */
+function memorySaved(
+  dependencies: AccountAsksDependencies,
+  made: MemoriesMade,
+  save: MemorySaveParams,
+): MemorySave {
+  // Note that words that look like a credential are never drawn, since what is drawn goes out to the windows before the service's own check refuses them.
+  if (
+    save.replaces !== undefined ||
+    looksLikeCredential(save.text) ||
+    !gateOf(dependencies)() ||
+    !dependencies.instant(save.workspaceId)
+  ) {
+    return { save, drawn: undefined };
+  }
+
+  const { kernel } = dependencies;
+  const drawn = memoryDrawn(save, kernel.createId(), dependencies.member?.(), kernel.now());
+
+  made.set(drawn.id, new MemoriesKey({ workspaceId: save.workspaceId, managerId: save.managerId }));
+
+  return { save, drawn };
+}
+
 function retriedFor(
   accountId: () => string | undefined,
   read: Pick<HeldFetch<string, unknown>, "retry">,
@@ -610,6 +658,7 @@ function actsOf(
   asked: Asked,
   {
     memories,
+    memoriesMade,
     hosts,
     hostsHold,
     machines,
@@ -708,9 +757,11 @@ function actsOf(
       pool,
       memoryForget((forget) => asked(client.forgetMemory(forget))),
     ),
+    // Note that under Instant surfaces in its workspace a new memory is drawn at once on its own read, under a key minted for it.
     MEMORIES_SAVE: declaredWrite(
       pool,
-      memorySave((save) => asked(client.saveMemory(save))),
+      memorySave((save) => asked(client.saveMemory(save)), { pool, made: memoriesMade }),
+      { read: (save) => Effect.sync(() => memorySaved(dependencies, memoriesMade, save)) },
     ),
     SOUND_READ: (read) => asked(client.readSound(read)),
     SOUND_ADD: (add) => asked(client.addSound(add)),
