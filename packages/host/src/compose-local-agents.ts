@@ -68,8 +68,8 @@ import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-firs
 import {
   agentPlaces,
   answeredLocalAgentRequest,
-  confinedWritePath,
-  sharedFilesPrivate,
+  sharedFilesOwned,
+  writtenAgentFile,
 } from "./local-agent-requests.js";
 import {
   forgetOwnedAgent,
@@ -265,7 +265,7 @@ export function composeLocalAgents(
       Effect.gen(function* () {
         yield* fileSystem.makeDirectory(layout.sharedFiles, { recursive: true, mode: 0o700 });
 
-        if (!(yield* sharedFilesPrivate(layout))) return false;
+        if (!(yield* sharedFilesOwned(layout))) return false;
 
         for (const place of [path.dirname(layout.sharedFiles), layout.sharedFiles]) {
           yield* fileSystem.chmod(place, 0o700);
@@ -798,21 +798,7 @@ export function composeLocalAgents(
             let wroteAll = true;
 
             for (const file of files.value.files) {
-              const confined = yield* confinedWritePath(layout, file.path);
-
-              if (Option.isNone(confined)) {
-                wroteAll = false;
-                continue;
-              }
-
-              const target = confined.value;
-
-              yield* fileSystem.makeDirectory(path.dirname(target), {
-                recursive: true,
-                mode: 0o700,
-              });
-              yield* fileSystem.writeFile(target, file.contents, { mode: file.mode });
-              yield* fileSystem.chmod(target, file.mode);
+              if (!(yield* writtenAgentFile(layout, file, kernel.createId()))) wroteAll = false;
             }
 
             return wroteAll;

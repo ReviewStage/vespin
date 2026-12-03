@@ -11,7 +11,7 @@ import {
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Layer } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { answeredLocalAgentRequest } from "./local-agent-requests.js";
+import { answeredLocalAgentRequest, writtenAgentFile } from "./local-agent-requests.js";
 
 const AGENT = "6f1c2b9e-1d3a-4c55-9a0e-2f6b8c1d0e11";
 
@@ -68,6 +68,62 @@ const read = (layout: DeviceAgentLayout, path: string) =>
     kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
     args: { path, maxBytes: 1_024 },
   });
+
+const write = (layout: DeviceAgentLayout, path: string, fresh: string) =>
+  writtenAgentFile(
+    layout,
+    { path, mode: 0o640, contents: new TextEncoder().encode("from the service") },
+    fresh,
+  );
+
+describe("writtenAgentFile", () => {
+  it.effect(
+    "writes a file into a place that has no folder yet, with the mode asked, and leaves nothing beside it",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { root } = yield* staged;
+        const layout = layoutUnder(`${root}/fresh`);
+        const target = `${layout.attachments}/description/spec.pdf`;
+
+        assert.isTrue(yield* write(layout, target, "fresh-1"));
+        assert.strictEqual(yield* fileSystem.readFileString(target), "from the service");
+        assert.strictEqual((yield* fileSystem.stat(target)).mode & 0o777, 0o640);
+        assert.deepStrictEqual(
+          yield* fileSystem.readDirectory(`${layout.attachments}/description`),
+          ["spec.pdf"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(NODE)),
+  );
+
+  it.effect(
+    "writes nothing outside the agent's places through a link it left in them: a linked file, a linked folder, its own folder a link, or a second name of a file outside",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { root, layout } = yield* staged;
+        yield* fileSystem.makeDirectory(`${root}/outside`);
+        yield* fileSystem.symlink(`${root}/outside`, `${layout.checkoutPath}/planted`);
+        yield* fileSystem.link(`${root}/secret.txt`, `${layout.checkoutPath}/named.txt`);
+
+        const linkedFile = yield* write(layout, `${layout.checkoutPath}/escape.txt`, "fresh-1");
+        const linkedFolder = yield* write(layout, `${layout.checkoutPath}/planted/k`, "fresh-2");
+        const secondName = yield* write(layout, `${layout.checkoutPath}/named.txt`, "fresh-3");
+
+        yield* fileSystem.rename(layout.folder, `${root}/moved`);
+        yield* fileSystem.symlink(`${root}/outside`, layout.folder);
+        const linkedPlace = yield* write(layout, `${layout.folder}/notes.md`, "fresh-4");
+
+        assert.deepStrictEqual([linkedFile, linkedFolder, linkedPlace], [false, false, false]);
+        assert.isTrue(secondName);
+        assert.strictEqual(
+          yield* fileSystem.readFileString(`${root}/secret.txt`),
+          "the developer's own",
+        );
+        assert.deepStrictEqual(yield* fileSystem.readDirectory(`${root}/outside`), []);
+      }).pipe(Effect.scoped, Effect.provide(NODE)),
+  );
+});
 
 describe("answeredLocalAgentRequest", () => {
   it.effect(

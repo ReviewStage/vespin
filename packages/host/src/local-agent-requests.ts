@@ -20,22 +20,28 @@ import { agentOnBox } from "./local-agent-box.js";
  * (`deviceAgentLayoutIn`), but a path is only words: a `..`, or a symlink the
  * agent made in its worktree, could name any file the developer can read.
  * So every target is resolved to its real path first, every symlink
- * followed, and answered only where that real path stands inside the real
- * path of one of the agent's own places (`agentPlaces`): its folder, which
+ * followed, and answered only where that real path stands inside one of
+ * the agent's own places (`agentPlaces`), each a real folder, never a link,
+ * under the host's own root above it (`trustedPlace`): its folder, which
  * holds its worktree and installed skills, its attachments under the host's
  * state, and its shared files under the machine's own temp folder, never
  * that temp folder itself, and those only while they are this machine's own
- * (`sharedFilesPrivate`). Anything else is refused as a path
+ * and closed to every other account (`sharedFilesPrivate`). Anything else is refused as a path
  * that names no file the agent may read, and a read answers no bytes. A
  * path that does not exist resolves to nothing, and is refused the same
  * way. No credential stands in the agent's folder: its GitHub sign-in is
  * the box user's own, in their home.
  *
- * A write is held to the same rule (`confinedWritePath`): the file need not
- * exist yet, so the nearest folder above it that does is resolved and must
- * stand inside one of those places, and a target that is itself a symlink
- * is refused, so nothing the agent planted in its own folder is written
- * through.
+ * A file the service sends is written by the same rule
+ * (`writtenAgentFile`), walked down from the host's own roots rather than
+ * resolved: each folder on its way, the agent's place first, must be a
+ * real folder and never a link, and is made one at a time where missing;
+ * the bytes go to a fresh file made only for them, renamed over the
+ * target, so no link or second name the agent planted is written through.
+ * What it leaves open is a folder already walked being moved by the agent
+ * between the walk and the write: the agent runs as the box user, so it
+ * could write those paths itself, and no check short of an OS boundary
+ * closes that.
  *
  * A read answers at most the bytes asked for, and never more than one past
  * `DEVICE_AGENT_BOUNDS.MAX_ANSWER_BYTES`, so the caller still sees a file
@@ -69,9 +75,12 @@ export function agentPlaces(layout: DeviceAgentLayout): readonly string[] {
  * launch, since a root the OS cleared from a temp folder every user shares
  * (Linux's `/tmp`) could be made again by someone else, who could then swap
  * the agent's folder beneath it for a link to anything the host can read.
+ * With `closed`, each must also give no other account any access, as the
+ * launch leaves them (`0o700`).
  */
-export const sharedFilesPrivate = (
+const sharedFilesHeld = (
   layout: DeviceAgentLayout,
+  closed: boolean,
 ): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -87,10 +96,52 @@ export const sharedFilesPrivate = (
       if (info.type !== "Directory" || Option.getOrUndefined(info.uid) !== owner.value) {
         return false;
       }
+
+      if (closed && (info.mode & 0o077) !== 0) return false;
     }
 
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
+
+/** Whether the shared files are the agent's own to close: real folders the agent's owner owns, whatever their mode, as the launch finds them before it closes them. */
+export const sharedFilesOwned = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, false);
+
+/** Whether the shared files are private: the agent owner's own real folders, closed to every other account. */
+export const sharedFilesPrivate = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, true);
+
+/** The folder `path` stands in, as `/` joins it. */
+function parentOf(path: string): string {
+  return path.slice(0, Math.max(path.lastIndexOf("/"), 1));
+}
+
+/** Whether `path` itself is a symlink, never followed. */
+const isLink = (path: string): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+
+    return Option.isSome(yield* Effect.option(fileSystem.readLink(path)));
+  });
+
+/**
+ * The real path of one of the agent's places, worked out from the host's
+ * own root above it, never from the place's own path: that root resolved,
+ * which may be a system alias (macOS's `/var`), and the place a real folder
+ * beneath it, never a link; nothing where it is missing, a link, or no
+ * folder. Note that resolving the place itself would let a link the agent
+ * left in its stead name any folder as the agent's own.
+ */
+const trustedPlace = (
+  place: string,
+): Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.realPath(parentOf(place));
+    const real = `${root}/${place.slice(place.lastIndexOf("/") + 1)}`;
+
+    if (yield* isLink(real)) return Option.none();
+
+    return (yield* fileSystem.stat(real)).type === "Directory" ? Option.some(real) : Option.none();
+  }).pipe(Effect.orElseSucceed(() => Option.none()));
 
 /** Whether `path`, already real, stands at or under `root`, already real. */
 function within(root: string, path: string): boolean {
@@ -120,7 +171,7 @@ const confinedPath = (
 
     for (const place of agentPlaces(layout)) {
       if (place === layout.sharedFiles && !sharedPrivate) continue;
-      const root = yield* Effect.option(fileSystem.realPath(place));
+      const root = yield* trustedPlace(place);
 
       if (Option.isSome(root) && within(root.value, resolved.value)) return resolved;
     }
@@ -128,49 +179,78 @@ const confinedPath = (
     return Option.none();
   });
 
-/** Whether `path` names something, a symlink to nothing included. */
-const standing = (path: string): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
+/**
+ * The folder `folder` made where missing, without following a link: a
+ * failure where it is a link or no folder, or where something took its
+ * name before it could be made.
+ */
+const folderMade = (folder: string): Effect.Effect<void, string, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
 
-    if (yield* Effect.orElseSucceed(fileSystem.exists(path), () => false)) return true;
+    if (yield* isLink(folder)) return yield* Effect.fail("a link");
+    const info = yield* Effect.option(fileSystem.stat(folder));
 
-    return Option.isSome(yield* Effect.option(fileSystem.readLink(path)));
+    if (Option.isNone(info)) {
+      return yield* Effect.mapError(fileSystem.makeDirectory(folder, { mode: 0o700 }), String);
+    }
+
+    if (info.value.type !== "Directory") return yield* Effect.fail("no folder");
   });
 
 /**
- * Where a file the service sends to `target` may be written: the target,
- * normalized, where it stands under one of the agent's own places and the
- * real path of the nearest folder above it that exists stands inside one
- * of them by the read rule (`confinedPath`); nothing where it escapes, or
- * where the target is itself a symlink. Note that the place itself is made
- * first, because an agent's attachments have no folder until their first
- * file, and a write that made it was always the agent's.
+ * Whether a file the service sends was written where it asked, inside one
+ * of the agent's own places: refused where its path names no place, where
+ * it names the shared files while they are not private
+ * (`sharedFilesPrivate`), or where any folder on its way, the place
+ * included, or the target itself is a link. The host's root above the
+ * place is made and resolved first; below it each folder is checked and
+ * made one at a time (`folderMade`). The bytes are written to a fresh file
+ * beside the target, made only for them (`wx`) with the mode asked, the
+ * process's umask narrowing it as for any file, and renamed over the
+ * target, so a hard link the agent made to a file outside is replaced,
+ * never written through, and no mode is set by name after the write.
+ * `fresh` names that file, unique to the write.
  */
-export const confinedWritePath = (
+export const writtenAgentFile = (
   layout: DeviceAgentLayout,
-  target: string,
-): Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> =>
+  file: { readonly path: string; readonly mode: number; readonly contents: Uint8Array },
+  fresh: string,
+): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
-    if (!target.startsWith("/")) return Option.none();
-    const normal = path.normalize(target);
-    const place = agentPlaces(layout).find((root) => normal.startsWith(`${root}/`));
+    if (!file.path.startsWith("/")) return false;
+    const target = path.normalize(file.path);
+    const place = agentPlaces(layout).find((root) => target.startsWith(`${root}/`));
 
-    if (place === undefined) return Option.none();
+    if (place === undefined) return false;
 
-    if (Option.isSome(yield* Effect.option(fileSystem.readLink(normal)))) return Option.none();
-    yield* fileSystem.makeDirectory(place, { recursive: true, mode: 0o700 });
-    let parent = path.dirname(normal);
+    if (place === layout.sharedFiles && !(yield* sharedFilesPrivate(layout))) return false;
+    const base = parentOf(place);
+    yield* fileSystem.makeDirectory(base, { recursive: true, mode: 0o700 });
+    const steps = target.slice(base.length + 1).split("/");
+    const name = steps.pop();
+    let folder = yield* fileSystem.realPath(base);
 
-    // Walk up to the nearest folder that stands, which at worst is the place itself.
-    while (parent !== place && !(yield* standing(parent))) parent = path.dirname(parent);
-    const confined = yield* confinedPath(layout, parent);
+    // Each step, the agent's place first, is walked and never followed.
+    for (const step of steps) {
+      folder = `${folder}/${step}`;
+      yield* folderMade(folder);
+    }
 
-    return Option.map(confined, () => normal);
-  }).pipe(Effect.orElseSucceed(() => Option.none()));
+    const written = `${folder}/${name}`;
+
+    if (name === undefined || (yield* isLink(written))) return false;
+    const staged = `${folder}/.${fresh}.vespin-write`;
+    yield* fileSystem.writeFile(staged, file.contents, { flag: "wx", mode: file.mode });
+    yield* fileSystem
+      .rename(staged, written)
+      .pipe(Effect.tapError(() => Effect.ignore(fileSystem.remove(staged))));
+
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
 
 /** The first `bound` bytes of the regular file at `path`, real and confined; nothing where it is no file or cannot be read. */
 const readBounded = (path: string, bound: number) =>

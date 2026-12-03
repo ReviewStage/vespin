@@ -119,11 +119,10 @@ const followingDevice = (
     readonly worktreeStands?: boolean;
     readonly switchedOn?: Stream.Stream<boolean>;
     readonly restoreExits?: number;
-    readonly links?: Readonly<Record<string, string>>;
   } = {},
 ) =>
   Effect.gen(function* () {
-    const links = new Map<string, string>(Object.entries(options.links ?? {}));
+    const links = new Map<string, string>();
 
     const disk = memoryFileSystem({
       exists: (path) =>
@@ -134,14 +133,7 @@ const followingDevice = (
           : Effect.void,
       writeFile: () => Effect.void,
       symlink: (target, path) => Effect.sync(() => void links.set(path, target)),
-      // Every path stands, each planted link followed; a planted link names an absolute target.
-      realPath: (path) =>
-        Effect.sync(() =>
-          path
-            .split("/")
-            .filter((part) => part !== "")
-            .reduce((real, part) => links.get(`${real}/${part}`) ?? `${real}/${part}`, ""),
-        ),
+      realPath: (path) => Effect.succeed(path),
       readLink: (path) =>
         Effect.suspend(() => {
           const target = links.get(path);
@@ -495,7 +487,7 @@ it.effect(
 );
 
 it.effect(
-  "a files line is settled 0 where its file was written under the agent's own places, and 1 where its path names a place outside them or a symlink in them leads out",
+  "a files line is settled 0 where its file was written under the agent's own places, and 1 where its path names a place outside them",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -507,13 +499,12 @@ it.effect(
           payload: { files: [{ path, mode: 0o644, contents: "JVBERi0xLjc=" }] },
         });
 
-        const settledOf = (line: DeviceAgentLine, links: Record<string, string> = {}) =>
+        const settledOf = (line: DeviceAgentLine) =>
           Effect.scoped(
             Effect.gen(function* () {
               const { settled } = yield* followingDevice(() => Effect.void, {
                 lines: [line],
                 claim: () => Effect.succeed({ line }),
-                links,
               });
 
               yield* until(() => settled.length > 0);
@@ -528,19 +519,8 @@ it.effect(
 
         const outside = yield* settledOf(filesAt(GONE_LINE_ID, "/etc/spec.pdf"));
 
-        const throughFolderLink = yield* settledOf(
-          filesAt(LINE_ID, `${LAYOUT.folder}/planted/authorized_keys`),
-          { [`${LAYOUT.folder}/planted`]: `${HOME}/.ssh` },
-        );
-
-        const throughFileLink = yield* settledOf(filesAt(LINE_ID, `${LAYOUT.folder}/notes.md`), {
-          [`${LAYOUT.folder}/notes.md`]: `${HOME}/.zshrc`,
-        });
-
         assert.deepEqual(inside, [{ id: LINE_ID, exitCode: 0 }]);
         assert.deepEqual(outside, [{ id: GONE_LINE_ID, exitCode: 1 }]);
-        assert.deepEqual(throughFolderLink, [{ id: LINE_ID, exitCode: 1 }]);
-        assert.deepEqual(throughFileLink, [{ id: LINE_ID, exitCode: 1 }]);
       }).pipe(Effect.provide(NODE)),
     ),
 );
