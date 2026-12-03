@@ -88,7 +88,7 @@ const decodeTools = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 const MAX_TOOLS_CHARS = 512 * 1024;
 
 /** Whether a listing can be kept: within its bound, and with no NUL, which Postgres' JSON refuses. */
-function keepable(tools: readonly McpToolSchema[]): boolean {
+export function keepableTools(tools: readonly McpToolSchema[]): boolean {
   const written = JSON.stringify(tools);
 
   return written.length <= MAX_TOOLS_CHARS && !written.includes("\\u0000");
@@ -221,7 +221,7 @@ const addListedServer = Effect.fn("web/addListedCustomMcpServer")(function* (
 
   if (Result.isFailure(listed)) return failed(LISTING_FAILURE[listed.failure.reason]);
 
-  if (!keepable(listed.success)) return failed(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
+  if (!keepableTools(listed.success)) return failed(CUSTOM_MCP_ADD_FAILURE.NOT_MCP);
   const id = randomUUID();
 
   const added = yield* hostedStoreOrUnavailable(
@@ -467,7 +467,7 @@ const settledLanding = Effect.fn("web/customMcpSettledLanding")(function* (
     listMcpToolSchemas(row.url, bearerCredential(completed.success.accessToken)),
   );
 
-  if (Result.isFailure(listed) || !keepable(listed.success)) {
+  if (Result.isFailure(listed) || !keepableTools(listed.success)) {
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
 

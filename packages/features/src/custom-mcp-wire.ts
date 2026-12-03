@@ -133,6 +133,9 @@ const customMcpNameSchema = EffectSchema.String.check(
   }),
 );
 
+/** Whether a connection's name is one a member's own server may go by, as the service's route for it reads its path. */
+export const isCustomMcpName = EffectSchema.is(customMcpNameSchema);
+
 function isHttpsAddress(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);

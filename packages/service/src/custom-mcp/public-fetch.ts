@@ -25,7 +25,7 @@
 
 import { type LookupAddress, lookup } from "node:dns";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { Effect, Layer } from "effect";
+import { Context, Effect } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { Agent, fetch as undiciFetch } from "undici";
 
@@ -229,17 +229,25 @@ export const publicFetch: typeof globalThis.fetch = async (input, init) => {
   }
 };
 
-/** The HTTP client every request to a member's server goes out on. */
-const publicHttpClient: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.Fetch, publicFetch)),
+/**
+ * The fetch a request to a member's server goes out on: the public fetch,
+ * which a suite replaces with a fake standing for the member's server.
+ */
+export const MemberServerFetch = Context.Reference<typeof globalThis.fetch>(
+  "custom-mcp/MemberServerFetch",
+  { defaultValue: () => publicFetch },
 );
 
-/** The effect with every request it makes to a member's server, or its authorization server, on the public fetch: its HTTP client's and the MCP SDK's alike. */
+/** The effect with every request it makes to a member's server, or its authorization server, on `MemberServerFetch`: its HTTP client's and the MCP SDK's alike. */
 export function onPublicFetch<A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, Exclude<R, HttpClient.HttpClient>> {
-  return effect.pipe(
-    Effect.provide(publicHttpClient),
-    Effect.provideService(FetchHttpClient.Fetch, publicFetch),
-  );
+  return Effect.gen(function* () {
+    const fetch = yield* MemberServerFetch;
+
+    return yield* effect.pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+    );
+  });
 }
