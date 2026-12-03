@@ -192,7 +192,7 @@ export const SUBSCRIPTION_LABEL_MAX_CHARS = 60;
 /** No account holds more subscriptions of a kind than an order names. */
 const SUBSCRIPTION_ORDER_MAX = 50;
 
-const PROVIDER_KEY_BOUNDS = {
+export const PROVIDER_KEY_BOUNDS = {
   /** No provider key is shorter; a paste this short is no key. */
   MIN_KEY_CHARS: 20,
   /** No provider key is longer; a paste past it is no key. */
