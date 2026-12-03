@@ -23,18 +23,12 @@ export const MACHINE_SETTINGS_WORDS = {
   NONE: `No machine has joined yet. Sign in to ${PRODUCT_NAME} on a Mac to add it here.`,
   RUNS_AGENTS: "Can run agents",
   COMMANDS: "Terminal commands",
-  COMMANDS_DETAIL:
-    "For commands cloud agents run here. Agents running on this machine follow their own permissions.",
   commandsFact: (mode: string) => `Commands: ${mode}`,
   APPS: "Computer use",
   ALLOWED_APPS: "Always-allowed apps",
   APPS_OFF: "Computer use off",
   APPS_ON: "Computer use on",
   appsAllowed: (count: number) => `${count} ${count === 1 ? "app" : "apps"} always allowed`,
-  appsDetail: (count: number) =>
-    count === 0
-      ? "Lets cloud agents see and use apps here, asking before each app."
-      : `Lets cloud agents see and use apps here. ${count} always allowed; they ask before others.`,
   CHANGE_FAILED: "Could not change this machine. Try again.",
   DEFAULT: "Commands run on",
   DEFAULT_DETAIL:

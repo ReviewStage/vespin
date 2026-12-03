@@ -202,7 +202,6 @@ export function MachineAgentRows({
         }
         label={MACHINE_SETTINGS_WORDS.COMMANDS}
         labelReplayUnmasked
-        detail={MACHINE_SETTINGS_WORDS.COMMANDS_DETAIL}
         value={settings.commandMode}
         options={MODE_OPTIONS}
         parse={modeOf}
@@ -237,9 +236,6 @@ export function MachineAgentRows({
               }
               label={MACHINE_SETTINGS_WORDS.APPS}
               labelReplayUnmasked
-              detail={MACHINE_SETTINGS_WORDS.appsDetail(
-                appsOn ? settings.alwaysAllowedApps.length : 0,
-              )}
               checked={appsOn}
               before={chevron}
               write={rowWrite(appsSwitch, {
@@ -333,7 +329,7 @@ export function CommandMachineRow({
   label: string;
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
-  /** The chevron of its settings' fold, before its ⋯. */
+  /** The chevron of its settings' fold, after its ⋯. */
   chevron: React.ReactNode;
   onRemove: () => void;
   /** Whether a removal is out, which every Remove waits out. */
@@ -352,7 +348,7 @@ export function CommandMachineRow({
         leading: <MachineMark platform={platform} standing={standing} />,
         label: <ReplayMask>{label}</ReplayMask>,
         description: <MachineStandingLine standing={standing} platform={platform} facts={facts} />,
-        control: chevron,
+        end: chevron,
       }}
     />
   );

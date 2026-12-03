@@ -41,7 +41,6 @@ import {
   SettingsBlock,
   SettingsLine,
   SettingsRow,
-  SettingsRowActSlot,
   SettingsRowMark,
   type SettingsRowSkeletonLayout,
   SettingsRowStateLine,
@@ -244,9 +243,7 @@ function StandingLine({
 
 /** What This Mac's switch is called, and what it says while off. */
 const THIS_MAC_WORDS = {
-  SWITCH: "Run agents on this Mac",
-  ON: "Agents run here only when you pick This Mac as you start them.",
-  OFF: "Turn on to run agents here when you pick This Mac as you start them. Agents already started stay where they are.",
+  SWITCH: "Run agents here when picked",
   TURN_ON_FAILED: "Could not turn on this Mac. Try again.",
   NEEDS_APPROVAL: `macOS won't run agents on this Mac until you allow ${PRODUCT_NAME} in System Settings › General › Login Items.`,
   OPEN_LOGIN_ITEMS: "Open Login Items",
@@ -291,7 +288,7 @@ function HostRow({
   book: PresenceBook;
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
-  /** The chevron of its settings' fold, before its ⋯. */
+  /** The chevron of its settings' fold, after its ⋯. */
   chevron: React.ReactNode;
   /** Whether the host joined while the page stands, which lights its row once. */
   joined: boolean;
@@ -318,7 +315,7 @@ function HostRow({
           <StandingLine host={host} book={book} joined={joined} runsAgents facts={facts} />
         ),
         landed: joined,
-        control: chevron,
+        end: chevron,
       }}
     />
   );
@@ -332,8 +329,8 @@ function HostRow({
  * cannot start its host, won't start while its host dies each time launchd
  * starts it. While off it says only what the machine lets cloud agents do,
  * since commands and computer use reach it either way. It has no ⋯, since
- * This Mac is never removed from here, so it keeps that room after its
- * chevron, which then stands where every other row's does.
+ * This Mac is never removed from here, so its chevron alone ends the row,
+ * where every machine's chevron stands.
  */
 function ThisMacRow({
   host,
@@ -348,7 +345,7 @@ function ThisMacRow({
 }: {
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
-  /** The chevron of its settings' fold, before the room of the ⋯ it lacks. */
+  /** The chevron of its settings' fold, which ends the row. */
   chevron: React.ReactNode;
   /** This Mac as the service lists it among hosts; none before it does. */
   host: HostLine | undefined;
@@ -418,8 +415,7 @@ function ThisMacRow({
           leading: <MachineMark platform={DEVICE_PLATFORM.DARWIN} standing={standing} />,
           label: <ReplayUnmask>{THIS_MAC}</ReplayUnmask>,
           description,
-          control: chevron,
-          end: <SettingsRowActSlot />,
+          end: chevron,
         }}
       />
       {/* Note that a host that dies as it starts says nothing itself, so the row says why agents can't run here. */}
@@ -459,10 +455,10 @@ function ThisMacRow({
 }
 
 /**
- * Run agents on this Mac, first among This Mac's own settings: a switch that
- * reads whether this Mac's host stands, which turning on enrolls and starts
- * and turning off removes, after asking. Its line says what it does in either
- * state, since agents run here only where their start picks This Mac.
+ * Run agents here when picked, first among This Mac's own settings: a switch
+ * that reads whether this Mac's host stands, which turning on enrolls and
+ * starts and turning off removes, after asking. Its name says that agents run
+ * here only where their start picks This Mac, and nothing moves them.
  */
 function ThisMacAgentsRow({
   on,
@@ -481,7 +477,6 @@ function ThisMacAgentsRow({
       }
       label={THIS_MAC_WORDS.SWITCH}
       labelReplayUnmasked
-      detail={on ? THIS_MAC_WORDS.ON : THIS_MAC_WORDS.OFF}
       checked={on}
       onChange={onChange}
     />
@@ -857,7 +852,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
           {thisMac === undefined ? null : (
             <div id={thisMacId === undefined ? undefined : machineRowsId(thisMacId)}>
               <SettingsRowsFold
-                room={false}
                 label={MACHINES_WORDS.settingsOf(THIS_MAC)}
                 opened={openedFor(thisMacId)}
                 rows={
@@ -888,7 +882,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             return (
               <div key={host.id} id={machineRowsId(host.id)}>
                 <SettingsRowsFold
-                  room={false}
                   label={MACHINES_WORDS.settingsOf(label)}
                   opened={openedFor(host.id)}
                   rows={agentRows(host.id)}
@@ -914,7 +907,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             return (
               <div key={machine.id} id={machineRowsId(machine.id)}>
                 <SettingsRowsFold
-                  room={false}
                   label={MACHINES_WORDS.settingsOf(label)}
                   opened={openedFor(machine.id)}
                   rows={agentRows(machine.id)}
