@@ -12,6 +12,7 @@ export const FUNCTION_NODE = {
   RUNTIME: "nodejs26.x",
   BUNDLE_TARGET: "node26",
 } as const;
+
 const FUNCTION_ENTRY = "index.mjs";
 const FUNCTIONS_DIRECTORY = "functions";
 const STATIC_DIRECTORY = "static";
