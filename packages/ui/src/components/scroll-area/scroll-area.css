@@ -1,23 +1,8 @@
-/* scroll-area.css -- what a scroll area's utilities (`./scroll-area.tsx`)
-   cannot say: the overflow of the axis it scrolls, and the ring it hides
-   when script alone focuses it. */
-
 @layer components {
-  /* An area out of the tab order is focused by script alone, so its keys
-     scroll it, and draws no ring; one in the tab order keeps the app's. It
-     stays here, under utilities, because it hides the window's ring, which
-     no vendored utility may (`vespin/no-shadcn-focus-ring`). */
   .ui-scroll-area[tabindex="-1"] {
     outline: none;
   }
 
-  /* Note that each axis names both overflows, because `overflow-y: auto`
-     alone computes `overflow-x` to `auto`, and a pixel of a ring or a
-     dragged row past the edge would then scroll the area sideways. The axis
-     stays keyed on `data-axis` here rather than in utilities, because the
-     panel's sheet tests lay an area's markup by hand (`.ui-scroll-area`
-     with its `data-axis`, `@repo/panel`'s narrow-document.test.ts) and read
-     its overflow from this sheet. */
   .ui-scroll-area[data-axis="vertical"] {
     overflow-x: hidden;
     overflow-y: auto;

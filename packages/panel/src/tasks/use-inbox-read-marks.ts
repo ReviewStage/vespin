@@ -1,10 +1,11 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
 import {
-  acknowledgedOnOpen,
   type InboxAnyHolder,
   type InboxListed,
+  type InboxOpened,
   isUnread,
+  nodOnOpen,
   settledOnRead,
 } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS, remindWords } from "@repo/features/inbox-remind-times";
@@ -76,10 +77,10 @@ export interface InboxReadMarks {
   readonly onMark: (item: InboxRow, unread: boolean, saying?: MarkSaying) => Promise<Kept>;
   /** Marks an item read as opening it does, acknowledging nothing, since opening acknowledges a notice on its own (`useNodOnOpen`). */
   readonly onOpenRead: (item: InboxFields, unread: boolean) => Promise<Kept>;
-  /** Marks every item given that is unread as read, as the service marks the listed workspace's, and acknowledges the notices among them (`settledOnRead`). */
-  readonly onMarkAll: (items: readonly InboxRow[]) => void;
-  /** Marks every item given that is unread as read, each on its own, as a task's are marked, the rest of the workspace's left as they are, and acknowledges the notices among them (`settledOnRead`). */
-  readonly onMarkEach: (items: readonly InboxRow[]) => void;
+  /** Marks every item given that is unread as read, as the service marks the listed workspace's, and acknowledges the notices among them (`settledOnRead`); a refusal is toasted, and told to `onRefused`. */
+  readonly onMarkAll: (items: readonly InboxRow[], onRefused?: () => void) => void;
+  /** Marks every item given that is unread as read, each on its own, as a task's are marked, the rest of the workspace's left as they are, and acknowledges the notices among them (`settledOnRead`); a refusal is toasted, and told to `onRefused`. */
+  readonly onMarkEach: (items: readonly InboxRow[], onRefused?: () => void) => void;
   /** Sets one item's reminder for an instant, offering Undo, or cancels it where none is given, leaving whether it is read alone; answers whether the service took it, and a refusal is toasted. */
   readonly onRemind: InboxReminder;
 }
@@ -156,7 +157,7 @@ export function useInboxReadMarks({
   );
 
   const onMarkAll = useCallback(
-    (items: readonly InboxRow[]) => {
+    (items: readonly InboxRow[], onRefused?: () => void) => {
       nodAll(items);
       const itemIds = items.flatMap((item) => (isUnread(item) ? [item.id] : []));
 
@@ -167,8 +168,9 @@ export function useInboxReadMarks({
       })
         .catch(unreached)
         .then((answer) => {
-          if ("failure" in answer)
-            refused(markedNote(false, 0, itemIds.length), answer, { workspaceId });
+          if (!("failure" in answer)) return;
+          refused(markedNote(false, 0, itemIds.length), answer, { workspaceId });
+          onRefused?.();
         });
     },
     [sendReadAll, nodAll, workspaceId, refused],
@@ -176,7 +178,7 @@ export function useInboxReadMarks({
 
   // Note that each item's mark goes on its own, there being no act marking several but the workspace's whole, and one toast answers them all.
   const onMarkEach = useCallback(
-    (items: readonly InboxRow[]) => {
+    (items: readonly InboxRow[], onRefused?: () => void) => {
       nodAll(items);
       const marking = items.filter(isUnread);
 
@@ -189,6 +191,7 @@ export function useInboxReadMarks({
           refused(markedNote(false, landed, marking.length - landed), firstNotKept(taken)?.cause, {
             workspaceId,
           });
+          onRefused?.();
         },
       );
     },
@@ -287,7 +290,7 @@ export function useReadOnOpen({
 /**
  * Acknowledges the notice an Inbox shows as it is opened, as Got it did,
  * once for each revision each time it is shown, where opening it settles it
- * (`inbox-model.ts`'s `acknowledgedOnOpen`): the reader's own, messaging
+ * (`@repo/features/inbox-list-model`'s `nodOnOpen`): the reader's own, messaging
  * nobody, and its box holding no words or files, which stay a reply to send. `shown` is the item the pane
  * draws, none while the Inbox is hidden or shows its list alone; `control`
  * is its holder's control, which the item is waited on until its board
@@ -306,11 +309,11 @@ export function useNodOnOpen({
   readerId: string | undefined;
   control: Pick<TaskInboxControl, "drawn" | "failed" | "draftOf" | "onAcknowledge">;
 }): void {
-  const nodded = useRef<{ readonly id: string; readonly revision: number } | undefined>(undefined);
+  const opened = useRef<InboxOpened | undefined>(undefined);
   const { drawn, failed, draftOf, onAcknowledge } = control;
   useEffect(() => {
     if (shown === undefined) {
-      nodded.current = undefined;
+      opened.current = undefined;
 
       return;
     }
@@ -318,15 +321,9 @@ export function useNodOnOpen({
     // Note that nothing is settled until a read of the holder and the reader's id stand, so neither an older revision nor a teammate's notice is acknowledged.
     if (!drawn || failed || readerId === undefined) return;
     const { item } = shown;
-    const was = nodded.current;
+    const opening = nodOnOpen(opened.current, item, readerId, draftOf(item));
+    opened.current = opening.opened;
 
-    if (was !== undefined && was.id === item.id && was.revision === item.revision) return;
-    nodded.current = { id: item.id, revision: item.revision };
-
-    if (!acknowledgedOnOpen(item, readerId)) return;
-    const draft = draftOf(item);
-
-    if (draft.note.trim() !== "" || draft.attachments.length > 0) return;
-    afterPaint(() => onAcknowledge(item));
+    if (opening.nods) afterPaint(() => onAcknowledge(item));
   }, [shown, readerId, drawn, failed, draftOf, onAcknowledge]);
 }

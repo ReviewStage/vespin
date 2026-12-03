@@ -6,6 +6,7 @@ import {
   PATCH_OMITTED,
 } from "./agent-wire.js";
 import { LOCKFILE_NAMES } from "./diff-hunks.js";
+import { countWords, TERM } from "./words.js";
 
 const LARGE_FILE_LINES = 1000;
 
@@ -42,7 +43,7 @@ export const STATUS_WORDS = {
 } as const satisfies Record<ChangedFileStatus, string>;
 
 export function filesWords(files: number): string {
-  return `${files} ${files === 1 ? "file" : "files"}`;
+  return countWords(files, TERM.FILE);
 }
 
 const MINUS = "−";

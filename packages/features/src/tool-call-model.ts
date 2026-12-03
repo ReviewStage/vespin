@@ -63,6 +63,7 @@ import {
   moreFiles,
   pageName,
 } from "./turn-rows.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * tool-call-model.ts -- what a coding agent's tool call says on its one row, and what its body shows, decided from the part's own input and output.
@@ -626,7 +627,9 @@ function descriptionEditSummary(input: WireValue | undefined): string {
 
       return count === 0 ? [] : [`${count} ${verb}`];
     })
-    .concat(pictures === 0 ? [] : [`${pictures} ${pictures === 1 ? "picture" : "pictures"} added`])
+    .concat(
+      pictures === 0 ? [] : [`${countWords(pictures, { one: "picture", many: "pictures" })} added`],
+    )
     .join(", ");
 }
 
@@ -1450,7 +1453,7 @@ function memoryItem(memory: string): string {
 
 /** How many memories a search answered and what it asked: "3 memories about “invitations”", or the count alone for a search with no query. */
 function recalledSubject(count: number, query: string): string {
-  const memories = `${count} ${count === 1 ? "memory" : "memories"}`;
+  const memories = countWords(count, TERM.MEMORY);
 
   return query === "" ? memories : `${memories} about “${query}”`;
 }

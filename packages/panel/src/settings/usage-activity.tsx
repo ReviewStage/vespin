@@ -16,7 +16,7 @@ import type { BillingActivityAnswer } from "@repo/features/billing-wire";
 import { formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -60,7 +60,7 @@ interface ActivityCounts {
 
 /** A row's counts as words: its agents started and pull requests merged. */
 function countsWords(counts: ActivityCounts): string {
-  const agents = `${formatCount(counts.agentsStarted)} ${counts.agentsStarted === 1 ? "agent" : "agents"}`;
+  const agents = countWords(counts.agentsStarted, TERM.AGENT, { grouped: true });
 
   return `${agents} · ${formatCount(counts.pullRequestsMerged)} merged`;
 }

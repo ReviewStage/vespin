@@ -7,8 +7,12 @@ import {
   RUNNER_ENV,
 } from "./protocol.js";
 
-/** How long agy, or any harness, lets one call of our servers run. */
-export const MCP_TOOL_TIMEOUT_SECONDS = 800;
+/**
+ * How long one call of our servers runs where the config names no bound:
+ * a service from before it handed one (`mcpToolTimeoutSeconds`), which held
+ * its MCP function to this.
+ */
+const UNNAMED_TOOL_TIMEOUT_SECONDS = 800;
 
 const INTEGRATION_STARTUP_TIMEOUT_SECONDS = 20;
 
@@ -31,14 +35,16 @@ export interface McpServer {
 export function mcpServersOf(
   config: Pick<
     ClaudeCodeConfig | CodexConfig | CursorConfig | GeminiConfig,
-    "mcpUrl" | "integrations"
+    "mcpUrl" | "mcpToolTimeoutSeconds" | "integrations"
   >,
 ): readonly McpServer[] {
+  const toolTimeoutSeconds = config.mcpToolTimeoutSeconds ?? UNNAMED_TOOL_TIMEOUT_SECONDS;
+
   const ours: McpServer = {
     name: MCP_SERVER,
     url: config.mcpUrl,
     bearerVariable: RUNNER_ENV.BEARER,
-    toolTimeoutSeconds: MCP_TOOL_TIMEOUT_SECONDS,
+    toolTimeoutSeconds,
     startup: MCP_STARTUP.REQUIRED,
   };
 
@@ -49,7 +55,7 @@ export function mcpServersOf(
         name: integration.name,
         url: integration.url,
         bearerVariable: RUNNER_ENV.BEARER,
-        toolTimeoutSeconds: MCP_TOOL_TIMEOUT_SECONDS,
+        toolTimeoutSeconds,
         startupTimeoutSeconds: INTEGRATION_STARTUP_TIMEOUT_SECONDS,
         startup: MCP_STARTUP.BACKGROUND,
       }),

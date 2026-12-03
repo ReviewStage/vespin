@@ -3156,7 +3156,7 @@ const REOPEN = "Reopen";
 function repliesWords(count: number): string | undefined {
   if (count === 0) return undefined;
 
-  return count === 1 ? "1 reply" : `${count} replies`;
+  return countWords(count, TERM.REPLY);
 }
 
 export function CommentRow({

@@ -277,10 +277,6 @@
   > .desktop-main:not([data-inbox-shown="true"])::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
-  > :is(.desktop-settings, .desktop-version-history)
-  > :is(.settings-page, .version-page),
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
   > .desktop-main
   .desktop-task
   > .desktop-task-main::before,
@@ -302,10 +298,29 @@
   border-radius: var(--sheet-radius);
   background: var(--ui-color-ground);
   /* Note that a sheet stands as every card does (`@repo/ui`'s `Card`): its
-     hairline ring and Geist's card shadow. */
+     hairline ring and Geist's card shadow. The ring falls just past the
+     sheet's box, so it shows only while nothing beside the sheet paints over
+     it: the open sidebar stands unraised beneath the work (below). */
   box-shadow:
     0 0 0 1px var(--ui-color-card-edge),
     var(--ui-shadow-card);
+}
+
+/* Settings, a version history, and Admin draw their sheet as their page's
+   own box, beside a list column that stands raised (`place-columns.ts`) on
+   the sidebar's opaque ground in a tab. Note that its hairline is a border
+   inside that box, as `Card`'s is, rather than the ring above, because a
+   ring past the box's left edge falls on the list, which paints over it,
+   and the sheet's left edge went missing on the web. */
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell
+  > :is(.desktop-settings, .desktop-version-history)
+  > :is(.settings-page, .version-page) {
+  box-sizing: border-box;
+  border: 1px solid var(--ui-color-card-edge);
+  border-radius: var(--sheet-radius);
+  background: var(--ui-color-ground);
+  box-shadow: var(--ui-shadow-card);
 }
 
 /* A narrow room's column is full bleed but is still the work, so it stands

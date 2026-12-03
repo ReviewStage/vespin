@@ -1,6 +1,7 @@
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { Duration } from "effect";
 
-const FUNCTION_LIMIT = Duration.seconds(800);
+const FUNCTION_LIMIT = Duration.seconds(FUNCTION_DURATION_LIMIT_SECONDS);
 
 const HAND_OVER_AHEAD = Duration.seconds(90);
 

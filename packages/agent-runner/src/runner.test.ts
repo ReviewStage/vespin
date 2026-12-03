@@ -66,6 +66,7 @@ const CONFIG: RunnerConfig = {
   firstSequence: FIRST_SEQUENCE,
   eventsUrl: EVENTS_URL,
   mcpUrl: "https://app.test/runner/mcp",
+  mcpToolTimeoutSeconds: 800,
   integrations: [{ name: "linear", url: "https://app.test/runner/mcp/integrations/linear" }],
 };
 

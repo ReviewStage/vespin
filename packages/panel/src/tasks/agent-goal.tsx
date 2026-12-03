@@ -10,6 +10,7 @@ import {
 } from "@repo/features/agent-goal-model";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { GOAL_REACH, type GoalReach } from "@repo/features/harness-spec";
+import { countWords, TERM } from "@repo/features/words";
 import {
   BUTTON_SIZE,
   DISCLOSURE_FILL,
@@ -79,7 +80,7 @@ const STANDING_CLASS =
   "inline-flex items-center gap-icon-gap whitespace-nowrap align-top tabular-nums";
 
 function turnWords(turns: number): string {
-  return turns === 1 ? "1 turn" : `${turns} turns`;
+  return countWords(turns, TERM.TURN);
 }
 
 function GoalStanding({

@@ -31,7 +31,6 @@ export const REPOSITORY_REFUSAL = {
 
 const REPOSITORY_SHELL_BOUNDS = {
   CHECKOUT_TIMEOUT: Duration.minutes(5),
-  BATCH_TIMEOUT: Duration.minutes(10),
   BATCH_PARALLEL: 8,
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
@@ -103,16 +102,6 @@ const WORKSPACE_SYNC_SCRIPT = [
   "fi",
   'mkdir -p "$(dirname "$folder")"',
   ...FOLDER_CLONED,
-].join("\n");
-
-const WORKSPACE_BATCH_SCRIPT = [
-  `export ${SANDBOX_VARIABLE.SYNC_ONE}`,
-  "synced() {",
-  '  read -r folder branch url <<< "$1"',
-  `  ${SANDBOX_VARIABLE.FOLDER}="$folder" ${SANDBOX_VARIABLE.BRANCH}="$branch" ${SANDBOX_VARIABLE.URL}="$url" bash -c "$${SANDBOX_VARIABLE.SYNC_ONE}" >/dev/null 2>&1 || echo "failed $folder"`,
-  "}",
-  "export -f synced",
-  `printf '%s\\n' "$${SANDBOX_VARIABLE.SYNC_LIST}" | xargs -r -d '\\n' -n 1 -P ${REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL} bash -c 'synced "$1"' _`,
 ].join("\n");
 
 export interface WorkspaceSync {
@@ -287,11 +276,20 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
   yield* underCloneCredential(sandbox, confirmed.fullName, token, access, clone);
 });
 
+/**
+ * A batch of the workspace's repositories synced under one firewall write
+ * of their credentials, each repository its own command, so each one that
+ * lands is `synced` as it lands and a batch cut off keeps what it cloned.
+ * Answers the folders whose sync failed, each alone. Note that it has no
+ * bound of its own: the fill's deadline cuts it off, and every clone that
+ * landed before is kept.
+ */
 export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   "web/syncWorkspaceRepositories",
 )(function* (
   sandbox: RepositorySandbox,
   batch: readonly WorkspaceSync[],
+  synced: (folder: string) => Effect.Effect<void>,
 ): Effect.fn.Return<readonly string[], RepositoryRefusal> {
   const firewall = sandbox.firewall;
 
@@ -302,26 +300,30 @@ export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   const refused = () => new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.CHECKOUT_FAILED });
   const withdrawn = firewall.write({}).pipe(Effect.mapError(refused));
 
-  const run = runInSandbox(
-    sandbox,
-    {
-      command: WORKSPACE_BATCH_SCRIPT,
-      workingDirectory: SANDBOX_PATH.WORKSPACE,
-      env: {
-        ...COMMAND_ENVIRONMENT,
-        [SANDBOX_VARIABLE.SYNC_ONE]: WORKSPACE_SYNC_SCRIPT,
-        [SANDBOX_VARIABLE.SYNC_LIST]: batch
-          .map((each) => [each.folder, each.branch, cloneUrl(each.fullName)].join(" "))
-          .join("\n"),
+  const syncedOne = (each: WorkspaceSync) =>
+    runInSandbox(
+      sandbox,
+      {
+        command: WORKSPACE_SYNC_SCRIPT,
+        workingDirectory: SANDBOX_PATH.WORKSPACE,
+        env: {
+          ...COMMAND_ENVIRONMENT,
+          [SANDBOX_VARIABLE.FOLDER]: each.folder,
+          [SANDBOX_VARIABLE.BRANCH]: each.branch,
+          [SANDBOX_VARIABLE.URL]: cloneUrl(each.fullName),
+        },
       },
-    },
-    REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-  ).pipe(
-    Effect.timeoutOrElse({
-      duration: REPOSITORY_SHELL_BOUNDS.BATCH_TIMEOUT,
-      orElse: () => Effect.fail(refused()),
-    }),
-  );
+      REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+    ).pipe(
+      Effect.flatMap((ran) =>
+        ran.exitCode === 0 ? Effect.as(synced(each.folder), []) : Effect.succeed([each.folder]),
+      ),
+      Effect.catchTag("RepositoryRefusal", () => Effect.succeed([each.folder])),
+    );
+
+  const run = Effect.forEach(batch, syncedOne, {
+    concurrency: REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL,
+  }).pipe(Effect.map((failed) => failed.flat()));
 
   const clones = batch.map(({ fullName, token, access }) => ({ fullName, token, access }));
 
@@ -333,14 +335,8 @@ export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   );
 
   yield* withdrawn;
-  const ran = yield* ended;
 
-  if (ran.exitCode !== 0) return yield* gitRefusal(ran);
-
-  return ran.stdout
-    .split("\n")
-    .filter((line) => line.startsWith("failed "))
-    .map((line) => line.slice("failed ".length));
+  return yield* ended;
 });
 
 export const prunedWorkspaceFolders = /* @__PURE__ */ Effect.fn("web/pruneWorkspaceFolders")(

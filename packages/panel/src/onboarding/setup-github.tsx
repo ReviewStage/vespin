@@ -7,7 +7,7 @@ import {
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { andList, noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -24,7 +24,9 @@ import {
   ErrorLine,
   GAP,
   MARK_PROVIDER,
+  NoticeCard,
   ProviderButton,
+  ProviderMark,
   RepositoryPicture,
   SCROLL_SIZE,
   ScrollArea,
@@ -32,6 +34,10 @@ import {
   SettingsLine,
   SettingsSection,
   Stack,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   WaitingLine,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -54,6 +60,10 @@ import {
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
+import {
+  type GitHubHeldElsewhere,
+  githubHeldElsewhere,
+} from "../settings/github-held-elsewhere.js";
 import { replayMaskedError } from "../settings/marks.js";
 import {
   TOKEN_REPOSITORIES_READ,
@@ -87,6 +97,12 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
  * a repository is checked on either tab. The workspace's repositories are
  * read again whenever the window is focused, so an install finished in the
  * browser lands on its own.
+ *
+ * Note that a GitHub account connects to one workspace alone, so where
+ * another of the account's workspaces already holds one, GitHub shows it as
+ * installed and never sends the browser back for this one. The install
+ * names those workspaces and their accounts, before the press and through
+ * the wait, and the wait says what to do where GitHub does not come back.
  */
 
 /** The step's words: labels and facts alone. */
@@ -98,6 +114,16 @@ const WORDS = {
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
   OPEN_AGAIN: "Open GitHub again",
+  /** Another workspace's GitHub accounts, said as "acme-org is already connected to Acme". */
+  HELD: { ONE: " is already connected to ", MANY: " are already connected to " },
+  /** Around the workspace's name: "… To work in its repositories, use Acme." */
+  HELD_LINE: {
+    LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
+    TAIL: ".",
+  },
+  /** The wait's hint, which names no workspace, since the window never sees which account was picked on GitHub. */
+  STUCK:
+    "Don't see your account? If GitHub shows it as already installed, it's connected to another workspace. Choose another account or organization on GitHub.",
   LIST: "Repositories agents reach",
   SEARCH: "Search repositories",
   PRIVATE: "Private",
@@ -404,8 +430,52 @@ function RepositoryChecklist({
   );
 }
 
+/** The account's other workspaces that hold a GitHub account, which GitHub will not install on again for `workspaceId`. */
+function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
+  return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
+}
+
+/** One workspace that holds GitHub accounts, said before the install: which accounts, and that they are reached by working there. */
+function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX.Element {
+  return (
+    <NoticeCard
+      glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+      title={
+        <>
+          <ReplayMask>{andList(held.logins)}</ReplayMask>
+          {held.logins.length === 1 ? WORDS.HELD.ONE : WORDS.HELD.MANY}
+          <ReplayMask>{held.name}</ReplayMask>
+        </>
+      }
+      line={
+        <>
+          {WORDS.HELD_LINE.LEAD}
+          <ReplayMask>{held.name}</ReplayMask>
+          {WORDS.HELD_LINE.TAIL}
+        </>
+      }
+    />
+  );
+}
+
+/** The notices of every other workspace holding GitHub accounts, standing before the press and through the wait. */
+function HeldElsewhereNotices({
+  held,
+}: {
+  held: readonly GitHubHeldElsewhere[];
+}): React.JSX.Element {
+  return (
+    <>
+      {held.map((one) => (
+        <HeldElsewhereNotice key={one.workspaceId} held={one} />
+      ))}
+    </>
+  );
+}
+
 /** The App's tab before it is installed: one press sends the browser to GitHub's install page, then waits for the install to land. */
 function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
+  const held = useHeldElsewhere(workspaceId);
   const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
   // Note that the wait stands from GitHub's page first opening, through any press of Open GitHub again.
   const [opened, setOpened] = useState(false);
@@ -426,7 +496,11 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
   if (opened) {
     return (
       <Stack gap={GAP.CONTROL}>
+        <HeldElsewhereNotices held={held} />
         <WaitingLine>{WORDS.WAITING}</WaitingLine>
+        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {WORDS.STUCK}
+        </Text>
         <span className="flex">
           <Button
             variant={BUTTON_VARIANT.QUIET}
@@ -444,6 +518,7 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
 
   return (
     <Stack gap={GAP.CONTROL}>
+      <HeldElsewhereNotices held={held} />
       <ProviderButton
         provider={MARK_PROVIDER.GITHUB}
         name="GitHub"

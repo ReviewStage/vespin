@@ -340,6 +340,8 @@ export interface RunnerSessionsOptions {
   readonly linesUrl: string;
   /** Our MCP server's endpoint, which the composing edge names. */
   readonly mcpUrl: string;
+  /** How long the runner lets one call of our MCP servers run: the MCP function's own limit (`WORKSPACE_MCP_FUNCTION`), which the composing edge names. */
+  readonly mcpToolTimeoutSeconds: number;
   /** Where a runner on a machine that keeps it keeps the CLI's transcript (`RUNNER_TRANSCRIPTS`), which the composing edge names. */
   readonly transcriptsUrl: string;
   /** Where a runner keeps a picture its harness's tool answered apart from its events (`RUNNER_KEPT_PICTURE_KEY`), which the composing edge names. */

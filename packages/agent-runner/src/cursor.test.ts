@@ -57,6 +57,7 @@ const CONFIG: CursorConfig = {
   firstSequence: FIRST_SEQUENCE,
   eventsUrl: EVENTS_URL,
   mcpUrl: MCP_URL,
+  mcpToolTimeoutSeconds: 800,
 };
 
 const LINE = {

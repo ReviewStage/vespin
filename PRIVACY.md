@@ -911,8 +911,11 @@ can also act directly in the app:
 
 The web app uses a session cookie to keep you signed in. vespin.dev uses
 PostHog to count page views, clicks (by what was clicked and where, never the
-words on it), and sign-in steps, and to record its pages, except the sign-in
-pages; recordings mask what you type into fields. Before anything leaves your
+words on it), sign-in steps, and which way into Vespin you choose after
+joining a workspace, and to record its pages, except the sign-in and
+invitation pages; recordings mask what you type into fields. On those pages
+it keeps only the page's address without its query, so never which
+invitation, workspace, or email address it was. Before anything leaves your
 browser, the site removes sign-in codes, tokens, and similar values from every
 address. It collects nothing else, regardless of our PostHog project's
 settings: no errors, console output, network requests, timings, heatmaps,

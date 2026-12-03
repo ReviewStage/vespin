@@ -17,7 +17,7 @@ import { modelLabel } from "@repo/features/model-label";
 import { formatCompact, formatCount } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
+import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -116,7 +116,7 @@ function tokensWords(total: TokenTotal): string {
  * a sum over models would count it twice.
  */
 function modelWords(total: TokenTotal): string {
-  return `${tokensWords(total)} · ${formatCount(total.turns)} ${total.turns === 1 ? "turn" : "turns"}`;
+  return `${tokensWords(total)} · ${countWords(total.turns, TERM.TURN, { grouped: true })}`;
 }
 
 /** A total's estimate at list price, marked ≈, or Not priced where none of it has a price. */

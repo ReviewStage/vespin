@@ -19,7 +19,9 @@ import {
   holderTask,
   holderWorkspaceId,
   type InboxAnyHolder,
+  type InboxOpened,
   knownAsk,
+  nodOnOpen,
 } from "@repo/features/inbox-list-model";
 import { INBOX_PUSH_PRESS, type InboxPushPress } from "@repo/features/inbox-push-wire";
 import {
@@ -818,18 +820,14 @@ export function useThreadAnswer(
   const acknowledge = () => nod(false);
   const settlesOnOpen = acknowledgedOnOpen(inboxRowOf(item), readerId);
 
-  const noddedOn = useRef<{ readonly id: string; readonly revision: number } | undefined>(
-    undefined,
-  );
+  const opened = useRef<InboxOpened | undefined>(undefined);
 
   useEffect(() => {
     if (readerId === undefined || glance) return;
-    const was = noddedOn.current;
+    const opening = nodOnOpen(opened.current, inboxRowOf(item), readerId, heldNow(itemId).draft);
+    opened.current = opening.opened;
 
-    if (was !== undefined && was.id === itemId && was.revision === item.revision) return;
-    noddedOn.current = { id: itemId, revision: item.revision };
-
-    if (settlesOnOpen && emptyDraft(heldNow(itemId).draft)) nod(true);
+    if (opening.nods) nod(true);
   }, [itemId, item.revision, readerId, glance, settlesOnOpen]);
 
   const setAsNew = useCallback(

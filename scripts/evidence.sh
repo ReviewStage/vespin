@@ -26,9 +26,6 @@ if [[ ! -x "$APP_EXECUTABLE" ]]; then
     printf 'error: electron-builder did not produce a runnable app at %s\n' "$PACKAGED_APP" >&2
     exit 1
 fi
-# The captures below launch the packaged app, so they prove the bundle runs but
-# not that electron-builder carried everything into it: a helper or
-# the icon can be missing from a bundle whose panel still paints.
 for helper in mac-microphone-route; do
     if [[ ! -x "$PACKAGED_APP/Contents/Resources/$helper" ]]; then
         printf 'error: packaged app is missing the %s helper\n' "$helper" >&2
@@ -41,9 +38,6 @@ if [[ ! -f "$PACKAGED_ICON" ]]; then
     printf 'error: packaged app is missing its declared icon: %s\n' "$PACKAGED_ICON" >&2
     exit 1
 fi
-# macOS 26 and later draw the icon from the asset catalog actool compiled out
-# of the brand's Icon Composer bundle, named by CFBundleIconName; the `.icns`
-# above is what an earlier macOS reads.
 BUNDLE_ICON_NAME=$(plutil -extract CFBundleIconName raw -o - "$PACKAGED_APP/Contents/Info.plist")
 if [[ "$BUNDLE_ICON_NAME" != "Icon" || ! -f "$PACKAGED_APP/Contents/Resources/Assets.car" ]]; then
     printf 'error: packaged app is missing the asset catalog its icon appearances draw from\n' >&2
@@ -64,14 +58,8 @@ capture_evidence() {
         "$@"
 }
 
-# The window opens on Tasks: the fixture's synthetic task list, with no task
-# open.
 capture_evidence expanded --capture-evidence "$APP_EXPANDED_EVIDENCE_PATH"
-# The panel's Tasks tab over the fixture's synthetic task: its drafted
-# description with its version history.
 capture_evidence tasks --profile tasks --capture-evidence "$APP_TASKS_EVIDENCE_PATH"
-# The same task under the transcript and work profiles, which the fixture
-# draws as it draws the tasks profile (`fixtureTasksView`).
 capture_evidence tasks-transcript --profile tasks-transcript --capture-evidence "$APP_TASKS_TRANSCRIPT_EVIDENCE_PATH"
 capture_evidence tasks-work --profile tasks-work --capture-evidence "$APP_TASKS_WORK_EVIDENCE_PATH"
 
@@ -110,8 +98,6 @@ validate_evidence() {
     fi
 }
 
-# Every capture is Vespin's one app window at the size it opens at
-# (DESKTOP_WINDOW in apps/desktop/src/main/window/panel-manager.ts).
 for evidence_path in \
     "$APP_EXPANDED_EVIDENCE_PATH" \
     "$APP_TASKS_EVIDENCE_PATH" \

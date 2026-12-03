@@ -1,16 +1,3 @@
-/**
- * pages.ts -- one task's pages, and one coding agent's own, which a released desktop still follows and which hold none now that every page stands on a task, bound: their one statement each, the tables they read, the topics that wake them, and who they admit.
- *
- * Each statement reads what `listPages` reads, under the same account and
- * rule of who may read it, the task's or the agent's, the instant in epoch
- * milliseconds, so a task or an agent the account does not reach is no
- * rows. It reads no clock, as a live read must (`live-statement.ts`).
- *
- * A task's pages are woken by a page shown on the task, an agent's by a page
- * it shows and by the agent's own row, all of which name the task or the
- * agent, and either by what admits the reader to it.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -34,7 +21,6 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
-/** The columns each page's newest version is read with. */
 const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
   title: taskPageVersion.title,
@@ -43,9 +29,7 @@ const NEWEST_COLUMNS = {
   shownBy: taskPageVersion.shownBy,
 };
 
-/** Each page of the task by its newest version, as `listPages` reads it. */
 function taskPagesNewest(userId: string, taskId: string) {
-  // Note that the newest version is picked by `distinct on`, as the held read picks it.
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
@@ -56,7 +40,6 @@ function taskPagesNewest(userId: string, taskId: string) {
     .as("newest");
 }
 
-/** Each page the coding agent showed on no task by its newest version, under the agent's rule of who may read it: none, since every page stands on a task, kept for a released desktop that asks. */
 function agentPagesNewest(userId: string, agentId: string) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
@@ -73,7 +56,6 @@ function agentPagesNewest(userId: string, agentId: string) {
     .as("newest");
 }
 
-/** The newest version of each page, read from the version subquery. */
 function newestPages(newest: ReturnType<typeof taskPagesNewest>) {
   return liveRowsStatement(
     TASK_PAGES_READ.parts.pages,
@@ -91,7 +73,6 @@ function newestPages(newest: ReturnType<typeof taskPagesNewest>) {
   );
 }
 
-/** What admits the reader to a task's rows: the task one it reaches. */
 const READS_ON_TASK = [
   taskSync,
   taskPageVersionSync,
