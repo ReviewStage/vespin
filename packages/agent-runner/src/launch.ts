@@ -42,9 +42,11 @@ export function harnessEnvOf(
   );
 }
 
-// Note that the runner's own bearer is withheld from every harness, whatever `own` names.
-export function withheldExcept(own: readonly string[]): Record<string, undefined> {
-  const names = [RUNNER_ENV.BEARER, ...PROVIDER_CREDENTIALS.filter((name) => !own.includes(name))];
+// Note that `kept` is the credentials a harness leaves in its environment, which is a workspace variable of that
+// name as often as one Vespin handed it, so a harness names exactly what it hides today and no more. The runner's
+// bearer is no provider's: a harness withholds it itself, or keeps it where its MCP servers read it.
+export function withheldExcept(kept: readonly string[]): Record<string, undefined> {
+  const names = PROVIDER_CREDENTIALS.filter((name) => !kept.includes(name));
 
   return Object.fromEntries(names.map((name) => [name, undefined]));
 }

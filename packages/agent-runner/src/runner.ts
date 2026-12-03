@@ -51,7 +51,6 @@ import {
   RunnerUnconfigured,
   runsOnHost,
   toolEnvOf,
-  withheldExcept,
   withUserGateway,
 } from "./launch.js";
 import { readLines } from "./lines.js";
@@ -301,7 +300,7 @@ function queryOptions(
     env: {
       ...env,
       ...toolEnvOf(env),
-      ...withheldExcept([RUNNER_ENV.CLAUDE_TOKEN, RUNNER_ENV.API_KEY]),
+      [RUNNER_ENV.BEARER]: undefined,
       [CLAUDE_CODE_MCP_STARTUP_WAIT]: "0",
       [PROMPT_CACHE_TTL.MAIN]: config.promptCacheHour === true ? "1h" : undefined,
       [PROMPT_CACHE_TTL.ALL]: undefined,

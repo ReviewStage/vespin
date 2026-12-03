@@ -84,13 +84,18 @@ it.effect(
       );
       assert.ok(
         overrides.includes(
-          'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CURSOR_API_KEY", "GEMINI_API_KEY"]',
+          'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "OPENAI_API_KEY"]',
         ),
       );
       assert.ok(overrides.includes("features.fast_mode=true"));
       assert.ok(overrides.includes("features.ultrafast_mode=true"));
       assert.equal(received(process, "turn/start")[0]?.serviceTier, "ultrafast");
       assert.equal(process?.env[RUNNER_ENV.OPENAI_API_KEY], apiKey);
+      assert.equal(
+        process?.env[RUNNER_ENV.BEARER],
+        BEARER,
+        "codex's MCP servers read the bearer here",
+      );
       assert.ok(!(process?.args ?? []).join(" ").includes(apiKey));
       assert.ok(!JSON.stringify(service.applied).includes(apiKey));
     }),

@@ -475,6 +475,7 @@ function agyEnvironment(
 ) {
   return {
     ...env,
+    [RUNNER_ENV.BEARER]: undefined,
     ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
     ...toolEnvOf(env),
     ...AGY_ENV,

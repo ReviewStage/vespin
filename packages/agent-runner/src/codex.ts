@@ -478,8 +478,10 @@ function appServerArgs(
   permissions: CodexPermissions,
   toolEnv: Readonly<Record<string, string>>,
 ): string[] {
-  // Note that the shell hides the key codex itself reads from its own process.
-  const excluded = Object.keys(withheldExcept([]));
+  const excluded = [
+    RUNNER_ENV.BEARER,
+    ...(auth.kind === CODEX_AUTH.API_KEY ? [RUNNER_ENV.OPENAI_API_KEY] : []),
+  ];
 
   const overrides: (readonly [string, string])[] = [
     ...providerOverrides(auth),
@@ -861,7 +863,11 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       env: {
         ...env,
         PATH: pathWithCodexTools(config.executable, env.PATH),
-        ...withheldExcept([RUNNER_ENV.OPENAI_API_KEY]),
+        ...withheldExcept([
+          RUNNER_ENV.OPENAI_API_KEY,
+          RUNNER_ENV.CURSOR_API_KEY,
+          RUNNER_ENV.GEMINI_API_KEY,
+        ]),
       },
       inRunnerGroup: runsOnHost(env),
     },

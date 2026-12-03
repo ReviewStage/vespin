@@ -186,8 +186,11 @@ function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
 }
 
 function shellEnvironment(env: Readonly<Record<string, string | undefined>>) {
-  // Note that the SDK reads the Cursor key in the runner's process, so no shell needs it.
-  return { ...toolEnvOf(env), ...withheldExcept([]) };
+  return {
+    ...toolEnvOf(env),
+    [RUNNER_ENV.BEARER]: undefined,
+    ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
+  };
 }
 
 function modelSelectionOf(selection: CursorModelSelection): ModelSelection {
