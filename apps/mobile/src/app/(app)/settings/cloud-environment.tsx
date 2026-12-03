@@ -285,6 +285,9 @@ function CloudEnvironmentPage({
       )
     : queriedRead(askedEnvironment);
 
+  // Note that under Instant surfaces a write waits for the follow's first answer this session, since the host stands the variables in its write pool only once the service answered, and a write over kept rows alone would draw nothing at once.
+  const writable = manages && (!instant || heldVariables.standing === HELD_STANDING.LIVE);
+
   const askedSetup = useQuery({
     queryKey: cloudSetupKey(accountId, workspaceId),
     queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]({ workspaceId }),
@@ -403,7 +406,7 @@ function CloudEnvironmentPage({
                 .join(" ")
             }
             add={
-              manages && saved !== undefined
+              writable && saved !== undefined
                 ? {
                     label: VARIABLE_WORDS.ADD,
                     acts: [
@@ -424,7 +427,7 @@ function CloudEnvironmentPage({
                   detail={setByVespinNote(variable.name)}
                   line={variableLine(variable, accountId, now)}
                   remove={
-                    manages
+                    writable
                       ? { label: VARIABLE_WORDS.DELETE, onPress: () => setDeleting(variable) }
                       : undefined
                   }

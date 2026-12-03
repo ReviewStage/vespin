@@ -24,7 +24,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { variablesKey } from "../../../cloud-environment-query.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
@@ -91,6 +91,8 @@ function VariableValueSheet({
   );
 
   const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
+  // Whether a save drawn at once was sent, claimed before the sheet closes, so a second tap while the keyboard lets go sends nothing again.
+  const sentAtOnce = useRef(false);
 
   /** The answer drawn over the page's variables, a read still out canceled first so its older list cannot land over it. */
   const drawn = async (answer: WorkspaceEnvironmentAnswer) => {
@@ -108,6 +110,8 @@ function VariableValueSheet({
     const request = { workspaceId, secret: true, variables: [{ name, value }] };
 
     if (instant) {
+      if (sentAtOnce.current) return;
+      sentAtOnce.current = true;
       close();
       void write(() => acts[ACT_KIND.WORKSPACE_ENVIRONMENT_SAVE](request), { went: BUZZ.SUCCESS });
 
