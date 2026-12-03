@@ -78,7 +78,8 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       ),
     pruneMachineAsks,
     releaseSandboxes: releaseUnusedSandboxes,
-    purgeAttachmentBlobs: () => Effect.provideService(purgeAttachmentBlobs(), BlobStore, blobs),
+    purgeAttachmentBlobs: (_now, late) =>
+      Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
   });
 });
 

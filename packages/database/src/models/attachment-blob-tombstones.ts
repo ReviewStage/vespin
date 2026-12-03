@@ -49,17 +49,17 @@ function purgeableBefore(db: DatabaseClient, before: SQL | Date): SQL | undefine
   );
 }
 
+const purgeNudgedAt = (at: number) =>
+  armDueCheck({
+    kind: DUE_CHECK_KIND.ATTACHMENT_BLOB_PURGE,
+    id: ATTACHMENT_BLOB_PURGE_NUDGE.ID,
+    dueAt:
+      Math.ceil(at / ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS) * ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS,
+  });
+
 /** The purge nudge alone, for a delete better-auth wrote in its own transaction (an account's or a workspace's), armed once that delete stands; every delete of ours goes through `deletingAttachments`. */
 export const attachmentBlobPurgeNudged: Effect.Effect<void, never, DatabaseServices> =
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    armDueCheck({
-      kind: DUE_CHECK_KIND.ATTACHMENT_BLOB_PURGE,
-      id: ATTACHMENT_BLOB_PURGE_NUDGE.ID,
-      dueAt:
-        Math.ceil(now / ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS) *
-        ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS,
-    }),
-  );
+  Effect.flatMap(Clock.currentTimeMillis, purgeNudgedAt);
 
 /**
  * The one door every delete that reaches an attachment row goes through, by itself or by an
@@ -164,6 +164,13 @@ export function tombstoneUnwrittenUploads(
             createdAt: sql`greatest(${attachmentBlobTombstone.createdAt}, excluded.created_at)`,
           },
         }),
+    );
+
+    // Note that the database's clock stamps the tombstones, so the purge waits one bucket past the landing window.
+    yield* purgeNudgedAt(
+      (yield* Clock.currentTimeMillis) +
+        landingSeconds * 1000 +
+        ATTACHMENT_BLOB_PURGE_NUDGE.BUCKET_MS,
     );
   });
 }
