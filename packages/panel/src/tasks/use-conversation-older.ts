@@ -4,30 +4,30 @@
  * Under Instant surfaces the host holds a conversation in pages, each entry
  * by its id, and lays an older page below the entries drawn, so none of them
  * moves (`PULL_REQUESTS_CONVERSATION_OLDER`). It is asked below the oldest
- * entry drawn while GitHub holds earlier ones, once for each entry it is
- * asked below, so a page the host laid nothing of, as where the entry it was
- * asked below was deleted, is not asked again until the entries move; a
- * failed ask is asked again on Try again alone. Note that entries with no
- * ids, as with Instant surfaces off, offer none, and the tab links the
- * earlier entries on GitHub as before.
+ * entry drawn while GitHub holds earlier ones (`conversationOlderBefore`),
+ * once for each entry it is asked below while the entries begin there: a
+ * page that landed stands asked until the entries it was laid below move,
+ * a failed one is asked again on Try again alone, and one the host laid
+ * nothing of, as where nothing pageable stands below or the experiment went
+ * off, offers none, so the tab links the earlier entries on GitHub as with
+ * entries that carry no ids. Note that an ask is let go as the entry the
+ * entries begin at moves, so a whole newest page that brings the same first
+ * entry back asks its older page anew.
  */
 
 import type { AgentOverviewConversation } from "@repo/features/agent-wire";
 import { conversationOlderBefore } from "@repo/features/pull-request-model";
-import type {
-  RepositoryConversationOlderParams,
-  RepositoryPullRequestParams,
-} from "@repo/features/pull-request-view";
+import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback } from "react";
-import { askAct } from "../act.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { actMutation } from "../act-mutations.js";
 
 /** The older page of a conversation as the tab draws its ask. */
 export interface ConversationOlder {
   /** Asks the page, unless it was asked below the same entry already. */
   readonly load: () => void;
-  /** Asks the page again, as Try again does. */
+  /** Asks the page again once its ask failed, as Try again does. */
   readonly retry: () => void;
   /** Whether the page is out, or landed and not yet drawn. */
   readonly loading: boolean;
@@ -35,12 +35,35 @@ export interface ConversationOlder {
   readonly failed: boolean;
 }
 
-/** Whether two asks name the same pull request. */
-function samePullRequest(one: RepositoryPullRequestParams, other: RepositoryPullRequestParams) {
+/** Where an ask of the older page stands. */
+const OLDER_ASK = {
+  READING: "reading",
+  FAILED: "failed",
+  UNLAID: "unlaid",
+} as const;
+
+type OlderAskStanding = (typeof OLDER_ASK)[keyof typeof OLDER_ASK];
+
+/** One ask of the older page: the pull request, the entry it was read below, and where it stands. */
+interface OlderAsk {
+  readonly pullRequest: RepositoryPullRequestParams;
+  readonly before: string;
+  readonly standing: OlderAskStanding;
+}
+
+/** Whether `ask` was read below `before` of the pull request named. */
+function askedAt(
+  ask: OlderAsk | undefined,
+  pullRequest: RepositoryPullRequestParams | undefined,
+  before: string | undefined,
+): ask is OlderAsk {
   return (
-    one.workspaceId === other.workspaceId &&
-    one.repository === other.repository &&
-    one.number === other.number
+    ask !== undefined &&
+    pullRequest !== undefined &&
+    ask.before === before &&
+    ask.pullRequest.workspaceId === pullRequest.workspaceId &&
+    ask.pullRequest.repository === pullRequest.repository &&
+    ask.pullRequest.number === pullRequest.number
   );
 }
 
@@ -50,43 +73,70 @@ export function useConversationOlder(
   conversation: AgentOverviewConversation | undefined,
 ): ConversationOlder | undefined {
   const before = conversationOlderBefore(conversation);
-
-  const read = useMutation({
-    mutationFn: (params: RepositoryConversationOlderParams) =>
-      askAct(ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER, params),
-  });
-
-  const { mutate, variables, data } = read;
-
-  // Note that only this pull request's ask, below the entry the conversation still begins at, stands for it: one a page laid since passed says nothing here.
-  const askedHere =
-    pullRequest !== undefined &&
-    variables !== undefined &&
-    samePullRequest(variables, pullRequest) &&
-    variables.before === before;
-
-  const failedAnswer = data !== undefined && "failure" in data;
-
-  const loading =
-    askedHere && (read.isPending || (data !== undefined && !failedAnswer && data.landed));
-
-  const failed = askedHere && (read.isError || failedAnswer);
-
+  const [asked, setAsked] = useState<OlderAsk | undefined>(undefined);
+  // The ask standing, read by a press in the same tick as another, before the state that holds it is drawn.
+  const out = useRef<OlderAsk | undefined>(undefined);
+  const { mutateAsync: send } = useMutation(actMutation(ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER));
   const workspaceId = pullRequest?.workspaceId;
   const repository = pullRequest?.repository;
   const number = pullRequest?.number;
 
-  const retry = useCallback(() => {
-    if (workspaceId === undefined || repository === undefined || number === undefined) return;
+  const ask = useCallback(
+    (again: boolean) => {
+      if (workspaceId === undefined || repository === undefined || number === undefined) return;
 
-    if (before !== undefined) mutate({ workspaceId, repository, number, before });
-  }, [mutate, workspaceId, repository, number, before]);
+      if (before === undefined) return;
+      const named = { workspaceId, repository, number };
+      const held = out.current;
 
-  const load = useCallback(() => {
-    if (!askedHere) retry();
-  }, [askedHere, retry]);
+      if (askedAt(held, named, before) && (held.standing !== OLDER_ASK.FAILED || !again)) return;
+      const asking: OlderAsk = { pullRequest: named, before, standing: OLDER_ASK.READING };
+      out.current = asking;
+      setAsked(asking);
 
-  return pullRequest === undefined || before === undefined
-    ? undefined
-    : { load, retry, loading, failed };
+      const settle = (standing: OlderAskStanding) => {
+        if (out.current !== asking) return;
+        const next = { ...asking, standing };
+        out.current = next;
+        setAsked(next);
+      };
+
+      // Note that a page that landed stands asked until the entries it was laid below move, which lets the ask go.
+      send({ ...named, before }).then(
+        (answer) => {
+          if ("failure" in answer) settle(OLDER_ASK.FAILED);
+          else if (!answer.landed) settle(OLDER_ASK.UNLAID);
+        },
+        () => settle(OLDER_ASK.FAILED),
+      );
+    },
+    [send, workspaceId, repository, number, before],
+  );
+
+  // Note that an ask is let go once the entries no longer begin where it was read, so a page brought back to the same first entry is asked anew.
+  useEffect(() => {
+    const named =
+      workspaceId === undefined || repository === undefined || number === undefined
+        ? undefined
+        : { workspaceId, repository, number };
+
+    if (out.current === undefined || askedAt(out.current, named, before)) return;
+    out.current = undefined;
+    setAsked(undefined);
+  }, [workspaceId, repository, number, before]);
+
+  const load = useCallback(() => ask(false), [ask]);
+  const retry = useCallback(() => ask(true), [ask]);
+  const here = askedAt(asked, pullRequest, before) ? asked : undefined;
+
+  if (pullRequest === undefined || before === undefined) return undefined;
+
+  if (here?.standing === OLDER_ASK.UNLAID) return undefined;
+
+  return {
+    load,
+    retry,
+    loading: here?.standing === OLDER_ASK.READING,
+    failed: here?.standing === OLDER_ASK.FAILED,
+  };
 }

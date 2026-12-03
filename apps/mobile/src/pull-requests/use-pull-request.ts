@@ -51,8 +51,7 @@ import { type HeldAnswer, heldAnswer } from "@repo/host/held-read";
 import { BUZZ, type OlderPages } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useOlderReads } from "../agents/use-agent.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
@@ -370,12 +369,33 @@ export function usePullRequestsRead(
   );
 }
 
+/** Where an ask of a conversation's older page stands. */
+const OLDER_ASK = {
+  READING: "reading",
+  FAILED: "failed",
+  UNLAID: "unlaid",
+} as const;
+
+type OlderAskStanding = (typeof OLDER_ASK)[keyof typeof OLDER_ASK];
+
+/** One ask of a conversation's older page: the entry it was read below, and where it stands. */
+interface OlderAsk {
+  readonly before: string;
+  readonly standing: OlderAskStanding;
+}
+
 /**
  * The page of `key`'s conversation older than the entries held, read as the
  * reader scrolls to its earlier entries' row and laid below them by the host
  * (`PULL_REQUESTS_CONVERSATION_OLDER`), so no row drawn moves; none where
  * the conversation offers none (`conversationOlderBefore`), as with Instant
- * surfaces off, where the row links the earlier entries on GitHub.
+ * surfaces off, or where the host laid nothing below the entry it was asked
+ * below, as where nothing pageable stands there, so the row links the
+ * earlier entries on GitHub. Note that it is asked once below each entry the
+ * entries begin at, a failed ask again on Try again alone, and an ask is
+ * let go as that entry moves, so a whole newest page that brings the same
+ * first entry back asks anew. The screen is drawn for one pull request, so
+ * the entry, GitHub's node id, names the ask.
  */
 export function useConversationOlderPages(
   key: PullRequestKey,
@@ -383,17 +403,61 @@ export function useConversationOlderPages(
 ): OlderPages | undefined {
   const acts = useHostActs();
   const { workspaceId, repository, number } = key;
+  const before = conversationOlderBefore(conversation);
+  const [asked, setAsked] = useState<OlderAsk | undefined>(undefined);
+  const out = useRef<OlderAsk | undefined>(undefined);
 
-  const ask = useCallback(
-    (before: string) =>
-      acts[ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER]({ workspaceId, repository, number, before }),
-    [acts, workspaceId, repository, number],
+  const read = useCallback(
+    (again: boolean) => {
+      if (before === undefined) return;
+      const held = out.current;
+
+      if (held?.before === before && (held.standing !== OLDER_ASK.FAILED || !again)) return;
+      const asking: OlderAsk = { before, standing: OLDER_ASK.READING };
+      out.current = asking;
+      setAsked(asking);
+
+      const settle = (standing: OlderAskStanding) => {
+        if (out.current !== asking) return;
+        const next = { ...asking, standing };
+        out.current = next;
+        setAsked(next);
+      };
+
+      // Note that a page that landed stands asked until the entries it was laid below move, which lets the ask go.
+      acts[ACT_KIND.PULL_REQUESTS_CONVERSATION_OLDER]({
+        workspaceId,
+        repository,
+        number,
+        before,
+      }).then(
+        (answer) => {
+          if ("failure" in answer) settle(OLDER_ASK.FAILED);
+          else if (!answer.landed) settle(OLDER_ASK.UNLAID);
+        },
+        (cause: unknown) => {
+          refused("An older page of the pull request's conversation")(cause);
+          settle(OLDER_ASK.FAILED);
+        },
+      );
+    },
+    [acts, workspaceId, repository, number, before],
   );
 
-  return useOlderReads(
-    repository,
-    conversationOlderBefore(conversation),
-    ask,
-    "An older page of the pull request's conversation",
-  );
+  useEffect(() => {
+    if (out.current === undefined || out.current.before === before) return;
+    out.current = undefined;
+    setAsked(undefined);
+  }, [before]);
+
+  const here = asked?.before === before ? asked : undefined;
+
+  if (before === undefined || here?.standing === OLDER_ASK.UNLAID) return undefined;
+
+  return {
+    reading: here?.standing === OLDER_ASK.READING,
+    failed: here?.standing === OLDER_ASK.FAILED,
+    onRead: () => read(false),
+    onRetry: () => read(true),
+  };
 }

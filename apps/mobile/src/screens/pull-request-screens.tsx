@@ -862,7 +862,7 @@ function PullRequestPage({
   const held = usePullRequestChangesHeld(key, pullRequest?.merging?.headSha);
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
-  // Note that a read of the earlier entries that failed leaves their row linking them on GitHub, as before paging.
+  // Note that a read of the earlier entries that failed says so on their row, a tap on which reads them again.
   const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
@@ -1180,6 +1180,8 @@ function PullRequestPage({
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
+      // Note that a conversation read in pages holds the rows on the screen still as its older page lands above them.
+      holdsRows={older !== undefined}
       onSelect={(row) => {
         const route = pushes.get(row);
 
@@ -1191,6 +1193,8 @@ function PullRequestPage({
           router.push(onOwnTab(thread));
         } else if (row === OPENS_ROW.ON_GITHUB) {
           openInSafari(url);
+        } else if (row === OLDER_ROW) {
+          older?.onRetry();
         } else {
           setOpened((was) => toggled(was, row));
         }
@@ -1382,7 +1386,7 @@ function PullRequestPage({
           />
         ) : (
           <>
-            {conversation.earlier === 0 ? null : older === undefined || older.failed ? (
+            {conversation.earlier === 0 ? null : older === undefined ? (
               <MarkRow
                 id={OPENS_ROW.ON_GITHUB}
                 mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
@@ -1394,9 +1398,11 @@ function PullRequestPage({
                 id={OLDER_ROW}
                 mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
                 title={
-                  older.reading
-                    ? PULL_REQUEST_READ_WORDS.READING_EARLIER
-                    : PULL_REQUEST_READ_WORDS.earlierToRead(conversation.earlier)
+                  older.failed
+                    ? PULL_REQUEST_READ_WORDS.EARLIER_FAILED
+                    : older.reading
+                      ? PULL_REQUEST_READ_WORDS.READING_EARLIER
+                      : PULL_REQUEST_READ_WORDS.earlierToRead(conversation.earlier)
                 }
                 onShown={older.onRead}
               />

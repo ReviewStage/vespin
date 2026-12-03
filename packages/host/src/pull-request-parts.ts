@@ -1127,9 +1127,16 @@ export function repositoryPullRequestParts(
      * The page older than `before` read and laid below the entries held
      * (`conversationOlderLaid`), apart from the conversation's own fetch, so
      * an ask of its newest page out meanwhile is not dropped, and lays its
-     * answer over this page as it lands. Note that a page read empty with
-     * entries still earlier says the entry it was read below was deleted on
-     * GitHub, so what is held is read whole again, past no cursor.
+     * answer over this page as it lands. Nothing is laid where the pull
+     * request was refused while it was out, as every part's answer is laid
+     * then (`askedOver`), or where Instant surfaces went off meanwhile. Note
+     * that a page read empty is read below an entry the service no longer
+     * reads, as one deleted, or below the oldest it pages, the rest it
+     * counts being review threads past what it reads: where its count of
+     * the earlier entries is the one held, nothing pageable stands below, so
+     * nothing is laid and the windows link the rest on GitHub; where it
+     * moved, what is held no longer stands as read, so it is read whole
+     * again, past no cursor.
      */
     const conversationOlder = ({
       before,
@@ -1143,21 +1150,27 @@ export function repositoryPullRequestParts(
         return Effect.flatMap(
           ask.conversation(key, { page: CONVERSATION_PAGE.OLDER, cursor: before }),
           (answer): Effect.Effect<RepositoryConversationOlderAnswer> => {
-            if ("failure" in answer) {
-              const failed = { failure: answer.failure };
+            if (isDenied(answer)) return Effect.as(refusals.refuse(key), REFUSED);
 
-              return isDenied(answer)
-                ? Effect.as(refusals.refuse(key), failed)
-                : Effect.succeed(failed);
-            }
+            if (refusals.refused(key)) return Effect.succeed(REFUSED);
 
+            if ("failure" in answer) return Effect.succeed({ failure: answer.failure });
+
+            if (!instantIn(key.workspaceId)) return Effect.succeed({ landed: false });
             const read = answer.pullRequest;
 
-            if (read !== null && read.conversation.length === 0 && read.earlier > 0) {
-              conversation.paged(key, (held) =>
-                held === undefined || "failure" in held || held.pullRequest === null
+            if (read !== null && read.conversation.length === 0) {
+              const held = conversation.rowsOf(key);
+              const stood = held === undefined || "failure" in held ? null : held.pullRequest;
+
+              if (stood === null || stood.earlier === read.earlier) {
+                return Effect.succeed({ landed: false });
+              }
+
+              conversation.paged(key, (now) =>
+                now === undefined || "failure" in now || now.pullRequest === null
                   ? undefined
-                  : { ...held, pullRequest: withoutCursor(held.pullRequest) },
+                  : { ...now, pullRequest: withoutCursor(now.pullRequest) },
               );
 
               return Effect.as(
