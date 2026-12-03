@@ -30,7 +30,7 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
-import { SOUND_CLIP_SLOT, type Sound } from "@repo/features/sound-clip-wire";
+import { SOUND_CLIP_SLOT, type Sound, UNSAVED_SOUND_SHA256 } from "@repo/features/sound-clip-wire";
 import type {
   TasksWorkspaceSlackBotAnswer,
   TasksWorkspaceSlackBotNotificationsParams,
@@ -447,7 +447,8 @@ function soundWithout(sounds: AccountSounds, id: string): AccountSounds {
  * playing in the slot the press named, as the service plays it. An add
  * answers no transaction, so once the service answers, the sound it kept
  * is taken in the drawn one's place until the read carries it. Its hash is
- * unknown until then, so nothing finds its clip by it while it is drawn.
+ * unknown until then (`UNSAVED_SOUND_SHA256`), so nothing names it by its
+ * minted id or finds its clip by its hash while it is drawn.
  */
 export function soundAdded(
   send: (add: SoundAddParams) => Effect.Effect<SoundAddAnswerView>,
@@ -459,7 +460,11 @@ export function soundAdded(
     change:
       ({ add, drawnId }) =>
       ({ sounds }) => ({
-        sounds: soundWith(sounds, { id: drawnId, name: add.name, sha256: "" }, add.slot),
+        sounds: soundWith(
+          sounds,
+          { id: drawnId, name: add.name, sha256: UNSAVED_SOUND_SHA256 },
+          add.slot,
+        ),
       }),
     send: ({ add }) =>
       Effect.map(send(add), (answer) =>

@@ -112,7 +112,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
       if (workspaceId === undefined) return;
       const write = viewChoiceWrite(rows, key, workspaceId, value, crypto.randomUUID());
 
-      // Note that a refusal the service answers comes back as an answer, which the host has already taken back over the read, so it is said here, where a failure is the press's own toast.
+      // Note that a refusal the service answers comes back as an answer, which the host has already taken back over the read, so it is said here.
       const answered = (answer: Awaited<ReturnType<typeof writing.mutateAsync>>) => {
         if (!sayRefused || !("failure" in answer)) return;
         showToast({
@@ -123,17 +123,14 @@ export function useViewChoice<Key extends ViewChoiceKey>(
         });
       };
 
-      if (settled === undefined) {
-        writing.mutate(write, { onSuccess: answered });
-
-        return;
-      }
-
-      // Note that the write is followed by its promise rather than a callback of the press's, which the library drops once the surface that pressed it goes, so `settled` is told either way.
-      writing.mutateAsync(write).then((answer) => {
-        answered(answer);
-        settled();
-      }, settled);
+      // Note that each write is followed by its own promise rather than a callback of the press's, which the library drops for a call a newer one replaced or once the surface that pressed it goes, so every refusal is said and `settled` is told either way; a failure is the press's own toast.
+      writing.mutateAsync(write).then(
+        (answer) => {
+          answered(answer);
+          settled?.();
+        },
+        () => settled?.(),
+      );
     },
   };
 }

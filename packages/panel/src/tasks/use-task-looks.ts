@@ -191,15 +191,17 @@ export function useTaskLooks(
   // Note that a look is quiet on a failure, since no person pressed for it, and
   // its calls alone are held, so a look going out and landing draws nothing: the window's shell and its sidebar hold.
   const { mutateAsync: markTaskRead } = useMutationCalls(actMutation(ACT_KIND.TASKS_MARK_READ));
-  // Note that a refusal, which the host has already taken back over the row, is said only where Instant surfaces is on in the task's workspace; it is read through a ref so the look's identity, which the effects below follow, never moves with it.
-  const sayRefused = useRef(false);
-  sayRefused.current = useInstantWorkspaceWrites(task?.workspaceId);
+  // Note that a refusal, which the host has already taken back over the row, is said only where Instant surfaces is on in the marked task's own workspace, as it last stood for that task, so a look answered after the plan moved to another task still asks its own; it is read through a ref so the look's identity, which the effects below follow, never moves with it.
+  const instantHere = useInstantWorkspaceWrites(task?.workspaceId);
+  const sayRefused = useRef(new Map<string, boolean>());
+
+  if (task !== undefined) sayRefused.current.set(task.id, instantHere);
 
   const lookAtTask = useCallback(
     (taskId: string, readMark: ReadMark) => {
       markTaskRead({ taskId, readMark }).then(
         (marked) => {
-          if (marked || !sayRefused.current) return;
+          if (marked || sayRefused.current.get(taskId) !== true) return;
           showToast({
             replayUnmasked: true,
             words: LOOK_REFUSED,

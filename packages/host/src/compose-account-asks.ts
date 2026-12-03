@@ -714,26 +714,21 @@ function actsOf(
 
   const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
 
-  // Note that a sound belongs to the account alone, so it is drawn at once where any of its workspaces has Instant surfaces on, as the account's other Settings writes are.
-  const soundAdd = (add: SoundAddParams) =>
-    Effect.suspend(() =>
-      dependencies.instant()
-        ? pool.write(
-            soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
-            { add, drawnId: dependencies.kernel.createId() },
-          )
-        : asked(client.addSound(add)),
-    );
+  // Note that a sound belongs to the account alone, so it is drawn at once where any of its workspaces has Instant surfaces on, as the account's other Settings writes are, and held to the account that asked it, so one waiting its turn is never sent under another.
+  const soundAddNow = instantly(
+    soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
+    ({ add }) => asked(client.addSound(add)),
+    SIGNED_OUT_SINCE,
+  );
 
-  const soundRemove = (removal: SoundIdParams) =>
-    Effect.suspend(() =>
-      dependencies.instant()
-        ? pool.write(
-            soundRemoved((sent) => asked(client.removeSound(sent)), dependencies.accountId),
-            removal,
-          )
-        : asked(client.removeSound(removal)),
-    );
+  const soundAdd = (add: SoundAddParams) =>
+    Effect.suspend(() => soundAddNow({ add, drawnId: dependencies.kernel.createId() }));
+
+  const soundRemove = instantly(
+    soundRemoved((sent) => asked(client.removeSound(sent)), dependencies.accountId),
+    (removal: SoundIdParams) => asked(client.removeSound(removal)),
+    SIGNED_OUT_SINCE,
+  );
 
   const commandWrite = (write: AllowedCommandWriteParams) =>
     Effect.suspend(() => {
