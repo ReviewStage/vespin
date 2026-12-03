@@ -8,8 +8,8 @@ import { organization } from "./auth.js";
  * One row per sandbox name, written before the sandbox is opened under it
  * (`../models/sandbox-owners.ts`): an agent's by its launch (`@repo/service`'s
  * `agents/machine/sandbox-machine.ts`), naming the agent and its starter, and
- * a workspace drive's fill (`@repo/service`'s `agents/workspace-drive.ts`),
- * naming no agent and no member, since a fill is the workspace's work. A Mac
+ * a workspace drive's build (`@repo/service`'s `agents/workspace-drive-build.ts`),
+ * naming no agent and no member, since a build is the workspace's work. A Mac
  * agent opens no sandbox and writes none. `agent_id` and `user_id` hold no
  * foreign key, so the row outlives the agent and the account; it goes with
  * its workspace alone. It holds ids, a name, and an instant alone.
@@ -22,9 +22,9 @@ export const sandboxOwnerTable = pgTable(
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    /** The agent the sandbox was opened for; null for a drive fill's. */
+    /** The agent the sandbox was opened for; null for a drive build's. */
     agentId: uuid("agent_id"),
-    /** The member whose agent the sandbox runs, for per-member usage; null for a drive fill's. */
+    /** The member whose agent the sandbox runs, for per-member usage; null for a drive build's. */
     userId: text("user_id"),
     createdAt: timestamptz("created_at").notNull(),
   },

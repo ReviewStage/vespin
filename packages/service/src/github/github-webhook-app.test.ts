@@ -26,9 +26,7 @@ import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { WorkspaceDriveFills } from "../agents/workspace-drive.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import type { keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -173,32 +171,18 @@ const MODEL_CATALOG = modelCatalogOf([
   },
 ]);
 
-/** Where a case watches the group fill a workspace's drive: its sandboxes, and the work it kept past the answer. */
-interface Filling {
-  readonly sandbox: ReturnType<typeof memorySandbox>;
-  readonly after: ReturnType<typeof keptAfterResponse>;
-}
-
-/** The fills of a workspace's drive, their checkout run straight on the test's own runtime. */
-const DRIVE_FILLS = Layer.succeed(WorkspaceDriveFills, {
-  run: (effect) => Effect.runPromise(effect),
-  image: Effect.succeed("agent-image:fixture"),
-});
-
-/** The group over the test's database, the GitHub given, and the secret given (and any other values held), answering one request; filling the workspace's drive where `filling` watches it. */
+/** The group over the test's database, the GitHub given, and the secret given (and any other values held), answering one request. */
 const answer = (
   github: FakeGitHub,
   secret: string | undefined,
   request: Request,
   held: Partial<HostedEnvironmentValues> = {},
-  filling?: Filling,
 ) =>
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
     const services = Layer.mergeAll(
-      filling === undefined ? memorySandbox().layer : filling.sandbox.layer,
-      filling === undefined ? Layer.empty : Layer.merge(filling.after.layer, DRIVE_FILLS),
+      memorySandbox().layer,
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),

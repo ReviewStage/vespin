@@ -109,15 +109,13 @@ import {
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
 import {
-  DRIVE_BROKEN,
   DRIVE_STATE,
-  readOf,
-  reportedBroken,
+  driveStateOf,
+  launchDriveBuilt,
   WORKSPACE_DRIVE,
   workspaceDriveName,
   workspaceFolderOf,
 } from "../workspace-drive.js";
-import { launchDriveFilled } from "../workspace-drive-builds.js";
 import {
   AgentMachine,
   type AgentMachineService,
@@ -993,27 +991,17 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const drive = workspaceId === undefined ? undefined : workspaceDriveName(workspaceId);
 
-      const driveRead =
+      // Note that a drive whose builder could not be read is not forked, since a build may hold it.
+      const driveState =
         drive === undefined
           ? Option.none()
-          : yield* Effect.option(Effect.map(api.get(drive), readOf));
+          : yield* Effect.option(Effect.map(api.get(drive), driveStateOf));
 
-      const driveReady = Option.exists(driveRead, (each) => each.state === DRIVE_STATE.READY);
+      const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
 
-      if (
-        workspaceId !== undefined &&
-        Option.exists(driveRead, (each) => each.state === DRIVE_STATE.WANTED)
-      ) {
-        yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
-      }
-
-      // A launch fills its workspace's drive with what it misses, past the answer, unless a fill runs already; one forked from another agent's own drive asks nothing.
-      if (
-        workspaceId !== undefined &&
-        source === undefined &&
-        !Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)
-      ) {
-        yield* Effect.provideService(launchDriveFilled(workspaceId), Sandbox, api);
+      // A launch asks for its workspace's drive's build where it misses a repository, past the answer, unless one runs already; one forked from another agent's own drive asks nothing.
+      if (workspaceId !== undefined && source === undefined && driveReady) {
+        yield* launchDriveBuilt(workspaceId);
       }
 
       const attempts: readonly CreateAttempt[] = [

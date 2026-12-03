@@ -53,7 +53,7 @@ import type {
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { DateTime, Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
-import { workspaceDrivePruned } from "../agents/workspace-drive.js";
+import { workspaceDriveBuildStarted } from "../agents/workspace-drive.js";
 import type { GitHubRepository } from "../core.js";
 import {
   HOSTED_REFUSAL,
@@ -366,8 +366,9 @@ const removeTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
  * A repository added to the workspace on the member's own token, or removed
  * from it, answered with the token repositories as they then stand; a
  * workspace the account is not in is not found. A removal leaves the
- * workspace's tasks as they stand, and prunes the workspace's drive
- * past the answer (`workspace-drive.ts`).
+ * workspace's tasks as they stand; either way the workspace's drive is
+ * built past the answer, so it holds what the workspace connects
+ * (`workspace-drive.ts`).
  */
 export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -384,8 +385,8 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
     ? addTokenRepository(userId, change.workspaceId, change.repository)
     : removeTokenRepository(userId, change.workspaceId, change.repository);
 
-  // Note that only a removal prunes the workspace's drive, so the repository leaves it; an addition fills nothing.
-  if (!change.added) yield* workspaceDrivePruned(change.workspaceId);
+  // Note that the workspace's drive is built either way, so a repository added lands on it and one removed leaves it.
+  yield* workspaceDriveBuildStarted(change.workspaceId);
 
   return yield* workspaceTokenRepositories(userId, change.workspaceId);
 });
@@ -401,8 +402,8 @@ export const setWorkspaceTokenRepository = /* @__PURE__ */ Effect.fnUntraced(fun
  * rename or a transfer left behind is not found, since the row would name
  * what the reach never asks. An uncheck stops nothing running: the next
  * start, mint, or read of the repository through the App is refused
- * (`github-app.ts`), and the workspace's drive is pruned of it past the
- * answer (`workspace-drive.ts`).
+ * (`github-app.ts`); either way the workspace's drive is built past the
+ * answer, so it holds what the workspace connects (`workspace-drive.ts`).
  */
 export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -435,7 +436,7 @@ export const setWorkspaceAppRepository = /* @__PURE__ */ Effect.fnUntraced(funct
     ),
   );
 
-  if (!change.checked) yield* workspaceDrivePruned(change.workspaceId);
+  yield* workspaceDriveBuildStarted(change.workspaceId);
 
   return yield* answeredListing(userId, place, read);
 });

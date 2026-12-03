@@ -41,7 +41,7 @@ import {
 } from "effect/http";
 import { agentPublished } from "../agents/coder-host/published.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { installationDrivePruned } from "../agents/workspace-drive.js";
+import { installationDriveBuilt } from "../agents/workspace-drive.js";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { queueGithubRuns } from "../automations/automation-github.js";
@@ -829,10 +829,10 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
         yield* hostedStoreOrUnavailable(setInstallationStatus(moved.installationId, moved.status));
       }
 
-      // Note that the status is moved first, so an installation deleted prunes its repositories from the drive.
+      // Note that the status is moved first, so the build of an installation deleted prunes its repositories from the drive.
       const regranted = installationRegranted(event, payload);
 
-      if (regranted !== undefined) yield* installationDrivePruned(regranted);
+      if (regranted !== undefined) yield* installationDriveBuilt(regranted);
 
       return hostedJsonResponse(200, { read: 0 });
     }

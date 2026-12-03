@@ -14,8 +14,8 @@
  * either way is failed by the minute sweep past its deadline
  * (`reconcile.ts`). No boot waits on its workspace's drive: a cloud
  * machine opens at once, on the drive where it is ready and on its own
- * otherwise, and asks for the drive's fill past the answer
- * (`workspace-drive-builds.ts`'s `launchDriveFilled`).
+ * otherwise, and asks for the drive's build past the answer
+ * (`workspace-drive.ts`'s `launchDriveBuilt`).
  */
 
 import {

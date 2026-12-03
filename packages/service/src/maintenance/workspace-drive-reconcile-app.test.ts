@@ -7,8 +7,8 @@ import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { fixtureGitHubApp, overNoGitHub } from "../testing/github-app-fake.js";
-import { WORKSPACE_DRIVE_CLEANUP_PATH } from "./maintenance-bounds.js";
-import { workspaceDriveCleanupApp } from "./workspace-drive-cleanup-app.js";
+import { WORKSPACE_DRIVE_RECONCILE_PATH } from "./maintenance-bounds.js";
+import { workspaceDriveReconcileApp } from "./workspace-drive-reconcile-app.js";
 
 const CRON_SECRET = "cron-secret-1";
 
@@ -27,7 +27,7 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   };
 }
 
-const cleanup = (cronSecret: string | undefined, bearer: string) =>
+const reconcile = (cronSecret: string | undefined, bearer: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       noDatabase,
@@ -38,11 +38,11 @@ const cleanup = (cronSecret: string | undefined, bearer: string) =>
     );
 
     const { handler, dispose } = HttpRouter.toWebHandler(
-      workspaceDriveCleanupApp().pipe(HttpRouter.provideRequest(services)),
+      workspaceDriveReconcileApp().pipe(HttpRouter.provideRequest(services)),
       { disableLogger: true },
     );
 
-    const request = new Request(`https://app.test${WORKSPACE_DRIVE_CLEANUP_PATH}`, {
+    const request = new Request(`https://app.test${WORKSPACE_DRIVE_RECONCILE_PATH}`, {
       headers: { authorization: `Bearer ${bearer}` },
     });
 
@@ -52,14 +52,14 @@ const cleanup = (cronSecret: string | undefined, bearer: string) =>
     return response.status;
   });
 
-it.effect("a call to a deployment without its cron secret publishes nothing", () =>
+it.effect("a call to a deployment without its cron secret asks for no build", () =>
   Effect.gen(function* () {
-    assert.equal(yield* cleanup(undefined, "anything"), 503);
+    assert.equal(yield* reconcile(undefined, "anything"), 503);
   }),
 );
 
-it.effect("a call that is not the cron's publishes nothing", () =>
+it.effect("a call that is not the cron's asks for no build", () =>
   Effect.gen(function* () {
-    assert.equal(yield* cleanup(CRON_SECRET, "not-the-secret"), 401);
+    assert.equal(yield* reconcile(CRON_SECRET, "not-the-secret"), 401);
   }),
 );

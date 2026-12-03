@@ -2847,14 +2847,17 @@ a 60-second duration (`MAINTENANCE_SWEEP.MAX_DURATION_SECONDS` in
 `src/maintenance/maintenance-app.ts`, hands it the deployment's seams. A static
 schedule runs only on production unless it is enabled on a Preview branch by hand.
 
-Once a day, at 08:00 UTC, the `workspace-drive-cleanup` schedule calls
+Once a day, at 08:00 UTC, the `workspace-drive-reconcile` schedule calls
 `apps/web/server/routes/maintenance/workspace-drives.ts` under the same
-`CRON_SECRET`. It only publishes: one cleanup message on the
-`workspace-drive-builds` queue for each workspace whose drive holds a
-repository no agent of the workspace started in for 30 days
-(`src/agents/workspace-drive-cleanup.ts`). The queue's consumer
-(`src/agents/workspace-drive-builds.ts`) prunes that drive, and comes again
-shortly where a fill holds it. That daily job's endpoint is
+`CRON_SECRET`. It only asks: a build of each workspace's drive a build has
+recorded a repository on (`src/maintenance/workspace-drive-reconcile-app.ts`),
+so a drive whose build was lost, or whose repositories failed to copy, is
+brought whole again. A build is a run of the drive's Vercel Workflow
+(`apps/web/server/workflows/workspace-drive-build.ts`), at most one a
+workspace, whose steps (`src/agents/workspace-drive-build.ts`) prune what the
+workspace no longer connects and copy what the drive misses as a detached
+command in the build's own sandbox (`src/agents/repository-copies.ts`), each
+repository recorded as it lands or fails. That daily job's endpoint is
 `src/maintenance/scheduled-call-app.ts` over its own path and job.
 
 Vercel's sandbox sessions are charged to the usage ledger (`usage_charge`)
@@ -2868,7 +2871,7 @@ sessions just before any delete of it, stopping a running one first, and
 hands them to `EndedSessionsOnDelete`, which this runtime answers by charging
 them; a read that fails is logged and the delete goes on. For the sandboxes
 never deleted, each open of one, an agent's sandbox or a workspace drive's
-fill, records its `sandbox_owner` row and books a check on the
+build, records its `sandbox_owner` row and books a check on the
 `sandbox-usage-checks` topic before the sandbox is opened, delayed past its
 idle stop; an open whose check the queue did not take is refused. The check's
 consumer reads that sandbox's sessions by name, charges those that ended with

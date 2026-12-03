@@ -34,7 +34,6 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
-import { WorkspaceDriveFills } from "../workspace-drive.js";
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
@@ -115,14 +114,8 @@ const catalog = modelCatalogOf([
   },
 ]);
 
-/** Drive fills offered, as the web runtime offers them, so a Start sees a workspace's drive it could wait for: every test's drive holds nothing. */
-const DRIVE_FILLS = Layer.succeed(WorkspaceDriveFills, {
-  run: (effect) => Effect.runPromise(effect),
-  image: Effect.succeed("agent-image:fixture"),
-});
-
-/** What a Start reaches beside the store: GitHub reaching the repository, drive fills, and the catalog. */
-const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, DRIVE_FILLS, catalog);
+/** What a Start reaches beside the store: GitHub reaching the repository, and the catalog. Note that every test's workspace drive holds nothing. */
+const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
 
 /** A workspace connected to an installation reaching the repository, and its owner. */
 const openConnectedWorkspace = Effect.gen(function* () {

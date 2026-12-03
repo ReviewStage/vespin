@@ -22,6 +22,8 @@ interface QueueTrigger {
   readonly type: typeof QUEUE_TRIGGER_TYPE;
   readonly topic: string;
   readonly consumer: string;
+  readonly retryAfterSeconds?: number;
+  readonly initialDelaySeconds?: number;
 }
 
 function consumerNameOf(path: string): string {
@@ -53,6 +55,8 @@ export interface EmittedFunction {
   readonly maxDuration: number | undefined;
   readonly files?: readonly { readonly name: string; readonly contents: Uint8Array }[];
   readonly queueTopic?: string | undefined;
+  /** A trigger set whole where the function consumes a queue on terms of its own, as the Workflow function consumes its runs' messages. */
+  readonly trigger?: QueueTrigger | undefined;
 }
 
 interface FunctionConfig {
@@ -87,6 +91,8 @@ function functionConfig(fn: EmittedFunction): FunctionConfig {
     ...NODE_LAUNCHER,
     ...(fn.maxDuration === undefined ? undefined : { maxDuration: fn.maxDuration }),
   };
+
+  if (fn.trigger !== undefined) return { ...config, experimentalTriggers: [fn.trigger] };
 
   if (fn.queueTopic === undefined) return config;
 

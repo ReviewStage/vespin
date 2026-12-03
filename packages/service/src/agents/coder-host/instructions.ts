@@ -480,7 +480,7 @@ function managerRepositoryOf(repositories: readonly string[]): string {
  * Where a Manager in a cloud sandbox finds its repositories: the workspace's
  * drive, forked onto its machine, holds each at `/workspace/<owner>/<name>`
  * (`workspaceFolderOf`). Note that a repository missing there is one the
- * drive's fill has not landed yet, since a Manager never waits for it, so it
+ * drive's build has not copied yet, since a Manager never waits for it, so it
  * is told to clone that one there itself, its workspace's token standing at
  * its firewall, and to say it could not be copied only where that clone
  * fails, because a Manager that looked for its repositories elsewhere told
