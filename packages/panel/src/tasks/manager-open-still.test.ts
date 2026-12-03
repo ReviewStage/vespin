@@ -294,12 +294,19 @@ async function openKept(
 ) {
   const frames: Frame[] = [];
   const older: number[] = [];
+  const threadOlder: number[] = [];
 
   fakeActs({
     act: (request) => {
       // Note that an older page the service could not read comes back as its answer, as `managerChats.older` answers it.
       if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) {
         older.push(request.payload.before);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
+      }
+
+      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) {
+        threadOlder.push(request.payload.before);
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
       }
@@ -381,7 +388,7 @@ async function openKept(
   });
   await settleQueries();
 
-  return { container, frames, older };
+  return { container, frames, older, threadOlder };
 }
 
 /** The words of the row drawn for the chat's `seq`th message in `frame`. */
@@ -1037,21 +1044,15 @@ test("a long thread opened beside the chat draws its root over its newest replie
   const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
   const root = said(50);
   const replies = [said(99), said(98)].map((reply) => ({ ...reply, threadRoot: root.id }));
-  const asked: number[] = [];
 
-  const { container, frames, older } = await openKept({ messages: top, before: 110 }, [], {
+  const {
+    container,
+    frames,
+    older,
+    threadOlder: asked,
+  } = await openKept({ messages: top, before: 110 }, [], {
     root: root.id,
     thread: { messages: replies, before: 98, root },
-  });
-
-  fakeActs({
-    act: (request) => {
-      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) {
-        asked.push(request.payload.before);
-      }
-
-      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
-    },
   });
 
   assert.match(container.textContent ?? "", /Step 50\./u, "the root stands at once");

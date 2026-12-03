@@ -1161,12 +1161,20 @@ function withThreadReplies(
   thread: readonly ManagerChatLiveMessage[] | undefined,
 ): readonly ManagerChatLiveMessage[] {
   if (thread === undefined || thread.length === 0) return messages ?? NO_MESSAGES;
+  const read = new Map(thread.map((message) => [message.id, message] as const));
   const held = new Set((messages ?? []).map((message) => message.id));
   const replies = thread.filter((message) => !held.has(message.id));
 
-  if (replies.length === 0) return messages ?? NO_MESSAGES;
+  // Note that a message both hold stands as the thread's read last said it, its reactions and edits, the summary the chat's row carries staying with it.
+  const laid = (messages ?? []).map((message) => {
+    const fresher = read.get(message.id);
 
-  return [...(messages ?? []), ...replies].toSorted((one, other) => other.seq - one.seq);
+    if (fresher === undefined || fresher === message) return message;
+
+    return message.thread === undefined ? fresher : { ...fresher, thread: message.thread };
+  });
+
+  return [...laid, ...replies].toSorted((one, other) => other.seq - one.seq);
 }
 
 /**
@@ -1581,6 +1589,9 @@ export function ManagerChatTab({
     [readerThreads, agent.id, sought, soughtRoot],
   );
 
+  // Note that a message the chat cannot place waits on its thread's read before the chat says it gone.
+  const soughtOut = unplaced && soughtRead.standing === HELD_STANDING.NEVER;
+
   // Note that a thread's read that answered with no message names no thread the message stands in.
   const soughtGone = unplaced && heldValue(soughtRead) !== undefined && soughtRoot === undefined;
 
@@ -1613,7 +1624,7 @@ export function ManagerChatTab({
     shown,
     caughtUp: chat !== undefined,
     // Note that a message its thread's read answered without, as one deleted, is settled as gone rather than read for page by page.
-    whole: before === undefined || soughtGone,
+    whole: (before === undefined && !soughtOut) || soughtGone,
     olderFailed,
     loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
@@ -1987,6 +1998,8 @@ export function ManagerThreadTab({
   const {
     mutate: readOlder,
     isError: olderErred,
+    isPending: olderOut,
+    variables: olderAsked,
     data: olderAnswer,
   } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
 
@@ -2109,7 +2122,9 @@ export function ManagerThreadTab({
     loadOlder: () => {
       const next = thread?.gaps?.[0]?.above ?? before;
 
-      if (next !== undefined) readOlder({ agentId: agent.id, root, before: next });
+      // Note that one read of a page stands out at a time, so the reveal drawn again while it is out asks nothing more.
+      if (next === undefined || (olderOut && olderAsked?.before === next)) return;
+      readOlder({ agentId: agent.id, root, before: next });
     },
     pages: thread?.messages.length ?? 0,
     settled: false,
@@ -2166,7 +2181,7 @@ export function ManagerThreadTab({
   };
 
   // Note that the thread's words stand once its chat is read and its own read reached its root, and Reply mounts over them only then.
-  const logDrawn = chat !== undefined && ready && rootLine !== undefined;
+  const logDrawn = ready && rootLine !== undefined;
   // Note that the ask's box stays drawn as the log lands, so the words it quotes from are a scope of their own once the log stands, which its Reply binds to anew.
   const askScope = logDrawn ? list : NO_SCOPE;
 
@@ -2186,7 +2201,7 @@ export function ManagerThreadTab({
         onRetry={() => retryThread({ agentId: agent.id, root })}
         centered
       />
-    ) : chat === undefined || !ready ? (
+    ) : !ready || (chat === undefined && rootLine === undefined) ? (
       <ManagerThreadSkeleton />
     ) : rootLine === undefined ? (
       // A root gone from the chat, as a rewind drops one, takes its thread with it.

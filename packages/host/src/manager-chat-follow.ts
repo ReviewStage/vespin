@@ -383,16 +383,18 @@ function withAsks(
     for (const reply of message.thread?.asked ?? []) on.add(reply);
   }
 
-  const seen = new Set<string>();
+  // Note that an item both carry stands at its newer revision, whichever read brought it, so an older page read late never stands an answered ask open again.
+  const byId = new Map<string, InboxItem>();
 
-  const asks = [...(fresh ?? []), ...(held ?? [])].filter((item) => {
-    if (seen.has(item.id) || !on.has(item.key)) return false;
-    seen.add(item.id);
+  for (const item of [...(fresh ?? []), ...(held ?? [])]) {
+    const was = byId.get(item.id);
 
-    return true;
-  });
+    if (on.has(item.key) && (was === undefined || item.revision > was.revision)) {
+      byId.set(item.id, item);
+    }
+  }
 
-  return { ...rest, asks };
+  return { ...rest, asks: [...byId.values()] };
 }
 
 /**
@@ -411,8 +413,9 @@ function withNewestPage(
   page: ManagerChatPageView,
   drawsGaps: boolean,
   apart: boolean,
+  cut: boolean,
 ): AppManagerChat {
-  return withAsks(newestOver(held, page, drawsGaps), page.asks, held?.asks, apart);
+  return withAsks(newestOver(held, page, drawsGaps, cut), page.asks, held?.asks, apart);
 }
 
 /**
@@ -440,11 +443,13 @@ function newestOver(
   held: AppManagerChat | undefined,
   answered: ManagerChatPageView,
   drawsGaps: boolean,
+  cut: boolean,
 ): AppManagerChat {
   const newest = held === undefined ? undefined : newestSeq(held);
 
   if (held === undefined || newest === undefined) return answered;
-  const page = reachingHeld(held, answered);
+  // Note that a page is cut at the oldest held (`reachingHeld`) only where the chat is read by its own messages, or a thread by its replies; a chat read with its replies among its messages, as a client before them reads it, is laid as it was.
+  const page = cut ? reachingHeld(held, answered) : answered;
   const oldest = page.messages.at(-1)?.seq;
 
   if (page.before === undefined || oldest === undefined) return page;
@@ -604,6 +609,7 @@ function followChat(
               page,
               dependencies.drawsGaps === true,
               dependencies.threadsApart === true,
+              dependencies.threadsApart === true,
             ),
           ),
         );
@@ -671,7 +677,7 @@ function followThread(
         landed(page);
         const held = answers.rows();
         const { root, ...replies } = page;
-        const joined = withNewestPage(repliesOf(held), replies, true, false);
+        const joined = withNewestPage(repliesOf(held), replies, true, false, true);
 
         // Note that the newest page is the service's word on the root too, so one a rewind took back is let go with it.
         answers.answered(threadOf(joined, root, page.asks, held?.asks));
@@ -843,6 +849,11 @@ export function heldManagerChats(
 
         const sealed = yield* seal({ agentId: key.agentId, root: key.root, userId, before }, true);
 
+        // Note that an account signed out or switched while the page was read lays nothing of it on the threads the next one holds.
+        if (!dependencies.gate() || dependencies.accountId() !== userId) {
+          return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        }
+
         if ("failure" in sealed) {
           return {
             failure:
@@ -872,6 +883,7 @@ export function heldManagerChats(
             : withOlderPage(replies, before, older, false);
 
         if (laid !== undefined) {
+          repliesLanded(key.agentId, page.value);
           threads.lay(key, threadOf(laid, held?.root ?? root, older.asks, held?.asks));
         }
 
@@ -1038,7 +1050,13 @@ export function heldManagerChats(
         sendings.clear();
         PubSub.publishUnsafe(moves, undefined);
       }),
-      Effect.andThen(threads.end, slice.end),
+      Effect.andThen(
+        Effect.andThen(
+          Effect.sync(() => threadRoots.clear()),
+          threads.end,
+        ),
+        slice.end,
+      ),
     );
 
     return {
