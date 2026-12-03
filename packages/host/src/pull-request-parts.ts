@@ -1135,8 +1135,8 @@ export function repositoryPullRequestParts(
      * counts being review threads past what it reads: where its count of
      * the earlier entries is the one held, nothing pageable stands below, so
      * nothing is laid and the windows link the rest on GitHub; where it
-     * moved, what is held no longer stands as read, so it is read whole
-     * again, past no cursor.
+     * moved while the entries still begin at `before`, what is held no
+     * longer stands as read, so it is read whole again, past no cursor.
      */
     const conversationOlder = ({
       before,
@@ -1163,7 +1163,12 @@ export function repositoryPullRequestParts(
               const held = conversation.rowsOf(key);
               const stood = held === undefined || "failure" in held ? null : held.pullRequest;
 
-              if (stood === null || stood.earlier === read.earlier) {
+              // Note that a page answered after the entries moved past where it was read below says nothing of them, as a page with entries is laid only where they still begin there.
+              if (
+                stood === null ||
+                stood.conversation[0]?.id !== before ||
+                stood.earlier === read.earlier
+              ) {
                 return Effect.succeed({ landed: false });
               }
 
