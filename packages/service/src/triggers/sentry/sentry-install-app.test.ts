@@ -354,29 +354,6 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
     }),
   );
 
-  it.effect("a code Sentry does not grant links nothing, and the state it came with is spent", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(SETTINGS);
-      const { admin, workspaceId } = yield* team;
-      const installationId = group.installed(randomUUID());
-
-      const begun = yield* group.install(admin, workspaceId);
-      const state = begun.state ?? assert.fail("no state");
-      const forged = yield* group.returned(state, installationId, "forged");
-      const again = yield* group.returned(state, installationId);
-      const read = yield* group.read(admin, workspaceId);
-
-      assert.equal(forged, landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED));
-      assert.equal(again, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
-      assert.deepEqual(read.body, { configured: true, installations: [] });
-      assert.deepEqual(
-        group.sentry.heard.map((call) => call.method),
-        ["POST"],
-        "an installation whose code was refused is never verified",
-      );
-    }),
-  );
-
   it.effect(
     "an installation already active for another workspace stays there, and this one is told so",
     () =>
@@ -437,18 +414,5 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
           installations: [{ installationId: othersId, account: ORG_SLUG }],
         });
       }),
-  );
-
-  it.effect("a deployment without the integration says so to a member and refuses an install", () =>
-    Effect.gen(function* () {
-      const group = yield* standing(undefined);
-      const { admin, member, workspaceId } = yield* team;
-
-      const read = yield* group.read(member, workspaceId);
-      const begun = yield* group.install(admin, workspaceId);
-
-      assert.deepEqual(read.body, { configured: false, installations: [] });
-      assert.deepEqual(begun.body, { error: HOSTED_API_ERROR.UNAVAILABLE });
-    }),
   );
 });

@@ -3,7 +3,7 @@
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
 
 /** What a row of the drawn diff is, one letter each, as the view reads them: a hunk's header, a line of context, one added, one removed, or git's note on the line above it. */
-export const DRAWN_ROW = {
+const DRAWN_ROW = {
   HUNK: "h",
   CONTEXT: "c",
   ADDED: "a",
@@ -22,7 +22,7 @@ const ROW_LETTER = {
 } as const satisfies Record<DiffRowKind, DrawnRow>;
 
 /** The line number a row stands with where it stands on no side of it, which the view draws as an empty gutter. */
-export const NO_LINE = 0;
+const NO_LINE = 0;
 
 /** How many columns apart a tab's stops stand, so a row's width is its length in characters, as the view counts it. */
 const TAB_COLUMNS = 4;

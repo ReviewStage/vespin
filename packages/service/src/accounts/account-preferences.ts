@@ -6,7 +6,6 @@ import type {
   AccountSeamEffect,
 } from "@repo/database/models/account-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
-import { memberOfWorkspaceNotOwned } from "@repo/database/models/workspace-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
@@ -34,8 +33,10 @@ import {
 import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
+import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
+import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -153,24 +154,14 @@ function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey):
   return one !== undefined && onboardingSurveyStored(one) === onboardingSurveyStored(other);
 }
 
-const withInvitedSetupFinished = /* @__PURE__ */ Effect.fnUntraced(function* <
-  Snapshot extends object,
->(userId: string, row: AccountPreferencesRow | undefined, snapshot: Snapshot) {
-  if (row?.preferences.setupFinished !== undefined) return snapshot;
-  const invited = yield* hostedStoreOrUnavailable(memberOfWorkspaceNotOwned(userId));
-
-  return invited ? { ...snapshot, setupFinished: true } : snapshot;
-});
-
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
 ) {
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
-  const snapshot = snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
 
-  return yield* withInvitedSetupFinished(userId, row, snapshot);
+  return snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
 });
 
 export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -402,6 +393,11 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
 
+  // Note that setup finishing makes the member's Chief of Staff in each workspace they are in, because it waits for setup, which leaves them an agent to run it on.
+  if (write.setupFinished === true) {
+    yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
+  }
+
   if (
     answered !== undefined &&
     onboardingSurveyHasAnswer(answered) &&
@@ -412,7 +408,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
 
-  const snapshot = snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
-
-  return { ...(yield* withInvitedSetupFinished(userId, row, snapshot)), txid: row.txid };
+  return {
+    ...snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt),
+    txid: row.txid,
+  };
 });

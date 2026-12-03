@@ -23,7 +23,15 @@ import {
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import type { EntityPool, Refused, RowKind, WriteDeclaration, Written } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  NOT_KEPT,
+  type Refused,
+  type RowKind,
+  type WriteDeclaration,
+  type Written,
+} from "@repo/sync";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
@@ -545,6 +553,7 @@ export function agentQueues(
           });
 
           const outboxes = yield* pool.stand(AGENT_OUTBOX, {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             redraw: () => redraw,
             confirmation: () => undefined,
           });

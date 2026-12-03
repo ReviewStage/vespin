@@ -1,8 +1,9 @@
 import { fileName } from "@repo/features/code-ref-words";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { TasksFileAnswer } from "@repo/features/tasks-view";
+import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
+import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   EmptyState,
@@ -12,10 +13,16 @@ import {
   Fill,
   SpinnerRegion,
 } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { unreadShown } from "../failure-report.js";
+import {
+  repositoryFileQuery,
+  repositoryFileRetryMutation,
+  repositoryReadPlace,
+  useHeld,
+} from "../live-reads.js";
 import {
   FILE_READ,
   type FileRead,
@@ -24,68 +31,30 @@ import {
   refusalLine,
   refusalPasses,
 } from "./file-tab-model.js";
-import { ReadRefused, taskFileQueryOptions } from "./repository-reads.js";
 import { useMentionDrop, useTaskMentions } from "./task-mentions.js";
 import type { FileReadPlace, OpenFile } from "./use-side-panel.js";
 import { WholeFile, type WholeFileHandle, type WholeFileNote } from "./whole-file.js";
 
-const FIRST_LINE = { firstLine: 1, lastLine: 1 } as const;
+function fileReadOf(held: HeldRead<RepositoryFileAnswer>): FileRead {
+  if (held.standing === HELD_STANDING.NEVER) return { kind: FILE_READ.READING };
 
-function failedRead(cause: unknown): FileRead {
-  return cause instanceof ReadRefused ? notRead(cause.answer) : { kind: FILE_READ.FAILED };
-}
+  if (held.standing === HELD_STANDING.NEVER_FAILED) return { kind: FILE_READ.FAILED };
+  const answer = held.value;
 
-function notRead(answer: TasksFileAnswer): FileRead {
   if ("refusal" in answer) {
     return { kind: FILE_READ.REFUSED, refusal: answer.refusal, branch: answer.branch };
   }
 
-  return { kind: FILE_READ.FAILED };
-}
+  const { repository, branch, text } = answer.text;
 
-const QUERY_STATUS = {
-  PENDING: "pending",
-  ERROR: "error",
-  SUCCESS: "success",
-} as const;
-
-interface ReadStanding {
-  readonly status: (typeof QUERY_STATUS)[keyof typeof QUERY_STATUS];
-  readonly fetching: boolean;
-  readonly data: TasksFileAnswer | undefined;
-  readonly error: unknown;
-}
-
-function wholeTextRead(
-  pinned: string | undefined,
-  head: ReadStanding,
-  whole: ReadStanding,
-): FileRead {
-  if (pinned === undefined) {
-    if (head.status === QUERY_STATUS.PENDING || head.fetching) return { kind: FILE_READ.READING };
-
-    if (head.status === QUERY_STATUS.ERROR) return failedRead(head.error);
-
-    if (head.data === undefined) return { kind: FILE_READ.FAILED };
-
-    if (!("file" in head.data)) return notRead(head.data);
-  }
-
-  if (whole.status === QUERY_STATUS.PENDING || whole.fetching) return { kind: FILE_READ.READING };
-
-  if (whole.status === QUERY_STATUS.ERROR) return failedRead(whole.error);
-
-  if (whole.data === undefined) return { kind: FILE_READ.FAILED };
-
-  if (!("text" in whole.data)) return notRead(whole.data);
-  const { repository, branch, text } = whole.data.text;
-
-  const commit =
-    pinned ?? (head.data !== undefined && "file" in head.data ? head.data.file.commit : undefined);
-
-  const file: FileText = { repository, branch, commit, text, lineCount: lineCountOf(text) };
-
-  return { kind: FILE_READ.READY, ...file };
+  return {
+    kind: FILE_READ.READY,
+    repository,
+    branch,
+    commit: answer.commit,
+    text,
+    lineCount: lineCountOf(text),
+  };
 }
 
 const NO_NOTES: readonly WholeFileNote[] = [];
@@ -153,10 +122,12 @@ function linesName(path: string, lines: { readonly startLine: number; readonly e
 
 export function FileTab({
   place,
+  repository,
   file,
   onRead,
 }: {
   place: FileReadPlace;
+  repository: string | null;
   file: OpenFile;
   onRead: (read: FileRead) => void;
 }): React.JSX.Element {
@@ -165,59 +136,18 @@ export function FileTab({
   const handle = useRef<WholeFileHandle | null>(null);
   const pinned = file.commit;
 
-  const head = useQuery({
-    ...taskFileQueryOptions(place, { path: file.path, ...FIRST_LINE }),
-    enabled: pinned === undefined,
-  });
+  const at = repositoryReadPlace(place, repository);
+  const held = useHeld(repositoryFileQuery(at, file.path, pinned));
+  const read = useMemo(() => fileReadOf(held), [held]);
+  const retry = useMutation(repositoryFileRetryMutation());
 
-  const headRead = head.data !== undefined && "file" in head.data;
-
-  const headCommit =
-    head.data !== undefined && "file" in head.data ? head.data.file.commit : undefined;
-
-  const commitAsked = pinned ?? headCommit;
-
-  const whole = useQuery({
-    ...taskFileQueryOptions(place, {
+  const readAgain = () =>
+    retry.mutate({
+      ...at,
       path: file.path,
-      ...FIRST_LINE,
-      raw: true,
-      ...(commitAsked === undefined ? undefined : { ref: commitAsked }),
-    }),
-    enabled: pinned !== undefined || headRead,
-  });
+      ...(pinned === undefined ? undefined : { ref: pinned }),
+    });
 
-  const { status: headStatus, isFetching: headFetching, data: headData, error: headError } = head;
-
-  const {
-    status: wholeStatus,
-    isFetching: wholeFetching,
-    data: wholeData,
-    error: wholeError,
-  } = whole;
-
-  const read = useMemo(
-    () =>
-      wholeTextRead(
-        pinned,
-        { status: headStatus, fetching: headFetching, data: headData, error: headError },
-        { status: wholeStatus, fetching: wholeFetching, data: wholeData, error: wholeError },
-      ),
-    [
-      pinned,
-      headStatus,
-      headFetching,
-      headData,
-      headError,
-      wholeStatus,
-      wholeFetching,
-      wholeData,
-      wholeError,
-    ],
-  );
-
-  const headStopped = head.status === QUERY_STATUS.ERROR || !headRead;
-  const readAgain = () => void (pinned === undefined && headStopped ? head : whole).refetch();
   const told = useRef(onRead);
   told.current = onRead;
   useEffect(() => {

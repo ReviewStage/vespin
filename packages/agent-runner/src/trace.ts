@@ -84,7 +84,7 @@ function sentryOptions(
 
 type ProfilingNode = typeof import("@sentry/profiling-node");
 
-export const ProfilerImport = Context.Reference<() => Promise<ProfilingNode>>(
+const ProfilerImport = Context.Reference<() => Promise<ProfilingNode>>(
   "@repo/agent-runner/ProfilerImport",
   { defaultValue: () => () => import("@sentry/profiling-node") },
 );

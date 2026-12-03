@@ -56,7 +56,7 @@ export const CONNECTOR_ASKED_NOTHING: ConnectorService = {
 };
 
 /** A sign-in address as the granting Connect below answers one. */
-export const GRANTING_SIGN_IN_URL = "https://vercel.com/connect/authorize/fixture";
+const GRANTING_SIGN_IN_URL = "https://vercel.com/connect/authorize/fixture";
 
 /** A Connect that holds no account's grant, as one answers a sign-in the developer declined or never finished. */
 const NOT_AUTHORIZED = new IntegrationConnectFailure({

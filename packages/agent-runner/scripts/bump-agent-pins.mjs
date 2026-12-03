@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -75,6 +76,22 @@ const AGY_PLATFORMS = {
 };
 
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
+
+// A fabricated sign-in no Google account stands behind, in the shape agy 1.5.21 writes.
+const AGY_LOGIN_CHECK = {
+  TOKEN: {
+    token: {
+      access_token: "bump-check-access",
+      token_type: "Bearer",
+      refresh_token: "bump-check-refresh",
+      expiry: "2099-01-01T00:00:00Z",
+    },
+    auth_method: "consumer",
+  },
+  LOADED: "keyringAuth: loaded token",
+  API_KEY_METHOD: "gemini-api-key",
+  WAIT_MS: 90_000,
+};
 
 const SDK_DEPENDENCY = { claude: SDK, cursor: CURSOR_SDK };
 
@@ -569,7 +586,103 @@ async function readAgyBuild(arch, { manifest: platform, folder }) {
     throw new Error(`${url} is not the SHA-512 its manifest names`);
   }
 
-  return { arch, version, build: named[2], url, sha512, size: bytes.length };
+  return { arch, version, build: named[2], url, sha512, size: bytes.length, bytes };
+}
+
+function agyAnswers(binary, home, env, requests) {
+  return new Promise((resolve, reject) => {
+    const agy = spawn(binary, ["acp", "--disable-telemetry"], {
+      cwd: home,
+      env: { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: "1", ...env },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+
+    const answers = [];
+    let pending = "";
+    const timer = setTimeout(() => agy.kill(), AGY_LOGIN_CHECK.WAIT_MS);
+
+    const ask = () => {
+      const next = requests[answers.length];
+
+      if (next === undefined) return agy.kill();
+      agy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: answers.length + 1, ...next })}\n`);
+    };
+
+    agy.stdout.on("data", (chunk) => {
+      pending += chunk;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const message = JSON.parse(line);
+
+        if (message.id === answers.length + 1 && message.method === undefined) {
+          answers.push(message);
+          ask();
+        }
+      }
+    });
+    agy.stdin.on("error", () => agy.kill());
+    agy.on("error", reject);
+    agy.on("exit", () => {
+      clearTimeout(timer);
+      resolve(answers);
+    });
+    ask();
+  });
+}
+
+// Note that we run the new build rather than search its bytes, because agy joins the token's name at run time.
+async function checkAgyLoginFiles(read) {
+  const scratch = mkdtempSync(path.join(tmpdir(), "agy-login-check-"));
+
+  try {
+    const archive = path.join(scratch, "agy.tar.gz");
+    const unpacked = path.join(scratch, "build");
+    const home = path.join(scratch, "home");
+    const state = path.join(home, pins.AGY_FOLDER.IN_HOME);
+    const token = path.join(state, pins.AGY_PIN.LOGIN_FILES.TOKEN);
+    const authState = path.join(state, pins.AGY_PIN.LOGIN_FILES.AUTH_STATE);
+    const binary = path.join(unpacked, pins.AGY_PIN.MEMBER);
+
+    const initialize = {
+      method: "initialize",
+      params: { protocolVersion: 1, clientCapabilities: {} },
+    };
+
+    writeFileSync(archive, read.bytes);
+    mkdirSync(unpacked);
+    mkdirSync(path.dirname(token), { recursive: true });
+    run("tar", ["-xzf", archive, "-C", unpacked]);
+    writeFileSync(token, JSON.stringify(AGY_LOGIN_CHECK.TOKEN));
+
+    await agyAnswers(binary, home, { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" }, [
+      initialize,
+      { method: "session/new", params: { cwd: home, mcpServers: [] } },
+    ]);
+    const logs = path.join(state, "log");
+    const logged = readdirSync(logs).map((name) => readFileSync(path.join(logs, name), "utf8"));
+
+    if (!logged.some((text) => text.includes(AGY_LOGIN_CHECK.LOADED))) {
+      throw new Error(
+        `agy ${read.version}-${read.build} read no sign-in from ${pins.AGY_FOLDER.IN_HOME}/${pins.AGY_PIN.LOGIN_FILES.TOKEN}: find the file it reads and move AGY_PIN.LOGIN_FILES with this bump`,
+      );
+    }
+
+    rmSync(authState, { force: true });
+    await agyAnswers(binary, home, { GEMINI_API_KEY: "bump-check-key" }, [
+      initialize,
+      { method: "authenticate", params: { methodId: AGY_LOGIN_CHECK.API_KEY_METHOD } },
+    ]);
+
+    if (!existsSync(authState)) {
+      throw new Error(
+        `agy ${read.version}-${read.build} wrote no auth state at ${pins.AGY_FOLDER.IN_HOME}/${pins.AGY_PIN.LOGIN_FILES.AUTH_STATE}: find the file it writes and move AGY_PIN.LOGIN_FILES with this bump`,
+      );
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 async function bumpAgy() {
@@ -594,6 +707,13 @@ async function bumpAgy() {
     return undefined;
   }
 
+  const runnable = reads.find((read) => process.platform === "linux" && read.arch === process.arch);
+
+  if (runnable === undefined) {
+    throw new Error(`run the agy bump on Linux, where its new build runs to check its login files`);
+  }
+
+  await checkAgyLoginFiles(runnable);
   say(`agy: ${from}-${pins.AGY_PIN.BUILD} -> ${to}-${build}`);
   rewrite(PINS_FILE, (text) =>
     reads.reduce(
@@ -609,8 +729,8 @@ async function bumpAgy() {
       replaceOnce(
         replaceOnce(
           text,
-          `VERSION: "${from}",\n  /** The release's build id`,
-          `VERSION: "${to}",\n  /** The release's build id`,
+          `VERSION: "${from}",\n  BUILD:`,
+          `VERSION: "${to}",\n  BUILD:`,
           "pins.ts",
         ),
         `BUILD: "${pins.AGY_PIN.BUILD}"`,

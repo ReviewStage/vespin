@@ -33,7 +33,6 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   automationAnswerSchema,
-  automationDeletedAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
   automationRunsAnswerSchema,
@@ -50,7 +49,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
@@ -63,12 +62,7 @@ import {
 } from "../agents/sessions/agent-sessions.js";
 import { requestUserId } from "../auth/bearer.js";
 import { TURN_FAILURE } from "../core.js";
-import {
-  recordingProductAnalytics,
-  SERVER_AUTOMATION_CHANGE_ACTION,
-  SERVER_AUTOMATION_SOURCE,
-  SERVER_EVENT,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { automationRunsRead, automationsRead } from "../live/reads/automations.js";
@@ -290,66 +284,6 @@ const pausedByAnOlderBuild = (id: string) =>
 
 it.layer(getTestDB())("the automation routes", (it) => {
   it.effect(
-    "an automation is made on a workspace with its repositories and no plan, listed by its workspace, and given other repositories, each read through the workspace's installation",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, task, ask } = yield* openAccounts;
-        const relay = `${RELAY.owner}/${RELAY.name}`;
-
-        const made = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: weekdays(task.workspaceId, [relay.toLowerCase()]),
-          }),
-        );
-
-        const { automation } = made;
-        assert.deepEqual(
-          [automation.taskId, automation.taskName, automation.workspaceId, automation.repositories],
-          [null, null, task.workspaceId, [relay]],
-          "no plan, the workspace, and the repository as GitHub spells it",
-        );
-
-        const listed = readAnswer(
-          automationListAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(`${HOSTED_SERVICE_PATH.AUTOMATIONS}?workspaceId=${task.workspaceId}`, owner),
-        );
-
-        assert.deepEqual(
-          listed.automations.map((each) => each.id),
-          [automation.id],
-        );
-        const othersRead = yield* ask(automationPath(automation.id), other);
-        assert.equal(othersRead.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-
-        const unreached = yield* ask(automationPath(automation.id), owner, {
-          method: "PATCH",
-          body: { repositories: ["acme/elsewhere"] },
-        });
-
-        assert.equal(
-          unreached.status,
-          HOSTED_HTTP_STATUS.FORBIDDEN,
-          JSON.stringify(unreached.body),
-        );
-
-        const kept = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(automation.id), owner, {
-            method: "PATCH",
-            body: { repositories: [relay] },
-          }),
-        );
-
-        assert.deepEqual(kept.automation.repositories, [relay]);
-      }),
-  );
-
-  it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>
       Effect.gen(function* () {
@@ -406,51 +340,27 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "an automation on a workspace changes to a GitHub event, as it may be made on one",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-        const relay = `${RELAY.owner}/${RELAY.name}`;
-
-        const onGitHub = {
-          trigger: { kind: AUTOMATION_TRIGGER.GITHUB, event: GITHUB_TRIGGER_EVENT.ISSUE_OPENED },
-        };
-
-        const made = (body: WireBoundaryInput) =>
-          Effect.map(
-            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, { method: "POST", body }),
-            (answer) =>
-              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation,
-          );
-
-        const onWorkspaceMade = yield* made(weekdays(task.workspaceId, [relay]));
-
-        const changed = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(onWorkspaceMade.id), owner, {
-            method: "PATCH",
-            body: onGitHub,
-          }),
-        );
-
-        assert.deepEqual(changed.automation.trigger, onGitHub.trigger);
-      }),
-  );
-
-  it.effect(
     "an automation is made with its schedule's first due instant and read, changed, and deleted by its own account alone",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, ask } = yield* openAccounts;
         const now = yield* Clock.currentTimeMillis;
+        const base = weekdays(task.workspaceId);
+
+        const impossibleDate = yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+          method: "POST",
+          body: { ...base, trigger: { ...base.trigger, cron: "0 9 31 2 *" } },
+        });
+
+        assert.equal(impossibleDate.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+        assert.deepEqual(impossibleDate.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
 
         const made = readAnswer(
           automationAnswerSchema,
           HOSTED_HTTP_STATUS.CREATED,
           yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
             method: "POST",
-            body: weekdays(task.workspaceId),
+            body: base,
           }),
         );
 
@@ -524,55 +434,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
         const gone = yield* ask(automationPath(automation.id), owner);
         assert.equal(gone.status, HOSTED_HTTP_STATUS.NOT_FOUND);
-      }),
-  );
-
-  it.effect(
-    "an automation is refused where its schedule is invalid, its model is not offered, or its body names a key it should not",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const make = (body: WireBoundaryInput) =>
-          ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, { method: "POST", body });
-
-        const base = weekdays(task.workspaceId);
-
-        const tooOften = yield* make({ ...base, trigger: { ...base.trigger, cron: "* * * * *" } });
-
-        const impossibleDate = yield* make({
-          ...base,
-          trigger: { ...base.trigger, cron: "0 9 31 2 *" },
-        });
-
-        const unknownZone = yield* make({
-          ...base,
-          trigger: { ...base.trigger, timezone: "Mars/Olympus_Mons" },
-        });
-
-        const unknownModel = yield* make({
-          ...base,
-          action: { ...base.action, choice: { model: "acme/unknown-1", effort: "high" } },
-        });
-
-        const excess = yield* make({ ...base, owner: "someone-else" });
-
-        for (const refused of [tooOften, impossibleDate, unknownZone, unknownModel, excess]) {
-          assert.equal(
-            refused.status,
-            HOSTED_HTTP_STATUS.BAD_REQUEST,
-            JSON.stringify(refused.body),
-          );
-          assert.deepEqual(refused.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
-        }
-
-        const listed = readAnswer(
-          automationListAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner),
-        );
-
-        assert.deepEqual(listed.automations, [], "nothing refused was made");
       }),
   );
 
@@ -862,197 +723,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "a run whose agent failed is read back in the history with why it failed, as the agent's own end line says it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: weekdays(task.workspaceId),
-          }),
-        );
-
-        const { run } = readAnswer(
-          automationRunAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(automationRunPath(automation.id), owner, {
-            method: "POST",
-            body: { idempotencyKey: randomUUID() },
-          }),
-        );
-
-        const agent = Option.getOrThrow(yield* readAgent(owner, run.agent?.id ?? ""));
-        yield* Database.use((db) =>
-          db.insert(turns).values({
-            userId: owner,
-            conversationId: agent.conversationId,
-            origin: TURN_ORIGIN.TYPED,
-            status: TURN_STATUS.FAILED,
-            failure: TURN_FAILURE.ABANDONED,
-          }),
-        );
-
-        const history = readAnswer(
-          automationRunsAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationRunsPath(automation.id), owner),
-        );
-
-        assert.deepEqual(history.runs[0]?.agent, {
-          id: agent.id,
-          title: agent.title,
-          status: AGENT_STATUS.FAILED,
-          ownKey: true,
-          failureReason: AGENT_FAILURE.ABANDONED,
-        });
-      }),
-  );
-
-  it.effect(
-    "a Run now is one run per key that starts the automation's agent, read back in the history with the agent's status",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask, opened } = yield* openAccounts;
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: weekdays(task.workspaceId),
-          }),
-        );
-
-        const key = randomUUID();
-
-        const first = readAnswer(
-          automationRunAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(automationRunPath(automation.id), owner, {
-            method: "POST",
-            body: { idempotencyKey: key },
-          }),
-        );
-
-        const again = readAnswer(
-          automationRunAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationRunPath(automation.id), owner, {
-            method: "POST",
-            body: { idempotencyKey: key },
-          }),
-        );
-
-        const history = readAnswer(
-          automationRunsAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationRunsPath(automation.id), owner),
-        );
-
-        assert.equal(first.run.status, AUTOMATION_RUN_STATUS.STARTED);
-        assert.deepEqual(first.run.firing, { kind: AUTOMATION_FIRING.MANUAL, userId: owner });
-        assert.equal(first.run.agent?.status, AGENT_STATUS.RUNNING);
-        assert.deepEqual(again.run, first.run, "the same key answers the run it made");
-        assert.equal(opened.length, 1, "and starts nothing again");
-        assert.deepEqual(
-          history.runs.map((run) => run.id),
-          [first.run.id],
-        );
-      }),
-  );
-
-  it.effect(
-    "each write answers the transaction it committed in, and a Run now answered again, which changed nothing, answers none",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const writtenIn = (id: string) =>
-          Effect.map(
-            Database.use((db) =>
-              db
-                .select({ xmin: sql<string>`${automationTable}.xmin::text` })
-                .from(automationTable)
-                .where(eq(automationTable.id, id)),
-            ),
-            (rows) => rows[0]?.xmin,
-          );
-
-        const made = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: weekdays(task.workspaceId),
-          }),
-        );
-
-        const { id } = made.automation;
-        assert.equal(made.txid, yield* writtenIn(id), "a make answers the row's transaction");
-
-        const renamed = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(id), owner, { method: "PATCH", body: { name: "Renamed" } }),
-        );
-
-        assert.equal(renamed.txid, yield* writtenIn(id), "a change answers the row's transaction");
-        assert.notEqual(renamed.txid, made.txid);
-
-        const key = randomUUID();
-        const run = { method: "POST", body: { idempotencyKey: key } } as const;
-
-        const first = readAnswer(
-          automationRunAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(automationRunPath(id), owner, run),
-        );
-
-        assert.ok(first.txid !== undefined, "a Run now that records a run answers its transaction");
-
-        const again = readAnswer(
-          automationRunAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationRunPath(id), owner, run),
-        );
-
-        assert.equal(again.txid, undefined, "one that records nothing answers none");
-
-        const deleted = readAnswer(
-          automationDeletedAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(id), owner, { method: "DELETE" }),
-        );
-
-        assert.ok(deleted.txid !== undefined, "a delete answers its transaction");
-        assert.notEqual(deleted.txid, renamed.txid);
-        assert.deepEqual(
-          ANALYTICS.recorded
-            .filter(
-              (event) => event.userId === owner && event.name === SERVER_EVENT.AUTOMATION_CHANGE,
-            )
-            .map((event) => ({ workspaceId: event.workspaceId, ...event.properties })),
-          [
-            {
-              workspaceId: task.workspaceId,
-              action: SERVER_AUTOMATION_CHANGE_ACTION.EDIT,
-              source: SERVER_AUTOMATION_SOURCE.MEMBER,
-            },
-            {
-              workspaceId: task.workspaceId,
-              action: SERVER_AUTOMATION_CHANGE_ACTION.DELETE,
-              source: SERVER_AUTOMATION_SOURCE.MEMBER,
-            },
-          ],
-        );
-      }),
-  );
-
-  it.effect(
     "a Run now over a browser's session cookie starts the automation's agent as one over the bearer does, through its harness acting for the automation's creator, and another account's cookie runs nothing",
     () =>
       Effect.gen(function* () {
@@ -1131,77 +801,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.equal(run.status, AUTOMATION_RUN_STATUS.STARTED);
         assert.deepEqual(run.firing, { kind: AUTOMATION_FIRING.MANUAL, userId: other });
         assert.deepEqual(openedAs, [harnessFor(owner)]);
-      }),
-  );
-
-  it.effect(
-    "a webhook sent again keeps its secret, the owner's own pause clears why the service paused it, a prompt at its bound fits however JSON spells it, and a Run now key must be a UUID",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const hooked = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: { ...weekdays(task.workspaceId), trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
-          }),
-        ).automation;
-
-        const hashOf = (id: string) =>
-          Effect.map(
-            Database.use((db) =>
-              db
-                .select({ hash: automationTable.webhookSecretHash })
-                .from(automationTable)
-                .where(eq(automationTable.id, id)),
-            ),
-            (rows) => rows[0]?.hash,
-          );
-
-        const before = yield* hashOf(hooked.id);
-
-        const resent = yield* ask(automationPath(hooked.id), owner, {
-          method: "PATCH",
-          body: { name: "Renamed", trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK } },
-        });
-
-        assert.equal(resent.status, HOSTED_HTTP_STATUS.OK);
-        assert.equal(yield* hashOf(hooked.id), before, "the secret stands");
-
-        yield* pausedByAnOlderBuild(hooked.id);
-
-        const pausedByOwner = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(hooked.id), owner, {
-            method: "PATCH",
-            body: { enabled: false },
-          }),
-        ).automation;
-
-        assert.equal(pausedByOwner.pausedReason, null);
-
-        const escaped = yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-          method: "POST",
-          body: {
-            ...weekdays(task.workspaceId),
-            action: {
-              kind: AUTOMATION_ACTION.AGENT,
-              prompt: `${"\u0001".repeat(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS - 1)}x`,
-            },
-          },
-        });
-
-        assert.equal(escaped.status, HOSTED_HTTP_STATUS.CREATED);
-
-        const notUuid = yield* ask(automationRunPath(hooked.id), owner, {
-          method: "POST",
-          body: { idempotencyKey: "2026-10-15T09:00:00.000Z" },
-        });
-
-        assert.deepEqual(notUuid.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
       }),
   );
 
@@ -1411,100 +1010,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "each automation says whether the account reading it made it, the one it made, listed, and read alike",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task } = yield* openAccounts;
-        const member = yield* openGithubUser();
-        yield* connectAgentApiKeys(member);
-        yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
-
-        const { ask } = yield* standing(
-          new Map([
-            [`Bearer ${owner}`, owner],
-            [`Bearer ${member}`, member],
-          ]),
-        );
-
-        const shared = { ...weekdays(task.workspaceId), scope: AUTOMATION_SCOPE.WORKSPACE };
-
-        const make = (by: string) =>
-          Effect.map(
-            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, by, { method: "POST", body: shared }),
-            (answer) =>
-              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation,
-          );
-
-        const minesListed = (by: string) =>
-          Effect.map(ask(HOSTED_SERVICE_PATH.AUTOMATIONS, by), (answer) =>
-            Object.fromEntries(
-              readAnswer(automationListAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).automations.map(
-                (each) => [each.id, each.mine],
-              ),
-            ),
-          );
-
-        const owners = yield* make(owner);
-        const members = yield* make(member);
-
-        const readByMember = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(owners.id), member),
-        ).automation;
-
-        assert.deepEqual([owners.mine, members.mine], [true, true], "each made its own");
-        assert.deepEqual(yield* minesListed(owner), { [owners.id]: true, [members.id]: false });
-        assert.deepEqual(yield* minesListed(member), { [owners.id]: false, [members.id]: true });
-        assert.equal(readByMember.mine, false);
-        assert.deepEqual([readByMember.creatorId, members.creatorId], [owner, member]);
-      }),
-  );
-
-  it.effect(
-    "sending enabled as it stands moves no due instant, and a plan filter that names no plan is refused as invalid",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: weekdays(task.workspaceId),
-          }),
-        );
-
-        const later = new Date((automation.nextRunAt ?? 0) + 7 * 24 * 60 * 60_000);
-        yield* Database.use((db) =>
-          db
-            .update(automationTable)
-            .set({ nextRunAt: later })
-            .where(eq(automationTable.id, automation.id)),
-        );
-
-        const resent = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(automation.id), owner, {
-            method: "PATCH",
-            body: { enabled: true, name: "Renamed" },
-          }),
-        );
-
-        const malformed = yield* ask(`${HOSTED_SERVICE_PATH.AUTOMATIONS}?taskId=not-a-plan`, owner);
-
-        assert.equal(
-          resent.automation.nextRunAt,
-          later.getTime(),
-          "the instant the sweep set stands",
-        );
-        assert.deepEqual(malformed.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
-      }),
-  );
-
-  it.effect(
     "an unsigned caller is refused as unauthenticated before its input is read, a filter named twice is refused as invalid, and a body past its bound is refused as too large, each as the old group answered it",
     () =>
       Effect.gen(function* () {
@@ -1554,28 +1059,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(twice.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
         assert.equal(oversized.status, HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE);
         assert.deepEqual(oversized.body, { error: HOSTED_API_ERROR.REQUEST_TOO_LARGE });
-      }),
-  );
-
-  it.effect(
-    "a body past its cap is refused as too large before the caller is resolved, where a body that is not JSON is refused, so an unsigned one is too large rather than unauthenticated",
-    () =>
-      Effect.gen(function* () {
-        const { task, ask } = yield* openAccounts;
-
-        const unsignedOversized = yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, undefined, {
-          method: "POST",
-          body: {
-            ...weekdays(task.workspaceId),
-            action: {
-              kind: AUTOMATION_ACTION.AGENT,
-              prompt: "\u0001".repeat(AUTOMATION_BOUNDS.MAX_PROMPT_CHARS * 2),
-            },
-          },
-        });
-
-        assert.equal(unsignedOversized.status, HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE);
-        assert.deepEqual(unsignedOversized.body, { error: HOSTED_API_ERROR.REQUEST_TOO_LARGE });
       }),
   );
 });

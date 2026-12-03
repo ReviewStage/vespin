@@ -3880,6 +3880,17 @@ export function openSandboxesOfReached(
 export type NativeRoute = typeof NativeRouteSchema.Type;
 
 /**
+ * The agent's conversation row locked for the rest of the caller's
+ * transaction, the lock a switch to another harness takes before it moves
+ * the conversation's runtime and the agent's model (`switch.ts`), so a read
+ * of the runtime after it stands until the transaction ends; answers
+ * whether the conversation stands. Only inside a transaction.
+ */
+export function lockedConversation(conversationId: string): AgentStoreEffect<boolean> {
+  return Effect.map(lockAgentConversation({ conversationId }), Option.isSome);
+}
+
+/**
  * The native runtime of the agent of the conversation named and its payer;
  * none on the retired runtime, or from before the column. Only for an id a gate already
  * read, as above.

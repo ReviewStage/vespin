@@ -5,7 +5,7 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { AgentBrowser, type BrowserUnreachable } from "./agent-browser.js";
 import type { CdpSession } from "./browser-cdp.js";
 
-export function restoreBrowserTabs(
+function restoreBrowserTabs(
   conversationId: string,
   cdp: CdpSession,
 ): Effect.Effect<void, never, DatabaseServices> {

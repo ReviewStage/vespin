@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Fiber } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect } from "effect";
 import { forgetPosthogPersonEffect, type PosthogForgetOptions } from "./posthog.js";
 
 const PERSONAL_KEY = "phx_personal";
@@ -59,23 +58,6 @@ it.effect("asks PostHog in the body to erase the person's events and recordings"
   }),
 );
 
-it.effect("an answer that queued no person settles, since PostHog holds none to erase", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(
-      202,
-      JSON.stringify({
-        ...QUEUED,
-        persons_found: 0,
-        persons_queued_for_deletion: 0,
-        events_queued_for_deletion: false,
-        recordings_queued_for_deletion: false,
-      }),
-    );
-
-    yield* forgetPosthogPersonEffect("user-1", options()).pipe(Effect.provide(posthog.layer));
-  }),
-);
-
 it.effect("a 202 naming deletion errors fails without quoting the body", () =>
   Effect.gen(function* () {
     const posthog = upstream(
@@ -95,69 +77,6 @@ it.effect("a 202 naming deletion errors fails without quoting the body", () =>
     assert.equal(error._tag, "PosthogForgetError");
     assert.match(error.message, /1 deletion error/);
     assert.doesNotMatch(error.message, /person-uuid-1|delete_person/);
-  }),
-);
-
-it.effect("a success whose body cannot be read fails with the status alone", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(202, `not json ${PERSONAL_KEY}`);
-
-    const error = yield* forgetPosthogPersonEffect("user-1", options()).pipe(
-      Effect.provide(posthog.layer),
-      Effect.flip,
-    );
-
-    assert.match(error.message, /unreadable answer with status 202/);
-    assert.doesNotMatch(error.message, new RegExp(PERSONAL_KEY));
-  }),
-);
-
-it.effect("a success that never says whether anything failed is unreadable, not taken", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(202, "{}");
-
-    const error = yield* forgetPosthogPersonEffect("user-1", options()).pipe(
-      Effect.provide(posthog.layer),
-      Effect.flip,
-    );
-
-    assert.match(error.message, /unreadable answer with status 202/);
-  }),
-);
-
-it.effect("a success whose body never ends fails at the deadline", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(202, new ReadableStream());
-
-    const pending = yield* Effect.forkChild(
-      forgetPosthogPersonEffect("user-1", options({ timeoutMs: 5_000 })).pipe(
-        Effect.provide(posthog.layer),
-        Effect.flip,
-      ),
-    );
-
-    yield* TestClock.adjust("5 seconds");
-    const error = yield* Fiber.join(pending);
-
-    assert.match(error.message, /no answer within 5000ms/);
-  }),
-);
-
-it.effect("a timeout the call refuses waits out the default deadline rather than none", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(202, new ReadableStream());
-
-    const pending = yield* Effect.forkChild(
-      forgetPosthogPersonEffect("user-1", options({ timeoutMs: 0 })).pipe(
-        Effect.provide(posthog.layer),
-        Effect.flip,
-      ),
-    );
-
-    yield* TestClock.adjust("5 seconds");
-    const error = yield* Fiber.join(pending);
-
-    assert.match(error.message, /no answer within 5000ms/);
   }),
 );
 

@@ -1,7 +1,8 @@
-import type {
-  HostedAgentClient,
-  HostedAgentPortsClient,
-  HostedPullRequestClient,
+import {
+  HOSTED_API_ERROR,
+  type HostedAgentClient,
+  type HostedAgentPortsClient,
+  type HostedPullRequestClient,
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
@@ -62,7 +63,7 @@ import {
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -92,7 +93,9 @@ import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-reque
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
+
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
@@ -103,13 +106,16 @@ import {
   anyWrite,
   declaredWrite,
   type EntityPool,
+  ephemeral,
   type FieldChange,
+  NOT_KEPT,
   ROW_GONE,
   type RowKind,
   type WriteDeclaration,
 } from "@repo/sync";
 import {
   Clock,
+  Data,
   Deferred,
   Effect,
   FiberHandle,
@@ -130,7 +136,13 @@ import {
   gateClosed,
   gateOf,
 } from "./account-gate.js";
-import { type AccountInboxes, accountInboxes, followAccountInbox } from "./account-inbox-follow.js";
+import {
+  type AccountInboxes,
+  accountInboxes,
+  followAccountInbox,
+  keptAccountInbox,
+  keptAnswers,
+} from "./account-inbox-follow.js";
 import { type AccountItemsPart, followAccountItems } from "./account-items-follow.js";
 import {
   agentDefaultWritten,
@@ -171,7 +183,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -243,6 +255,7 @@ import {
   transcriptDenied,
   transcriptFollows,
   windowsPage,
+  withGapPage,
   withOlderPage,
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
@@ -347,7 +360,10 @@ export interface AgentsDependencies extends AccountGateDependencies {
   held?: HeldKeptStore | undefined;
   keptManagerThreads?: HeldKeptStore | undefined;
   keptPullRequests?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in the workspace named; off where none is handed. */
+  instantIn?: (workspaceId: string) => boolean;
   reader?: () => InboxReader | undefined;
+  drawsGaps?: boolean;
   inboxKeeping?: InboxKeeping;
   taskListKinds?: TaskListKinds;
   keptWords?: KeptWords;
@@ -362,6 +378,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   ) => Effect.Effect<void>;
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
+  /** Whether Instant surfaces is on in any of the account's workspaces; off where none is named. */
+  instantSurfaces?: () => boolean;
   recordProductEvent: RecordProductEvent;
 }
 
@@ -377,6 +395,15 @@ const ACCOUNT_ITEMS_ROW_KIND = {
   messages: PRODUCT_ROW_KIND.INBOX_MESSAGES,
   files: PRODUCT_ROW_KIND.INBOX_FILES,
 } as const satisfies Record<AccountItemsPart, ProductRowKind>;
+
+/** The account inbox with nothing in it, marked kept: what a kept answer withdrawn stands as until the service answers. */
+const NOTHING_KEPT: AgentAccountInboxAnswerView = {
+  items: [],
+  tasks: [],
+  cursor: "",
+  readAt: 0,
+  kept: true,
+};
 
 function inboxTaskIds(answer: AccountInboxAnswer): readonly string[] {
   return [
@@ -399,6 +426,8 @@ type AgentsActs = HostActTable<typeof AGENT_INBOX_ACTS> &
 export interface AgentsComposer extends Composer {
   readonly acts: AgentsActs;
   readonly modelsMoved: Effect.Effect<void>;
+  /** Withdraws the kept Inbox counts laid where Instant surfaces is now off and the service has not yet answered. */
+  readonly instantMoved: Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
   readonly openInbox: Effect.Effect<void>;
   readonly reset: Effect.Effect<void>;
@@ -464,6 +493,11 @@ function repositoryPartsTold(
       emit,
       follow,
       LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+    ),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: liveTold(
+      emit,
+      follow,
+      LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
     ),
   };
 }
@@ -541,6 +575,7 @@ export function composeAgents(
                       asked(client.messagesNow(key.agentId, after, key.callId, true)),
                   },
                   held,
+                  dependencies.drawsGaps === true,
                 ),
               ),
           ),
@@ -548,7 +583,7 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
-      kept: dependencies.held === undefined ? undefined : keptTranscripts(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptTranscripts(dependencies.held),
       denied: transcriptDenied,
     });
 
@@ -576,6 +611,8 @@ export function composeAgents(
         ),
       pool: dependencies.pool,
       accountWide,
+      kept: dependencies.held === undefined ? undefined : keptAccountInbox(dependencies.held),
+      keeps: () => dependencies.instantSurfaces?.() === true,
       ...(dependencies.inboxKeeping === undefined
         ? undefined
         : { inboxKeeping: dependencies.inboxKeeping }),
@@ -651,6 +688,7 @@ export function composeAgents(
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
       held: dependencies.held,
+      drawsGaps: dependencies.drawsGaps === true,
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -716,6 +754,7 @@ export function composeAgents(
       Effect.scoped(Effect.andThen(preferences.hold(userId), Effect.never));
 
     const accountFollow = yield* FiberHandle.make();
+    const accountLaid = yield* FiberHandle.make();
     const mainThreadsHold = yield* FiberHandle.make();
     const fetched = yield* fetchedReads(dependencies, asked);
 
@@ -739,6 +778,7 @@ export function composeAgents(
         published: (key) => asked(pullRequests.pullRequest(key)),
         reviewOptions: (key) => asked(pullRequests.reviewOptions(key)),
         viewed: (key) => asked(pullRequests.viewed(key)),
+        changes: (key) => asked(pullRequests.changes(key)),
       },
       moved: {
         seal: (key, poll, userId, after) =>
@@ -757,6 +797,7 @@ export function composeAgents(
         accountId: dependencies.accountId,
       },
       refusals,
+      instantIn: dependencies.instantIn,
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 
@@ -765,7 +806,7 @@ export function composeAgents(
       http,
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
-      { accounts, followed: accountFollow, threadsHeld: mainThreadsHold },
+      { accounts, followed: accountFollow, laid: accountLaid, threadsHeld: mainThreadsHold },
       { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
       { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
       fetched,
@@ -789,6 +830,8 @@ interface ScopeFollows {
 interface AccountFollow {
   readonly accounts: AccountInboxes;
   readonly followed: FiberHandle.FiberHandle;
+  /** The kept answer laid while the account's follow has not yet answered (`layKept`). */
+  readonly laid: FiberHandle.FiberHandle;
   readonly threadsHeld: FiberHandle.FiberHandle;
 }
 
@@ -832,6 +875,7 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
+  readonly replyButtons: HeldFetch<ReplyButtonKey, ReplyButtonView>;
 }
 
 const KEPT_SHOWN_AGENTS = 40;
@@ -871,6 +915,32 @@ function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
   });
 }
 
+class ReplyButtonKey extends Data.Class<{
+  readonly agentId: string;
+  readonly buttonId: string;
+}> {}
+
+function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
+  return {
+    ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
+    refusal: HOSTED_API_ERROR.NOT_FOUND,
+  };
+}
+
+const KEPT_REPLY_BUTTONS = 200;
+
+function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
+  return keptHeld(store, {
+    read: "replyButton",
+    version: 1,
+    entries: KEPT_REPLY_BUTTONS,
+    keyOf: ({ agentId, buttonId }: ReplyButtonKey) => JSON.stringify([agentId, buttonId]),
+    schema: replyButtonViewSchema,
+    keptOf: (view: ReplyButtonView) => view,
+    rowsOf: (view): ReplyButtonView => view,
+  });
+}
+
 function fetchedReads(
   dependencies: AgentsDependencies,
   asked: Asked,
@@ -880,6 +950,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -905,7 +976,7 @@ function fetchedReads(
       fetch: (userId) => (userId === accountId() ? modelsAsked : Effect.succeed(Option.none())),
       kept:
         dependencies.keptModels === undefined
-          ? undefined
+          ? NOT_STORED
           : { ...dependencies.keptModels, shared: true },
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
@@ -923,9 +994,27 @@ function fetchedReads(
               : unfetched(answer.cause)
             : Effect.succeed(Option.some(answer.agent)),
         ),
-      kept: dependencies.held === undefined ? undefined : keptShownAgents(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptShownAgents(dependencies.held),
       refuses: isAgentGone,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
+    });
+
+    const replyButtons = yield* heldFetch<typeof LIVE_READ.REPLY_BUTTONS, ReplyButtonKey>({
+      empty: NO_KEYS_HELD,
+      path: ({ agentId, buttonId }) => [agentId, buttonId],
+      gate,
+      focus,
+      fetch: (key) =>
+        Effect.flatMap(asked(client.replyButton(key)), (answer) => {
+          if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
+
+          return answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+            ? Effect.fail(buttonRefused(answer.cause))
+            : unfetched(answer.cause);
+        }),
+      kept: dependencies.held === undefined ? NOT_STORED : keptReplyButtons(dependencies.held),
+      refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
     });
 
     return {
@@ -933,6 +1022,7 @@ function fetchedReads(
       models,
       modelsHold: yield* accountHeld(models, accountId),
       shownAgents,
+      replyButtons,
     };
   });
 }
@@ -942,7 +1032,12 @@ function composed(
   http: HttpClient.HttpClient,
   { transcripts, slice: transcriptSlice, queues }: Transcripts,
   { inboxes, holders, accountWide }: ScopeFollows,
-  { accounts, followed: accountFollow, threadsHeld: mainThreadsHold }: AccountFollow,
+  {
+    accounts,
+    followed: accountFollow,
+    laid: accountLaid,
+    threadsHeld: mainThreadsHold,
+  }: AccountFollow,
   {
     reads: sessionReads,
     followItems,
@@ -952,7 +1047,7 @@ function composed(
     searchFibers,
   }: SessionReads,
   { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
-  { tools, models, modelsHold, shownAgents }: FetchedReads,
+  { tools, models, modelsHold, shownAgents, replyButtons }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -1616,7 +1711,14 @@ function composed(
 
         if ("failure" in answer) return answer;
         const key = new TranscriptKey({ agentId, callId });
-        const laid = withOlderPage(transcriptSlice.rowsOf(key), before, answer);
+        // Note that the page is laid only while the messages held still begin where it was asked, so one answering after a newer page took their place leaves no gap.
+        const held = transcriptSlice.rowsOf(key);
+        const gap = held?.gaps?.find((each) => each.before === before);
+
+        const laid =
+          held !== undefined && gap !== undefined
+            ? withGapPage(held, gap, answer)
+            : withOlderPage(held, before, answer);
 
         if (laid !== undefined) transcriptSlice.lay(key, laid);
 
@@ -1678,7 +1780,15 @@ function composed(
       ),
     AGENTS_UNSEND: (params) => queues.unsend(params),
     AGENTS_REPLY_BUTTON: (params) => asked(client.replyButton(params)),
-    AGENTS_REPLY_BUTTON_PRESS: declaredWrite(dependencies.pool, pressed),
+    AGENTS_REPLY_BUTTON_PRESS: (params) =>
+      Effect.tap(declaredWrite(dependencies.pool, pressed)(params), (answer) =>
+        "failure" in answer
+          ? Effect.void
+          : replyButtons.answered(
+              new ReplyButtonKey({ agentId: params.agentId, buttonId: params.buttonId }),
+              answer,
+            ),
+      ),
     AGENTS_PORTS: ({ agentId }) => asked(dependencies.ports.list(agentId)),
     AGENTS_PORT_SHARED: ({ agentId }) => asked(dependencies.ports.shared(agentId)),
     AGENTS_PORT_SHARE: ({ agentId, port }) => asked(dependencies.ports.share(agentId, port)),
@@ -1739,6 +1849,9 @@ function composed(
           return userId === undefined ? Effect.void : managerThreads.retry(userId);
         }),
     },
+    AGENTS_REPLY_BUTTON_FOLLOW: {
+      hold: ({ agentId, buttonId }) => replyButtons.hold(new ReplyButtonKey({ agentId, buttonId })),
+    },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
@@ -1787,31 +1900,114 @@ function composed(
       }),
   };
 
+  const tellAccountInbox = (answer: AgentAccountInboxAnswerView) =>
+    Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
+
+  /** The reader the account inbox is followed for, and whether the service has answered that follow yet. */
+  let accountReader: string | undefined;
+  let accountAnswered = false;
+  /** Whether what the windows show of the account inbox is a kept answer laid, not yet replaced. */
+  let keptShown = false;
+
+  /** Withdraws the kept answer laid, where one stands, the service has not answered, and Instant surfaces is off. */
+  const withdrawKept = Effect.suspend(() => {
+    if (!keptShown || accountAnswered || dependencies.instantSurfaces?.() === true) {
+      return Effect.void;
+    }
+
+    keptShown = false;
+
+    return tellAccountInbox(NOTHING_KEPT);
+  });
+
+  // Note that the gate is read again each time the workspaces are drawn, by their follow or by a Settings write, since either may turn the experiment off while the Inbox's own read is still out.
+  const instantMoved = Effect.gen(function* () {
+    // Note that a gate turned on again, as a refused Settings write draws it back, lays the kept answer again while the service has still not answered.
+    if (dependencies.instantSurfaces?.() === true) return yield* layKept;
+    yield* FiberHandle.clear(accountLaid);
+    yield* withdrawKept;
+  });
+
+  /**
+   * Lays the account's last answer held, marked kept, while its follow has
+   * not yet answered, aged as each failed run ages out (`keptAnswers`), so
+   * what waits draws before the service answers. Note that it is asked as
+   * the follow starts and again as the host opens, since a window may follow
+   * before the account's store and its workspaces' choices are laid, as an
+   * iPhone's relaunch does, and a kept answer read then would be none.
+   */
+  const layKept = Effect.gen(function* () {
+    const userId = accountReader;
+
+    if (
+      userId === undefined ||
+      accountAnswered ||
+      keptShown ||
+      dependencies.instantSurfaces?.() !== true
+    ) {
+      return;
+    }
+
+    if (Option.isSome(yield* FiberHandle.get(accountLaid))) return;
+    const held = yield* accounts.held(userId);
+
+    if (held === undefined || accountAnswered || accountReader !== userId) return;
+
+    const laying = () => !accountAnswered && dependencies.instantSurfaces?.() === true;
+
+    // Note that the experiment turned off before the service answers withdraws what was laid, as an aged failure's tick finds, so nothing kept stands while it is off.
+    const laid = Effect.andThen(
+      Stream.runForEach(Stream.takeWhile(keptAnswers(held), laying), (answer) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            keptShown = true;
+          }),
+          tellAccountInbox({ ...answer, kept: true }),
+        ),
+      ),
+      withdrawKept,
+    );
+
+    yield* FiberHandle.run(accountLaid, laid, { onlyIfMissing: true });
+  });
+
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_FOLLOW]: () =>
       Effect.gen(function* () {
-        const tell = (answer: AgentAccountInboxAnswerView) =>
-          Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
-
         const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
-          Effect.andThen(
-            dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void,
-            tell(answer),
-          );
+          Effect.gen(function* () {
+            accountAnswered = true;
+            keptShown = false;
+            yield* FiberHandle.clear(accountLaid);
+            yield* dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void;
+            yield* tellAccountInbox(answer);
+          });
 
         const userId = dependencies.accountId();
+        const following = gate() && userId !== undefined;
+        accountReader = following ? userId : undefined;
+        accountAnswered = false;
+        keptShown = false;
+        yield* FiberHandle.clear(accountLaid);
+        yield* layKept;
 
-        const follow =
-          gate() && userId !== undefined
-            ? followAccountInbox(accounts, userId, told)
-            : tell(gateKept());
+        const follow = following
+          ? followAccountInbox(accounts, userId, told)
+          : tellAccountInbox(gateKept());
 
         yield* FiberHandle.run(accountFollow, follow);
 
         return {};
       }),
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW]: () =>
-      Effect.as(FiberHandle.clear(accountFollow), {}),
+      Effect.gen(function* () {
+        accountReader = undefined;
+        keptShown = false;
+        yield* FiberHandle.clear(accountLaid);
+        yield* FiberHandle.clear(accountFollow);
+
+        return {};
+      }),
     [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD]: () =>
       Effect.as(
         FiberHandle.run(
@@ -1831,6 +2027,9 @@ function composed(
     yield* origins.end;
     yield* managerChats.end;
     yield* managerThreads.end;
+    accountReader = undefined;
+    keptShown = false;
+    yield* FiberHandle.clear(accountLaid);
     yield* FiberHandle.clear(accountFollow);
 
     for (const key of yield* RcMap.keys(transcripts)) yield* RcMap.invalidate(transcripts, key);
@@ -1838,7 +2037,12 @@ function composed(
 
     for (const scope of yield* RcMap.keys(inboxes)) yield* RcMap.invalidate(inboxes, scope);
 
-    for (const userId of yield* RcMap.keys(accounts)) yield* RcMap.invalidate(accounts, userId);
+    yield* accounts.forget;
+
+    for (const userId of yield* RcMap.keys(accounts.standings)) {
+      yield* RcMap.invalidate(accounts.standings, userId);
+    }
+
     yield* sessionReads.end;
     yield* searchesEnd;
     older.clear();
@@ -1846,6 +2050,7 @@ function composed(
     yield* tools.end;
     yield* shownAgents.end;
     yield* models.end;
+    yield* replyButtons.end;
     yield* parts.end;
     yield* repositoryParts.end;
   });
@@ -1864,14 +2069,17 @@ function composed(
     yield* modelsHold.open;
     yield* tools.open;
     yield* shownAgents.open;
+    yield* replyButtons.open;
     yield* parts.open;
     yield* repositoryParts.open;
+    yield* layKept;
   });
 
   return {
     methods,
     acts,
     modelsMoved: models.wake(() => true),
+    instantMoved,
     lifetime: Effect.void,
     open,
     openInbox,

@@ -9,6 +9,7 @@ export const githubPullRequestMove = pgTable(
     headRef: text("head_ref"),
     headSha: text("head_sha"),
     movedAt: timestamptz("moved_at").notNull(),
+    overviewMovedAt: timestamptz("overview_moved_at"),
   },
   (table) => [
     primaryKey({ columns: [table.repositoryId, table.number] }),

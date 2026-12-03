@@ -2094,6 +2094,8 @@ export interface InboxFeedProps {
   onRetry?: (() => void) | undefined;
   shown: boolean;
   managerId?: string | undefined;
+  /** The workspace of the Manager `managerId` names, which a Manager's feed is gated on. */
+  managerWorkspaceId?: string | undefined;
   focus?: string | undefined;
   workspaceId?: string | undefined;
   head?: ((actions: ReactNode) => ReactNode) | undefined;
@@ -2119,6 +2121,7 @@ function OpenedFeed({
   failed: readFailed = false,
   onRetry,
   managerId,
+  managerWorkspaceId,
   workspaceId,
   focus,
   head,
@@ -2130,7 +2133,13 @@ function OpenedFeed({
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
-  const { threads, pending: threadsPending } = useFeedThreads(readerId, workspaceId);
+
+  const { threads, pending: threadsPending } = useFeedThreads(
+    readerId,
+    workspaceId,
+    managerWorkspaceId,
+  );
+
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);
 
@@ -2477,6 +2486,7 @@ export function ManagerInboxFeed({
       reading={inbox.reading}
       shown={shown}
       managerId={managerId}
+      managerWorkspaceId={workspaceId}
       focus={focus}
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}

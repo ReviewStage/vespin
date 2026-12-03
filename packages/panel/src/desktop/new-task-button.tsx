@@ -1,10 +1,9 @@
 import type { TaskStanding } from "@repo/features/task-wire";
 import { TASKS_GROUP, type TasksGroupHead } from "@repo/features/tasks-page-model";
-import { BUTTON_SIZE, ComposeIcon, IconButton, PlusIcon, Tooltip } from "@repo/ui";
+import { BUTTON_SIZE, IconButton, PlusIcon, Tooltip } from "@repo/ui";
 import { memo } from "react";
 import { useSteadyDoor } from "../steady-door.js";
-import { type QuickAddInto, useNewTaskShown } from "../tasks/use-new-task.js";
-import type { SidebarTasksControl } from "./sidebar-open.js";
+import type { QuickAddInto } from "../tasks/use-new-task.js";
 
 export function groupNewTaskWords(head: TasksGroupHead, words: string): string {
   if (head.kind !== TASKS_GROUP.ASSIGNEE) return `New task in ${words}`;
@@ -24,28 +23,6 @@ export function groupStanding(head: TasksGroupHead): TaskStanding | undefined {
   }
 
   return undefined;
-}
-
-export function NewTaskButton({
-  tasks,
-  onNewTask = tasks.newTask.onOpen,
-}: {
-  tasks: SidebarTasksControl;
-  onNewTask?: () => void;
-}): React.JSX.Element {
-  const current = useNewTaskShown().open;
-
-  return (
-    <Tooltip label="New task">
-      <IconButton
-        icon={<ComposeIcon />}
-        label="New task"
-        aria-current={current ? "page" : undefined}
-        disabled={!tasks.signedIn}
-        onClick={onNewTask}
-      />
-    </Tooltip>
-  );
 }
 
 const DrawnNewTaskInButton = memo(function DrawnNewTaskInButton({

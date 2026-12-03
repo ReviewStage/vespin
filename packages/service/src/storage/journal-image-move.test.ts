@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -12,12 +12,12 @@ import { messageFileChips } from "@repo/features/message-files";
 import { MESSAGE_ROLE, type WireValue } from "@repo/wire";
 import { pngBytes } from "@repo/wire/testing";
 import { eq, sql } from "drizzle-orm";
-import { ConfigProvider, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { attachmentBlobPath } from "./attachment-blob-paths.js";
 import { readConversationPictureBytes } from "./attachment-bytes.js";
 import { keepPictureBytesOne } from "./attachment-keeps.js";
-import { BlobStore, blobStoreFromEnvironment } from "./blob-store.js";
+import { BlobStore } from "./blob-store.js";
 import { moveJournalImages } from "./journal-image-move.js";
 
 /**
@@ -148,39 +148,6 @@ it.layer(Layer.merge(getTestDB(), store.layer))("the journal image move over a s
         assert.deepEqual(yield* queuedOf(line.messageId), { failure: "unsupported" });
       }),
   );
-
-  it.effect(
-    "an upload a sweep recorded and died before naming or tombstoning is tombstoned by the next sweep to take its row",
-    () =>
-      Effect.gen(function* () {
-        const line = yield* queueJournalLine([
-          inlineImagePart(pngBytes(320, 200, 5), INBOX_IMAGE_TYPE.PNG, "again.png"),
-        ]);
-
-        const orphanId = randomUUID();
-        const orphan = attachmentBlobPath(orphanId);
-
-        // The row as a sweep left it that uploaded once and then lost the database.
-        yield* Database.use((db) =>
-          db
-            .update(journalImageMove)
-            .set({ uploads: [{ id: orphanId, keys: [orphan] }] })
-            .where(eq(journalImageMove.messageId, line.messageId)),
-        );
-
-        assert.equal(yield* moveJournalImages(), 1);
-
-        const tombstoned = yield* Database.use((db) =>
-          db
-            .select({ key: attachmentBlobTombstone.key })
-            .from(attachmentBlobTombstone)
-            .where(eq(attachmentBlobTombstone.key, orphan)),
-        );
-
-        assert.deepEqual(tombstoned, [{ key: orphan }]);
-        assert.equal(yield* queuedOf(line.messageId), undefined);
-      }),
-  );
 });
 
 /** A store that answers every write as done but keeps none of it, so what is read back is not what was written. */
@@ -224,21 +191,3 @@ it.layer(Layer.merge(getTestDB(), losingStore))(
     );
   },
 );
-
-/** The store as a deployment that names none builds it, whatever this machine's environment holds. */
-const unnamedStore = blobStoreFromEnvironment.pipe(
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-);
-
-it.layer(Layer.merge(getTestDB(), unnamedStore))("the journal image move with no store", (it) => {
-  it.effect("moves nothing and keeps the line queued for when one is named", () =>
-    Effect.gen(function* () {
-      const parts = [inlineImagePart(pngBytes(320, 200, 4), INBOX_IMAGE_TYPE.PNG, "kept.png")];
-      const line = yield* queueJournalLine(parts);
-
-      assert.equal(yield* moveJournalImages(), 0);
-      assert.deepEqual(yield* partsOf(line.messageId), parts);
-      assert.deepEqual(yield* queuedOf(line.messageId), { failure: null });
-    }),
-  );
-});

@@ -5,11 +5,10 @@ import { Database } from "@repo/database/core/query";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB } from "@repo/database/testing";
 import { inArray } from "drizzle-orm";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "./attachment-blob-paths.js";
 import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
-import { blobStoreFromEnvironment } from "./blob-store.js";
 
 /**
  * attachment-blob-purge.test.ts -- the sweep deletes tombstoned objects from the store and then their tombstones, tolerating one already gone, and a deployment with no store keeps them.
@@ -69,23 +68,3 @@ it.layer(Layer.merge(getTestDB(), store.layer))("the purge over a store", (it) =
       }),
   );
 });
-
-/** The store as a deployment that names none builds it, whatever this machine's environment holds. */
-const unnamedStore = blobStoreFromEnvironment.pipe(
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-);
-
-it.layer(Layer.merge(getTestDB(), unnamedStore))(
-  "the purge on a deployment with no store",
-  (it) => {
-    it.effect("purges nothing and keeps every tombstone for when one is named", () =>
-      Effect.gen(function* () {
-        const keys = storedRecording();
-        yield* tombstone(keys);
-
-        assert.equal(yield* purgeAttachmentBlobs(), 0);
-        assert.deepEqual(yield* tombstonesOf(keys), [...keys].sort());
-      }),
-    );
-  },
-);

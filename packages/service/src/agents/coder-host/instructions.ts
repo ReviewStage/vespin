@@ -13,7 +13,6 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import { managerGreeting } from "@repo/features/manager-greeting";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
@@ -472,8 +471,7 @@ function managerRepositoryOf(repositories: readonly string[]): string {
 }
 
 /**
- * What a Manager is told beyond the coder's lines: its role, the greeting its
- * conversation opens on,
+ * What a Manager is told beyond the coder's lines: its role,
  * how it starts and briefs work, and when it reaches a person, its asks
  * named only where they reach an Inbox (`chat_send`'s `ask`), and last its
  * instructions as its team wrote them, which a turn reads as it starts, so a
@@ -488,7 +486,6 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `Your chat opens with this greeting, shown to people as your first message: "${managerGreeting(place.name, place.role)}" So don't introduce yourself again; answer what they ask, and from then on work on your own.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
     `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,

@@ -69,6 +69,10 @@ export const AGY_PIN = {
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/agy`,
   BINARY: "agy",
   LINK: "/usr/local/bin/agy",
+  LOGIN_FILES: {
+    TOKEN: "antigravity-oauth-token",
+    AUTH_STATE: "cache/acp-auth-state.json",
+  },
   BUILDS: {
     x64: {
       ARCHIVE:

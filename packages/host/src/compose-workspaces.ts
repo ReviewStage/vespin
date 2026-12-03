@@ -13,6 +13,10 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import {
+  type WorkspaceTokenRepository,
+  workspaceTokenRepositorySchema,
+} from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type {
   SlackBotChannel,
@@ -27,6 +31,7 @@ import {
   type TasksWorkspaceAnswer,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
+  type TasksWorkspaceInviteParams,
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
@@ -38,6 +43,7 @@ import {
   type TasksWorkspaceTokenRepositorySetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
+import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
@@ -50,12 +56,14 @@ import {
 } from "@repo/features/workspace-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
+  EXPERIMENT,
   EXPERIMENT_COUNTED_AS,
   EXPERIMENT_SCOPE_COUNTED_AS,
+  experimentOn,
   experimentScope,
   isExperiment,
 } from "@repo/settings";
-import { declaredWrite, type EntityPool } from "@repo/sync";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import {
   Clock,
   Duration,
@@ -65,6 +73,7 @@ import {
   FiberMap,
   Option,
   Predicate,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -77,11 +86,20 @@ import {
   WORKSPACE_SLUG_REFUSAL,
 } from "./acts.js";
 import { type AppTokenRepositories, type AppWorkspacePhotos, NO_KEYS_HELD } from "./app-state.js";
+import { workspaceExperimentChoices } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
@@ -197,7 +215,7 @@ export interface TasksForWorkspaces {
 }
 
 export interface WorkspacesDependencies {
-  kernel: Pick<HostKernel, "emit" | "now"> & {
+  kernel: Pick<HostKernel, "emit" | "now" | "createId"> & {
     runMode: Pick<RunMode, "sendsNetwork">;
   };
   account: Pick<AccountComposer, "capabilitiesActive">;
@@ -209,8 +227,14 @@ export interface WorkspacesDependencies {
   pool: EntityPool;
   githubMoved: Effect.Effect<void>;
   modelsMoved: Effect.Effect<void>;
+  /** Told after the workspaces are drawn, by the follow's answer or by a write such as an experiment set in Settings, so a read gated on an experiment reads the gate again, as the kept Inbox counts do. */
+  workspacesDrawn?: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
+  /** Where the account keeps the workspaces' Settings reads across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in a workspace, behind which its Settings reads are kept; none keeps none of them. */
+  instant?: ExperimentOn | undefined;
 }
 
 export interface WorkspacesComposer extends Composer {
@@ -252,6 +276,14 @@ function workspaceRefused(
   );
 }
 
+/** Whether the workspace draws its writes at once, as its Instant surfaces experiment asks; each waits on the service where not. */
+function instantIn(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
+  return experimentOn(
+    workspaceExperimentChoices(dependencies.tasks.view().workspaces, workspaceId),
+    EXPERIMENT.INSTANT_SURFACES,
+  );
+}
+
 function isFailed<Answer>(
   sealed: Answer | { readonly failure: string },
 ): sealed is { readonly failure: string } {
@@ -271,6 +303,38 @@ function listedChannel({
   ...channel
 }: SlackBotChannel): SlackListedChannel {
   return channel;
+}
+
+/** The workspaces whose Settings reads a device keeps, the most recently read first. */
+const KEPT_WORKSPACES = 16;
+
+/**
+ * One of a workspace's Settings reads kept in `store` under `read`, by the
+ * workspace, behind Instant surfaces in that workspace (`gatedKept`).
+ */
+function keptWorkspaceRead<Rows, Kept>(
+  dependencies: Pick<WorkspacesDependencies, "held" | "instant">,
+  read: string,
+  schema: Schema.Codec<Kept, unknown>,
+  keptOf: (rows: Rows) => Kept,
+  rowsOf: (kept: Kept) => Rows,
+): HeldKeeping<string, Rows> {
+  const store = dependencies.held;
+
+  return gatedKept(
+    store === undefined
+      ? NOT_STORED
+      : keptHeld(store, {
+          read,
+          version: 1,
+          entries: KEPT_WORKSPACES,
+          keyOf: (workspaceId: string) => workspaceId,
+          schema,
+          keptOf,
+          rowsOf,
+        }),
+    (workspaceId) => dependencies.instant?.(workspaceId) === true,
+  );
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
@@ -522,9 +586,13 @@ function workspaceList(reach: WorkspacesReach) {
         workspaceRows({
           pool: dependencies.pool,
           draw: (workspaces) =>
-            Effect.andThen(
-              Effect.sync(() => tasks.draw({ workspaces })),
-              photos.photosListed,
+            Effect.all(
+              [
+                Effect.sync(() => tasks.draw({ workspaces })),
+                dependencies.workspacesDrawn ?? Effect.void,
+                photos.photosListed,
+              ],
+              { discard: true },
             ),
         }),
       );
@@ -613,6 +681,13 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       toldTokenRepositories(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
 
     const tokenRepositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      kept: keptWorkspaceRead(
+        dependencies,
+        "tokenRepositories",
+        Schema.Array(workspaceTokenRepositorySchema),
+        (repositories: readonly WorkspaceTokenRepository[]) => repositories,
+        (kept): readonly WorkspaceTokenRepository[] => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
@@ -676,6 +751,8 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
     const { kernel, client } = dependencies;
 
     const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
+      // Note that the team's channels, private ones among them, are answered only to an owner or admin, a role a launch cannot confirm before the service answers, so none is kept.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
@@ -724,6 +801,8 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
       pool: dependencies.pool,
       slackMoved: (workspaceId) => slackChannels.wake((held) => held === workspaceId),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
+      held: dependencies.held,
+      instant: dependencies.instant,
     });
 
     return { slackChannels, integrations };
@@ -1075,6 +1154,29 @@ function workspacePeopleActs(
         : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
 
+  const invited = invitationsReads.invite<
+    { readonly invitation: WorkspaceInvitation } | { readonly failure: WorkspaceCallFailure }
+  >(({ workspaceId, email, role }) =>
+    gate()
+      ? Effect.map(served(client.workspaces.invite(workspaceId, email, role)), (made) =>
+          made.ok
+            ? { answer: { invitation: made.answer }, made: made.answer }
+            : { refused: { failure: made.failure } },
+        )
+      : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
+  );
+
+  // Note that the pending invitation is drawn under an id minted as it is asked, and the instant it was asked, which its expiry is drawn from.
+  const invitedAtOnce = declaredWrite(dependencies.pool, invited, {
+    read: (invite: TasksWorkspaceInviteParams) =>
+      Effect.sync(() => ({
+        ...invite,
+        drawnId: dependencies.kernel.createId(),
+        askedAt: dependencies.kernel.now(),
+      })),
+    answered: workspaceAnswered("invitation"),
+  });
+
   return {
     WORKSPACE_MEMBER_REMOVE: declaredWrite(dependencies.pool, memberRemoved, {
       answered: workspaceAnswered("members"),
@@ -1082,16 +1184,22 @@ function workspacePeopleActs(
     WORKSPACE_MEMBER_ROLE: declaredWrite(dependencies.pool, memberRoleChanged, {
       answered: workspaceAnswered("members"),
     }),
-    WORKSPACE_INVITE: ({ workspaceId, email, role }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const made = yield* served(client.workspaces.invite(workspaceId, email, role));
+    WORKSPACE_INVITE: (invite) =>
+      Effect.suspend(() =>
+        instantIn(dependencies, invite.workspaceId)
+          ? invitedAtOnce(invite)
+          : Effect.gen(function* () {
+              const { workspaceId, email, role } = invite;
 
-        if (!made.ok) return yield* workspaceRefused(made.failure);
-        yield* invitationsReads.made(workspaceId, made.answer);
+              if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
+              const made = yield* served(client.workspaces.invite(workspaceId, email, role));
 
-        return made.answer;
-      }),
+              if (!made.ok) return yield* workspaceRefused(made.failure);
+              yield* invitationsReads.made(workspaceId, made.answer);
+
+              return made.answer;
+            }),
+      ),
     WORKSPACE_INVITATION_CANCEL: declaredWrite(dependencies.pool, invitationCanceled, {
       answered: workspaceAnswered("invitations"),
     }),

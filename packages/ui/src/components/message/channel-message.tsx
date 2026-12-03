@@ -13,7 +13,7 @@ import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js"
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
-import { ReminderMark } from "./reminder-mark.js";
+import { ReminderGlyph, ReminderMark } from "./reminder-mark.js";
 
 const SHOWN_ON_HOVER =
   "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
@@ -66,23 +66,19 @@ export function ChannelMessage({
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {continues ? null : avatar}
+        {continues ? reminded ? <ReminderGlyph /> : null : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
-        {reminded ? (
-          <span className="ui-channel-message-reminder flex">
-            <ReminderMark at={remindedAt} onRemove={onRemoveReminder} />
-          </span>
-        ) : null}
         {continues ? null : (
           <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
+            {reminded ? <ReminderMark at={remindedAt} onRemove={onRemoveReminder} /> : null}
           </div>
         )}
         <div

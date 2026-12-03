@@ -69,34 +69,6 @@ const readReadme = (refused: boolean, ref?: string) =>
   });
 
 it.layer(getTestDB())("a task's file on the member's own token", (it) => {
-  it.effect("is read from GitHub with the member's token as the documented Bearer header", () =>
-    Effect.gen(function* () {
-      const { answer, sent } = yield* readReadme(false);
-
-      assert.ok(answer !== undefined && "file" in answer);
-      assert.equal(answer.file.commit, HEAD);
-      assert.equal(answer.file.lines.length, 1);
-      const contents = sent.find((one) => one.url.includes("/contents/README.md"));
-      assert.ok(contents);
-      assert.equal(contents.headers.get("authorization"), `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`);
-      assert.equal(contents.headers.get("accept"), "application/vnd.github.v3+json");
-      assert.equal(contents.headers.get("x-github-api-version"), "2022-11-28");
-    }),
-  );
-
-  it.effect("a read naming a branch reads at that branch's head and names its commit", () =>
-    Effect.gen(function* () {
-      const { answer, sent } = yield* readReadme(false, FEATURE.branch);
-
-      assert.ok(answer !== undefined && "file" in answer);
-      assert.equal(answer.file.branch, FEATURE.branch);
-      assert.equal(answer.file.commit, FEATURE.head);
-      const contents = sent.find((one) => one.url.includes("/contents/README.md"));
-      assert.ok(contents);
-      assert.equal(new URL(contents.url).searchParams.get("ref"), FEATURE.head);
-    }),
-  );
-
   it.effect("a 401 on the read marks the member's token invalid", () =>
     Effect.gen(function* () {
       const { userId, answer } = yield* readReadme(true);

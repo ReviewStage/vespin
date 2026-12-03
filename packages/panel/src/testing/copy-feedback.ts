@@ -32,7 +32,6 @@ import {
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
-import { appBridge } from "../app-bridge.js";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
@@ -181,16 +180,6 @@ export function writeAppState(document: AppStateSnapshot): void {
  */
 export function readAppState(): Promise<AppStateSnapshot> {
   return testQueryClient.ensureQueryData(appStateQuery);
-}
-
-/**
- * Writes the document the window's bridge hands into the test's Query client,
- * as the window's root reads it with `ensureQueryData` before anything is
- * drawn: for a case that reads a surface once, so its first frame holds the
- * account and the run the bridge hands rather than none.
- */
-export async function writeHandedAppState(): Promise<void> {
-  writeAppState(await appBridge().requestAppState());
 }
 
 /** The platform's own `setTimeout`, as this module loads before any test fakes it, which the notify queue runs on. */

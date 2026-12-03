@@ -43,13 +43,7 @@ import {
   taskIdOf,
   tasksListGroups,
 } from "@repo/features/tasks-page-model";
-import {
-  noneYetWords,
-  REFRESH_FAILED_WORDS,
-  readFailedWords,
-  readingWords,
-  TERM,
-} from "@repo/features/words";
+import { REFRESH_FAILED_WORDS, readFailedWords, readingWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import {
   AVATAR_SIZE,
@@ -58,7 +52,6 @@ import {
   CollectionPage,
   type CollectionState,
   cssCustomProperties,
-  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   GAP,
@@ -121,7 +114,6 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { NAMED_ORDER, useNamedTasks } from "../task-list-collections.js";
-import { newTaskAction } from "../tasks/inbox-list.js";
 import { ManagerMark } from "../tasks/task-standing.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import { useTaskMaker } from "../tasks/use-task-origin.js";
@@ -143,6 +135,7 @@ import {
   creatorWords,
   NO_CREATOR,
   OlderCompleted,
+  TasksEmpty,
   type TasksViewFrame,
 } from "./tasks-page-options.js";
 import { type ChosenRows, useTasksSelection } from "./tasks-selection.js";
@@ -372,7 +365,9 @@ type ListTasks = TasksControl & Pins;
 function listState(tasks: TasksControl, empty: boolean): CollectionState {
   if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
 
-  if (!tasks.listRead && !tasks.listFailed) return COLLECTION_STATE.LOADING;
+  if (!tasks.listRead && !tasks.listFailed) {
+    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
+  }
 
   return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }
@@ -1140,15 +1135,7 @@ export function TasksList({
       filters={frame.chips}
       state={listState(tasks, listed.length === 0)}
       loadingLabel={READING_LINE}
-      empty={
-        <EmptyState
-          icon={<ListTodoIcon />}
-          replayUnmasked
-          action={newTaskAction(tasks.signedIn ? tasks.newTask.onOpen : undefined)}
-        >
-          {noneYetWords(TERM.TASK)}
-        </EmptyState>
-      }
+      empty={<TasksEmpty icon={<ListTodoIcon />} />}
       error={
         <ErrorState
           failure={readFailedShown(FAILURE_SURFACE.TASKS_READ, tasks.listFailure)}

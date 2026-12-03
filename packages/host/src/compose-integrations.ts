@@ -13,9 +13,10 @@ import {
   INTEGRATION_STATUS,
   type IntegrationToolsAnswer,
   integrationConnectionOf,
+  integrationToolsAnswerSchema,
 } from "@repo/features/integration-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
-import type { McpClientsView } from "@repo/features/mcp-client-view";
+import { MCP_CLIENTS_CALL_FAILURE, type McpClientsView } from "@repo/features/mcp-client-view";
 import { type McpClientsAnswer, mcpClientsAnswerSchema } from "@repo/features/mcp-client-wire";
 import { declaredWrite, type EntityPool } from "@repo/sync";
 import { Effect, Option, type Scope } from "effect";
@@ -24,6 +25,7 @@ import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INTEGRATION_ACTS, INTEGRATION_FOLLOWS } from "./contract/index.js";
+import { besidePool } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
@@ -31,7 +33,14 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -41,6 +50,7 @@ import {
   integrationRename,
 } from "./integrations-follow.js";
 import type { RunMode } from "./run-mode.js";
+import { heldToAccount, MCP_CLIENTS_KIND, mcpClientRevoked } from "./settings-writes.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type IntegrationsClient = Pick<
@@ -60,6 +70,8 @@ export interface IntegrationsDependencies {
   focus: WindowFocus;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in any of the account's workspaces, behind which a revoke is drawn at once and the account's integrations and their tools are kept; a revoke waits on the service, and nothing is kept, where not. */
+  instant: ExperimentOn;
 }
 
 export interface IntegrationsComposer extends Composer {
@@ -80,6 +92,22 @@ function keptMcpClients(store: HeldKeptStore): HeldKept<string, McpClientsAnswer
     schema: mcpClientsAnswerSchema,
     keptOf: (answer: McpClientsAnswer) => answer,
     rowsOf: (answer): McpClientsAnswer => answer,
+  });
+}
+
+/** The integration servers whose tools a device keeps, the most recently read first: one for each the account connects, about. */
+const KEPT_TOOL_SERVERS = 32;
+
+/** Each integration server's tools last read kept in `store`, under its name: a name and a description for each tool. */
+function keptIntegrationTools(store: HeldKeptStore): HeldKept<string, IntegrationToolsAnswer> {
+  return keptHeld(store, {
+    read: "integrationTools",
+    version: 1,
+    entries: KEPT_TOOL_SERVERS,
+    keyOf: (server: string) => server,
+    schema: integrationToolsAnswerSchema,
+    keptOf: (answer: IntegrationToolsAnswer) => answer,
+    rowsOf: (kept): IntegrationToolsAnswer => kept,
   });
 }
 
@@ -135,9 +163,15 @@ export function composeIntegrations(
       focus,
       pool: dependencies.pool,
       tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.INTEGRATIONS_FOLLOW),
+      held: dependencies.held,
+      instant: dependencies.instant,
     });
 
     const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, string>({
+      kept: gatedKept(
+        dependencies.held === undefined ? NOT_STORED : keptIntegrationTools(dependencies.held),
+        () => dependencies.instant(),
+      ),
       empty: NO_KEYS_HELD,
       path: (server) => [server],
       gate,
@@ -168,8 +202,12 @@ export function composeIntegrations(
                 ? unfetched("cause" in answer ? answer.cause : undefined)
                 : Effect.succeed(Option.some(answer)),
             ),
-      tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
-      kept: dependencies.held === undefined ? undefined : keptMcpClients(dependencies.held),
+      tell: yield* besidePool(
+        dependencies.pool,
+        MCP_CLIENTS_KIND,
+        liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
+      ),
+      kept: dependencies.held === undefined ? NOT_STORED : keptMcpClients(dependencies.held),
     });
 
     return composed(dependencies, asked, {
@@ -248,6 +286,11 @@ function composed(
       return answer;
     });
 
+  // Note that a revoke waits its turn behind another on its client, so it is sent only while the account that asked it is still signed in.
+  const revoked = heldToAccount(mcpClientRevoked(revoke), accountId, {
+    failure: MCP_CLIENTS_CALL_FAILURE.UNANSWERED,
+  });
+
   const retried = (read: { readonly retry: (userId: string) => Effect.Effect<void> }) =>
     Effect.suspend(() => {
       const userId = accountId();
@@ -292,7 +335,12 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
-    MCP_CLIENTS_REVOKE: ({ clientId }) => revoke(clientId),
+    MCP_CLIENTS_REVOKE: ({ clientId }) =>
+      Effect.suspend(() =>
+        dependencies.instant()
+          ? pool.write(revoked, { input: clientId, accountId: accountId() })
+          : revoke(clientId),
+      ),
     INTEGRATIONS_FOLLOW: {
       hold: () => integrationsHold.hold,
       retry: () => retried(integrations),

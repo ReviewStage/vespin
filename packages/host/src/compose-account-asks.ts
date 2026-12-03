@@ -6,22 +6,44 @@ import {
   type ChatGptDevicePollAnswerView,
   type GeminiPlanPollAnswerView,
   type GitHubTokenAnswerView,
+  type ProviderKeyRemoveParams,
+  type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
+  type SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
+import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
 import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import { CHATGPT_DEVICE_LOGIN, type ProviderKeysAnswer } from "@repo/features/provider-key-wire";
+import {
+  CHATGPT_DEVICE_LOGIN,
+  type ProviderKeysAnswer,
+  providerKeysAnswerSchema,
+} from "@repo/features/provider-key-wire";
 import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
-import { declaredWrite, type EntityPool } from "@repo/sync";
-import { Clock, Duration, Effect, Option, Schedule, type Scope, Semaphore } from "effect";
+import {
+  declaredWrite,
+  type EntityPool,
+  ephemeral,
+  NOT_KEPT,
+  type WriteDeclaration,
+} from "@repo/sync";
+import { Clock, Duration, Effect, Option, Schedule, Schema, type Scope, Semaphore } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
-import { type AccountGateDependencies, type Asked, askedOf, gateOf } from "./account-gate.js";
+import {
+  type AccountGateDependencies,
+  type Asked,
+  askedOf,
+  gateClosed,
+  gateOf,
+} from "./account-gate.js";
 import { soundChosen, soundRenamed } from "./account-preferences-follow.js";
 import {
   type AppAllowedCommandList,
@@ -37,6 +59,7 @@ import {
   type AGENT_ACTS,
   AGENT_FOLLOWS,
 } from "./contract/index.js";
+import { besidePool } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
@@ -44,7 +67,14 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import type { HeldKeptStore } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
@@ -52,6 +82,15 @@ import type { HeldSlice } from "./live-collection.js";
 import { heldMachineAsks } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
 import { heldMemories, MemoriesKey, memoryForget, memorySave } from "./memory-follow.js";
+import {
+  ALLOWED_COMMANDS_KIND,
+  allowedCommandWritten,
+  heldToAccount,
+  PROVIDER_KEYS_KIND,
+  providerKeyRemoved,
+  providerKeySaved,
+  subscriptionsReordered,
+} from "./settings-writes.js";
 import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -111,7 +150,8 @@ export type AccountAsksClient = Pick<
 >;
 
 export interface AccountAsksDependencies extends AccountGateDependencies {
-  readonly kernel: Pick<HostKernel, "emit"> & AccountGateDependencies["kernel"];
+  readonly kernel: Pick<HostKernel, "emit" | "now" | "createId"> &
+    AccountGateDependencies["kernel"];
   readonly client: AccountAsksClient;
   readonly accountId: () => string | undefined;
   readonly focus: WindowFocus;
@@ -119,6 +159,8 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved?: Effect.Effect<void>;
   readonly held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in any of the account's workspaces, behind which its Settings writes are drawn at once and the Settings reads kept here are drawn and written; each waits on the service, and nothing is kept, where not. */
+  readonly instant: ExperimentOn;
 }
 
 export type AccountAsksAgentAct =
@@ -190,6 +232,45 @@ function keyListOf(answer: ProviderKeysAnswer): AppProviderKeyList {
     : { keys: answer.keys, subscriptions: answer.subscriptions };
 }
 
+/** What the account's provider keys keep: the read's own summaries, a hint and a status for each, never a key, which no answer carries. */
+const keptProviderKeysSchema = Schema.Struct({
+  keys: providerKeysAnswerSchema.fields.keys,
+  subscriptions: providerKeysAnswerSchema.fields.subscriptions,
+});
+
+/** What the account's GitHub token keeps: the read's own summary, its login and a hint, never the token, which no answer carries. */
+const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fields.token });
+
+/**
+ * One Settings read of the account's kept in `store` under `read`, whole and
+ * under the account, behind Instant surfaces (`gatedKept`): each is a short
+ * answer, one per account.
+ */
+function keptAccountRead<Rows, Kept>(
+  dependencies: Pick<AccountAsksDependencies, "held" | "instant">,
+  read: string,
+  schema: Schema.Codec<Kept, unknown>,
+  keptOf: (rows: Rows) => Kept,
+  rowsOf: (kept: Kept) => Rows,
+): HeldKeeping<string, Rows> {
+  const store = dependencies.held;
+
+  return gatedKept(
+    store === undefined
+      ? NOT_STORED
+      : keptHeld(store, {
+          read,
+          version: 1,
+          entries: 1,
+          keyOf: (userId: string) => userId,
+          schema,
+          keptOf,
+          rowsOf,
+        }),
+    () => dependencies.instant(),
+  );
+}
+
 function presenceOf(answer: DevicePresenceAnswer, askedAt: number): AppDevicePresence {
   return {
     beats: answer.devices.map(({ deviceId, ageMs }) => ({ deviceId, beatAt: askedAt - ageMs })),
@@ -238,6 +319,8 @@ function liveFollows(
       gate,
       pool,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.MACHINES_FOLLOW),
+      held: dependencies.held,
+      instant: dependencies.instant,
     });
 
     const machineAsks = yield* heldMachineAsks({
@@ -280,6 +363,7 @@ function fetchedPresence(
   const { client, kernel, focus, accountId } = dependencies;
 
   return heldFetch<typeof LIVE_READ.DEVICE_PRESENCE, string>({
+    kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: gateOf(dependencies),
@@ -311,6 +395,13 @@ function fetchedReads(
     const presence = yield* fetchedPresence(dependencies, asked);
 
     const keys = yield* heldFetch<typeof LIVE_READ.PROVIDER_KEYS, string>({
+      kept: keptAccountRead(
+        dependencies,
+        "providerKeys",
+        keptProviderKeysSchema,
+        (list: AppProviderKeyList) => list,
+        (kept): AppProviderKeyList => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -325,10 +416,21 @@ function fetchedReads(
               return Effect.as(moved ? dependencies.modelsMoved : Effect.void, Option.some(list));
             })
           : Effect.succeed(Option.none()),
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
+      tell: yield* besidePool(
+        dependencies.pool,
+        PROVIDER_KEYS_KIND,
+        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.PROVIDER_KEYS_FOLLOW),
+      ),
     });
 
     const token = yield* heldFetch<typeof LIVE_READ.GITHUB_TOKEN, string>({
+      kept: keptAccountRead(
+        dependencies,
+        "githubToken",
+        keptGitHubTokenSchema,
+        (held: AppGitHubToken) => held,
+        (kept): AppGitHubToken => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -343,6 +445,13 @@ function fetchedReads(
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
+      kept: keptAccountRead(
+        dependencies,
+        "allowedCommands",
+        allowedCommandsAnswerSchema,
+        (list: AppAllowedCommandList) => list,
+        (kept): AppAllowedCommandList => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
@@ -355,7 +464,11 @@ function fetchedReads(
                 : Effect.succeed(Option.some({ commands: answer.commands })),
             )
           : Effect.succeed(Option.none()),
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
+      tell: yield* besidePool(
+        dependencies.pool,
+        ALLOWED_COMMANDS_KIND,
+        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.ALLOWED_COMMANDS_FOLLOW),
+      ),
     });
 
     return {
@@ -415,6 +528,9 @@ function writesAnswered(
   };
 }
 
+/** What a write drawn at once answers where another account was signed in by its turn to be sent. */
+const SIGNED_OUT_SINCE = gateClosed(GATE_CLOSED_BY.NO_ACCOUNT);
+
 const COMMANDS_UNANSWERED: AllowedCommandsWriteAnswerView = {
   failure: ALLOWED_COMMANDS_WRITE_FAILURE.UNANSWERED,
 };
@@ -455,6 +571,29 @@ function allowedCommandWrite(
   );
 }
 
+/**
+ * A Settings write's handler: drawn at once over the pool through
+ * `declaration` where the account's writes are instant, held to the account
+ * that asked it, and sent as `waited` sends it, drawn once the service
+ * answers, where not.
+ */
+function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant" | "accountId">) {
+  return <Row extends object, Change, Input, Answer>(
+    declaration: WriteDeclaration<Row, Change, Input, Answer>,
+    waited: (input: Input) => Effect.Effect<Answer>,
+    elsewhere: Answer,
+  ) => {
+    const held = heldToAccount(declaration, dependencies.accountId, elsewhere);
+
+    return (input: Input): Effect.Effect<Answer> =>
+      Effect.suspend(() =>
+        dependencies.instant()
+          ? dependencies.pool.write(held, { input, accountId: dependencies.accountId() })
+          : waited(input),
+      );
+  };
+}
+
 function retriedFor(
   accountId: () => string | undefined,
   read: Pick<HeldFetch<string, unknown>, "retry">,
@@ -490,10 +629,35 @@ function actsOf(
     fetched,
   );
 
+  const instantly = instantOr(dependencies);
+
+  const keySave = (save: ProviderKeySaveParams) =>
+    Effect.flatMap(asked(client.saveProviderKey(save)), keysWritten);
+
+  const keyRemove = (removal: ProviderKeyRemoveParams) =>
+    Effect.flatMap(asked(client.removeProviderKey(removal)), keysWritten);
+
+  const reorder = (order: SubscriptionOrderParams) =>
+    Effect.flatMap(asked(client.reorderSubscriptions(order)), keysWritten);
+
+  const commandWrite = (write: AllowedCommandWriteParams) =>
+    Effect.suspend(() => {
+      const sentFor = dependencies.accountId();
+
+      return commandsInTurn(
+        Effect.flatMap(allowedCommandWrite(dependencies, asked, write, sentFor), (answer) =>
+          commandsWritten(sentFor, answer),
+        ),
+      );
+    });
+
   return {
-    PROVIDER_KEYS_SAVE: (save) => Effect.flatMap(asked(client.saveProviderKey(save)), keysWritten),
-    PROVIDER_KEYS_REMOVE: (removal) =>
-      Effect.flatMap(asked(client.removeProviderKey(removal)), keysWritten),
+    PROVIDER_KEYS_SAVE: instantly(
+      providerKeySaved(keySave, dependencies.kernel),
+      keySave,
+      SIGNED_OUT_SINCE,
+    ),
+    PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), keyRemove, SIGNED_OUT_SINCE),
     PROVIDER_KEYS_FOR_AGENTS: (change) =>
       Effect.flatMap(asked(client.setProviderKeyForAgents(change)), keysWritten),
     PROVIDER_KEYS_USE_RESET_CREDIT: (spend) =>
@@ -502,8 +666,7 @@ function actsOf(
       Effect.flatMap(asked(client.refreshPlanUsage(refresh)), keysWritten),
     SUBSCRIPTION_RENAME: (rename) =>
       Effect.flatMap(asked(client.renameSubscription(rename)), keysWritten),
-    SUBSCRIPTIONS_REORDER: (order) =>
-      Effect.flatMap(asked(client.reorderSubscriptions(order)), keysWritten),
+    SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), reorder, SIGNED_OUT_SINCE),
     CHATGPT_DEVICE_START: (start) => asked(client.startChatGptDeviceLogin(start)),
     CHATGPT_DEVICE_WAIT: ({ loginId, intervalSeconds }) => {
       const interval = Duration.seconds(intervalSeconds);
@@ -536,16 +699,11 @@ function actsOf(
       Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), deviceAnswered),
     GITHUB_TOKEN_SAVE: (save) => Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten),
     GITHUB_TOKEN_REMOVE: () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten),
-    ALLOWED_COMMANDS_WRITE: (write) =>
-      Effect.suspend(() => {
-        const sentFor = dependencies.accountId();
-
-        return commandsInTurn(
-          Effect.flatMap(allowedCommandWrite(dependencies, asked, write, sentFor), (answer) =>
-            commandsWritten(sentFor, answer),
-          ),
-        );
-      }),
+    ALLOWED_COMMANDS_WRITE: instantly(
+      allowedCommandWritten(commandWrite, dependencies.kernel),
+      commandWrite,
+      SIGNED_OUT_SINCE,
+    ),
     MEMORIES_FORGET: declaredWrite(
       pool,
       memoryForget((forget) => asked(client.forgetMemory(forget))),

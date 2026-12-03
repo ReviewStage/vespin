@@ -117,7 +117,7 @@ export const spentResetCredit = /* @__PURE__ */ Effect.fnUntraced(function* (
       subscriptionId,
     ),
   );
-  const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId));
+  const released = yield* hostedStoreOrUnavailable(releasePlanWaitedTurns(userId, now));
   yield* hostedStoreOrUnavailable(handWaitedTurnsOn(released));
   yield* rereadPlanUsage(userId, ring, plan);
 

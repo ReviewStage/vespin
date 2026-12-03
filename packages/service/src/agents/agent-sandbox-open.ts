@@ -16,7 +16,7 @@ import { afterResponse } from "../http/after-response.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
-export const SANDBOX_NAME = "agent-sandbox-";
+const SANDBOX_NAME = "agent-sandbox-";
 
 export const AGENT_TAG = "agentId";
 

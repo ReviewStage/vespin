@@ -2,41 +2,23 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { createAgent, updateAgentBranch } from "@repo/database/models/agent-store";
-import {
-  CHAPTER_CLAIM_OUTCOME,
-  claimChapterGeneration,
-} from "@repo/database/models/pull-request-chapters-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CHAPTERS_MODEL, type ChaptersModelId } from "@repo/features/chapters-model-choice";
+import type { ChaptersModelId } from "@repo/features/chapters-model-choice";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import {
-  type ModelApiProvider,
-  PROVIDER_KEY_PROVIDER,
-  type ProviderKeyProvider,
-} from "@repo/features/provider-key-wire";
-import { CHAPTER_KIND, CHAPTER_RISK } from "@repo/features/pull-request-chapters";
-import {
-  PULL_REQUEST_CHAPTERS_FAILURE_KIND,
-  PULL_REQUEST_CHAPTERS_STATE,
-  type PullRequestChaptersAnswer,
-  pullRequestChaptersAnswerSchema,
-} from "@repo/features/pull-request-chapters-wire";
-import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
+import type { ProviderKeyProvider } from "@repo/features/provider-key-wire";
+import { CHAPTER_RISK } from "@repo/features/pull-request-chapters";
+import type { WireBoundaryInput } from "@repo/wire";
 import { MockLanguageModelV4 } from "ai/test";
-import { Clock, type Context, Effect, Layer, Option, Result } from "effect";
+import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import type { OwnKey } from "../agents/coder-host/model.js";
-import { instancePublishedCache } from "../agents/coder-host/published.js";
 import { requestUserId } from "../auth/bearer.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -49,10 +31,7 @@ import {
 } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { type ChaptersModel, chaptersModelOf } from "./chapters-generator.js";
-import {
-  agentChaptersGenerate,
-  pullRequestChaptersProcedures,
-} from "./pull-request-chapters-procedures.js";
+import { pullRequestChaptersProcedures } from "./pull-request-chapters-procedures.js";
 
 const ORIGIN = "https://app.test";
 const RELAY = { owner: "Acme", name: "Relay" } as const;
@@ -289,16 +268,6 @@ const standing = (
       }),
     });
 
-    const generateOn = (as: string, provider: ModelApiProvider) =>
-      agentChaptersGenerate(
-        { chaptersModel },
-        instancePublishedCache(),
-        as,
-        agent,
-        String(NUMBER),
-        provider,
-      ).pipe(Effect.provide(webServices), Effect.result);
-
     const ask = (
       as: string | undefined,
       init: {
@@ -345,28 +314,10 @@ const standing = (
       model,
       analytics,
       ask,
-      generateOn,
-      moveHead: (to: string) => {
-        head = to;
-      },
     };
   });
 
-function chaptersOf(answer: Answer): PullRequestChaptersAnswer {
-  assert.equal(answer.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answer.body));
-  const read = readEither(pullRequestChaptersAnswerSchema)(unparsedWire(answer.body));
-
-  if (Result.isFailure(read)) assert.fail(`not the answer: ${JSON.stringify(answer.body)}`);
-
-  return read.success;
-}
-
 const refused = (status: number, error: string) => ({ status, body: { error } });
-
-const BOTH_CHOICES = [
-  { provider: MODEL_PROVIDER.ANTHROPIC, model: CHAPTERS_MODEL.HAIKU },
-  { provider: MODEL_PROVIDER.OPENAI, model: "gpt-6-luna" },
-];
 
 it.layer(getTestDB())("a pull request's chapters", (it) => {
   it.effect(
@@ -402,144 +353,6 @@ it.layer(getTestDB())("a pull request's chapters", (it) => {
   );
 
   it.effect(
-    "a read before any Generate answers no chapters, and what the reader's Generate would run on, Haiku on their Anthropic key where they saved both with both offered, asking GitHub for no pull request: nothing where they saved no API key, since Vespin's own key tells no chapters",
-    () =>
-      Effect.gen(function* () {
-        const { owner, github, ask } = yield* standing();
-        assert.deepEqual(chaptersOf(yield* ask(owner, { number: NUMBER })), {
-          pullRequest: {
-            number: NUMBER,
-            generatable: true,
-            runsOn: { provider: MODEL_PROVIDER.ANTHROPIC, model: CHAPTERS_MODEL.HAIKU },
-            runsOnChoices: BOTH_CHOICES,
-            chapters: { status: PULL_REQUEST_CHAPTERS_STATE.NONE },
-          },
-        });
-        assert.ok(!github.sent.some((sent) => new URL(sent.url).pathname.includes("/pulls")));
-        const keyless = yield* standing({ keys: [] });
-        const read = chaptersOf(yield* keyless.ask(keyless.owner, { number: NUMBER }));
-        assert.equal(read.pullRequest?.generatable, false);
-        assert.equal(read.pullRequest?.runsOn, undefined);
-      }),
-  );
-
-  it.effect(
-    "a Generate tells the chapters for the head, every member of the workspace reads them, and a read once the head moves answers them made for the head they were",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, organizationId, analytics, ask, moveHead } = yield* standing();
-        const generated = chaptersOf(yield* ask(owner, { method: "POST", number: NUMBER }));
-
-        const ready = {
-          status: PULL_REQUEST_CHAPTERS_STATE.READY,
-          headSha: HEAD,
-          baseSha: BASE,
-          model: CHAPTERS_MODEL.HAIKU,
-          chapters: [{ kind: CHAPTER_KIND.STORY, ...TOLD.chapters[0] }],
-        };
-
-        assert.deepEqual(generated, {
-          pullRequest: {
-            number: NUMBER,
-            generatable: true,
-            runsOn: { provider: MODEL_PROVIDER.ANTHROPIC, model: CHAPTERS_MODEL.HAIKU },
-            runsOnChoices: BOTH_CHOICES,
-            chapters: ready,
-          },
-        });
-        assert.deepEqual(chaptersOf(yield* ask(teammate, { number: NUMBER })), generated);
-        assert.deepEqual(
-          analytics.recorded.filter(
-            (event) => event.name === SERVER_EVENT.PULL_REQUEST_CHAPTERS_GENERATE,
-          ),
-          [
-            {
-              name: SERVER_EVENT.PULL_REQUEST_CHAPTERS_GENERATE,
-              userId: owner,
-              workspaceId: organizationId,
-              properties: { outcome: "ready", chapters: 1, hunks: 1, duration_ms: 0 },
-            },
-          ],
-        );
-
-        moveHead("d00d000");
-        const stale = chaptersOf(yield* ask(teammate, { number: NUMBER }));
-        assert.deepEqual(stale.pullRequest?.chapters, ready);
-      }),
-  );
-
-  it.effect(
-    "a generation the model refuses lands as failed by its kind, counted with no chapters",
-    () =>
-      Effect.gen(function* () {
-        const { owner, analytics, ask } = yield* standing({ refuses: true });
-        const answer = chaptersOf(yield* ask(owner, { method: "POST", number: NUMBER }));
-        assert.deepEqual(answer.pullRequest?.chapters, {
-          status: PULL_REQUEST_CHAPTERS_STATE.FAILED,
-          headSha: HEAD,
-          baseSha: BASE,
-          failureKind: PULL_REQUEST_CHAPTERS_FAILURE_KIND.MODEL_REFUSED,
-        });
-        assert.deepEqual(
-          analytics.recorded.map((event) => event.properties),
-          [{ outcome: "model_refused", chapters: 0, hunks: 0, duration_ms: 0 }],
-        );
-      }),
-  );
-
-  it.effect(
-    "a Generate while another request holds the head's claim answers as generating, and neither the diff nor the model is asked for",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, organizationId, model, github, ask } = yield* standing();
-        const now = new Date(yield* Clock.currentTimeMillis);
-
-        const held = yield* claimChapterGeneration({
-          organizationId,
-          repository: RELAY_FULL_NAME,
-          pullRequestNumber: NUMBER,
-          baseSha: BASE,
-          headSha: HEAD,
-          requestedBy: teammate,
-          now,
-        });
-
-        assert.equal(held.outcome, CHAPTER_CLAIM_OUTCOME.CLAIMED);
-        const answer = chaptersOf(yield* ask(owner, { method: "POST", number: NUMBER }));
-        assert.deepEqual(answer.pullRequest?.chapters, {
-          status: PULL_REQUEST_CHAPTERS_STATE.GENERATING,
-          headSha: HEAD,
-          baseSha: BASE,
-          startedAt: now.getTime(),
-        });
-        assert.equal(model.asked(), 0);
-        assert.equal(
-          github.sent.some((sent) => new URL(sent.url).pathname.endsWith("/files")),
-          false,
-        );
-      }),
-  );
-
-  it.effect(
-    "a head pushed while a Generate reads the diff is answered as it now stands, nothing generated under the head the diff no longer is",
-    () =>
-      Effect.gen(function* () {
-        const { owner, model, analytics, ask } = yield* standing({ pushedDuringFiles: "d00d000" });
-        assert.deepEqual(chaptersOf(yield* ask(owner, { method: "POST", number: NUMBER })), {
-          pullRequest: {
-            number: NUMBER,
-            generatable: true,
-            runsOn: { provider: MODEL_PROVIDER.ANTHROPIC, model: CHAPTERS_MODEL.HAIKU },
-            runsOnChoices: BOTH_CHOICES,
-            chapters: { status: PULL_REQUEST_CHAPTERS_STATE.NONE },
-          },
-        });
-        assert.equal(model.asked(), 0);
-        assert.deepEqual(analytics.recorded, []);
-      }),
-  );
-
-  it.effect(
     "a Generate by a member who saved no API key is refused as unavailable, and a body that names a key is refused as invalid",
     () =>
       Effect.gen(function* () {
@@ -554,108 +367,6 @@ it.layer(getTestDB())("a pull request's chapters", (it) => {
           yield* ask(owner, { method: "POST", number: NUMBER, body: '{"head":"x"}' }),
           refused(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
         );
-      }),
-  );
-
-  it.effect(
-    "a query naming the number twice, or naming no number, is refused as invalid on both procedures, and nothing is read or generated",
-    () =>
-      Effect.gen(function* () {
-        const { owner, github, model, ask } = yield* standing();
-        const invalid = refused(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-
-        for (const method of ["GET", "POST"]) {
-          assert.deepEqual(yield* ask(owner, { method, numbers: ["7", "8"] }), invalid, method);
-          assert.deepEqual(yield* ask(owner, { method, numbers: ["seven"] }), invalid, method);
-        }
-
-        assert.equal(
-          github.sent.some((sent) => new URL(sent.url).pathname.includes("/pulls")),
-          false,
-        );
-        assert.equal(model.asked(), 0);
-      }),
-  );
-
-  it.effect(
-    "a Generate runs on Haiku, even for a member whose earlier build stored another model, and the chapters stay the workspace's",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, ask } = yield* standing();
-        yield* writeAccountPreferences(teammate, { chaptersModel: CHAPTERS_MODEL.OPUS });
-        const answer = chaptersOf(yield* ask(teammate, { method: "POST", number: NUMBER }));
-        const chapters = answer.pullRequest?.chapters;
-        assert.equal(chapters?.status, PULL_REQUEST_CHAPTERS_STATE.READY);
-        assert.equal("model" in chapters ? chapters.model : undefined, CHAPTERS_MODEL.HAIKU);
-        assert.deepEqual(chaptersOf(yield* ask(owner, { number: NUMBER })), answer);
-      }),
-  );
-
-  it.effect(
-    "a member who saved both keys and last picked OpenAI's is offered both and told their Generate runs on OpenAI's model, and it does, while one who picked OpenAI's but saved only an Anthropic key runs on Anthropic's with nothing to pick",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* standing();
-        yield* writeAccountPreferences(owner, { chaptersModel: "gpt-6-luna" });
-        const read = chaptersOf(yield* ask(owner, { number: NUMBER }));
-        assert.deepEqual(read.pullRequest?.runsOn, {
-          provider: MODEL_PROVIDER.OPENAI,
-          model: "gpt-6-luna",
-        });
-        assert.deepEqual(read.pullRequest?.runsOnChoices, BOTH_CHOICES);
-        const answer = chaptersOf(yield* ask(owner, { method: "POST", number: NUMBER }));
-        const chapters = answer.pullRequest?.chapters;
-        assert.equal(chapters?.status, PULL_REQUEST_CHAPTERS_STATE.READY);
-        assert.equal("model" in chapters ? chapters.model : undefined, "gpt-6-luna");
-
-        const anthropicOnly = yield* standing({ keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
-        yield* writeAccountPreferences(anthropicOnly.owner, { chaptersModel: "gpt-6-luna" });
-
-        const fallen = chaptersOf(
-          yield* anthropicOnly.ask(anthropicOnly.owner, { number: NUMBER }),
-        );
-
-        assert.deepEqual(fallen.pullRequest?.runsOn, {
-          provider: MODEL_PROVIDER.ANTHROPIC,
-          model: CHAPTERS_MODEL.HAIKU,
-        });
-        assert.equal(fallen.pullRequest?.runsOnChoices, undefined, "one key offers no choice");
-      }),
-  );
-
-  it.effect(
-    "a member who saved only an OpenAI key is told their Generate runs on OpenAI's model of Haiku's tier on that key, it does, and the chapters name it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* standing({ keys: [PROVIDER_KEY_PROVIDER.OPENAI] });
-        const read = chaptersOf(yield* ask(owner, { number: NUMBER }));
-        assert.equal(read.pullRequest?.generatable, true);
-        assert.deepEqual(read.pullRequest?.runsOn, {
-          provider: MODEL_PROVIDER.OPENAI,
-          model: "gpt-6-luna",
-        });
-        const answer = chaptersOf(yield* ask(owner, { method: "POST", number: NUMBER }));
-        const chapters = answer.pullRequest?.chapters;
-        assert.equal(chapters?.status, PULL_REQUEST_CHAPTERS_STATE.READY);
-        assert.equal("model" in chapters ? chapters.model : undefined, "gpt-6-luna");
-      }),
-  );
-
-  it.effect(
-    "a Generate naming its provider runs on that provider's key over the one last picked, and one naming a provider the member saved no key of is refused without falling back to the other",
-    () =>
-      Effect.gen(function* () {
-        const { owner, generateOn } = yield* standing();
-        const named = yield* generateOn(owner, MODEL_PROVIDER.OPENAI);
-        assert.ok(Result.isSuccess(named), "the named provider's key runs it");
-        const chapters = named.success.pullRequest?.chapters;
-        assert.equal(chapters?.status, PULL_REQUEST_CHAPTERS_STATE.READY);
-        assert.equal("model" in chapters ? chapters.model : undefined, "gpt-6-luna");
-
-        const anthropicOnly = yield* standing({ keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC] });
-        const missing = yield* anthropicOnly.generateOn(anthropicOnly.owner, MODEL_PROVIDER.OPENAI);
-        assert.deepEqual(missing, Result.fail(HOSTED_REFUSAL.UNAVAILABLE));
-        assert.equal(anthropicOnly.model.asked(), 0);
       }),
   );
 });

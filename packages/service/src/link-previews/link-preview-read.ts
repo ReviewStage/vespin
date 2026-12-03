@@ -12,7 +12,7 @@ import { Duration, Effect, Option } from "effect";
 import { webPageAddressOf } from "./link-address.js";
 import { charsetOf, HEAD_MAX_BYTES, pageHeadOf } from "./link-preview-html.js";
 
-export interface HopRequest {
+interface HopRequest {
   readonly url: URL;
   readonly headers: Readonly<Record<string, string>>;
   readonly maxBytes: number;
@@ -30,7 +30,7 @@ export const HOP_FAILURE = {
   UNREAD: "unread",
 } as const;
 
-export type HopFailure = (typeof HOP_FAILURE)[keyof typeof HOP_FAILURE];
+type HopFailure = (typeof HOP_FAILURE)[keyof typeof HOP_FAILURE];
 
 export type HopTransport = (request: HopRequest) => Effect.Effect<HopAnswer | HopFailure>;
 

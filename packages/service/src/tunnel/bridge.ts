@@ -9,7 +9,7 @@ export type TunnelBridge =
 
 export const TUNNEL_BRIDGE_WORD = { KEY: "bridge", READY: "ready", FAILED: "failed" } as const;
 
-export const PORT_BRIDGE_SOURCE = `"use strict";
+const PORT_BRIDGE_SOURCE = `"use strict";
 const net = require("node:net");
 const port = Number(process.argv[1]);
 const channels = new Map();

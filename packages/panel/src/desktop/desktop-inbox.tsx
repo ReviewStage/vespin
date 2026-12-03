@@ -342,7 +342,6 @@ function ListInbox({
   room = SHELL_ROOM.WIDE,
   phoneStart = null,
 }: DesktopInboxProps): React.JSX.Element {
-  const newTask = tasks.signedIn ? tasks.newTask.onOpen : undefined;
   const inbox = useInboxDoor(tasks);
   const links = usePlainLinkNames();
   const narrowedTask = useInboxView(tasks).narrowed;
@@ -778,7 +777,6 @@ function ListInbox({
                       onRetry={onRetry}
                       searched={searched}
                       searching={searchingService}
-                      onNewTask={newTask}
                       none={narrowedTask === undefined ? undefined : NOTHING_HERE}
                     />
                   }
@@ -819,7 +817,6 @@ function ListInbox({
                     ) : failed || reading || filteredOut || searched !== undefined ? null : (
                       <InboxPaneEmpty
                         listed={listedRows.length}
-                        newTask={newTask}
                         none={narrowedTask === undefined ? undefined : NOTHING_HERE}
                       />
                     )}

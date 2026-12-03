@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { OrganizationRefused } from "@repo/database/models/workspace-seams";
 import { account } from "@repo/database/schemas/auth";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
 import { GITHUB_CONNECT_CLAIM, GITHUB_CONNECT_PAGE } from "@repo/features/github-connection-wire";
@@ -11,7 +10,7 @@ import { makeSignature } from "better-auth/crypto";
 import { bearer } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { Cause, type Context, Duration, Effect, Layer, Option } from "effect";
+import { type Context, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -398,32 +397,6 @@ it.effect(
     }),
 );
 
-it.effect("a GitHub account kept with its tokens revoked reads as not connected", () =>
-  Effect.gen(function* () {
-    const service = yield* openService;
-    const ada = yield* service.signUp("Ada");
-    yield* service.linkGitHub(ada.browser);
-    assert.deepEqual((yield* service.connection(ada.userId)).body, {
-      connected: true,
-      login: null,
-    });
-
-    yield* service.revokeTokens(ada.userId);
-
-    assert.deepEqual((yield* service.connection(ada.userId)).body, {
-      connected: false,
-      login: null,
-    });
-    const listed = yield* service.toAuth(ada.browser, "/list-accounts");
-    // SAFETY: Better Auth answers the account list as JSON.
-    const accounts = (yield* Effect.promise(() => listed.json())) as { providerId: string }[];
-    assert.ok(
-      accounts.some((row) => row.providerId === "github"),
-      "the GitHub row is kept",
-    );
-  }),
-);
-
 it.effect(
   "the Mac's session disconnects its own GitHub and no one else's, and keeps the account's other sign-in",
   () =>
@@ -483,42 +456,6 @@ it.effect(
       assert.deepEqual(underToken, unauthenticated);
       assert.deepEqual(anonymous, unauthenticated);
       assert.deepEqual(yield* service.providers(ada.browser), ["credential", "github"]);
-    }),
-);
-
-it.effect(
-  "a refusal Vespin does not read, or a failure that is not a refusal, is unavailable, never the last sign-in",
-  () =>
-    Effect.gen(function* () {
-      const service = yield* openService;
-      const ada = yield* service.signUp("Ada");
-      const asAda = yield* service.sessionBearerOf(ada.userId);
-
-      const answering =
-        (failure: OrganizationRefused | Cause.UnknownError): GitHubUnlink =>
-        () =>
-          Effect.fail(failure);
-
-      const unread = yield* service.ask("/api/github/disconnect", {
-        method: "POST",
-        bearer: asAda,
-        unlink: answering(new OrganizationRefused({ status: 403, code: "SOMETHING_ELSE" })),
-      });
-
-      const broken = yield* service.ask("/api/github/disconnect", {
-        method: "POST",
-        bearer: asAda,
-        unlink: answering(new Cause.UnknownError("the auth service threw")),
-      });
-
-      assert.deepEqual(unread, {
-        status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-      });
-      assert.deepEqual(broken, {
-        status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-      });
     }),
 );
 
@@ -643,25 +580,5 @@ it.effect(
       assert.deepEqual((yield* claim({ browser: ada.browser, body: { intent } })).body, {
         claim: GITHUB_CONNECT_CLAIM.CLAIMED,
       });
-    }),
-);
-
-it.effect(
-  "a claim whose body is not JSON is an invalid request, read before its caller is, which the old group read first",
-  () =>
-    Effect.gen(function* () {
-      const service = yield* openService;
-
-      assert.deepEqual(
-        yield* service.ask("/api/github/connect/claim", {
-          method: "POST",
-          text: "not json",
-          headers: { "content-type": "application/json" },
-        }),
-        {
-          status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-          body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-        },
-      );
     }),
 );

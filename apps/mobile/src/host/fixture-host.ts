@@ -6,6 +6,11 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { markedAs, type ReadMark, type ReadMarked } from "@repo/features/read-mark";
+import {
+  REPLY_BUTTON_ACTION,
+  type ReplyButtonView,
+  replyButtonLinkOf,
+} from "@repo/features/reply-button-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import {
   FOLLOWER_CALL_FAILURE,
@@ -78,6 +83,7 @@ import {
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
 import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
 
@@ -280,6 +286,128 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
       [FIXTURE_IDS.WORKSPACE]: { ...listed, rows: [...rows, ...added] },
     },
   };
+}
+
+const SUGGESTION_ON = new WeakSet<object>();
+
+const SUGGESTION_SENT = new WeakMap<object, number>();
+
+const SUGGESTION = {
+  AGENT: { id: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7", taskId: null, title: "Fix ledger rounding" },
+  BUTTON: "b0770000-0000-4000-8000-0000000000aa",
+  MESSAGE: "fixture-rounding-suggestion",
+  WORKSPACE_SLUG: "personal",
+  LABEL: "Ask for the boundary cases",
+  WORDS: "List the half-cent boundary cases you tested.",
+} as const;
+
+function suggestionView(sentAt: number | undefined): ReplyButtonView {
+  return {
+    id: SUGGESTION.BUTTON,
+    agentId: SUGGESTION.AGENT.id,
+    label: SUGGESTION.LABEL,
+    action: {
+      kind: REPLY_BUTTON_ACTION.SEND,
+      agentId: SUGGESTION.AGENT.id,
+      text: SUGGESTION.WORDS,
+    },
+    repository: null,
+    sendTo: SUGGESTION.AGENT,
+    pressed:
+      sentAt === undefined
+        ? null
+        : { at: sentAt, by: null, byReader: true, agent: SUGGESTION.AGENT },
+  };
+}
+
+function withSuggestion(held: AppStateSnapshot, sentAt: number | undefined): AppStateSnapshot {
+  const transcripts = held[LIVE_READ.TRANSCRIPT];
+  const own = transcripts[SUGGESTION.AGENT.id]?.[OWN_TRANSCRIPT]?.rows;
+
+  if (own === undefined) return held;
+  const last = own.messages.at(-1)?.finishedAt ?? 0;
+
+  const link = replyButtonLinkOf({
+    workspace: SUGGESTION.WORKSPACE_SLUG,
+    agentId: SUGGESTION.AGENT.id,
+    buttonId: SUGGESTION.BUTTON,
+  });
+
+  const reply = {
+    id: SUGGESTION.MESSAGE,
+    role: MESSAGE_ROLE.ASSISTANT,
+    parts: [
+      { type: "step-start" },
+      { type: "text", text: `Want the cases spelled out?\n\n[${SUGGESTION.LABEL}](${link})` },
+    ],
+    startedAt: last,
+    finishedAt: last,
+  } as const;
+
+  const messages = own.messages.some((each) => each.id === SUGGESTION.MESSAGE)
+    ? own.messages
+    : [...own.messages, reply];
+
+  const workspaces = held.tasks.workspaces.map((workspace) => ({
+    ...workspace,
+    experiments: [
+      ...(workspace.experiments ?? []).filter(
+        (each) => each.experiment !== EXPERIMENT.REPLY_BUTTONS,
+      ),
+      { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: null, changedAt: 0 },
+    ],
+  }));
+
+  const buttons = held[LIVE_READ.REPLY_BUTTONS];
+
+  return {
+    ...held,
+    tasks: { ...held.tasks, workspaces },
+    [LIVE_READ.TRANSCRIPT]: {
+      ...transcripts,
+      [SUGGESTION.AGENT.id]: {
+        ...transcripts[SUGGESTION.AGENT.id],
+        [OWN_TRANSCRIPT]: { rows: { ...own, messages } },
+      },
+    },
+    [LIVE_READ.REPLY_BUTTONS]: {
+      ...buttons,
+      [SUGGESTION.AGENT.id]: {
+        ...buttons[SUGGESTION.AGENT.id],
+        [SUGGESTION.BUTTON]: { rows: suggestionView(sentAt) },
+      },
+    },
+  };
+}
+
+function suggestionSent(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.AGENTS_REPLY_BUTTON_PRESS> | undefined {
+  if (!SUGGESTION_ON.has(state) || act.kind !== ACT_KIND.AGENTS_REPLY_BUTTON_PRESS)
+    return undefined;
+
+  if (act.payload.buttonId !== SUGGESTION.BUTTON) return undefined;
+  const sentAt = Date.now();
+  const clientKey = `${SUGGESTION.MESSAGE}-${sentAt}`;
+  const held = KEPT_SENDS.get(state) ?? NO_KEPT_SENDS;
+
+  const line: SendingMessage = {
+    id: sentLineId(clientKey),
+    clientKey,
+    text: act.payload.sent.words,
+    sentAt,
+    steers: false,
+  };
+
+  KEPT_SENDS.set(
+    state,
+    new Map(held).set(SUGGESTION.AGENT.id, [...(held.get(SUGGESTION.AGENT.id) ?? []), line]),
+  );
+  SUGGESTION_SENT.set(state, sentAt);
+  stageFixture(state);
+
+  return suggestionView(sentAt);
 }
 
 function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
@@ -494,7 +622,10 @@ export function stageFixture(
   dueReminder = false,
   longLists = false,
   descriptionDiagram = false,
+  suggestion = false,
 ): void {
+  if (suggestion) SUGGESTION_ON.add(state);
+
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
 
@@ -577,7 +708,7 @@ export function stageFixture(
 
   const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
 
-  const staged = {
+  const laid = {
     ...withDescriptionDiagram(
       withLongLists(
         withInboxFeed(
@@ -592,6 +723,8 @@ export function stageFixture(
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
+
+  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
 
   const lists = landedTasksList(listed.lists, landedRows);
   stagedLists.add(lists);
@@ -1061,6 +1194,10 @@ export function fixtureActs(
         if (keepReadMark(state, act)) return Promise.resolve(true);
 
         if (keepViewChoice(state, act)) return Promise.resolve({});
+
+        const suggested = suggestionSent(state, act);
+
+        if (suggested !== undefined) return Promise.resolve(suggested);
 
         const remote = remoteRecording(mediaOrigin, act);
 

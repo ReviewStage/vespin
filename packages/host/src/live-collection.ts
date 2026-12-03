@@ -27,6 +27,7 @@ import type { LiveRead } from "@repo/features/live-wire";
 import {
   type EntityPool,
   type FieldChange,
+  keptOf,
   type ROW_GONE,
   type RowCollection,
   type RowKind,
@@ -59,7 +60,7 @@ import {
   type KEYS_ON,
   UNREAD,
 } from "./app-state.js";
-import type { HeldKept } from "./held-kept.js";
+import type { HeldKeeping } from "./held-kept.js";
 import { TX_WAIT_TIMEOUT } from "./live-follow.js";
 
 /** Every row a collection, or a live query, shows now, what a standing write drew among them. */
@@ -659,14 +660,14 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly pause?: boolean;
   /** What the keys let go lately may come to; none keeps the latest `RECENT_READS`. */
   readonly budget?: HeldBudget;
-  /** What the read keeps of its answers across a launch (`held-kept.ts`); none keeps nothing past the session. */
-  readonly kept?: HeldKept<Key, AppHostReads[Slice]> | undefined;
+  /** What the read keeps of its answers across a launch (`held-kept.ts`), or that it keeps nothing past the session, and why. */
+  readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   /** Whether rows its follow answered say it was refused for good, a thing deleted or no longer reached, which let go of the device's kept copy at once rather than being kept; none says none are. */
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
 }): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let held = options.empty;
-    const keptAnswers = options.kept;
+    const keptAnswers = keptOf(options.kept);
     /** The keys whose answer is to be kept, or whose kept copy let go, written by a fiber of their own so no answer waits on the disk. */
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
     /** Each key's keep waiting out its stretch (`KEEP_EVERY`), which keeps the answer standing as it ends. */

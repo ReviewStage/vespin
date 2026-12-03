@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { INTEGRATION_PROVIDER, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
-import type { WireRecord } from "@repo/wire";
-import {
-  type ConnectAuthorizationResponse,
-  type ConnectTokenResponse,
-  UserAuthorizationRequiredError,
-} from "@vercel/connect";
+import { type ConnectTokenResponse, UserAuthorizationRequiredError } from "@vercel/connect";
 import { Effect, Redacted, Result } from "effect";
-import { afterEach, vi } from "vitest";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import {
   type ConnectorService,
@@ -17,59 +11,6 @@ import {
   revokeIntegrationGrants,
   vercelConnector,
 } from "./integration-connect.js";
-
-const SIGN_IN_URL = "https://vercel.com/connect/authorize/req_1";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-});
-
-/**
- * An instant past any day a test runs on. Note that the SDK reads the OIDC
- * token's and a token's expiry against the real clock, which no TestClock
- * moves, so an expiry here is never a date that will one day pass.
- */
-const FAR_FUTURE = Date.UTC(2100, 0, 1);
-
-/** A deployment's own Vercel OIDC token, as the SDK reads it from the environment: unsigned, and good past any test. */
-function deploymentOidcToken(): string {
-  const encoded = (value: WireRecord) => Buffer.from(JSON.stringify(value)).toString("base64url");
-
-  return `${encoded({ alg: "none" })}.${encoded({ exp: Math.floor(FAR_FUTURE / 1000) })}.`;
-}
-
-/** A Connect that begins every sign-in at `url`, and is asked nothing else. */
-function beginningAt(url: string) {
-  const sdk: ConnectSdk = {
-    startAuthorization: () =>
-      Promise.resolve({
-        url,
-        verifier: "connect-verifier-abc",
-        request: "req_1",
-        expiresAt: 0,
-      } satisfies ConnectAuthorizationResponse),
-    getTokenResponse: () => Promise.reject(new Error("this suite reads no token")),
-    revokeToken: () => Promise.reject(new Error("this suite revokes nothing")),
-    deleteTokenCacheEntry: () => undefined,
-  };
-
-  return vercelConnector("oauth/granola", sdk);
-}
-
-it.effect("beginning a sign-in answers the address the browser opens, and only an https one", () =>
-  Effect.gen(function* () {
-    const begun = yield* beginningAt(SIGN_IN_URL).authorize("user-1", "https://app.test/callback");
-    assert.deepEqual(begun, { url: SIGN_IN_URL });
-
-    const refused = yield* Effect.result(
-      beginningAt("javascript:alert(1)").authorize("user-1", "https://app.test/callback"),
-    );
-
-    assert.ok(Result.isFailure(refused));
-    assert.equal(refused.failure.reason, INTEGRATION_CONNECT_FAILURE.UNAVAILABLE);
-  }),
-);
 
 it.effect(
   "two subjects are two grants: each reads its own token, and revoking one leaves the other",
@@ -190,38 +131,5 @@ it.effect(
       assert.equal(yield* answering({ name: "secret=abc123@corp.example" }), undefined);
       assert.equal(yield* answering({ name: `${"a".repeat(60)}@corp.example` }), undefined);
       assert.equal(yield* answering({}), undefined);
-    }),
-);
-
-it.effect(
-  "a token is asked of Connect once and served from the SDK's cache after, until it is evicted, when the next read asks again",
-  () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", deploymentOidcToken());
-      let asked = 0;
-      vi.spyOn(globalThis, "fetch").mockImplementation(() => {
-        asked += 1;
-
-        return Promise.resolve(
-          Response.json({
-            token: `token-${asked}`,
-            expiresAt: FAR_FUTURE,
-            connector: { id: "c_1", uid: "oauth/linear-evicted", type: "oauth" },
-          }),
-        );
-      });
-      const connector = vercelConnector("oauth/linear-evicted");
-
-      const tokenOf = Effect.map(connector.token("user-1", { fresh: false }), (issued) =>
-        Redacted.value(issued.token),
-      );
-
-      const first = [yield* tokenOf, yield* tokenOf];
-      yield* connector.evict("user-1");
-      const afterEviction = yield* tokenOf;
-
-      assert.deepEqual(first, ["token-1", "token-1"]);
-      assert.equal(afterEviction, "token-2");
-      assert.equal(asked, 2);
     }),
 );

@@ -190,7 +190,7 @@ import {
   type ToolGate,
 } from "./gates.js";
 
-export type WorkspaceMcpToolResult = { readonly status?: string } & object;
+type WorkspaceMcpToolResult = { readonly status?: string } & object;
 
 export type WorkspaceMcpServices =
   | Sandbox
@@ -650,7 +650,7 @@ const REFUSED_STATUSES: ReadonlySet<string> = new Set([
   ACTION_RESULT_STATUS.UNSUPPORTED,
 ]);
 
-export function refusedByDoor(result: WorkspaceMcpToolResult): boolean {
+function refusedByDoor(result: WorkspaceMcpToolResult): boolean {
   const { status } = result;
 
   return (

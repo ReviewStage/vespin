@@ -97,11 +97,10 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
-  type ProviderKeyKind,
-  type ProviderKeyProvider,
   planLimitResetsAt,
   planNamesOf,
   planStanding,
+  SUBSCRIPTION_KIND_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "effect";
@@ -191,54 +190,37 @@ const keyRowsOf = (
 ): Effect.Effect<AccountKeyRows, StoreFailure, DatabaseServices> =>
   rows === undefined ? listAccountProviderKeyRows(userId) : Effect.succeed(rows);
 
-/** The provider's plans whose sealed sign-in must open under the deployment's ring to pay: ChatGPT's, and `agy`'s Google sign-in. */
-const SEALED_SIGN_IN: ReadonlyMap<
-  string,
-  { readonly provider: ProviderKeyProvider; readonly kind: ProviderKeyKind }
-> = new Map([
-  [
-    MODEL_PROVIDER.OPENAI,
-    { provider: PROVIDER_KEY_PROVIDER.OPENAI, kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH },
-  ],
-  [
-    MODEL_PROVIDER.GOOGLE,
-    { provider: PROVIDER_KEY_PROVIDER.GOOGLE, kind: PROVIDER_KEY_KIND.GEMINI_PLAN },
-  ],
-]);
-
 /**
- * The subscriptions of the plan the provider's harness launches on, as the
- * account keeps them among `rows`, in the account's order, or none, as
- * above. A sealed sign-in, a ChatGPT plan's or a Google AI plan's, must
- * also open under the deployment's ring as it stands, since a row sealed
- * under a key since rotated out still reads as its last stored status.
+ * The subscriptions of the plan the provider's harness launches on
+ * (`HARNESS_SPEC`'s `plan`), as the account keeps them among `rows`, in the
+ * account's order, or none where its harness keeps no plan, as Cursor's
+ * keeps none. Note that each harness reads its own plan's kind alone, so a
+ * ChatGPT sign-in never pays for a Cursor or a Gemini agent. A sealed
+ * sign-in, a ChatGPT plan's or a Google AI plan's, must also open under the
+ * deployment's ring as it stands, since a row sealed under a key since
+ * rotated out still reads as its last stored status.
  */
 function keptPlans(
   userId: string,
-  provider: string,
+  provider: ModelProvider,
   ring: Redacted.Redacted | undefined,
   rows: AccountKeyRows,
 ): readonly ProviderKeyRow[] {
-  if (provider === MODEL_PROVIDER.ANTHROPIC) {
-    return rows.filter(
-      (row) =>
-        row.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN &&
-        row.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC,
-    );
-  }
+  const kind = HARNESS_SPEC[harnessOfProvider(provider)].plan;
 
-  // Note that each provider reads its own plan's rows alone, so a ChatGPT sign-in never pays for a Gemini agent.
-  const plan = SEALED_SIGN_IN.get(provider);
+  if (kind === undefined) return [];
+
+  const owner = { userId, provider: SUBSCRIPTION_KIND_PROVIDER[kind], kind };
+  const ofPlan = rows.filter((row) => row.kind === kind && row.provider === owner.provider);
+
+  if (kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) return ofPlan;
+
   const parsed = ring === undefined ? undefined : parseKeyRing(ring);
 
-  if (plan === undefined || parsed === undefined || Result.isFailure(parsed)) return [];
+  if (parsed === undefined || Result.isFailure(parsed)) return [];
 
-  const owner = { userId, ...plan };
-
-  return rows.filter(
+  return ofPlan.filter(
     (row) =>
-      row.kind === plan.kind &&
-      row.provider === plan.provider &&
       !UNUSABLE_SIGN_IN.has(row.status) &&
       Result.isSuccess(openProviderKey(parsed.success, owner, row)),
   );
@@ -598,7 +580,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /** Who pays for the next turn of the account's agent on the provider's harness, chosen now as `nextTurnPayerOf` chooses it, and written on the agent (`recordAgentPayer`). */
-export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,
@@ -776,9 +758,7 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
   const kinds = new Map<ModelProvider, readonly PayerKind[]>();
 
   for (const provider of Object.values(MODEL_PROVIDER)) {
-    const plan =
-      HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined &&
-      keptPlans(userId, provider, ring, rows).length > 0;
+    const plan = keptPlans(userId, provider, ring, rows).length > 0;
 
     const key = yield* keepsApiKey(userId, provider, rows, environment);
 

@@ -10,10 +10,6 @@ import { NAV_CURRENT, NavItem } from "../nav-item/nav-item.js";
 import { useRovingKeys } from "../roving-keys/roving-keys.js";
 import { ScrollArea } from "../scroll-area/scroll-area.js";
 import { SETTINGS_PAGE_LOOK, SettingsPageColumn } from "../settings-page/settings-page.js";
-import {
-  type SettingsSectionSkeletonLayout,
-  SettingsSectionsSkeleton,
-} from "../settings-section/settings-section.js";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { TOOLBAR_INSET, TOOLBAR_LOOK, Toolbar } from "../toolbar/toolbar.js";
 
@@ -59,11 +55,6 @@ import { TOOLBAR_INSET, TOOLBAR_LOOK, Toolbar } from "../toolbar/toolbar.js";
  * chosen on a phone is simply the section shown. The choice between them is
  * drawn, not measured, so the card answers the room as the rest of the
  * dialog does, at no render of its own as the window resizes.
- *
- * While a section's rows are read, the card stands as it will
- * (`SettingsDialogSkeleton`): its list whole, from the sections it is
- * handed, and placeholder sections in the section's place, shaped as the
- * ones that land.
  *
  * It is drawn in Tailwind utilities over the theme on `Dialog`
  * (`DIALOG_SIZE.SECTIONS`), whose card it lays out edge to edge.
@@ -310,23 +301,5 @@ export function SettingsDialog<Id extends string>({
         </div>
       </div>
     </Dialog>
-  );
-}
-
-/** The dialog while its section's rows are read, drawn by the dialog itself: its list whole, and placeholder sections of `layouts`' shapes in the section's place. */
-export function SettingsDialogSkeleton<Id extends string>({
-  label,
-  layouts,
-  ...dialog
-}: Omit<SettingsDialogProps<Id>, "children"> & {
-  /** What is being read, said to a reader: "Reading the people". */
-  label: string;
-  /** The sections likely to land in the section shown, each in its shape, from what its sections are drawn from. */
-  layouts: readonly SettingsSectionSkeletonLayout[];
-}): React.JSX.Element {
-  return (
-    <SettingsDialog {...dialog}>
-      <SettingsSectionsSkeleton label={label} sections={layouts} />
-    </SettingsDialog>
   );
 }
