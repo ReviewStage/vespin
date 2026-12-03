@@ -168,8 +168,8 @@ function sandboxReleaseDue(usedAt: Date, now: number, turnOpen: boolean): boolea
 }
 
 /**
- * The agent's LIVE sandboxes read as unused for the release bound as of
- * `now`, so the next sweep releases each, and the drive it owns, as it
+ * The agent's LIVE sandboxes last used by `now`, when its archive was
+ * decided, read as unused for the release bound, so the next sweep releases each, and the drive it owns, as it
  * releases one left unused that long: what an automation run's own archive
  * asks for its agents, which no one comes back to. A failed write is logged
  * and leaves them to the bound.
@@ -178,7 +178,7 @@ export const releasedAtNextSweep = (
   agentId: string,
   now: number,
 ): Effect.Effect<void, never, DatabaseServices> =>
-  recordAgentSandboxesUnused(agentId, unusedSince(now)).pipe(
+  recordAgentSandboxesUnused(agentId, { usedBy: new Date(now), usedAt: unusedSince(now) }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(
         `an archived run agent's sandbox was not marked for release: ${failureKind(failure)}`,

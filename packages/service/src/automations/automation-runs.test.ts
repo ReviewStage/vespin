@@ -369,7 +369,7 @@ it.layer(SUITE)("an automation's runs", (it) => {
   );
 
   it.effect(
-    "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox",
+    "a run's agent archived as its run finishes has its sandbox released by the next sweep, while a member's own agent used as long ago keeps its sandbox, and so does a sandbox of the run's agent used after its archive was decided",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -394,6 +394,13 @@ it.layer(SUITE)("an automation's runs", (it) => {
         const usedAt = new Date(now);
         const use = { at: usedAt, writtenBefore: usedAt };
         yield* recordAgentSandboxOpen(runAgentId, { ...use, sandboxName: "run-sandbox" });
+        const reopenedAt = new Date(now + 1);
+
+        yield* recordAgentSandboxOpen(runAgentId, {
+          at: reopenedAt,
+          writtenBefore: reopenedAt,
+          sandboxName: "reopened-sandbox",
+        });
 
         yield* recordAgentSandboxOpen(Option.getOrThrow(own).agent.id, {
           ...use,
@@ -415,8 +422,12 @@ it.layer(SUITE)("an automation's runs", (it) => {
           Effect.map(agentSandboxRelease(sandboxName), (row) => Option.getOrThrow(row).state);
 
         assert.deepEqual(
-          [yield* stateOf("run-sandbox"), yield* stateOf("own-sandbox")],
-          [AGENT_SANDBOX_STATE.RELEASED, AGENT_SANDBOX_STATE.LIVE],
+          [
+            yield* stateOf("run-sandbox"),
+            yield* stateOf("own-sandbox"),
+            yield* stateOf("reopened-sandbox"),
+          ],
+          [AGENT_SANDBOX_STATE.RELEASED, AGENT_SANDBOX_STATE.LIVE, AGENT_SANDBOX_STATE.LIVE],
         );
       }),
   );

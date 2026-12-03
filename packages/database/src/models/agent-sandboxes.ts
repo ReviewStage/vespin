@@ -353,8 +353,8 @@ const markStopped = SqlSchema.void({
 });
 
 const markAgentUnused = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String, usedAt: Schema.Date }),
-  execute: ({ agentId, usedAt }) =>
+  Request: Schema.Struct({ agentId: Schema.String, usedBy: Schema.Date, usedAt: Schema.Date }),
+  execute: ({ agentId, usedBy, usedAt }) =>
     Database.use((db) =>
       db
         .update(agentSandboxTable)
@@ -366,6 +366,8 @@ const markAgentUnused = SqlSchema.void({
           and(
             eq(agentSandboxTable.agentId, agentId),
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            // Note that a use after `usedBy` is a reopen the caller never saw, so it stands.
+            lte(agentSandboxTable.usedAt, usedBy),
             isNull(agentSandboxTable.bootingSince),
           ),
         ),
@@ -453,12 +455,17 @@ export function recordAgentSandboxStopped(
 }
 
 /**
- * Every LIVE sandbox of the agent not booting, its last use moved back to
- * `usedAt`, so a release sweep whose cutoff that is past reads it due; one
- * the agent opens or uses again writes its last use on as ever, and stays.
+ * Every LIVE sandbox of the agent not booting and last used at or before
+ * `usedBy`, its last use moved back to `usedAt`, so a release sweep whose
+ * cutoff that is past reads it due; one used after `usedBy` is left as it
+ * stands, and one the agent opens or uses again writes its last use on as
+ * ever, and stays.
  */
-export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): SandboxUseEffect<void> {
-  return markAgentUnused({ agentId, usedAt });
+export function recordAgentSandboxesUnused(
+  agentId: string,
+  use: { readonly usedBy: Date; readonly usedAt: Date },
+): SandboxUseEffect<void> {
+  return markAgentUnused({ agentId, ...use });
 }
 
 /**
