@@ -380,9 +380,9 @@ function Version({
   const colors = useColors();
   const router = useRouter();
   const navigation = useNavigation();
-  const openLink = useOpenLink(useTaskOverview(taskId)?.task.workspaceId);
-  const restoreVersion = useRestoreVersion(taskId);
   const overview = useTaskOverview(taskId);
+  const openLink = useOpenLink(overview?.task.workspaceId);
+  const restoreVersion = useRestoreVersion(taskId);
 
   const version = useTaskVersion(
     taskId,
