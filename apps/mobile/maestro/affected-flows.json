@@ -46,6 +46,7 @@
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/maestro/subflows/switcher.yaml",
+          "apps/mobile/maestro/subflows/switcher-shown.yaml",
           "apps/mobile/maestro/tasks.yaml",
           "apps/mobile/maestro/tasks-headers.yaml",
           "apps/mobile/maestro/tasks-view.yaml",

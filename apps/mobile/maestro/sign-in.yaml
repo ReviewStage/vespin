@@ -73,9 +73,7 @@ appId: dev.vespin.ios
 # The workspace switcher leads the Inbox's bar, and its menu's account,
 # its last row, Settings, opens it.
 - runFlow:
-    file: subflows/show-sidebar.yaml
-- assertVisible:
-    text: "Workspace: .*"
+    file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
 - takeScreenshot: inbox-account
 - runFlow:

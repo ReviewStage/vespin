@@ -67,12 +67,8 @@ env:
 # switcher still leads it: on the folded iPhone Duo, whose rail takes the
 # folded bar and drops a hosted item, as the bar's own menu
 # (`stackBarSwitcher`), its workspaces, acts and Settings as every window's.
-# Note that an iPad's switcher heads its sidebar, which an upright iPad
-# hides, so the sidebar is shown first, as `subflows/switcher.yaml` shows it.
 - runFlow:
-    file: subflows/show-sidebar.yaml
-- assertVisible:
-    text: "Workspace: .*"
+    file: subflows/switcher-shown.yaml
 - takeScreenshot: tasks-view-switcher
 - runFlow:
     file: subflows/switcher.yaml
