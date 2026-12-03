@@ -1954,5 +1954,14 @@ function rowOfTask(each: Task) {
     parentTaskId: each.parentTaskId ?? null,
     blockedBy: each.blockedBy ?? [],
     blocks: each.blocks ?? [],
+    assigneeId: each.assignee?.userId ?? null,
+    assigneeName: each.assignee?.name ?? null,
+    ...(each.manager === undefined
+      ? undefined
+      : {
+          managerAgentId: each.manager.agentId,
+          managerName: each.manager.name,
+          managerFace: each.manager.face,
+        }),
   };
 }

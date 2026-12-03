@@ -4,7 +4,7 @@ import { useMutation, useQueries } from "@tanstack/react-query";
 import { useAccountPreferences } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
-import { refusalToast, rowWrite } from "./row-write.js";
+import { rowWrite } from "./row-write.js";
 import { SwitchRow } from "./switch-row.js";
 
 /**
@@ -44,10 +44,7 @@ export function SlackNotificationsRow({
 }): React.JSX.Element | null {
   const workspaceId = useSlackWorkspaceId(workspaces);
 
-  const mutation = useMutation({
-    ...actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS),
-    onSettled: refusalToast(answeredAll),
-  });
+  const mutation = useMutation(actMutation(ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS));
 
   const on = useAccountPreferences().data?.slackNotifications;
 

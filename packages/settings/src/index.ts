@@ -204,6 +204,7 @@ export {
 } from "./schema-access.js";
 
 export {
+  AGENT_PURPOSE,
   GITHUB_PURPOSE,
   SETUP_GATE,
   SETUP_STEP,

@@ -166,6 +166,7 @@ export class LaunchRefused extends Data.TaggedError("LaunchRefused")<{
   readonly deviceRemoved?: true | undefined;
   readonly deviceAway?: true | undefined;
   readonly modesUnsupported?: true | undefined;
+  readonly modeRefused?: true | undefined;
 }> {}
 
 export interface SandboxSetup {

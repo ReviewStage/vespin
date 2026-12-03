@@ -40,8 +40,10 @@ export const INBOX_CHANGE = {
   SETTLED: "settled",
   /** The reader's own nod or close taken back, the item open again. */
   REOPENED: "reopened",
-  /** Items marked read or unread, as a reply of the reader's marks its item read. */
+  /** Items marked read or unread. */
   MARKED: "marked",
+  /** The item a plain reply of the reader's leaves, its thread aside: moved, read, and a notice at the reply's revision acknowledged (`repliedNow`). */
+  REPLIED: "replied",
   /** The item's reminder set by the reader for an instant, or canceled; whether it is read stands as it was. */
   REMINDED: "reminded",
   /** The item as the service answered it. */
@@ -58,6 +60,12 @@ export type InboxChange =
     }
   | {
       readonly kind: typeof INBOX_CHANGE.REOPENED;
+      readonly itemId: string;
+      /** What the item becomes, from the item as the read holds it. */
+      readonly item: (item: InboxItem) => InboxItem;
+    }
+  | {
+      readonly kind: typeof INBOX_CHANGE.REPLIED;
       readonly itemId: string;
       /** What the item becomes, from the item as the read holds it. */
       readonly item: (item: InboxItem) => InboxItem;
@@ -131,6 +139,8 @@ function changedItem(change: InboxChange, item: InboxItem): InboxItem | undefine
       return item.id === change.itemId && item.status !== INBOX_STATUS.OPEN
         ? change.item(item)
         : undefined;
+    case INBOX_CHANGE.REPLIED:
+      return item.id === change.itemId ? change.item(item) : undefined;
     case INBOX_CHANGE.MARKED:
       // Note that a mark sets the reader's own mark as well, since Open reads it on a closed thread.
       return change.itemIds.has(item.id) &&
@@ -151,6 +161,7 @@ export function changedIds(change: InboxChange): readonly string[] {
   switch (change.kind) {
     case INBOX_CHANGE.SETTLED:
     case INBOX_CHANGE.REOPENED:
+    case INBOX_CHANGE.REPLIED:
       return [change.itemId];
     case INBOX_CHANGE.MARKED:
       return [...change.itemIds];

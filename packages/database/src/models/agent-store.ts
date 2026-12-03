@@ -37,7 +37,14 @@ import {
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
-import { TURN_OPEN, TURN_STATUS, TURN_TERMINAL, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  isUuid,
+  TURN_OPEN,
+  TURN_STATUS,
+  TURN_TERMINAL,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -435,6 +442,13 @@ const AGENT_COLUMNS = {
  * Note that the lists read these, because they read every agent of every
  * listed task on every refresh, and the text columns are the bulk of a row.
  */
+/** What an agent was handed as its first message, read from its row as `agentBriefOf` reads it: its prompt, else the description, else nothing. */
+export const AGENT_BRIEF_OF_ROW = sql<AgentBrief>`case
+    when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
+    when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
+    else ${AGENT_BRIEF.BLANK}
+  end`;
+
 const AGENT_LINE_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -450,11 +464,7 @@ const AGENT_LINE_COLUMNS = {
   model: agentTable.model,
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,
-  brief: sql<AgentBrief>`case
-    when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
-    when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
-    else ${AGENT_BRIEF.BLANK}
-  end`,
+  brief: AGENT_BRIEF_OF_ROW,
   repository: agentTable.repository,
   branch: agentTable.branch,
   startBranch: agentTable.startBranch,
@@ -1444,9 +1454,6 @@ const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
   (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
     runtime !== CONVERSATION_RUNTIME.RETIRED,
 );
-
-/** A sandbox's agent id as its tag spells it, before a query takes it as a `uuid`. */
-const AGENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /**
  * The conversation of the agent under this id, where it stands undeleted on a
@@ -4089,7 +4096,7 @@ function readNativeRunStandings(
   agentIds: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, NativeRunStanding>> {
   return Effect.gen(function* () {
-    const ids = agentIds.filter((agentId) => AGENT_ID_PATTERN.test(agentId));
+    const ids = agentIds.filter(isUuid);
 
     if (ids.length === 0) return new Map();
     const found = yield* findNativeAgentConversations({ agentIds: ids });

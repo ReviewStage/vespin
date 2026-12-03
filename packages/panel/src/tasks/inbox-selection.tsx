@@ -26,7 +26,7 @@ import type { MarkSaying } from "./use-inbox-read-marks.js";
  * items chosen, and takes only those, as a Mac's menus hide what would do
  * nothing: Mark as read while one is unread, else Mark as unread, one item
  * whose words turn as Mail's do; Remind me always, its times set on every
- * item, with Clear reminders where one holds a reminder
+ * item, with Remove reminders where one holds a reminder
  * (`inbox-remind.tsx`); and Resolve while one is open. Each mark goes as the
  * row's own does, one item at a time (`use-inbox-read-marks.ts`), and
  * answers with one toast once the service did, whose Undo, as ⌘Z, puts each

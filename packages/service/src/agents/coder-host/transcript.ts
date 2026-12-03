@@ -88,6 +88,7 @@ import {
   launchStoppedOf,
   launchUnstartedOf,
   statusClockEdge,
+  statusOfStanding,
 } from "./status.js";
 import { usageOfTurns } from "./usage.js";
 
@@ -261,7 +262,13 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
     const turn = turns.get(target.conversationId);
     const bootRow = Option.getOrUndefined(booted);
     const standing = { createdAt, now, blank, boot: bootRow?.phase };
-    const status = agentStatusOf(turn, standing);
+
+    const status = statusOfStanding(
+      { createdAt, blank: blank === true },
+      { turn, ...standing },
+      now,
+    );
+
     const runStartedAt = agentRunStartedAt(turn, { createdAt });
 
     // Note that a failed first launch is said by its boot, so it names no turn that never started; an agent that never started otherwise still does.

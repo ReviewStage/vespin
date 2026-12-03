@@ -20,7 +20,6 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
   BUZZ,
-  EmptyState,
   GLYPH,
   glyphSymbol,
   ListSection,
@@ -42,10 +41,10 @@ import { useTaskLive } from "../tasks/task-live.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
+import { TaskMissing } from "./task-missing.js";
 
 const WORDS = {
   CANCEL: "Cancel",
-  TASK_NOT_FOUND: "Task not found",
 } as const;
 
 const MOVE_ROUTE = "/move-task";
@@ -150,7 +149,7 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
       <>
         {bar}
         <Screen clear={half}>
-          <EmptyState title={WORDS.TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
+          <TaskMissing taskId={taskId} />
         </Screen>
       </>
     );

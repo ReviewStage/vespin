@@ -81,6 +81,12 @@ export interface AgentStanding {
   readonly boot?: BootPhase | undefined;
 }
 
+/** The agent its status is read for: a full read or a list line, or a read that already says when it started and whether blank. */
+type StatusAgent =
+  | Agent
+  | Pick<AgentLine, "createdAt" | "brief">
+  | { readonly createdAt: Date; readonly blank: boolean };
+
 /** Whether an agent was started blank, as a full read or a list line says it. */
 export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
   const brief = "brief" in agent ? agent.brief : agentBriefOf(agent);
@@ -116,6 +122,26 @@ export function agentStatusOf(
   standing: AgentStanding,
 ): AgentStatus {
   return agentStatusAt(statusTurnOf(turn), statusStandingOf(standing));
+}
+
+/**
+ * Where the agent stands now, read whole: its newest turn, where its first
+ * launch stands, and whether it was started blank. Note that every service
+ * reader holding the agent reads its status through here, so a task's
+ * summary, an automation's run, and a tool's answer each say what the
+ * agent's own summary says.
+ */
+export function statusOfStanding(
+  agent: StatusAgent,
+  standing: Pick<AgentTurnStanding, "turn" | "boot">,
+  now: number,
+): AgentStatus {
+  return agentStatusOf(standing.turn, {
+    createdAt: agent.createdAt,
+    now,
+    blank: "blank" in agent ? agent.blank : startedBlank(agent),
+    boot: standing.boot,
+  });
 }
 
 /**
@@ -469,12 +495,7 @@ function summaryFields(
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     createdAt: agent.createdAt.getTime(),
-    status: agentStatusOf(standing.turn, {
-      createdAt: agent.createdAt,
-      now,
-      blank: startedBlank(agent),
-      boot: standing.boot,
-    }),
+    status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,
     ...(turn === undefined ? undefined : { turn }),
     brief: agent.brief,

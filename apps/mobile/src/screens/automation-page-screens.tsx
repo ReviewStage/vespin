@@ -86,6 +86,7 @@ import {
   useAutomationRuns,
   useOlderRuns,
   useWorkspaceAutomations,
+  useWorkspaceOlderRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -541,10 +542,13 @@ function runKey(run: AutomationRunSummary): string {
 }
 
 export function WorkspaceRunsList({
+  workspaceId,
   read,
   tabs,
   search,
 }: {
+  /** The workspace the runs stand in, whose Instant surfaces pages them. */
+  readonly workspaceId: string;
   readonly read: AutomationsRead<readonly AutomationWorkspaceRun[]>;
   readonly tabs: ListScopes;
   readonly search: string;
@@ -555,6 +559,17 @@ export function WorkspaceRunsList({
   const now = useMinute();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
+  // Note that the page is read below the oldest run held, as the host reads it below its own window, and only while every run is drawn, since a narrowing or a search that draws few or none would keep the list's end in view through every page of the history.
+  const older = useWorkspaceOlderRuns(workspaceId, rows?.at(-1)?.id);
+  const paging = shown === RUNS_SHOWN.ALL && searchTokens(search).length === 0;
+  const loadOlder = paging ? older.load : undefined;
+
+  const atEnd = useCallback(
+    (reached: boolean) => {
+      if (reached) loadOlder?.();
+    },
+    [loadOlder],
+  );
 
   // Note that a run is narrowed before it is searched, so a run held below the newest page, which `shownRuns` never shows running, does not come back as running once a search leaves fewer runs above it.
   const narrowed = useCallback(
@@ -610,7 +625,7 @@ export function WorkspaceRunsList({
       empty={empty}
       newAbove={newAbove}
     >
-      <RowForEach data={kept} keyOf={runKey}>
+      <RowForEach data={kept} keyOf={runKey} onAtEnd={atEnd}>
         {(run) => (
           <AutomationRow
             look={AUTOMATION_ROW_LOOK.LIST}
@@ -625,6 +640,13 @@ export function WorkspaceRunsList({
           />
         )}
       </RowForEach>
+      {paging && older.failed ? (
+        <FailedReadRow
+          label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+          act={TRY_AGAIN_WORDS}
+          onPress={older.retry}
+        />
+      ) : null}
     </RowList>
   );
 }

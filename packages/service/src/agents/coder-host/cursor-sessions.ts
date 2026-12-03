@@ -28,8 +28,9 @@
  *   `apiKey`, never through the environment the agent's shell inherits. A
  *   key gone or unreadable refuses the launch.
  * - Cursor runs Full access and Auto (Cursor's own Auto-review) alone;
- *   Ask is never offered (`harnessTakesMode`), and an agent somehow on it
- *   is refused rather than run unasked.
+ *   Ask is never offered (`harnessTakesMode`), and an agent somehow on it,
+ *   or on Auto on a Mac whose runner reads no mode, is refused rather than
+ *   run unasked (`launchModeOn`).
  * - A rewind or a fork at a message hands the launch its cut as the other
  *   harnesses' launches are handed theirs, and the runner points the agent
  *   back at the checkpoint it marked before that line (`cursor-store.ts`).
@@ -67,7 +68,7 @@ import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { cursorCommandRoute } from "./harness-commands.js";
-import { launchPermissionMode } from "./permission-mode.js";
+import { launchModeOn } from "./permission-mode.js";
 import {
   type RunnerServices,
   type RunnerSessionsOptions,
@@ -142,12 +143,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       // Note that a device runs only the SDK it registered, and one that registered none runs no Cursor agent.
       if (layout.cursorSdk === undefined) return yield* new LaunchRefused({ reason: "no cursor" });
 
-      const mode = launchPermissionMode(agent);
-
-      // Note that Cursor asks nobody, so a mode that asks would run unasked; it is refused instead.
-      if (mode !== undefined && mode.permissionMode === PERMISSION_MODE.ASK) {
-        return yield* new LaunchRefused({ reason: "permission mode", modesUnsupported: true });
-      }
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CURSOR);
 
       const written: CursorConfig = {
         harness: RUNNER_HARNESS.CURSOR,

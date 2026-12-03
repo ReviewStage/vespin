@@ -75,8 +75,6 @@ export function useWorkspaceManagers(
 export interface ChiefOfStaff {
   /** The Manager that serves the reader in the workspace; none while the live list carries no agents yet, or carries none that serves them. */
   readonly agent: ListedAgent | undefined;
-  /** Whether the live list carries the workspace's agents, so a Chief of Staff it holds none of is not there rather than unread. */
-  readonly read: boolean;
 }
 
 /**
@@ -120,7 +118,6 @@ export function useChiefOfStaff(
         !read || held === undefined || workspaceId === undefined || readerId === undefined
           ? undefined
           : chiefOfStaffOf(held, workspaceId, readerId),
-      read,
     }),
     [held, read, workspaceId, readerId],
   );

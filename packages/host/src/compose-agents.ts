@@ -91,6 +91,7 @@ import {
   asksOpen,
   closedNow,
   type InboxReader,
+  repliedNow,
   takenBackNow,
 } from "@repo/features/inbox-writes";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
@@ -593,20 +594,6 @@ function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean 
   const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
 
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
-}
-
-/**
- * The service's answer to a write on one thread of a Manager's chat, its
- * transaction left out. Note that such a write moves the member's mark of
- * that thread alone (`thread_read`), which the task list the agent's row
- * stands on never reads, so a wait there for its transaction only ran out,
- * holding the write ten seconds and logging that it never arrived.
- */
-function threadAnswerUnwaited(answer: AgentAgentAnswer): AgentAgentAnswer {
-  if (!("agent" in answer)) return answer;
-  const { txid: _txid, ...unwaited } = answer;
-
-  return unwaited;
 }
 
 /** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, as the task list holds it, which its chat and its threads keep their older pages behind; off where the list holds it not. */
@@ -1902,12 +1889,7 @@ function composed(
 
       return Effect.andThen(
         managerThreads.markingThread(press),
-        Effect.map(
-          Effect.tap(sent, (answer) =>
-            "failure" in answer ? managerThreads.redrawn : Effect.void,
-          ),
-          threadAnswerUnwaited,
-        ),
+        Effect.tap(sent, (answer) => ("failure" in answer ? managerThreads.redrawn : Effect.void)),
       );
     },
   );
@@ -2143,12 +2125,17 @@ function composed(
 
     const messaged = inboxWrite<AgentInboxMessageParams, AgentInboxMessagedView>(
       ({ itemId }) => [itemId],
-      ({ itemId, answers, clientKey: key, text }) => {
-        if (answers === undefined) {
-          return { kind: INBOX_CHANGE.MARKED, itemIds: new Set([itemId]), unread: false };
-        }
-
+      ({ itemId, answers, revision, clientKey: key, text }) => {
         const [by, at] = [reader(), kernel.now()];
+
+        // Note that a plain reply's message stands in the panel's own Sending row until the service answers, so only the item moves here.
+        if (answers === undefined) {
+          return {
+            kind: INBOX_CHANGE.REPLIED,
+            itemId,
+            item: (item) => repliedNow(item, revision, by, at),
+          };
+        }
 
         return {
           kind: INBOX_CHANGE.SETTLED,

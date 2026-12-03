@@ -3,6 +3,7 @@ import { FIRING_MARK, type FiringMark } from "./automation-firing-mark.js";
 import type { AutomationPreset } from "./automation-presets.js";
 import {
   nextScheduledRun,
+  ONCE_AT,
   readSchedule,
   SCHEDULE_REFUSAL,
   type ScheduleRefusal,
@@ -162,8 +163,6 @@ const SCHEDULE_REFUSAL_WORDS = {
   [SCHEDULE_REFUSAL.AT]: "Pick a date.",
   [SCHEDULE_REFUSAL.PAST]: "Pick a time in the future.",
 } as const satisfies Record<ScheduleRefusal, string>;
-
-const ONCE_AT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/u;
 
 function cronNumber(field: string | undefined, most: number): number | undefined {
   if (field === undefined || !/^\d+$/u.test(field)) return undefined;
@@ -360,17 +359,21 @@ function scheduleSpelling(schedule: ScheduleDraft): string {
   return schedule.kind === SCHEDULE_KIND.ONCE ? atOf(schedule) : cronOf(schedule);
 }
 
-function scheduleDraftOfTrigger(trigger: ScheduleTrigger): ScheduleDraft {
+/**
+ * How a schedule reads: the editor's fields, and the list's words drawn from
+ * them, so both name the same kind for the same cron.
+ */
+export function scheduleDraftOfTrigger(trigger: ScheduleTrigger): ScheduleDraft {
   if (!scheduleRunsOnce(trigger)) return scheduleDraftOf(trigger.cron);
   const spelled = ONCE_AT.exec(trigger.at);
 
   if (spelled === null) return { ...NEW_SCHEDULE, kind: SCHEDULE_KIND.ONCE };
-  const [, date = "", hour, minute] = spelled;
+  const [, year, month, day, hour, minute] = spelled;
 
   return {
     ...NEW_SCHEDULE,
     kind: SCHEDULE_KIND.ONCE,
-    date,
+    date: `${year}-${month}-${day}`,
     hour: Number(hour),
     minute: Number(minute),
   };

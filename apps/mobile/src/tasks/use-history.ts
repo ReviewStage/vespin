@@ -1,5 +1,9 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { DescriptionRevisionsAnswer } from "@repo/features/task-wire";
+import {
+  type DescriptionRevisionsAnswer,
+  HISTORY_READ,
+  taskRevisionKey,
+} from "@repo/features/task-wire";
 import type { TasksRevisionAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectTaskHistory } from "@repo/host/app-state-reads";
@@ -10,12 +14,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
-
-export const HISTORY_READ = {
-  READING: "reading",
-  READY: "ready",
-  FAILED: "failed",
-} as const;
 
 type HistoryRead = (typeof HISTORY_READ)[keyof typeof HISTORY_READ];
 
@@ -106,11 +104,16 @@ export function useTaskHistory(taskId: string): TaskHistory {
   };
 }
 
-export function useTaskVersion(taskId: string, seq: number) {
+export function useTaskVersion(
+  taskId: string,
+  seq: number,
+  editedAt: number | undefined,
+  name: string | undefined,
+) {
   const acts = useHostActs();
 
   return useQuery({
-    queryKey: ["task-version", taskId, seq],
+    queryKey: taskRevisionKey(taskId, seq, editedAt, name),
     queryFn: (): Promise<TasksRevisionAnswer> => acts[ACT_KIND.TASKS_REVISION]({ taskId, seq }),
     retry: false,
   });

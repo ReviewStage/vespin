@@ -104,6 +104,9 @@ const LIMITED =
 /** Google's `quota_exceeded` is "You have exceeded your daily quota" (aistudio.google.com/docs/api-errors.md), as an older quota id's `PerDay` says. */
 const DAILY = /quota_exceeded|per\s*day|PerDay|daily/i;
 
+/** Google's `RetryInfo` among a 429's details, "Clients should wait at least this long" (google/rpc/error_details.proto), as `"retryDelay": "56s"`. */
+const RETRY_DELAY = /retryDelay\W{0,4}(\d+(?:\.\d+)?)s/;
+
 const MCP_TOOL_PREFIX = "mcp_";
 
 /** agy's tool that calls a lazily loaded MCP tool, by its server and name (`@repo/agent-runner`'s `agy-mcp.ts`). */
@@ -551,12 +554,17 @@ function keyRefusalOf(message: WireValue): KeyRefusal | undefined {
 
   if (refused !== undefined || !LIMITED.test(detail)) return refused;
 
-  // Note that agy itself waits out a limit that lifts within 4 minutes, so a 429 that reaches us is a daily quota, a spend cap, or one its words do not name, which reads as the nearer reset.
+  // Note that agy itself waits out a limit that lifts within 4 minutes, so a 429 that reaches us is a daily quota, which lifts at midnight Pacific, or a limit that lifts after the delay Google named, else the nearer documented reset.
+  const delay = RETRY_DELAY.exec(detail)?.[1];
+
   return {
     status: PLAN_STATUS.LIMIT_REACHED,
     keyResets: DAILY.test(detail)
       ? { kind: LIMIT_RESET.MIDNIGHT, timeZone: QUOTA_DAY_ZONE }
-      : { kind: LIMIT_RESET.AFTER, after: ROLLING_LIMIT },
+      : {
+          kind: LIMIT_RESET.AFTER,
+          after: delay === undefined ? ROLLING_LIMIT : Duration.seconds(Number(delay)),
+        },
   };
 }
 

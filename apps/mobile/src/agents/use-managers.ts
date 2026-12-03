@@ -13,7 +13,8 @@ import {
   newLineHolds,
   paneNewLineOf,
 } from "@repo/features/new-line-model";
-import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
+import { READ_MARK } from "@repo/features/read-mark";
+import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
 import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
@@ -95,27 +96,6 @@ export interface ManagerChatMark {
   readonly markUnread: ((messageId: string, sentAt: number) => void) | undefined;
 }
 
-interface ChatStay {
-  readonly agentId: string | undefined;
-  readonly newAfter: number | undefined;
-  readonly newOverOwn: boolean;
-}
-
-type ChatMarkRead = Pick<ListedAgent, "saidAt" | "readThrough" | "markedUnread">;
-
-function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined): ChatStay {
-  const said =
-    mark?.saidAt !== undefined && mark.readThrough !== undefined && mark.saidAt > mark.readThrough;
-
-  const marked = mark?.markedUnread === true;
-
-  return {
-    agentId,
-    newAfter: marked || said ? mark?.readThrough : undefined,
-    newOverOwn: marked,
-  };
-}
-
 export function useManagerChatLooks(
   agent: Pick<ListedAgent, "id" | "kind" | "saidAt" | "readThrough" | "markedUnread"> | undefined,
 ): ManagerChatMark {
@@ -123,45 +103,35 @@ export function useManagerChatLooks(
   const write = useWrite();
   const agentId = agent?.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
   const saidAt = agent?.saidAt;
-  const [stay, setStay] = useState(() => openedStay(agentId, agent));
+  const [stay, setStay] = useState(() => openedChatStay(agentId, agent));
 
-  if (stay.agentId !== agentId) setStay(openedStay(agentId, agent));
+  if (stay.agentId !== agentId) setStay(openedChatStay(agentId, agent));
 
-  const markedUnread = useRef(false);
+  const looks = useMemo(
+    () =>
+      readMarkStay((agentId, readMark) => {
+        acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark }).catch(lookRefused);
+      }),
+    [acts],
+  );
 
   useEffect(() => {
     if (agentId === undefined) return;
-    markedUnread.current = false;
+    looks.open(agentId);
 
-    const look = (readMark: ReadMark) => {
-      if (markedUnread.current) return;
-      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark }).catch(lookRefused);
-    };
-
-    look(READ_MARK.READ);
-
-    return () => look(READ_MARK.SEEN);
-  }, [acts, agentId]);
-
-  const seen = useRef<{ agentId: string; saidAt: number | undefined } | undefined>(undefined);
+    return () => looks.seen(agentId);
+  }, [looks, agentId]);
 
   useEffect(() => {
-    const was = seen.current;
-    seen.current = agentId === undefined ? undefined : { agentId, saidAt };
-
-    if (agentId === undefined || was?.agentId !== agentId || was.saidAt === saidAt) return;
-
-    if (markedUnread.current) return;
-    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN }).catch(lookRefused);
-  }, [acts, agentId, saidAt]);
+    if (agentId !== undefined) looks.moved(agentId, saidAt);
+  }, [looks, agentId, saidAt]);
 
   const markUnread = useCallback(
     (messageId: string, sentAt: number) => {
       if (agentId === undefined) return;
       const before = stay;
-      const held = markedUnread.current;
-      markedUnread.current = true;
-      setStay({ agentId, newAfter: unreadThroughOf(sentAt), newOverOwn: true });
+      const letGo = looks.holdUnread(agentId);
+      setStay(unreadChatStay(agentId, sentAt));
 
       void write(
         () =>
@@ -178,15 +148,11 @@ export function useManagerChatLooks(
         },
       ).then((went) => {
         if (went) return;
-
-        markedUnread.current = held;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
-
-        if (held) return;
-        acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN }).catch(lookRefused);
+        letGo();
       });
     },
-    [acts, agentId, stay, write],
+    [acts, agentId, stay, looks, write],
   );
 
   const current = stay.agentId === agentId;

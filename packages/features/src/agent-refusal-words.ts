@@ -25,7 +25,7 @@ export const SHARED_FAILURE_NOTE = {
   [AGENT_CALL_FAILURE.NOT_PERMITTED]: "Only the member who started this agent can do this.",
   [AGENT_CALL_FAILURE.NATIVE_AGENT_NOT_HERE]: "This agent cannot be reached from here yet.",
   [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]:
-    "The plan paying for this agent is signed out. Its starter signs in again in Settings.",
+    "The plan paying for this agent is signed out. Its starter connects it again in Settings.",
   [AGENT_CALL_FAILURE.AGENT_PLAN_UNREACHABLE]:
     "The plan's provider didn't answer. Try again in a moment.",
   [AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED]: LIMIT_REACHED_WORDS,

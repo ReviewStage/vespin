@@ -1052,7 +1052,8 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
       failure.keyRefusal !== undefined ||
       failure.deviceRemoved === true ||
       failure.deviceAway === true ||
-      failure.modesUnsupported === true)
+      failure.modesUnsupported === true ||
+      failure.modeRefused === true)
   );
 }
 
@@ -1880,6 +1881,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             : undefined),
           ...(failure instanceof LaunchRefused && failure.modesUnsupported === true
             ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
+            : undefined),
+          ...(failure instanceof LaunchRefused && failure.modeRefused === true
+            ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
             : undefined),
         } as const,
       );

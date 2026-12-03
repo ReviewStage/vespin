@@ -16,9 +16,10 @@
  * tab's root stands (`web-host.ts`) hears every lazy surface's, and leaves
  * the failure to reach the surface as it would without it. Whatever failed
  * the chunk, a deploy or a dropped connection, only a new document mends it,
- * so the tab offers a reload, in a toast whose Reload leaves through the
- * tab's own way out (`page-leave.ts`), so the panel's own question about
- * unsaved work stands before it.
+ * so the tab offers a reload, in the panel's toast for it
+ * (`@repo/panel/update-toast`), whose Reload leaves through the tab's own
+ * way out (`page-leave.ts`), so the panel's own question about unsaved work
+ * stands before it.
  *
  * Note that the tab never reloads unasked, because many of those imports
  * are prefetches the developer never pressed for (a page read once the
@@ -30,8 +31,7 @@
  */
 
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { showToast } from "@repo/panel/toast";
-import { STATUS_TONE } from "@repo/ui";
+import { showReloadToast } from "@repo/panel/update-toast";
 import { Effect } from "effect";
 import type { PageLeave } from "./page-leave";
 
@@ -49,15 +49,15 @@ export interface StaleBuildTab {
   readonly leave: Pick<PageLeave, "leave">;
   /** The tab's reload. */
   readonly reload: () => void;
-  /** Asks before reloading, with what Reload does and what the ask sent away unanswered does. */
-  readonly askReload: (reload: () => void, dismissed: () => void) => void;
+  /** Asks before reloading, with what Reload does and what the ask gone, however it went, does. */
+  readonly askReload: (reload: () => void, gone: () => void) => void;
 }
 
 /**
  * What each chunk that failed to load does: asks to reload, unless the tab
  * is offline or already asking. Note that the ask is made once until it is
  * answered, so a burst of failures, a chunk and its stylesheet, stands one
- * toast, while an ask dismissed, or a Reload the developer stayed from at
+ * toast, while an ask gone, dismissed or replaced, or a Reload the developer stayed from at
  * the panel's or the browser's question, leaves the next failure asked
  * about again, since a failed chunk's own Retry never mends it.
  */
@@ -87,13 +87,6 @@ export function staleBuildTab(leave: StaleBuildTab["leave"], words: string): Sta
     online: () => navigator.onLine !== false,
     leave,
     reload: () => location.reload(),
-    askReload: (reload, dismissed) =>
-      showToast({
-        words,
-        tone: STATUS_TONE.ATTENTION,
-        action: { label: "Reload", onPress: reload },
-        persists: true,
-        onDismiss: dismissed,
-      }),
+    askReload: (reload, gone) => showReloadToast(words, reload, gone),
   };
 }

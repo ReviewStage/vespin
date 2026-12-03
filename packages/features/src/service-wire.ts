@@ -1,4 +1,4 @@
-import { EXCESS_KEYS } from "@repo/wire";
+import { EXCESS_KEYS, isLowercaseUuid } from "@repo/wire";
 import { readEither, verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema, SchemaTransformation } from "effect";
 
@@ -269,13 +269,17 @@ export const hostedErrorSchema = hostedErrorRecord.pipe(
   ),
 );
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 /** The length of a UUID as its text form spells it. */
 export const WIRE_UUID_LENGTH = 36;
 
+/**
+ * Whether the text is a UUID in lower case, the one spelling the service
+ * writes: a path, a link, and a blob key name an id by its text, so an id in
+ * another case would name another object. `isUuid` from `@repo/wire` is the
+ * check for a place where case does not matter.
+ */
 export function isWireUuid(value: string): boolean {
-  return UUID_PATTERN.test(value);
+  return isLowercaseUuid(value);
 }
 
 const trimmedUuidText = EffectSchema.Trim.check(
