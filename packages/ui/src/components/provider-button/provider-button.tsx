@@ -14,7 +14,9 @@ import { SpinnerRing } from "../spinner/spinner.js";
  * full-width, raised, or the ink fill when `primary`.
  *
  * A busy button is the sign-in being opened or waited on, in every button's
- * one busy shape (`busy` and `busyLabel`, `BusyProps`): it refuses its press
+ * one busy shape (`busy` and `busyLabel`, `BusyProps`): it keeps the focus a
+ * key gave it, so a sign-in that fails can be pressed again from where the
+ * reader stands, and refuses its press
  * and is named by `busyLabel` ("Opening Google", "Waiting for browser…") for
  * as long as it is. A control button shows that name to a reader alone,
  * under the Button's ring; a gate button shows it beside a ring standing in
@@ -61,8 +63,8 @@ export interface ProviderButtonCancel {
  * desktop's window is dragged, so a press on its bar stays a press.
  */
 const GATE =
-  "ui-provider-button m-0 flex h-provider-gate items-center justify-center gap-icon-gap rounded-control border-0 bg-muted px-ui-16 py-0 font-ui text-label-inline font-label text-foreground shadow-provider-gate transition-[background-color,opacity] duration-(--ui-duration-hover) ease-motion-exit pointer-coarse:h-provider-gate-touch in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag] hover:not-disabled:bg-fill-strong [&:disabled:not([aria-busy=true])]:opacity-disabled " +
-  "data-[primary=true]:bg-primary data-[primary=true]:text-primary-foreground data-[primary=true]:shadow-none data-[primary=true]:hover:not-disabled:bg-ink " +
+  "ui-provider-button m-0 flex h-provider-gate items-center justify-center gap-icon-gap rounded-control border-0 bg-muted px-ui-16 py-0 font-ui text-label-inline font-label text-foreground shadow-provider-gate transition-[background-color,opacity] duration-(--ui-duration-hover) ease-motion-exit pointer-coarse:h-provider-gate-touch in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag] hover:not-disabled:not-aria-busy:bg-fill-strong [&:disabled:not([aria-busy=true])]:opacity-disabled " +
+  "data-[primary=true]:bg-primary data-[primary=true]:text-primary-foreground data-[primary=true]:shadow-none data-[primary=true]:hover:not-disabled:not-aria-busy:bg-ink " +
   "data-[cancelable=true]:px-ui-64";
 
 /**
@@ -122,10 +124,11 @@ function GateButton({
       className={GATE}
       data-primary={primary ? "true" : undefined}
       data-cancelable={cancelable ? "true" : undefined}
-      disabled={disabled || busy}
+      disabled={disabled && !busy}
+      aria-disabled={busy ? true : undefined}
       aria-busy={busy ? true : undefined}
       aria-describedby={describedBy}
-      onClick={onPress}
+      onClick={busy ? undefined : onPress}
     >
       {ringShown ? (
         <span className="ui-provider-button-wait size-ui-16 flex-[0_0_auto]">
