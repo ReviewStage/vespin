@@ -122,6 +122,8 @@ export const LIVE_READ = {
   PERSON_PAGE: "personPage",
   /** A workspace's billing and this month's usage by the workspace, held while Settings › Billing or its door draws it under Instant surfaces. */
   WORKSPACE_BILLING: "workspaceBilling",
+  /** A workspace's usage this month by day and member, by the workspace, held while Settings › Billing draws it under Instant surfaces. */
+  WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   /** Whether macOS lets agents see and use apps on this Mac, held while Settings draws its grants under Instant surfaces. */
   COMPUTER_USE_STATUS: "computerUseStatus",
   /** A skill read whole by its workspace and it, held while View draws it under Instant surfaces. */

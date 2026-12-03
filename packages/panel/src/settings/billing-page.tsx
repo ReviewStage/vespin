@@ -37,7 +37,7 @@ import { Fragment, useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, PersonName } from "../actor-ref.js";
-import { billingDailyQuery, billingStatusQuery, useHeldBilling } from "../billing.js";
+import { billingStatusQuery, useBillingUsage, useHeldBilling } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceBillingRetryMutation, workspaceMembersQuery } from "../live-reads.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -282,24 +282,24 @@ function UsageMonthSections({
 }): React.JSX.Element {
   const manages = managesWorkspace(workspace);
   const [month, setMonth] = useState<string | undefined>(undefined);
-  const daily = useQuery(billingDailyQuery(workspace.id, month, manages));
+  const daily = useBillingUsage(workspace.id, month, manages);
   const members = useQuery({ ...workspaceMembersQuery(workspace.id), enabled: manages });
 
-  if (daily.data === undefined && daily.isError) {
+  if (daily.usage === undefined && daily.failed) {
     return (
       <SettingsSection {...settingsSectionHead(SECTION.BILLING_DAILY)}>
         <ReadFailed
           line={WORDS.DAILY_READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
           error={daily.error}
-          onRetry={() => void daily.refetch()}
+          onRetry={daily.retry}
         />
       </SettingsSection>
     );
   }
 
   // Note that the names wait on the members read, unless it failed, where every row reads as a former member's rather than standing unread.
-  if (daily.data === undefined || (manages && members.data === undefined && !members.isError)) {
+  if (daily.usage === undefined || (manages && members.data === undefined && !members.isError)) {
     return (
       <>
         <UsageByDaySkeleton />
@@ -311,7 +311,7 @@ function UsageMonthSections({
     );
   }
 
-  const answer = daily.data;
+  const answer = daily.usage;
   const days = manages ? answer.days : answer.days.filter((row) => row.userId === readerId);
   const byId = new Map((members.data?.members ?? []).map((each) => [each.userId, each]));
   const totals = memberTotals(days);
