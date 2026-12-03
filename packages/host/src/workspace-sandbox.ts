@@ -51,7 +51,7 @@ import { type AskedAs, heldToAccount } from "./settings-writes.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /** The service's calls the sandbox reads and writes make, each answering what the service said or why it did not. */
-export interface WorkspaceSandboxCalls {
+interface WorkspaceSandboxCalls {
   readonly setup: (
     workspaceId: string,
   ) => Effect.Effect<SandboxWritten<WorkspaceSandboxSetupAnswer>>;
