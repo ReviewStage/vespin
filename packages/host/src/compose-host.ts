@@ -622,6 +622,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         pool,
         held,
+        focus,
+        instant,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -653,6 +655,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             kernel,
             account,
             accountId,
+            focus,
+            held,
+            instant,
             mode: Effect.map(
               Effect.orDie(settings.store.snapshot()),
               (snapshot) => snapshot.stored.macCommands ?? APP_SETTING_SCHEMA.macCommands.default,
@@ -702,6 +707,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             COMPUTER_USE_APPS: () => Effect.succeed({ apps: [] }),
             COMPUTER_USE_APP_ICON: () => Effect.succeed({}),
             COMPUTER_USE_ASK_PERMISSIONS: () => Effect.fail(new ActRefused({})),
+            COMPUTER_USE_STATUS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
           },
         };
 

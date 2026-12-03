@@ -29,6 +29,7 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
+import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -42,6 +43,7 @@ import type { HostLine } from "@repo/features/host-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import type { InstalledSkillContentView } from "@repo/features/installed-skill-view";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
@@ -99,6 +101,7 @@ import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
+import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 
@@ -541,6 +544,14 @@ export interface AppPersonPage {
 /** Each person's page the windows hold, by the workspace and then the person. */
 export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
 
+/** Each workspace's billing the windows hold, by the workspace. */
+export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
+
+/** Each skill read whole the windows hold, by its workspace and then the skill. */
+export type AppInstalledSkillContents = Readonly<
+  Record<string, AppHeldById<InstalledSkillContentView>>
+>;
+
 export const WORKSPACE_OWN_MEMORIES = "workspace";
 
 export function memoriesHolder(managerId: string | undefined): string {
@@ -602,6 +613,9 @@ export interface AppHostReads {
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
+  [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
+  [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
   [LIVE_READ.INBOX_OLDER]: AppInboxItems;
   [LIVE_READ.INBOX_FOUND]: AppInboxFound;
@@ -701,6 +715,9 @@ export interface AppState {
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
+  [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
+  [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
   [LIVE_READ.INBOX_OLDER]: AppHostRead<AppInboxItems>;
@@ -826,6 +843,9 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
     on: KEYS_ON.ROWS,

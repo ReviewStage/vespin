@@ -2,7 +2,10 @@ import type {
   InstalledSkillContent,
   InstalledSkillSummary,
 } from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
+import {
+  INSTALLED_SKILL_CALL_FAILURE,
+  type InstalledSkillContentView,
+} from "@repo/features/installed-skill-view";
 import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
@@ -23,6 +26,7 @@ import {
 import { readingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -66,13 +70,17 @@ import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import {
+  installedSkillContentQuery,
+  installedSkillContentRetryMutation,
   installedSkillsQuery,
   installedSkillsRetryMutation,
+  useHeld,
   workspaceMembersQuery,
 } from "../live-reads.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { SkillCard, SkillMark } from "../tasks/skill-ref.js";
 import { useDrawnThroughExit } from "../use-held-through-exit.js";
+import { useInstantWorkspaceWrites } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { shownWorkspace } from "./settings-rows.js";
@@ -192,21 +200,61 @@ function contentRead(
   return { kind: LIST.READ, content: content.data };
 }
 
+/** Where View's read stands as the host holds it: its answer or failure, kept or live, drawn at once; reading while it holds none; failed where it never answered. */
+function heldContentRead(held: HeldRead<InstalledSkillContentView>): ContentRead {
+  const view = heldValue(held);
+
+  if (view === undefined) {
+    return held.standing === HELD_STANDING.NEVER_FAILED
+      ? { kind: LIST.FAILED, line: SKILLS_LINE.VIEW_FAILED }
+      : READING;
+  }
+
+  if ("failure" in view) return { kind: LIST.FAILED, line: failureLine(view) };
+
+  return { kind: LIST.READ, content: view };
+}
+
+/** View's read of one skill whole, and its Try again. */
+interface SkillContent {
+  readonly read: ContentRead;
+  readonly retry: () => void;
+}
+
+/**
+ * View's read of one skill whole: under Instant surfaces in the workspace
+ * the host holds it (`LIVE_READ.INSTALLED_SKILL_CONTENT`) and keeps it
+ * across a launch, so View draws it at once while it is read again;
+ * otherwise read here as before.
+ */
+function useSkillContent(workspaceId: string, skillId: string): SkillContent {
+  const instant = useInstantWorkspaceWrites(workspaceId);
+  const held = useHeld(installedSkillContentQuery(instant ? workspaceId : undefined, skillId));
+  const { mutate: readAgain } = useMutation(installedSkillContentRetryMutation());
+  const content = useQuery({ ...installedSkillQueryOptions(skillId), enabled: !instant });
+
+  return instant
+    ? { read: heldContentRead(held), retry: () => readAgain({ workspaceId, skillId }) }
+    : { read: contentRead(content), retry: () => void content.refetch() };
+}
+
 /** View: a skill's `SKILL.md` drawn as written, and every file it carries with its size. */
 function SkillFileDialog({
   open,
+  workspaceId,
   skill,
   onClose,
   onExited,
 }: {
   /** Whether the card stands; falling, it fades out, then tells its owner it is gone. */
   open: boolean;
+  /** The workspace the skill is listed in, whose Instant surfaces gates holding it. */
+  workspaceId: string;
   skill: InstalledSkillSummary;
   onClose: () => void;
   onExited: () => void;
 }): React.JSX.Element {
-  const content = useQuery(installedSkillQueryOptions(skill.id));
-  const read = contentRead(content);
+  const { read, retry } = useSkillContent(workspaceId, skill.id);
 
   return (
     <Dialog
@@ -224,10 +272,7 @@ function SkillFileDialog({
           <SpinnerRegion label={`Reading ${skill.name}`} delay />
         </ReplayMask>
       ) : read.kind === LIST.FAILED ? (
-        <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.SKILL_READ)}
-          onRetry={() => void content.refetch()}
-        >
+        <ErrorState failure={unreadShown(FAILURE_SURFACE.SKILL_READ)} onRetry={retry}>
           <ReplayMask>{read.line}</ReplayMask>
         </ErrorState>
       ) : (
@@ -365,6 +410,7 @@ function SkillRowView({
       {viewed.drawn ? (
         <SkillFileDialog
           open={viewing}
+          workspaceId={workspace.id}
           skill={skill}
           onClose={() => setViewing(false)}
           onExited={viewed.onExited}

@@ -278,6 +278,15 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       workspaceId: String(workspaceId),
       personId: String(personId),
     }),
+  [LIVE_READ.WORKSPACE_BILLING]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_BILLING_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.COMPUTER_USE_STATUS]: ([userId = ""]) =>
+    askAct(ACT_KIND.COMPUTER_USE_STATUS_FOLLOW, { userId: String(userId) }),
+  [LIVE_READ.INSTALLED_SKILL_CONTENT]: ([workspaceId = "", skillId = ""]) =>
+    askAct(ACT_KIND.INSTALLED_SKILL_CONTENT_FOLLOW, {
+      workspaceId: String(workspaceId),
+      skillId: String(skillId),
+    }),
   [LIVE_READ.AGENT_FOLLOWERS]: ([workspaceId = "", agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_FOLLOWERS_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -451,6 +460,9 @@ const LIVE_QUERY_READS = [
   LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.PERSON_MACHINES,
   LIVE_READ.PERSON_PAGE,
+  LIVE_READ.WORKSPACE_BILLING,
+  LIVE_READ.COMPUTER_USE_STATUS,
+  LIVE_READ.INSTALLED_SKILL_CONTENT,
   LIVE_READ.INBOX_ITEMS,
   LIVE_READ.INBOX_OLDER,
   LIVE_READ.INBOX_FOUND,
@@ -850,6 +862,24 @@ export const personPageQuery = (workspaceId: string | undefined, personId: strin
     workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
   );
 
+/** A workspace's billing and this month's usage, by the workspace, which Settings › Billing and its door hold under Instant surfaces; disabled where none is named. */
+export const workspaceBillingQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
+
+/** Computer use on this Mac, by the account signed in, which Settings holds under Instant surfaces; disabled while nobody is named. */
+export const computerUseStatusQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
+
+/** A skill read whole, by its workspace and it, which View holds under Instant surfaces; disabled where either is none. */
+export const installedSkillContentQuery = (
+  workspaceId: string | undefined,
+  skillId: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.INSTALLED_SKILL_CONTENT,
+    workspaceId === undefined || skillId === undefined ? undefined : [workspaceId, skillId],
+  );
+
 /** The feed of every item the account reaches, which the host holds for the session. */
 export const inboxItemsQuery = () => liveReadQuery(LIVE_READ.INBOX_ITEMS, []);
 
@@ -1131,6 +1161,16 @@ export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_P
 /** Try again on a member's machines. */
 export const personMachinesRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY);
+
+/** Read a workspace's billing again, as Try again, a return from Stripe, or setup awaited asks. */
+export const workspaceBillingRetryMutation = () => actMutation(ACT_KIND.WORKSPACE_BILLING_RETRY);
+
+/** Read computer use on this Mac again, as it is polled while shown or once macOS was asked. */
+export const computerUseStatusRetryMutation = () => actMutation(ACT_KIND.COMPUTER_USE_STATUS_RETRY);
+
+/** Read a skill whole again, as Try again asks. */
+export const installedSkillContentRetryMutation = () =>
+  actMutation(ACT_KIND.INSTALLED_SKILL_CONTENT_RETRY);
 
 /** Try again on the feed of every item the account reaches. */
 export const inboxItemsRetryMutation = () => actMutation(ACT_KIND.AGENTS_INBOX_ITEMS_RETRY);

@@ -1,5 +1,6 @@
 import {
   INSTALLED_SKILL_CALL_FAILURE,
+  installedSkillContentFollowParamsSchema,
   installedSkillContentViewSchema,
   installedSkillCreateParamsSchema,
   installedSkillDraftParamsSchema,
@@ -99,6 +100,17 @@ export const INSTALLED_SKILL_FOLLOWS = liveFollows({
     retry: {
       name: "INSTALLED_SKILLS_RETRY",
       refusal: "Could not read your skills again on this system.",
+    },
+  }),
+  INSTALLED_SKILL_CONTENT_FOLLOW: liveFollow({
+    slice: LIVE_READ.INSTALLED_SKILL_CONTENT,
+    hold: HOLD.WINDOW,
+    key: installedSkillContentFollowParamsSchema,
+    refusal: "Could not follow that skill on this system.",
+    panelOnly: true,
+    retry: {
+      name: "INSTALLED_SKILL_CONTENT_RETRY",
+      refusal: "Could not read that skill again on this system.",
     },
   }),
 });

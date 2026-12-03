@@ -76,9 +76,15 @@ import {
   type ComputerPermissions,
   type ComputerUseHelperSeam,
 } from "./computer-use-helper.js";
-import type { MACHINE_COMMAND_ACTS, MacApp } from "./contract/index.js";
+import { computerUseRead } from "./computer-use-read.js";
+import {
+  type MACHINE_COMMAND_ACTS,
+  MACHINE_COMMAND_FOLLOWS,
+  type MacApp,
+} from "./contract/index.js";
 import { Environment, Reporter } from "./effect/seams.js";
-import { ActRefused, type HostActTable } from "./host-acts.js";
+import type { ExperimentOn, HeldKeptStore } from "./held-kept.js";
+import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
 import { decodedLiveRows, LIVE_RESTART, waitOrRegained } from "./live-follow.js";
@@ -91,6 +97,7 @@ import {
 import { type MacShell, runMachineCommand } from "./machine-command-runner.js";
 import type { RunMode } from "./run-mode.js";
 import type { ThisMachineDevice } from "./this-machine-device.js";
+import type { WindowFocus } from "./window-focus.js";
 
 const DIED_REST = Duration.seconds(5);
 
@@ -176,6 +183,12 @@ export interface MachineCommandsDependencies {
   turnEnded?: (agentId: string) => Effect.Effect<void>;
   agentName?: (agentId: string) => string | undefined;
   device?: MachineCommandsDevice;
+  /** The windows coming forward, on which computer use is read again where Settings holds it. */
+  focus: WindowFocus;
+  /** Where the account keeps computer use last read across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in any of the account's workspaces, which keeping computer use stands behind. */
+  instant?: ExperimentOn | undefined;
 }
 
 const joinedAs = (joined: Joined | undefined, userId: string) =>
@@ -232,7 +245,8 @@ export interface MacComputerUse {
 }
 
 export interface MachineCommandsComposer extends Composer {
-  readonly acts: HostActTable<typeof MACHINE_COMMAND_ACTS>;
+  readonly acts: HostActTable<typeof MACHINE_COMMAND_ACTS> &
+    HostActTable<typeof MACHINE_COMMAND_FOLLOWS>;
 }
 
 interface GateStanding {
@@ -496,7 +510,11 @@ export function composeMachineCommands(
 ): Effect.Effect<
   MachineCommandsComposer,
   never,
-  Environment | Reporter | ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient
+  | Environment
+  | Reporter
+  | ChildProcessSpawner.ChildProcessSpawner
+  | HttpClient.HttpClient
+  | Scope.Scope
 > {
   return Effect.gen(function* () {
     const { report } = yield* Reporter;
@@ -1576,7 +1594,21 @@ export function composeMachineCommands(
 
     const methods: PlatformConcernMethods<typeof HOST_PLATFORM_CONCERN.MACHINE_COMMANDS> = {};
 
-    const acts: HostActTable<typeof MACHINE_COMMAND_ACTS> = {
+    const computerUseStatus = Effect.map(
+      permissionsRead(COMPUTER_HELPER_OP.PERMISSIONS),
+      (permissions) => ({ permissions }),
+    );
+
+    const computerUse = yield* computerUseRead({
+      status: computerUseStatus,
+      accountId: dependencies.accountId,
+      focus: dependencies.focus,
+      held: dependencies.held,
+      instant: dependencies.instant,
+      tell: liveTold(kernel.emit, MACHINE_COMMAND_FOLLOWS.COMPUTER_USE_STATUS_FOLLOW),
+    });
+
+    const acts: MachineCommandsComposer["acts"] = {
       MACHINE_COMMAND_ANSWER: ({ id, decision, note }) =>
         Effect.gen(function* () {
           const held = asks.get(id);
@@ -1592,10 +1624,11 @@ export function composeMachineCommands(
 
           if (standing !== undefined) yield* Deferred.succeed(held.decided, answeredOf(standing));
         }),
-      COMPUTER_USE_STATUS: () =>
-        Effect.map(permissionsRead(COMPUTER_HELPER_OP.PERMISSIONS), (permissions) => ({
-          permissions,
-        })),
+      COMPUTER_USE_STATUS: () => computerUseStatus,
+      COMPUTER_USE_STATUS_FOLLOW: {
+        hold: ({ userId }) => computerUse.hold(userId),
+        retry: ({ userId }) => computerUse.retry(userId),
+      },
       COMPUTER_USE_APPS: () =>
         computer === undefined ? Effect.succeed({ apps: [] }) : appsOnThisMac(computer),
       COMPUTER_USE_APP_ICON: ({ app }) =>
