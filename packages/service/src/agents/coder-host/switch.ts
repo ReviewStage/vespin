@@ -253,6 +253,14 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch, only
 
     const moved = Effect.gen(function* () {
       if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
+      const standing = yield* hostedStoreOrUnavailable(readAgentRouting(agent.userId, agent.id));
+
+      // Note that a switch another caller applied since this one read the agent is let be, read under the claim
+      // every switch takes, so its new session is never halted nor its first turn put behind a second mark.
+      if (harnessOf(Option.getOrUndefined(standing)?.runtime) !== from) {
+        return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+      }
+
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
