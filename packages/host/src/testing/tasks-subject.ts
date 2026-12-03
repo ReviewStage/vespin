@@ -169,6 +169,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   liveSince: number | undefined;
   deleteFails: boolean;
   taskRowsFail: boolean;
+  /** Whether a page of settled tasks goes unanswered, as one asked offline does. */
+  settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
   deleteAnswered: Effect.Effect<void>;
   relationFails: boolean;
@@ -580,6 +582,7 @@ export function fakeService(tasks: Task[]): FakeService {
     liveSince: undefined,
     deleteFails: false,
     taskRowsFail: false,
+    settledPageFails: false,
     taskRowsAnswered: new Map(),
     deleteAnswered: Effect.void,
     relationFails: false,
@@ -1264,6 +1267,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (read.name === TASK_PAGE_READ.name) {
           service.reads.push(`task-page:${params.workspaceId}`);
+
+          if (service.settledPageFails) return Effect.succeed(UNANSWERED_LIVE);
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
 
           const settled = service.tasks.filter(

@@ -574,7 +574,13 @@ changes you made offline, the words of messages to agents that were not
 delivered, with the names of their files, and **your Inbox's open threads and
 those settled in the last 30 days**: each thread's title, who it waits on, and
 its messages' words and the names of their files (never a file itself), as the
-Inbox last showed them, so it can draw your Inbox at once when it opens. It
+Inbox last showed them, so it can draw your Inbox at once when it opens.
+For the workspaces that turned on Instant surfaces, it also keeps their older
+threads your Inbox's All showed past those, as far as about 192 KB allows in
+all, and their Done and Canceled tasks Tasks showed past what its list holds, as
+far as about 192 KB allows for each of up to 8 workspaces, with the tasks and
+agents they stand on, so they draw at once too; it lets go of one Vespin no
+longer answers when it reads them again. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
 and tools an agent ran and what they answered among them, and the Inbox threads
@@ -643,8 +649,9 @@ words and the names of their files (never a file itself), as the Inbox last
 showed them, so a page load can draw them at once and ask us only for what
 changed. It keeps there too what the Mac app keeps of the pages you opened
 most recently (the Manager chats and agent transcripts, tasks' descriptions
-and comments, automation runs, your settings, and what Settings last showed,
-up to the same counts), and draws them when a page loads only while the
+and comments, automation runs, your settings, what Settings last showed, and
+the older Inbox threads and settled tasks you scrolled to, up to the same
+counts), and draws them when a page loads only while the
 Instant surfaces experiment is on in one of your workspaces. It is in your browser's
 storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign

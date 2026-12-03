@@ -16,7 +16,12 @@ import {
   type ConversationEntry,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
 import type { TranscriptNowAnswer } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type {
@@ -63,7 +68,7 @@ import {
   WORKSPACE_ID,
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
-import { planListRow } from "./testing/task-list-rows.js";
+import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 /** The transcript's statements as they stand: `seq` its newest message, `turns` how many it has opened. */
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
@@ -1229,6 +1234,134 @@ it.effect(
 
       assert.equal(asked[0], undefined);
     }),
+
+/** A task of the account's settled long ago, whose items only a page of older items answers. */
+const OLDER_TASK_ID = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70";
+
+/** An item of that task closed `days` back, past the account's items' window, under the id and key given. */
+function olderItem(id: string, key: string, days: number): InboxItem {
+  return {
+    ...LIVE_ITEM,
+    id,
+    key,
+    title: `${key}?`,
+    needsReply: false,
+    status: INBOX_STATUS.CLOSED,
+    updatedAt: ITEM.updatedAt - days * 86_400_000,
+  };
+}
+
+const RENAME_ITEM = olderItem("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e", "rename-flag", 40);
+const STANDUP_ITEM = olderItem("8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f", "standup", 41);
+const DEMO_ITEM = olderItem("9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "demo", 42);
+const RETRO_ITEM = olderItem("0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b", "retro", 43);
+
+/** A page of older items on the settled task, which stands beside them with its agent, and the page after it, none after the last. */
+function olderPage(items: readonly InboxItem[], next?: string) {
+  return {
+    stamps: items.map((item) => stampOf(item, OLDER_TASK_ID)),
+    items: items.map((item) => ({ ...ITEM_ROW, ...item })),
+    tasks: [planListRow(OLDER_TASK_ID, "Rename the flag")],
+    agents: [agentListRow(OLDER_TASK_ID, 1_000)],
+    ...(next === undefined ? undefined : { next }),
+  };
+}
+
+/** The ids of the older items on the settled task as `told` laid them, and whether it marked them kept. */
+function olderTold(told: WireValue | undefined) {
+  const rows = isRecord(told) && isRecord(told.rows) ? told.rows : undefined;
+  const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
+  const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
+
+  return {
+    ids: (Array.isArray(items) ? items : []).map((item) => (isRecord(item) ? item.id : undefined)),
+    kept: isRecord(told) && told.kept === true,
+  };
+}
+
+/** A launch on `stateRoot`'s account folder that reads All's older pages, Instant surfaces on or off. */
+function olderLaunch(stateRoot: string, instant: boolean) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(stateRoot);
+    const launch = yield* subject({ held: store.local.held, instant });
+    yield* store.local.open("user-dana", launch.refused);
+    yield* launch.open;
+
+    return { ...launch, quit: store.quit };
+  });
+}
+
+/** A first launch behind Instant surfaces that reads All's older items two pages deep, the second holding the standup and the demo items, and quits. */
+function olderReadTwoPages(stateRoot: string) {
+  return Effect.gen(function* () {
+    const before = yield* olderLaunch(stateRoot, true);
+    before.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+    before.answerOlder("page-2", olderPage([STANDUP_ITEM, DEMO_ITEM], "page-3"));
+    yield* before.acts.AGENTS_INBOX_OLDER_PAGE({});
+    yield* before.acts.AGENTS_INBOX_OLDER_PAGE({ before: "page-2" });
+    yield* before.quit;
+  });
+}
+
+it.effect(
+  "behind Instant surfaces, All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, and All pages on past them",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
+      yield* olderReadTwoPages(stateRoot);
+
+      // Note that the standup item was deleted since, so the second page no longer answers it.
+      const after = yield* olderLaunch(stateRoot, true);
+      after.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      after.answerOlder("page-2", olderPage([DEMO_ITEM], "page-3"));
+      after.answerOlder("page-3", olderPage([RETRO_ITEM]));
+
+      assert.deepEqual(yield* after.acts.AGENTS_INBOX_OLDER_PAGE({}), { next: "page-3" });
+      const [kept, ...told] = after.olderItems();
+      const drawn = olderTold(kept);
+      assert.deepEqual(drawn, {
+        ids: [RENAME_ITEM.id, STANDUP_ITEM.id, DEMO_ITEM.id],
+        kept: true,
+      });
+      assert.deepEqual(
+        after.coldDrawn[0]?.tasks.map((task) => task.id),
+        [OLDER_TASK_ID],
+        "the task they stand on is drawn before the service answers",
+      );
+      assert.deepEqual(olderTold(told.at(-1)), {
+        ids: [RENAME_ITEM.id, DEMO_ITEM.id],
+        kept: false,
+      });
+
+      // Note that the next page is read below where the pages read again end, never through them.
+      assert.deepEqual(yield* after.acts.AGENTS_INBOX_OLDER_PAGE({ before: "page-3" }), {});
+      assert.deepEqual(olderTold(after.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        DEMO_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
+      assert.deepEqual(
+        after.asked.filter((each) => each.startsWith("inbox-older:")),
+        ["inbox-older:", "inbox-older:page-2", "inbox-older:page-3"],
+      );
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "with Instant surfaces off, All's older items read before a relaunch are not drawn, and All reads from its newest page as before",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
+      yield* olderReadTwoPages(stateRoot);
+
+      const after = yield* olderLaunch(stateRoot, false);
+      after.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+
+      assert.deepEqual(yield* after.acts.AGENTS_INBOX_OLDER_PAGE({}), { next: "page-2" });
+      assert.deepEqual(after.olderItems().map(olderTold), [{ ids: [RENAME_ITEM.id], kept: false }]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
 );
 
 /** A thread of the Manager's chat as the threads read answers it: rooted at `root`, last active at the message `latestSeq` names. */

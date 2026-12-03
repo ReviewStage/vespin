@@ -217,6 +217,12 @@ import {
 } from "./inbox-collections.js";
 import { type OlderInboxItems, olderInboxItems } from "./inbox-older-items.js";
 import {
+  type InboxOlderKeep,
+  inboxOlderKeep,
+  keptInboxOlder,
+  type OlderPageRead,
+} from "./inbox-older-kept.js";
+import {
   AgentPictureKey,
   GitHubImageKey,
   InboxAttachmentKey,
@@ -671,6 +677,12 @@ export function composeAgents(
         dependencies.kernel.emit(GATEWAY_EVENT.INBOX_FOUND_CHANGED, carried(found)),
     });
 
+    const olderKeep = inboxOlderKeep({
+      older,
+      kept: dependencies.held === undefined ? undefined : keptInboxOlder(dependencies.held),
+      instantIn: (workspaceId) => dependencies.instantIn?.(workspaceId) === true,
+    });
+
     const searchFibers = yield* FiberSet.make<void>();
 
     const holders = yield* holderInboxes(inboxes, {
@@ -876,7 +888,15 @@ export function composeAgents(
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
       { accounts, followed: accountFollow, laid: accountLaid, threadsHeld: mainThreadsHold },
-      { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
+      {
+        reads: sessionReads,
+        followItems,
+        preferences,
+        holdPreferences,
+        older,
+        olderKeep,
+        searchFibers,
+      },
       { repositoryChapters, origins, followers, managerChats, managerThreads, managerThreadsHold },
       fetched,
       { parts, repositoryParts },
@@ -910,6 +930,7 @@ interface SessionReads {
   readonly preferences: HeldSlice<string>;
   readonly holdPreferences: (userId: string) => Effect.Effect<void>;
   readonly older: OlderInboxItems;
+  readonly olderKeep: InboxOlderKeep;
   readonly searchFibers: FiberSet.FiberSet<void>;
 }
 
@@ -1114,6 +1135,7 @@ function composed(
     preferences,
     holdPreferences,
     older,
+    olderKeep,
     searchFibers,
   }: SessionReads,
   {
@@ -1183,13 +1205,13 @@ function composed(
 
   const olderUnanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-  const olderPage = (before: string | undefined) =>
+  /** The page of older items below `before`, its holders drawn and each item placed on its plan; none where the service did not answer it. */
+  const olderRead = (
+    userId: string,
+    drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
+    before: string | undefined,
+  ): Effect.Effect<OlderPageRead | undefined> =>
     Effect.gen(function* () {
-      const userId = dependencies.accountId();
-      const drawHolders = dependencies.coldMarked?.();
-
-      if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
-
       const sealed = yield* asked(
         client.liveRead(
           INBOX_OLDER_READ,
@@ -1198,7 +1220,7 @@ function composed(
         ),
       );
 
-      if ("failure" in sealed) return olderUnanswered;
+      if ("failure" in sealed) return undefined;
       const { stamps, items, messages, files, tasks, agents } = sealed.queries;
 
       const rows = decodeOlderPage({
@@ -1212,10 +1234,32 @@ function composed(
 
       const placed = yield* placedPastFeed(userId, drawHolders, rows);
 
-      if (placed === undefined) return olderUnanswered;
-      older.took(placed);
+      if (placed === undefined || Option.isNone(rows)) return undefined;
+      const holders = { tasks: rows.value.tasks, agents: rows.value.agents };
 
-      return sealed.next === undefined ? {} : { next: sealed.next };
+      return { items: placed, holders, next: sealed.next };
+    });
+
+  const olderPage = (before: string | undefined) =>
+    Effect.gen(function* () {
+      const userId = dependencies.accountId();
+      const drawHolders = dependencies.coldMarked?.();
+
+      if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
+
+      // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before All pages on past them (`inbox-older-kept.ts`).
+      if (dependencies.instantSurfaces?.() === true) {
+        const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
+
+        return yield* olderKeep.page(userId, before, read, drawHolders);
+      }
+
+      const page = yield* olderRead(userId, drawHolders, before);
+
+      if (page === undefined) return olderUnanswered;
+      older.took(page.items);
+
+      return page.next === undefined ? {} : { next: page.next };
     });
 
   const placedPastFeed = (
@@ -2271,6 +2315,7 @@ function composed(
     yield* sessionReads.end;
     yield* searchesEnd;
     older.clear();
+    olderKeep.clear();
     yield* preferences.end;
     yield* tools.end;
     yield* shownAgents.end;

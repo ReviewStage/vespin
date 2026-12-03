@@ -264,6 +264,12 @@ export interface TaskListCollections {
    * it.
    */
   readonly cold: (rows: TaskListLiveRows, mark: ColdMark) => Effect.Effect<void>;
+  /**
+   * Lets go of the cold tasks `taskIds` names, with their agents, as a page
+   * read again found them gone; each the follow holds is the follow's and
+   * stands, and none is drawn back by a read asked before.
+   */
+  readonly coldGone: (taskIds: readonly string[]) => Effect.Effect<void>;
 }
 
 /**
@@ -1044,6 +1050,30 @@ export function taskListCollections(
         plans.holds(id) || agents.holds(id) || coldPlans.holds(id) || coldAgents.holds(id),
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
+      coldGone: (taskIds) =>
+        Effect.suspend(() => {
+          const gone = new Set(taskIds.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
+
+          if (gone.size === 0) return Effect.void;
+          const at = mark();
+
+          const agentsGone = coldAgentKeys.filter((id) =>
+            gone.has(coldAgents.row(id)?.taskId ?? ""),
+          );
+
+          for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
+          const agentsLeft = new Set(agentsGone);
+          coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
+          coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
+
+          return Effect.gen(function* () {
+            yield* coldPlans.answer([], { held: coldPlanKeys });
+            yield* coldAgents.answer([], { held: coldAgentKeys });
+            plansDrawn([...gone]);
+            agentsDrawn(agentsGone);
+            yield* redraw();
+          });
+        }),
     };
   });
 }
