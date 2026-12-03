@@ -16,7 +16,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
+import { MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -43,12 +43,7 @@ import { confirmFailure } from "../failure-report.js";
 import { machinesQuery, machinesRetryMutation } from "../live-reads.js";
 import { useAllowedApps } from "../tasks/mac-apps.js";
 import { MachineGlyph } from "../tasks/workspace-machines.js";
-import {
-  appStateQuery,
-  selectAccount,
-  selectExperiment,
-  useAppStateSlice,
-} from "../use-app-state.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
@@ -360,9 +355,6 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
   const read = useQuery(machinesQuery(signedIn ? accountId : undefined));
   const retry = useMutation(machinesRetryMutation());
 
-  const computerUse =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.COMPUTER_USE) }).data === true;
-
   const allowed = useAllowedApps(signedIn);
 
   const looks = new Map(
@@ -379,7 +371,7 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
 
   return {
     machines: read.data,
-    appsOf: (id) => (computerUse ? (looks.get(id) ?? new Map()) : undefined),
+    appsOf: (id) => looks.get(id) ?? new Map(),
     failed: read.isError,
     error: read.error,
     retry: () => retry.mutate(),

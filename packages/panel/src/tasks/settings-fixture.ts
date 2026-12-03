@@ -114,7 +114,6 @@ const ADMIN_ACCESS = { admin: true } as const;
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.REWIND_FILES]: true,
   [EXPERIMENT.TURN_CHANGES]: true,
-  [EXPERIMENT.COMPUTER_USE]: true,
 } as const;
 
 const FIXTURE_HOST = {

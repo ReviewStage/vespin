@@ -509,7 +509,6 @@ export function mentionedContext(
   words: string,
   task: Task | undefined,
   reads: MentionedReads = NO_MENTIONED_READS,
-  computerUseOn = true,
 ): string | undefined {
   const named: HandedMention[] = [];
   const repository = task?.repository ?? null;
@@ -519,13 +518,6 @@ export function mentionedContext(
     const handed = handedMention(mention, target, task);
 
     if (handed === undefined) continue;
-
-    if (
-      !computerUseOn &&
-      (handed.kind === MENTION_KIND.MAC_APP || handed.kind === MENTION_KIND.COMPUTER)
-    ) {
-      continue;
-    }
 
     const name = linkChipOf(label, target, repository)?.name ?? mentionName(label);
 

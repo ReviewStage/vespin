@@ -340,6 +340,7 @@ export const PRODUCT_EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   FOLLOWING: "following",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
   GOALS: "goals",
