@@ -3,9 +3,12 @@ import { test } from "vitest";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
+  type InboxMessage,
   type InboxReadAsk,
   inboxStartTitle,
+  inboxThreadWithOlder,
   standingAsk,
 } from "./inbox-wire.js";
 
@@ -102,5 +105,26 @@ test("a thread started with no subject is titled by its message's first line tha
     inboxStartTitle({ text: "[](".repeat(2_000) }).length <= 61,
     true,
     "a line of unclosed links is cut as any other",
+  );
+});
+
+/** A message of a thread said at `createdAt`, its id naming the instant. */
+function said(createdAt: number): InboxMessage {
+  return {
+    id: `00000000-0000-4000-8000-${String(createdAt).padStart(12, "0")}`,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: `Said at ${createdAt}`,
+    createdAt,
+  };
+}
+
+test("an older page lands between a thread's first message and those drawn after it, moving none of them", () => {
+  const drawn = [said(1), said(10), said(11), said(12)];
+  // Note that the page reaches the thread's first message, which the thread already draws.
+  const page = [said(1), said(5), said(6)];
+
+  assert.deepEqual(
+    inboxThreadWithOlder(drawn, page).map((message) => message.createdAt),
+    [1, 5, 6, 10, 11, 12],
   );
 });

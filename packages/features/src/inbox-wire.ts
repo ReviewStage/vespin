@@ -734,6 +734,40 @@ export function inboxThreadOrder(
   return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
 }
 
+/** The oldest message of the newest run a thread's carried messages hold, below which older ones may stand; none where it holds no more than that run, so it holds the thread whole. */
+export function inboxThreadRunStart<Message extends { readonly id: string }>(
+  thread: readonly Message[],
+): Message | undefined {
+  return thread.length > INBOX_BOUNDS.MAX_MESSAGES_READ
+    ? thread[thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ]
+    : undefined;
+}
+
+/** `held` and `more` as one run, each message once, in the thread's order. */
+export function inboxThreadJoined<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(held: readonly Message[], more: readonly Message[]): readonly Message[] {
+  const ids = new Set(held.map((message) => message.id));
+
+  return [...held, ...more.filter((message) => !ids.has(message.id))].toSorted(inboxThreadOrder);
+}
+
+/** A thread's messages with the older ones read among them, each once, in the thread's order, so each older one lands below every message drawn after the first. */
+export function inboxThreadWithOlder<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(thread: readonly Message[], older: readonly Message[]): readonly Message[] {
+  return older.length === 0 ? thread : inboxThreadJoined(thread, older);
+}
+
+/** The messages `was` held that `thread` no longer carries and that stand older than its newest run's `start`: those the run let go as a reply landed, rather than one gone from within it, as one withdrawn. */
+export function inboxThreadLetGo<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(was: readonly Message[], thread: readonly Message[], start: Message): readonly Message[] {
+  const carried = new Set(thread.map((message) => message.id));
+
+  return was.filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
+}
+
 export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),

@@ -30,6 +30,7 @@ import {
   holderName,
   holderTask,
   holderWorkspaceId,
+  INBOX_EARLIER_WORDS,
   INBOX_NOT_READ,
   type InboxAnyHolder,
   type InboxGroup,
@@ -42,6 +43,7 @@ import {
   INBOX_STATUS,
   type InboxItem,
   type InboxMessage,
+  inboxThreadWithOlder,
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -217,7 +219,7 @@ import {
   useTaskInbox,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
-import { type ThreadOlder, threadWithOlder, useThreadOlder } from "./use-thread-older.js";
+import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 
 export const FEED_WORDS = {
   LIST: "Show",
@@ -234,9 +236,9 @@ export const FEED_WORDS = {
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
   OLDER_NOT_READ: "Couldn't read your earlier Manager threads.",
-  EARLIER_MESSAGES: "Earlier messages",
-  READING_EARLIER: "Reading earlier messages…",
-  EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
+  EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
+  READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
+  EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,
 } as const;
 
 function showUnreadWords(count: number): string {
@@ -960,7 +962,11 @@ function TaskThreadBody({
   const markUnread = () => void marks.onMark(row, true);
   const carried = item?.thread ?? NO_MESSAGES;
   const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
-  const thread = useMemo(() => threadWithOlder(carried, older.messages), [carried, older.messages]);
+
+  const thread = useMemo(
+    () => inboxThreadWithOlder(carried, older.messages),
+    [carried, older.messages],
+  );
 
   const pending =
     inbox === undefined || item === undefined ? [] : pendingRepliesOn(inbox.pendingReplies, item);
