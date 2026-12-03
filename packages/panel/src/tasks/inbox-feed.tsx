@@ -2299,14 +2299,17 @@ interface FeedSession {
   laid: FeedLaid;
 }
 
-const sessionsByHolder = new Map<string | undefined, FeedSession>();
+// Note that a session is the reader's own as well as the holder's, so an account signed in after another in the same window never stands in the first one's list.
+const sessionsByReader = new Map<string | undefined, Map<string | undefined, FeedSession>>();
 
-function holderSession(holderId: string | undefined): FeedSession {
-  const known = sessionsByHolder.get(holderId);
+function holderSession(readerId: string | undefined, holderId: string | undefined): FeedSession {
+  const byHolder = sessionsByReader.get(readerId) ?? new Map<string | undefined, FeedSession>();
+  sessionsByReader.set(readerId, byHolder);
+  const known = byHolder.get(holderId);
 
   if (known !== undefined) return known;
   const session: FeedSession = { places: new Map(), order: undefined, laid: FEED_NOTHING_LAID };
-  sessionsByHolder.set(holderId, session);
+  byHolder.set(holderId, session);
 
   return session;
 }
@@ -2315,7 +2318,7 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const openings = useOpenings(props.shown);
   const [layings, setLayings] = useState(0);
   const holderId = props.managerId ?? props.workspaceId;
-  const session = holderSession(holderId);
+  const session = holderSession(props.tasks.me, holderId);
 
   const layAfresh = useCallback(
     (laid: FeedLaid) => {
@@ -2334,14 +2337,18 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
 
   // Note that another holder's feed is another feed, never one opening of this one, and a feed brought up to date is drawn anew.
   return (
-    <Fragment key={holderId}>
-      <OpenedFeed
-        key={`${openings}:${layings}`}
-        {...props}
-        session={session}
-        onBringUpToDate={bringUpToDate}
-        onLayAfresh={layAfresh}
-      />
+    <Fragment key={props.tasks.me}>
+      <Fragment key={holderId}>
+        <Fragment key={openings}>
+          <OpenedFeed
+            key={layings}
+            {...props}
+            session={session}
+            onBringUpToDate={bringUpToDate}
+            onLayAfresh={layAfresh}
+          />
+        </Fragment>
+      </Fragment>
     </Fragment>
   );
 }

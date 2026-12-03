@@ -1,6 +1,9 @@
+/** inbox-feed-model.test.ts -- how the Inbox feed lays its cards into Needs you and New and holds them until the reader brings it up to date. */
+
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import {
+  FEED_NEED,
   FEED_NOTHING_LAID,
   FEED_VIEW,
   type FeedNeed,
@@ -8,7 +11,7 @@ import {
   feedLay,
 } from "./inbox-feed-model.js";
 
-const ASKED: FeedNeed = "ask";
+const ASKED: FeedNeed = FEED_NEED.ASK;
 
 interface Card {
   readonly key: string;
@@ -88,4 +91,35 @@ test("a list laid as read holds only what needs the reader, and a thread comes b
   const answered = [card("ask", { need: ASKED }), card("reply", { unread: true, at: 2 })];
 
   assert.deepEqual(keys(feedLay(answered, laid, FEED_VIEW.INBOX).fresh), ["reply"]);
+});
+
+test("a list laid as read lets a mention and a reminder go, and lets in a thread the reader marks unread once its read landed", () => {
+  const marked = [
+    card("mention", { need: FEED_NEED.MENTION, unread: true }),
+    card("reminder", { need: FEED_NEED.REMINDER, unread: true }),
+    card("later", { unread: true }),
+  ];
+
+  const onItsWay = feedLay(marked, feedLaidRead(marked), FEED_VIEW.INBOX);
+
+  assert.deepEqual([...keys(onItsWay.needsYou), ...keys(onItsWay.fresh)], []);
+
+  const landed = [card("mention", {}), card("reminder", {}), card("later", {})];
+  const read = feedLay(landed, onItsWay.laid, FEED_VIEW.INBOX);
+
+  assert.equal(read.kept.size, 0);
+  assert.equal(read.updates, 0);
+
+  const unreadAgain = [card("mention", {}), card("reminder", {}), card("later", { unread: true })];
+
+  assert.deepEqual(keys(feedLay(unreadAgain, read.laid, FEED_VIEW.INBOX).fresh), ["later"]);
+});
+
+test("a read card a link asks for stands in New only while it is asked for, and counts as no update", () => {
+  const read = [card("linked", {})];
+  const asked = feedLay(read, FEED_NOTHING_LAID, FEED_VIEW.INBOX, "linked");
+
+  assert.deepEqual(keys(asked.fresh), ["linked"]);
+  assert.equal(asked.updates, 0);
+  assert.deepEqual(keys(feedLay(read, asked.laid, FEED_VIEW.INBOX).fresh), []);
 });
