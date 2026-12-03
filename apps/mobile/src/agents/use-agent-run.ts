@@ -150,10 +150,11 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
   const running = runningActions(shells);
   const stopped = sandboxStopped(shells);
 
-  const run = (action: RunAction) =>
+  const run = (action: RunAction, sandboxIsStopped: boolean) =>
     write(
       async () => {
-        if (stopped) await acts[ACT_KIND.TERMINAL_RESUME]({ agentId }).catch(() => undefined);
+        if (sandboxIsStopped)
+          await acts[ACT_KIND.TERMINAL_RESUME]({ agentId }).catch(() => undefined);
 
         return acts[ACT_KIND.AGENTS_RUN_ACTION]({ agentId, actionId: action.id }).finally(() =>
           queries.invalidateQueries({ queryKey: shellsKey }),
@@ -187,6 +188,20 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       },
     );
 
+  // Note that a Run pressed before the shells were first read reads them first, so it resumes a stopped sandbox, and runs nothing for an action already running, which the read now draws as running, rather than guessing from nothing.
+  const pressFromRead = async (action: RunAction): Promise<boolean> => {
+    const read = shellsOf(
+      await queries
+        .fetchQuery({
+          queryKey: shellsKey,
+          queryFn: () => acts[ACT_KIND.TERMINAL_LIST]({ agentId }),
+        })
+        .catch(() => undefined),
+    );
+
+    return runningActions(read).has(action.id) ? true : run(action, sandboxStopped(read));
+  };
+
   const offer = (action: RunAction): OfferedRunAction => {
     const runs = running.has(action.id);
 
@@ -197,7 +212,14 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       // Note that the press stands pending until its write settles: a Run's once its shells are read again, a Stop's once its answer's shells are laid down, and either at once on a refusal, so the row says how it stands with no gap between.
       if (instant) setPendingIds((now) => new Set(now).add(action.id));
 
-      void (runs ? stop(action) : run(action)).finally(() => {
+      const press =
+        instant && shells === undefined
+          ? pressFromRead(action)
+          : runs
+            ? stop(action)
+            : run(action, stopped);
+
+      void press.finally(() => {
         pressing.current.delete(action.id);
         settlePending(action.id);
       });

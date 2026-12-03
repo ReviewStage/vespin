@@ -396,11 +396,18 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
                   : null;
               }
 
-              if (instant && accountId !== undefined) keepStanding(accountId, key.token, answer);
-
               return answer;
             }),
   });
+
+  // Note that the standing is kept from what the query holds, never from a read's own answer, since a read a choice canceled still answers but never lands, so an older standing never overwrites a newer choice's.
+  const token = key?.token;
+
+  useEffect(() => {
+    if (instant && accountId !== undefined && token !== undefined && read != null) {
+      keepStanding(accountId, token, read);
+    }
+  }, [instant, accountId, token, read]);
 
   const { mutate } = useMutation({
     mutationKey,
@@ -416,15 +423,10 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
     onSuccess: async (went, notify) => {
       if (!went) return;
       await queries.cancelQueries({ queryKey });
-
-      const landed = queries.setQueryData<PushDeviceStatusAnswer | null>(
+      queries.setQueryData<PushDeviceStatusAnswer | null>(
         queryKey,
         (held) => held && { ...held, notify },
       );
-
-      if (instant && accountId !== undefined && key !== undefined && landed != null) {
-        keepStanding(accountId, key.token, landed);
-      }
     },
   });
 
