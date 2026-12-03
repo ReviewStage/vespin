@@ -89,6 +89,7 @@ export function useComposerPills(
 ): ComposerPills {
   const pillField = usePillField(field.words, field.onWords, field.pictures);
   const mentions = useComposerMentions(place, pillField.mentions);
+
   const offered = useSkillOffer(
     field.words,
     field.onWords,
