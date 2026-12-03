@@ -31,7 +31,6 @@ env:
           clearState: true
           arguments:
             fixture: inbox
-            inboxFeed: "true"
       - runFlow:
           file: subflows/large-title.yaml
           env:

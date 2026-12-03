@@ -16,11 +16,9 @@ import {
 import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectExperiment } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { INBOX_WHOLE } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { EXPERIMENT } from "@repo/settings";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
@@ -30,19 +28,13 @@ import { useHostActs } from "../host/host-provider.js";
 import { useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
-import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
+import { useChosenInbox } from "./use-inbox.js";
 import { useManagerThreads, useManagerThreadsPaged } from "./use-manager-threads.js";
 
 export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
 
-const selectFeedOn = selectExperiment(EXPERIMENT.INBOX_FEED);
-
 function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
-}
-
-export function useInboxFeedOn(): boolean {
-  return useQuery({ ...appStateQuery, select: selectFeedOn }).data === true;
 }
 
 const NO_THREADS: readonly never[] = [];
@@ -126,12 +118,8 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
 }
 
 export function useInboxTabBadge(): number {
-  const feedOn = useInboxFeedOn();
-  const { entries } = useFeedEntries(feedOn, false);
-  const listed = useInboxBadge();
+  const { entries } = useFeedEntries(true, false);
   const shown = useInboxShown();
-
-  if (!feedOn) return listed;
 
   return shown ? feedNeedsYouCount(entries) : 0;
 }

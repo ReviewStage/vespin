@@ -4,7 +4,7 @@ import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { inboxRowsOf } from "@repo/features/inbox-digest";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { APP_SETTING_DEFAULTS, EXPERIMENT } from "@repo/settings";
+import { APP_SETTING_DEFAULTS } from "@repo/settings";
 import { Duration, Effect, FiberSet, Queue, type Scope, Stream, SubscriptionRef } from "effect";
 import {
   AgentNoticeDoors,
@@ -17,7 +17,6 @@ import {
 import { type AppState, type AppTranscripts, OWN_TRANSCRIPT } from "../app-state.js";
 import {
   memoizedSelect,
-  selectExperiment,
   selectInboxHoldings,
   selectInboxOn,
   selectInboxReader,
@@ -79,10 +78,8 @@ function accountInboxOf(host: NoticeHost): Stream.Stream<AgentAccountInboxAnswer
 
 const NONE: readonly never[] = [];
 
-const selectFeedOn = selectExperiment(EXPERIMENT.INBOX_FEED);
-
 function selectFeedBadged(state: AppState): boolean {
-  return selectInboxReader(state) !== undefined && selectInboxOn(state) && selectFeedOn(state);
+  return selectInboxReader(state) !== undefined && selectInboxOn(state);
 }
 
 const selectFeedCounted = memoizedSelect(
