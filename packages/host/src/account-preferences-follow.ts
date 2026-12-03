@@ -13,8 +13,11 @@ import type {
   AgentDefaultAnswer,
   ChaptersProviderAnswer,
   ChaptersProviderWriteParams,
+  SoundAddAnswerView,
+  SoundAddParams,
   SoundChoiceAnswerView,
   SoundChoiceParams,
+  SoundIdParams,
   SoundRenameParams,
   SoundStateView,
 } from "@repo/features/agent-view";
@@ -27,7 +30,7 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
-import { SOUND_CLIP_SLOT } from "@repo/features/sound-clip-wire";
+import { SOUND_CLIP_SLOT, type Sound } from "@repo/features/sound-clip-wire";
 import type {
   TasksWorkspaceSlackBotAnswer,
   TasksWorkspaceSlackBotNotificationsParams,
@@ -404,6 +407,89 @@ export function soundChosen(
     send: (choice) =>
       Effect.map(send(choice), (answer) =>
         "slot" in answer ? { answer, txid: answer.txid } : { refused: answer },
+      ),
+  };
+}
+
+/** A sound added as the pool holds it: what was asked, and the id it is drawn under until the service names its own. */
+export interface SoundAdding {
+  readonly add: SoundAddParams;
+  readonly drawnId: string;
+}
+
+/** `sounds` with `sound` among them where it is not yet, playing in `slot` where one is named. */
+function soundWith(
+  sounds: AccountSounds,
+  sound: Sound,
+  slot: SoundAddParams["slot"],
+): AccountSounds {
+  return {
+    list: sounds.list.some((each) => each.id === sound.id) ? sounds.list : [...sounds.list, sound],
+    choices: slot === undefined ? sounds.choices : { ...sounds.choices, [slot]: sound.id },
+  };
+}
+
+/** `sounds` without the sound `id`, in their list and in any slot that played it. */
+function soundWithout(sounds: AccountSounds, id: string): AccountSounds {
+  const kept = (chosen: string | undefined) => (chosen === id ? undefined : chosen);
+
+  return {
+    list: sounds.list.filter((each) => each.id !== id),
+    choices: {
+      [SOUND_CLIP_SLOT.FINISH]: kept(sounds.choices[SOUND_CLIP_SLOT.FINISH]),
+      [SOUND_CLIP_SLOT.ASK]: kept(sounds.choices[SOUND_CLIP_SLOT.ASK]),
+    },
+  };
+}
+
+/**
+ * A sound added, in the list at once under an id the host mints, and
+ * playing in the slot the press named, as the service plays it. An add
+ * answers no transaction, so once the service answers, the sound it kept
+ * is taken in the drawn one's place until the read carries it. Its hash is
+ * unknown until then, so nothing finds its clip by it while it is drawn.
+ */
+export function soundAdded(
+  send: (add: SoundAddParams) => Effect.Effect<SoundAddAnswerView>,
+  readerId: () => string | undefined,
+): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, SoundAdding, SoundAddAnswerView> {
+  return {
+    kind: ACCOUNT_PREFERENCES,
+    keys: () => readerRow(readerId),
+    change:
+      ({ add, drawnId }) =>
+      ({ sounds }) => ({
+        sounds: soundWith(sounds, { id: drawnId, name: add.name, sha256: "" }, add.slot),
+      }),
+    send: ({ add }) =>
+      Effect.map(send(add), (answer) =>
+        "sound" in answer
+          ? {
+              answer,
+              txid: undefined,
+              taken: ({ sounds }: AccountPreferencesPoolRow) => ({
+                sounds: soundWith(sounds, answer.sound, add.slot),
+              }),
+            }
+          : { refused: answer },
+      ),
+  };
+}
+
+/** A sound removed, gone from the list and from any slot that played it at once, as the service lets it go. */
+export function soundRemoved(
+  send: (removal: SoundIdParams) => Effect.Effect<SoundStateView>,
+  readerId: () => string | undefined,
+): WriteDeclaration<AccountPreferencesPoolRow, PreferencesChange, SoundIdParams, SoundStateView> {
+  return {
+    kind: ACCOUNT_PREFERENCES,
+    keys: () => readerRow(readerId),
+    change:
+      ({ id }) =>
+      ({ sounds }) => ({ sounds: soundWithout(sounds, id) }),
+    send: (removal) =>
+      Effect.map(send(removal), (answer) =>
+        "failure" in answer ? { refused: answer } : { answer, txid: undefined },
       ),
   };
 }

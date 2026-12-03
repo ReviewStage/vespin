@@ -5,15 +5,18 @@ import {
   MACHINE_ASK_DECISION,
   type MachineAskDecision,
 } from "@repo/features/machine-ask-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import { AppAsk, CommandAsk, useSecond } from "@repo/ui";
+import { AppAsk, CommandAsk, STATUS_TONE, useSecond } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { pressMutation } from "./act-mutations.js";
 import { copyThroughShell } from "./copy-feedback.js";
 import { machinesQuery } from "./live-reads.js";
 import { useOtherMachinesAsks } from "./machine-asks.js";
+import { useInstantAccountWrites } from "./settings/instant-writes.js";
 import { macAppIconAddress } from "./tasks/mac-apps.js";
+import { showToast } from "./toast.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 import { useHeldThroughExit } from "./use-held-through-exit.js";
 
@@ -35,6 +38,9 @@ import { useHeldThroughExit } from "./use-held-through-exit.js";
 
 /** What the card names a machine the account's read does not, as one removed since. */
 const SOME_MACHINE = "your machine";
+
+/** What an answer the service refused says, as its card comes back to be answered again. */
+const ANSWER_REFUSED = "Couldn't send your answer. Try again.";
 
 /** The name of each of the account's machines, by its id. */
 function useMachineNames(): ReadonlyMap<string, string> {
@@ -71,6 +77,8 @@ export function MachineAskCard(): React.JSX.Element | null {
   // Note that an ask answered here closes its card at once, but stays the one opened over until the read takes it down, so an answer that did not land opens it again, its window closed or not.
   const shown = chosen !== undefined && answered.has(chosen.id) ? undefined : chosen;
   const press = pressMutation(ACT_KIND.MACHINE_ASK_ANSWER);
+  // Note that a machine's asks are the account's own, belonging to no workspace, so a refusal's words ask whether any of its workspaces has Instant surfaces on.
+  const sayRefused = useInstantAccountWrites();
 
   const { mutate: answerAsk } = useMutation({
     ...press,
@@ -80,7 +88,20 @@ export function MachineAskCard(): React.JSX.Element | null {
     },
     // Note that a refusal the service answers comes back as an answer, not an error, and puts the card back too.
     onSuccess: (answered, variables) => {
-      if ("failure" in answered) setAnswered((was) => without(was, variables.id));
+      if (!("failure" in answered)) return;
+      setAnswered((was) => without(was, variables.id));
+
+      if (!sayRefused) return;
+      showToast({
+        replayUnmasked: true,
+        words: ANSWER_REFUSED,
+        tone: STATUS_TONE.DANGER,
+        failure: {
+          surface: FAILURE_SURFACE.ACT,
+          act: ACT_KIND.MACHINE_ASK_ANSWER,
+          cause: answered,
+        },
+      });
     },
   });
 

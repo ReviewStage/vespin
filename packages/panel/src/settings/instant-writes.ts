@@ -1,8 +1,9 @@
 /**
  * instant-writes.ts -- Settings' writes the host draws at once under Instant surfaces: whether they are, and a refusal said in a toast once the card or question that asked has gone.
  *
- * Under the experiment, Invite, a provider key's save, removal and
- * reorder, an MCP client's revoke, an always-allowed command's write, a
+ * Under the experiment, Invite, a provider key's save, removal, reorder
+ * and rename, the GitHub token's save and removal, a sound's add and
+ * removal, an MCP client's revoke, an always-allowed command's write, a
  * memory's save, and a skill's save are drawn by the host the moment they
  * are asked
  * (`@repo/host`'s `settings-writes.ts`), so the card or question that asked

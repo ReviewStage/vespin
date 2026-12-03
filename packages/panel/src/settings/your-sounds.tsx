@@ -44,6 +44,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAccountPreferences } from "../account-choices.js";
+import type { ActResult } from "../act.js";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
@@ -59,6 +60,7 @@ import {
   soundNameOfFile,
 } from "../sound-clip.js";
 import { showToast } from "../toast.js";
+import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { MenuRow } from "./menu-row.js";
 import { useSettingRowWrite } from "./row-write.js";
 import type { ChoiceMenu } from "./schema-rows.js";
@@ -506,6 +508,9 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
   const [removing, setRemoving] = useState<Sound>();
   const removal = useMutation(actMutation(ACT_KIND.SOUND_REMOVE));
+  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.SOUND_REMOVE));
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.SOUND_CLIP_WRITE);
 
   const removeAct = useConfirmAct(removal, {
     send: () => {
@@ -513,11 +518,24 @@ export function useYourSounds(view: SettingsRowsInput): YourSounds {
 
       if (sound === undefined) return Promise.resolve();
 
-      return removal.mutateAsync({ id: sound.id }).then((answer) => {
+      const forget = (answer: ActResult<typeof ACT_KIND.SOUND_REMOVE>) => {
         if ("failure" in answer) return;
         finish.forget(sound.id);
         ask.forget(sound.id);
-      });
+      };
+
+      if (!instant) return removal.mutateAsync({ id: sound.id }).then(forget);
+
+      // Note that the host takes the sound away as it is asked, so the question goes at once and a refusal, the sound back, is said in a toast; it is sent apart from the question's mutation, which never stands busy on it.
+      void removeAtOnce({ id: sound.id }).then(
+        (answer) => {
+          if ("failure" in answer) refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED));
+          else forget(answer);
+        },
+        () => refusalToast(rejectedWith(SOUND_WORDS.NOT_REMOVED)),
+      );
+
+      return Promise.resolve();
     },
     answered: (answer) =>
       "failure" in answer
