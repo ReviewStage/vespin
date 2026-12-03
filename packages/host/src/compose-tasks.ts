@@ -1057,17 +1057,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const comments = yield* descriptionCommentReads({
     pool: dependencies.pool,
-    seal: (subject, userId, poll, after) =>
+    seal: (subject, userId, poll, after, sync) =>
       sealedLive(
         TASK_COMMENTS_READ,
         {
           id: subject.taskId,
           ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
           userId,
+          ...(sync === undefined ? undefined : { sync }),
         },
         poll,
         after,
       ),
+    bySync: () => instantSurfaces(),
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
