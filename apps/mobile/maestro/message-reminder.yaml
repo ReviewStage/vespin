@@ -74,6 +74,17 @@ env:
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000
+# Note that the folded Duo's thread opens with the reply's head under its
+# bar and its Reminder mark above the window, so the mark is scrolled to
+# clear under the bar where it isn't in view (run 47004709431, light and
+# dark).
+- runFlow:
+    when:
+      notVisible: "Reminder( .*)?"
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Reminder( .*)?"
+      BELOW: "Thread"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000
