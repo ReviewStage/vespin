@@ -283,11 +283,6 @@ export const localCopy = Effect.fn("host/localCopy")(function* (
     loaded: (name) => opened?.held?.loaded(name) ?? Effect.undefined,
     kept: (name, value, bound) => opened?.held?.kept(name, value, bound) ?? Effect.void,
     forgotten: (name) => opened?.held?.forgotten(name) ?? Effect.void,
-    outdated: (name) => {
-      const store = opened?.held;
-
-      return store === undefined ? Effect.void : (store.outdated ?? store.forgotten)(name);
-    },
   };
 
   const open = (accountId: string, refused: RefusedMessages) =>

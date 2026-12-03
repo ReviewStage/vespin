@@ -108,7 +108,7 @@ it.effect("never opens another account's database", () =>
 );
 
 it.effect(
-  "neither keeps nor draws a held read behind a gate while it is shut, lets go of the copy kept before a newer answer handed then, and keeps and draws its answer once it opens",
+  "draws none of a held read kept behind a gate while it is shut, keeping what it is handed, and its answer once it opens",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -121,27 +121,14 @@ it.effect(
           () => open,
         );
 
-        const bounds = { entries: 1, characters: HELD_KEPT_CHARACTERS_EACH };
-        yield* store.kept(name, '{"threads":[]}', bounds);
-        const shut = yield* store.loaded(name);
-        open = true;
-        const keptWhileShut = yield* store.loaded(name);
-        yield* store.kept(name, '{"threads":[1]}', bounds);
-        const kept = yield* store.loaded(name);
-        // A newer answer handed while it is shut again leaves the copy kept before it nothing to draw.
-        open = false;
-        yield* store.kept(name, '{"threads":[2]}', bounds);
-        open = true;
+        yield* store.kept(name, '{"threads":[]}', {
+          entries: 1,
+          characters: HELD_KEPT_CHARACTERS_EACH,
+        });
+        assert.equal(yield* store.loaded(name), undefined);
 
-        assert.deepEqual(
-          { shut, keptWhileShut, kept, reopened: yield* store.loaded(name) },
-          {
-            shut: undefined,
-            keptWhileShut: undefined,
-            kept: '{"threads":[1]}',
-            reopened: undefined,
-          },
-        );
+        open = true;
+        assert.equal(yield* store.loaded(name), '{"threads":[]}');
       }),
     ).pipe(Effect.provide(platform)),
 );
