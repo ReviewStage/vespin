@@ -1083,7 +1083,7 @@ function olderRead(
   return answer;
 }
 
-const GAP_LANDS_AFTER = 3000;
+const GAP_LANDS_AFTER = 20_000;
 
 function gapRead(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,

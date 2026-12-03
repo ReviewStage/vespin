@@ -3,12 +3,14 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the long release Manager's chat with a gap above its two
 # newest messages (`RUN_PROFILE.INBOX_MANAGER_GAP`), opened on its page by
-# `-agent <id>`; the gap's page, turns 45 to 48 of the rollout, lands three
-# seconds after its read (`fixture-host.ts`'s `GAP_LANDS_AFTER`), and nothing
-# reaches a server.
+# `-agent <id>`; the gap's page, turns 45 to 48 of the rollout, lands twenty
+# seconds after its read, so even a loaded runner sees it read
+# (`fixture-host.ts`'s `GAP_LANDS_AFTER`); nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -17,18 +19,37 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: ".*turn 50 of the rollout.*"
     timeout: 30000
-# Nothing is read as the chat opens; the reader's scroll up reaches the gap,
-# which is read as it stands near the screen.
+# Nothing is read as the chat opens, even where the gap stands on screen, as
+# an iPad's tall column stands it; the reader's own drag reaches the gap,
+# which is read as it stands near the screen. Note that the drag stands
+# inside the chat's column on an iPad (`BESIDE`), as `agent.yaml`'s do.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 55%"
+          duration: 1200
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 55%"
+          duration: 1200
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: "(Reading e|E)arlier messages"
       DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - takeScreenshot: manager-chat-gap
 # Its page lands inside it, and the gap goes, its messages standing where it stood.
 - extendedWaitUntil:
     notVisible: "(Reading e|E)arlier messages"
-    timeout: 20000
+    timeout: 60000
 - extendedWaitUntil:
     visible: ".*turn 4[5-8] of the rollout.*"
     timeout: 10000
