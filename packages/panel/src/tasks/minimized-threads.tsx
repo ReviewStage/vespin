@@ -1,4 +1,5 @@
 import type { ReviewThread } from "@repo/features/agent-wire";
+import { countWords, TERM } from "@repo/features/words";
 import { DISCLOSURE_SUMMARY, DisclosureSummary, Tooltip } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { CircleCheckIcon, CircleIcon } from "lucide-react";
@@ -22,7 +23,7 @@ const CHIP_FACES = 4;
 
 /** What a chip says of a line's threads, and what pressing it does. */
 const CHIP_WORDS = {
-  comments: (count: number) => (count === 1 ? "1 comment" : `${count} comments`),
+  comments: (count: number) => countWords(count, TERM.COMMENT),
   open: (count: number) => (count === 0 ? "all resolved" : `${count} open`),
   SHOW: "show",
   HIDE: "hide",

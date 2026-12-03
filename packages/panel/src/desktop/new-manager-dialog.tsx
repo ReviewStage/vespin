@@ -51,7 +51,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { askAct, unreachedAs } from "../act.js";
+import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
@@ -393,7 +393,6 @@ export function useNewManagerDialog({
   const devicesRead = useDevicesRead(modelsRead, runsOnPick.onDevice, openedOn);
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
   const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
   const toast = useToast();
 
   const models = useMemo(
@@ -488,17 +487,8 @@ export function useNewManagerDialog({
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
       };
 
-      // Note that with Instant surfaces on, the dialog closes at once and the Manager stands in the sidebar as Starting until the service answers (`pending-managers.tsx`).
-      if (instant) {
-        createAtOnce(request, choice);
-
-        return { status: ACTION_RESULT_STATUS.ACCEPTED };
-      }
-
-      const answer = await askAct(ACT_KIND.AGENTS_CREATE_MANAGER, request);
-
-      if (!("agent" in answer)) return refused(createFailureWords(answer.failure));
-      onOpen(answer.agent.id, homeOf(workspaceId));
+      // Note that the dialog closes at once and the Manager stands in the sidebar as Starting until the service answers (`pending-managers.tsx`).
+      createAtOnce(request, choice);
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED };
     },

@@ -1,3 +1,4 @@
+import { agentAtWork } from "./agent-status.js";
 import {
   AGENT_FAILURE,
   AGENT_MACHINE,
@@ -11,6 +12,7 @@ import {
 } from "./agent-wire.js";
 import { GITHUB_ACCESS, type GitHubAccess } from "./github-repositories-wire.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * task-agents-model.ts -- a task's coding agents and their pull requests as every reader of them reads them, from the list the window follows live, and the one status its row wears.
@@ -115,24 +117,29 @@ export function standingFailures(
   ).length;
 }
 
-/** The statuses under which an agent is at work. */
-const WORKING: ReadonlySet<ListedAgent["status"]> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
 /** What ordering a task's agents reads of each. */
 type OrderedAgent = Pick<ListedAgent, "id" | "taskId" | "status" | "createdAt" | "archivedAt">;
 
-/** Those at work first, then the rest, newest started first within each, and by id among those started at one instant. */
-function workingFirst(a: OrderedAgent, b: OrderedAgent): number {
-  const working = Number(WORKING.has(b.status)) - Number(WORKING.has(a.status));
-
-  if (working !== 0) return working;
-
+/**
+ * Newest started first, and the first id among those started at one
+ * instant. Every order of a task's agents by their start reads this one,
+ * the held and live summaries alike, so two agents started together give a
+ * pull request to the same agent in both.
+ */
+export function newestStarted(
+  a: { readonly createdAt: number; readonly id: string },
+  b: { readonly createdAt: number; readonly id: string },
+): number {
   if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
 
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Those at work first, then the rest, newest started first within each (`newestStarted`). */
+function workingFirst(a: OrderedAgent, b: OrderedAgent): number {
+  const working = Number(agentAtWork(b.status)) - Number(agentAtWork(a.status));
+
+  return working === 0 ? newestStarted(a, b) : working;
 }
 
 /** A task's agents among those the window holds, the archived left out, those at work first, then the rest, newest started first within each. */
@@ -145,11 +152,26 @@ export function agentsOfTask<Agent extends OrderedAgent>(
     .toSorted(workingFirst);
 }
 
+/**
+ * How many of a task's agents are at work, as Done or Canceled asks before
+ * it stops them: those of `listed`, the agents the client holds beside its
+ * list, where it holds them, so the count moves as each stops; else the
+ * count the task's own row carries, as before the agents are read.
+ */
+export function taskAgentsWorking(
+  listed: readonly OrderedAgent[] | undefined,
+  task: { readonly id: string; readonly agents?: Pick<TaskAgentsSummary, "working"> | undefined },
+): number {
+  if (listed === undefined) return task.agents?.working ?? 0;
+
+  return agentsOfTask(listed, task.id).filter((agent) => agentAtWork(agent.status)).length;
+}
+
 /** When an agent last moved, as a row naming it says: when its run began while it works, when its newest turn ended once it has; none where neither is known. */
 export function agentMovedAt(
   agent: Pick<ListedAgent, "status" | "runStartedAt" | "settledAt">,
 ): number | undefined {
-  return WORKING.has(agent.status) ? agent.runStartedAt : agent.settledAt;
+  return agentAtWork(agent.status) ? agent.runStartedAt : agent.settledAt;
 }
 
 /** When an agent last moved, as its row's time says it (`agentMovedAt`); else when its newest run began, else when it was started. */
@@ -195,17 +217,6 @@ export function taskAgentsStatus(
   return pullRequest === undefined
     ? NO_STATUS
     : { kind: TASK_AGENTS_STATUS.PULL_REQUEST, pullRequest };
-}
-
-/** The statuses an agent may still write under, which is when it can be stopped. */
-const FOLLOWED_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
-/** Whether an agent in this status may still write more. */
-export function agentStillWriting(status: AgentStatus): boolean {
-  return FOLLOWED_STATUSES.has(status);
 }
 
 /** What decides who may steer an agent and change its queue: its starter, and what of the starter's own it runs on. */
@@ -278,11 +289,11 @@ export function startedShown(count: number, standing: StartedStanding): string {
 
 /** What a row's count of the agents under it is heard as: "2 agents it started are working", "1 agent it started failed". */
 export function startedHeard(count: number, standing: StartedStanding): string {
-  const agents = count === 1 ? "agent" : "agents";
+  const agents = countWords(count, TERM.AGENT);
 
-  if (standing === STARTED_STANDING.FAILED) return `${count} ${agents} it started failed`;
+  if (standing === STARTED_STANDING.FAILED) return `${agents} it started failed`;
 
-  return `${count} ${agents} it started ${count === 1 ? "is" : "are"} working`;
+  return `${agents} it started ${count === 1 ? "is" : "are"} working`;
 }
 
 /** Whether an agent failed by a fault of its own: failed, and not stopped by its plan's usage limit, which its user expects. */
@@ -411,7 +422,7 @@ export function agentTree<Entry>(
     const nested = kids.flatMap(everyUnder).flatMap((kid) => agentOf(kid) ?? []);
 
     const started = {
-      working: nested.filter((agent) => agentStillWriting(agent.status)).length,
+      working: nested.filter((agent) => agentAtWork(agent.status)).length,
       failed: nested.filter(agentFailedByFault).length,
     };
 

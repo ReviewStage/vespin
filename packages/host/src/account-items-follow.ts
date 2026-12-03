@@ -49,14 +49,11 @@ interface HeldItem {
 type Held = ReadonlyMap<string, HeldItem>;
 
 export interface AccountItemsDependencies {
-  /** The account's items read past `sync`, its threads paged where `paged` asks (`INBOX_THREADS`). */
+  /** The account's items read past `sync`, their threads paged (`INBOX_THREADS`). */
   readonly seal: (
     userId: string,
     sync: string | undefined,
-    paged: boolean,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
-  /** Whether the items are read with their threads paged, as under Instant surfaces; never where left out. */
-  readonly pagesThreads?: () => boolean;
   /** One of the account's threads read by itself (`INBOX_THREAD_READ`), for one a paged answer left short; none where left out, as every such thread then reads the items whole. */
   readonly thread?: (userId: string) => InboxThreadRead;
   readonly pool: EntityPool;
@@ -283,7 +280,6 @@ export function followAccountItems(
   let keptHolders: readonly TaskSummary[] = [];
   // Note that a paged answer whose short thread could not be read asks the items whole next, by the next poll and by a restart alike, and keeps no sync id until it lands.
   let readWhole = false;
-  let askedPaged = false;
   const threadRead = dependencies.thread?.(userId) ?? unreadThread;
 
   const laidAt = (whole: boolean, standing: SyncStanding | undefined) => {
@@ -295,11 +291,7 @@ export function followAccountItems(
   };
 
   const sealed = (sync: string | undefined) =>
-    Effect.suspend(() => {
-      askedPaged = dependencies.pagesThreads?.() === true;
-
-      return dependencies.seal(userId, readWhole ? "" : sync, askedPaged);
-    });
+    Effect.suspend(() => dependencies.seal(userId, readWhole ? "" : sync));
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
@@ -351,7 +343,6 @@ export function followAccountItems(
 
         const read = yield* followStoredItems({
           seal: sealed,
-          paged: () => askedPaged,
           thread: threadRead,
           laidAt,
           pool: dependencies.pool,
@@ -455,7 +446,7 @@ export function followAccountItems(
           drawnFromStore = false;
           const was = held ?? new Map<string, HeldItem>();
           const heldThread = (id: string) => was.get(id)?.item.thread;
-          const laid = yield* threadsLaid(decoded, standing, askedPaged, heldThread, threadRead);
+          const laid = yield* threadsLaid(decoded, standing, heldThread, threadRead);
           const keptAt = laidAt(laid.whole, standing) ? standing : undefined;
           const now = yield* Clock.currentTimeMillis;
           const after = heldAfter(was, decoded, laid.items, standing, now);

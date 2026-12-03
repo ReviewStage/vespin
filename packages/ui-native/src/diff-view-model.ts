@@ -2,6 +2,7 @@
 
 import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agent-wire";
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
+import { countWords, TERM } from "@repo/features/words";
 
 /** What a row of the drawn diff is, one letter each, as the view reads them: a hunk's header, a line of context, one added, one removed, or git's note on the line above it. */
 const DRAWN_ROW = {
@@ -72,7 +73,7 @@ function threadWords(thread: ReviewThread, placed: boolean): string {
 
   const marks = [
     placed ? undefined : UNPLACED_WORDS,
-    replies === 0 ? undefined : `${replies} ${replies === 1 ? "reply" : "replies"}`,
+    replies === 0 ? undefined : countWords(replies, TERM.REPLY),
     thread.resolved ? "Resolved" : undefined,
     thread.outdated ? "Outdated" : undefined,
   ].filter((mark) => mark !== undefined);

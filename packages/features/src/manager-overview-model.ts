@@ -1,9 +1,5 @@
-import {
-  AGENT_STATUS,
-  type AgentPullRequest,
-  type ListedAgent,
-  PULL_REQUEST_STATE,
-} from "./agent-wire.js";
+import { agentAtWork } from "./agent-status.js";
+import { type AgentPullRequest, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
 import type { PersonAgent } from "./person-page-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { TASK_ORDER, taskTime } from "./task-list-model.js";
@@ -12,14 +8,10 @@ import {
   TASK_STATUS,
   type TaskStatus,
   type TaskSummary,
+  taskFinishedAt,
 } from "./task-wire.js";
 
 const WEEK_MILLIS = 7 * 24 * 60 * 60 * 1000;
-
-const AT_WORK: ReadonlySet<ListedAgent["status"]> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
 
 const OPEN_PULL_REQUEST: ReadonlySet<AgentPullRequest["state"]> = new Set([
   PULL_REQUEST_STATE.OPEN,
@@ -82,20 +74,12 @@ interface CardPullRequest {
   readonly state: AgentPullRequest["state"];
 }
 
-function agentAtWork(status: ListedAgent["status"]): boolean {
-  return AT_WORK.has(status);
-}
-
 function pullRequestOpen(state: AgentPullRequest["state"]): boolean {
   return OPEN_PULL_REQUEST.has(state);
 }
 
 function statusOf(task: TaskSummary): TaskStatus {
   return task.status ?? TASK_STATUS.TODO;
-}
-
-function finishedAt(task: TaskSummary): number {
-  return task.completedAt ?? task.updatedAt;
 }
 
 export function managerOverview({
@@ -156,7 +140,7 @@ export function managerOverview({
     ],
     openTasks: theirs.filter((task) => OPEN_TASK.has(statusOf(task))),
     doneThisWeek: theirs.filter(
-      (task) => task.status === TASK_STATUS.DONE && now - finishedAt(task) <= WEEK_MILLIS,
+      (task) => task.status === TASK_STATUS.DONE && now - taskFinishedAt(task) <= WEEK_MILLIS,
     ),
     working: atWork.length,
     openPullRequests: open.length,

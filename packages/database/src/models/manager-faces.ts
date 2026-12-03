@@ -36,7 +36,7 @@ import { agentTable } from "../schemas/agent.js";
 
 const CHARACTERS = Object.values(MANAGER_FACE_CHARACTER);
 
-// Note that the walk keeps to the colors a face is given in, so it never gives `peach`, and never an emoji, which only a member picks.
+// Note that the walk keeps to the colors a face is given in, so it never gives `peach`, and never an emoji, which a member picks or a Chief of Staff is made wearing (`chief-of-staff.ts`).
 const COLORS = MANAGER_FACE_PICK_COLORS;
 
 /** Every face in walk order: the pairs' diagonals, each a run of faces whose characters and colors all differ. */

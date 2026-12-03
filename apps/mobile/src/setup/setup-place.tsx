@@ -61,6 +61,8 @@ export interface SetupPlaceRead {
   readonly steps: readonly SetupStep[];
   /** The step the place stands at, held to the steps, since a place kept by an earlier build may stand past the last. */
   readonly at: number;
+  /** The steps of the place last written, read as it is called, so a press goes on along an audience picked a moment before, while its write is still out. */
+  readonly latestSteps: () => readonly SetupStep[];
   /** Keeps a change over the place last written. */
   readonly move: (change: Partial<SetupPlace>) => void;
   /** Keeps `at` as the step setup stands at, where the place last written stands elsewhere, as a step come back to by Back does. */
@@ -102,7 +104,9 @@ export function useSetupPlace(): SetupPlaceRead {
   const { written, movedHere } = refs;
 
   const invited = workspaces.some((workspace) => workspace.personal !== true);
-  const place = setupPlaceFrom(stored) ?? (invited ? INVITED_START : SETUP_START);
+  // Note that a place this launch wrote stands over the account's until it comes back, because Welcome's next step differs by audience, and the step pushed on a pick just made would otherwise be read against the audience before it.
+  const own = movedHere.current ? written.current : undefined;
+  const place = own ?? setupPlaceFrom(stored) ?? (invited ? INVITED_START : SETUP_START);
 
   const move = (change: Partial<SetupPlace>) => {
     const next = { ...(written.current ?? place), ...change };
@@ -124,6 +128,7 @@ export function useSetupPlace(): SetupPlaceRead {
     place,
     steps,
     at: Math.min(Math.max(place.at, 0), steps.length - 1),
+    latestSteps: () => setupSteps((written.current ?? place).audience),
     move,
     keepAt: (at) => {
       if ((written.current ?? place).at !== at) move({ at });

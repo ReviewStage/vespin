@@ -1,7 +1,7 @@
 import { namedServers, serversChoiceWords } from "@repo/features/agent-servers-model";
 import { INTEGRATION_PROVIDER_LIST, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { FailureSurface } from "@repo/features/shown-failure";
-import { MCP_SERVER_LABEL } from "@repo/features/words";
+import { MCP_SERVER_LABEL, readingWords } from "@repo/features/words";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import {
   ChipName,
@@ -66,7 +66,7 @@ function ServersRowSkeleton(): React.JSX.Element {
   return (
     <SettingsRow label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}>
       {() => (
-        <SkeletonRegion label="Reading your connected MCP servers…">
+        <SkeletonRegion label={readingWords("your connected MCP servers")}>
           <SettingsControlSkeleton control={SETTINGS_SKELETON_CONTROL.SELECT} />
         </SkeletonRegion>
       )}

@@ -1,21 +1,18 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { turns } from "@repo/database/schemas/storage";
-import { AGENT_FAILURE } from "@repo/features/agent-wire";
 import { desc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { FAILURE_WORDS, SETTLED_FAILURES } from "../agents/coder-host/status.js";
-import { TURN_FAILURE, TURN_STATUS } from "../core.js";
+import { TURN_FAILURE } from "../core.js";
 
 /**
- * agent-standing.ts -- what a coding agent's status is read from: its newest turn, and why it failed.
+ * agent-standing.ts -- what a coding agent's status is read from: its newest turn.
  *
- * Each is the same rule the held reads read an agent by
- * (`message-reads.ts`'s `findLatestTurns`, and
- * `coder-host/status.ts`'s `agentFailureOf`), as a fragment a live
- * statement joins or selects beside the agent's own row. Nothing here reads
- * the clock: the status itself, which turns on it, is the reader's to read
- * (`@repo/features/agent-status`). The failure is named here, in
- * the wire's own word, so the turn's detail never leaves the database.
+ * The newest turn is the same rule the held reads read an agent by
+ * (`message-reads.ts`'s `findLatestTurns`), as a fragment a live statement
+ * joins beside the agent's own row; why it failed is read from it by
+ * `coder-host/status.ts`'s `failureWordOf`, beside the TS rule it mirrors.
+ * Nothing here reads the clock: the status itself, which turns on it, is
+ * the reader's to read (`@repo/features/agent-status`).
  */
 
 /** The newest turn of the conversation named, by the order turns were queued, as a lateral subquery under `name`. */
@@ -51,36 +48,4 @@ export function lastSettledAtIn(conversationId: SQLWrapper): SQL<Date | null> {
 /** Whether the newest turn failed because its session ended for good; null where no turn stands. Read by the status rule of a desktop released before the turn record alone (`@repo/features/task-list-live`). */
 export function sessionEndedOf(latest: LatestTurn): SQL<boolean | null> {
   return sql<boolean | null>`${latest.failure} = ${TURN_FAILURE.SESSION_ENDED}`;
-}
-
-/**
- * Why the agent would read as failed, in the wire's word, as
- * `agentFailureOf` names it: a session that never started where no
- * turn stands, the sweep's word or the host's refusal a failed turn
- * carries, and none for a turn that did not fail. The reader says it only
- * where the status it reads is failed.
- */
-export function failureWordOf(latest: LatestTurn): SQL<string | null> {
-  const named = FAILURE_WORDS.map(
-    ([word, refusals]) =>
-      sql`when ${sql.join(
-        refusals.map(
-          (refusal) => sql`strpos(coalesce(${latest.failureDetail}, ''), ${refusal}) > 0`,
-        ),
-        sql` or `,
-      )} then ${word}`,
-  );
-
-  const settled = SETTLED_FAILURES.map(
-    ([failure, word]) => sql`when ${latest.failure} = ${failure} then ${word}`,
-  );
-
-  return sql<string | null>`case
-    when ${latest.id} is null then ${AGENT_FAILURE.NOT_STARTED}
-    when ${latest.status} <> ${TURN_STATUS.FAILED} then null
-    ${sql.join(settled, sql` `)}
-    when ${latest.failure} is distinct from ${TURN_FAILURE.MODEL} then ${AGENT_FAILURE.OTHER}
-    ${sql.join(named, sql` `)}
-    else ${AGENT_FAILURE.MODEL}
-  end`;
 }

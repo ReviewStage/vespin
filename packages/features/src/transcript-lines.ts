@@ -34,6 +34,7 @@ import {
 import { GITHUB_PAGE, gitHubPageLink } from "./link-grammar.js";
 import { MESSAGE_BLOCK, messageText } from "./reply-quote.js";
 import { workingTime } from "./time-format.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * transcript-lines.ts -- the lines a coding agent's transcript carries beside its own turns, read out of what the service stored: an agent's, a thread's, a comment's, GitHub's and Slack's, a wakeup and a carry-on, and a worker's task.
@@ -61,8 +62,9 @@ export function agentMessageOf(message: AgentTranscriptMessage): AgentMessageMet
 /**
  * Whether what carried a person's line makes it their own words, a message
  * of a Manager's chat: typed, said on a call by the caller rather than the
- * voice, sent from a suggestion they pressed, or the prompt they started the
- * agent with; never words the service wrote in their name (`app_words`), a
+ * voice, sent from a suggestion they pressed, written to it in Slack, or the
+ * prompt they started the agent with; never words the service wrote in their
+ * name (`app_words`), a
  * description or another agent's work a Start handed on, nor a line any other
  * channel carried. The one test the chat's live write (`chatOfLine`) takes,
  * whichever door sent the line.
@@ -75,7 +77,9 @@ export function isPersonChatMetadata(metadata: UserMessageMetadata): boolean {
   if (metadata.channel === MESSAGE_CHANNEL.START) return metadata.brief === START_LINE_BRIEF.PROMPT;
 
   return (
-    metadata.channel === MESSAGE_CHANNEL.VOICE || metadata.channel === MESSAGE_CHANNEL.SUGGESTION
+    metadata.channel === MESSAGE_CHANNEL.VOICE ||
+    metadata.channel === MESSAGE_CHANNEL.SUGGESTION ||
+    metadata.channel === MESSAGE_CHANNEL.SLACK
   );
 }
 
@@ -467,7 +471,7 @@ function githubLinePage(line: GitHubLineMetadata): string {
 
 /** How many inline comments a card's head says it holds. */
 function commentsWords(count: number): string {
-  return count === 1 ? "1 comment" : `${count} comments`;
+  return countWords(count, TERM.COMMENT);
 }
 
 /**

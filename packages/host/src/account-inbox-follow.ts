@@ -83,8 +83,6 @@ export interface AccountInboxDependencies {
   readonly accountWide: AccountWideReads;
   /** Where the account's last answer is kept on its disk for the next launch (`keptAccountInbox`); none keeps it in memory alone. */
   readonly kept?: HeldKept<string, AccountInboxAnswer> | undefined;
-  /** Whether the answer is kept on disk now, as Instant surfaces keeps it; always where none is named. */
-  readonly keeps?: () => boolean;
 }
 
 /**
@@ -248,7 +246,7 @@ export function accountInboxes(
           last.set(userId, answer);
           const at = yield* Clock.currentTimeMillis;
 
-          if (dependencies.kept === undefined || dependencies.keeps?.() === false) return;
+          if (dependencies.kept === undefined) return;
 
           if (!now && at - (keptAt.get(userId) ?? Number.NEGATIVE_INFINITY) < KEEP_EVERY_MILLIS) {
             return;

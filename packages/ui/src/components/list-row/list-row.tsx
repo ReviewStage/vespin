@@ -195,7 +195,17 @@ const MAIN_CLASS =
 const MAIN_APART_CLASS =
   "ui-list-row-main col-[leading-start/text-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
 
-const END_APART_CLASS = "row-1 cursor-press";
+const END_PARTS_CLASS =
+  "ui-list-row-end col-[end] flex min-w-0 items-center justify-self-end gap-icon-gap";
+
+/*
+ * Note that an end pressed apart from the row's press holds the gap before it
+ * as its own start padding, not a margin, because the press before it stops at
+ * the words' track with no padding of its own (`list-row.css`): the title then
+ * runs, and fades, up to one icon gap short of the metadata, as it does where
+ * the end stands inside the press, and the gap still presses the row.
+ */
+const END_APART_CLASS = `${END_PARTS_CLASS} ps-icon-gap row-1 cursor-press`;
 
 const METADATA_CONTROL = "a, button, [role='button'], [role='link']";
 
@@ -207,8 +217,7 @@ const LEADING_CLASS = `ui-list-row-leading col-[leading] me-icon-gap inline-flex
 
 const LEADING_TONED_CLASS = `ui-list-row-leading col-[leading] me-icon-gap inline-flex text-tone-ink [&>.ui-provider-mark]:text-foreground [&>svg]:size-control-icon ${GLYPH_PLACE_CONTROL}`;
 
-const END_CLASS =
-  "ui-list-row-end col-[end] ms-icon-gap flex min-w-0 items-center justify-self-end gap-icon-gap";
+const END_CLASS = `${END_PARTS_CLASS} ms-icon-gap`;
 
 const CHEVRON_CLASS =
   "ui-list-row-chevron inline-flex flex-none text-muted-foreground transition-opacity duration-(--ui-duration-hover) ease-plain [&>svg]:size-ui-12";
@@ -852,7 +861,7 @@ export function ListRow({
       {apart ? (
         // biome-ignore lint/a11y/noStaticElementInteractions: a pointer's press on the metadata beside the row's press is the row's own, which the keyboard reaches on the press itself.
         // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard presses the row on its press, the metadata's own controls on themselves.
-        <span className={`${END_CLASS} ${END_APART_CLASS}`} onClick={pressFromEnd}>
+        <span className={END_APART_CLASS} onClick={pressFromEnd}>
           {endParts}
         </span>
       ) : null}

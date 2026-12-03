@@ -9,6 +9,7 @@ import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-appro
 import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
+  agentAtWork,
   agentStatusOf,
   type StatusStart,
   type StatusTurn,
@@ -54,7 +55,7 @@ import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
-import { agentMarkedPullRequest, standingFailures } from "./task-agents-model.js";
+import { agentMarkedPullRequest, newestStarted, standingFailures } from "./task-agents-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -66,6 +67,7 @@ import {
   type TaskPullRequestLine,
   type TaskPullRequests,
   type TaskSummary,
+  taskFinishedAt,
   taskPriorityReadSchema,
   taskStatusReadSchema,
   taskSummarySchema,
@@ -367,7 +369,7 @@ export const TASK_LIST_READ = liveRead({
     /**
      * The workspaces in which the account reaches any task, whatever the
      * list holds of them: whether it has ever had a task there, which the
-     * first-run welcome and a workspace's "No tasks yet." read. Absent from a
+     * first-run welcome and a workspace's `noneYetWords(TERM.TASK)` read. Absent from a
      * service before it was answered.
      */
     taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
@@ -496,7 +498,7 @@ export function settledPageCursorOf(
   let last: SettledPageCursor | undefined;
 
   for (const plan of plans) {
-    const finishedAt = plan.completedAt ?? plan.updatedAt;
+    const finishedAt = taskFinishedAt(plan);
 
     if (
       last === undefined ||
@@ -571,12 +573,6 @@ export interface GracedAgent {
   readonly pastGrace: boolean;
 }
 
-/** The statuses under which an agent is at work. */
-const WORKING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
 /** The order a plan's pull requests stand in: those still to act on first, then merged, then closed. */
 const PULL_REQUEST_RANK = {
   [PULL_REQUEST_STATE.OPEN]: 0,
@@ -635,13 +631,6 @@ function runStartedAt(row: AgentLiveRow): number | undefined {
 /** When the agent last did something settled, as the service's `agentActivityAt` reads it: its start, or its newest turn to end's end, whichever is later; a turn's start is none. A statement from before that end was carried names the newest turn's own. */
 function activityAt(row: AgentLiveRow): number {
   return Math.max(row.createdAt, row.lastSettledAt ?? row.settledAt ?? 0);
-}
-
-/** Newest started first, and the first started among those of one instant, as the held read sums a plan's agents. */
-function newestStarted(a: AgentLiveRow, b: AgentLiveRow): number {
-  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** Every pull request the agent's row carries, newest first, or its one `published` from a statement before they were carried. */
@@ -777,7 +766,7 @@ export function summaryOfTally(
 
   return {
     total: standing.length,
-    working: standing.filter(({ status }) => WORKING_STATUSES.has(status)).length,
+    working: standing.filter(({ status }) => agentAtWork(status)).length,
     failed: standingFailures(standing, latest("latestStart")),
     activityAt: latest("activityAt"),
     pullRequestTotal: tally?.pullRequestTotal ?? 0,

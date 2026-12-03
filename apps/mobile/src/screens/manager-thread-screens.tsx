@@ -1,15 +1,14 @@
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { AppManagerChat } from "@repo/host/app-state";
-import { selectInboxReader, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   AgentTranscript,
   BAR_TITLE,
@@ -150,6 +149,7 @@ export function ChatThreadBox({
   readonly root: string;
 }) {
   const agent = useFollowedAgent(agentId);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
@@ -165,7 +165,7 @@ export function ChatThreadBox({
             key={sent.clientKey}
             words={sent.text}
             line={{
-              why: messageFailureWords(sent.refused.failure),
+              why: messageRefusalWords(sent.refused, agent, readerId),
               newThread: false,
               onRetry: () => composer.undelivered.retry(sent.clientKey),
               onEdit: () => composer.undelivered.edit(sent.clientKey),
@@ -209,19 +209,12 @@ export function ManagerThread({
   const askRow = useManagerAskRows(id).get(askId);
   const live = chatHeld.standing === HELD_STANDING.LIVE;
 
-  const instantSelect = useMemo(
-    () => selectWorkspaceExperiment(shown?.workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [shown?.workspaceId],
-  );
-
-  const instant = useQuery({ ...appStateQuery, select: instantSelect }).data === true;
-  // Note that behind Instant surfaces, in the Manager's workspace, a thread whose root the chat as read does not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root. The chat as read decides, never the thread laid on it, so the read is not let go once it lands, and never an ask's line seeded over it, which may stand in for a root the chat does not hold.
+  // Note that a thread whose root the chat as read does not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root. The chat as read decides, never the thread laid on it, so the read is not let go once it lands, and never an ask's line seeded over it, which may stand in for a root the chat does not hold.
   const heldNamed = kept?.messages.find((each) => each.id === named);
   const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
 
   const apart =
-    instant &&
-    (heldRoot === undefined || kept?.messages.some((each) => each.id === heldRoot) !== true);
+    heldRoot === undefined || kept?.messages.some((each) => each.id === heldRoot) !== true;
 
   const threadHeld = useManagerChatThread(id, apart ? named : undefined);
   const threadRead = apart ? heldValue(threadHeld) : undefined;
@@ -267,7 +260,7 @@ export function ManagerThread({
   const transcript = held?.rows;
   const messages = transcript?.messages;
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id);
@@ -443,14 +436,14 @@ export function ManagerThread({
       return sent?.refused === undefined
         ? undefined
         : {
-            why: messageFailureWords(sent.refused.failure),
+            why: messageRefusalWords(sent.refused, agent, readerId),
             newThread: false,
             onRetry: () => composer.undelivered.retry(lineId),
             onEdit: () => composer.undelivered.edit(lineId),
             onDelete: () => composer.undelivered.drop(lineId),
           };
     },
-    [sending, composer.undelivered],
+    [sending, composer.undelivered, agent, readerId],
   );
 
   const threadMessages = useMemo(() => {

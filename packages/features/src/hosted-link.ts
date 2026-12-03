@@ -46,7 +46,7 @@ import { hostedContract } from "./contract/index.js";
 import { outputWireSchema, refusalDeclared } from "./contract/output-schema.js";
 import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import type { Merged } from "./hosted-failure.js";
-import type { LIVE_POLL } from "./live-wire.js";
+import { type LIVE_POLL, LIVE_READ_HOLD } from "./live-wire.js";
 import {
   SENTRY_TRACES_SAMPLE_RATE,
   type SendTrace,
@@ -75,8 +75,11 @@ export const HOSTED_DEADLINE = {
 
 export type HostedDeadline = (typeof HOSTED_DEADLINE)[keyof typeof HOSTED_DEADLINE];
 
+/** How long past the service's hold a held read's deadline leaves for the trip there and back. */
+const HELD_TRIP_MS = 10_000;
+
 const LONG_DEADLINE_MS = {
-  [HOSTED_DEADLINE.HELD]: 35_000,
+  [HOSTED_DEADLINE.HELD]: Duration.toMillis(LIVE_READ_HOLD) + HELD_TRIP_MS,
   [HOSTED_DEADLINE.WHOLE]: 60_000,
   [HOSTED_DEADLINE.STEER]: 45_000,
   [HOSTED_DEADLINE.REWIND_FILES]: 165_000,

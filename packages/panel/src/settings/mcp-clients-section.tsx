@@ -62,11 +62,11 @@ import { useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { confirmFailure, refusedShown } from "../failure-report.js";
+import { confirmFailure } from "../failure-report.js";
 import { mcpClientsQuery, mcpClientsRetryMutation } from "../live-reads.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
-import { DRAWN_AT_ONCE, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { DRAWN_AT_ONCE, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -277,35 +277,29 @@ function ClientLine({ client }: { client: McpClient }): React.JSX.Element {
 }
 
 /**
- * Revoking one client the account allowed, asked first: the refusal its row
- * goes on saying, in `refusedWords`, and the question, which stands only
- * while the client is not yet `revoked`. `onRevoked` hears once the service
- * took it.
+ * Revoking one client the account allowed, asked first: the question, which
+ * stands only while the client is not yet `revoked`. The host draws it
+ * revoked as it is pressed, so `onRevoked` hears at once, and a refusal,
+ * said in a toast in `refusedWords`, puts the client back (`onRefused`).
  */
 export function useMcpClientRevoke(
   clientId: string,
   refusedWords: string,
   onRevoked: () => void,
   revoked: boolean,
-  onRefused?: () => void,
+  onRefused: () => void,
 ) {
-  const { mutateAsync: sendMcpClientsRevoke, ...revoking } = useMutation(
-    actMutation(ACT_KIND.MCP_CLIENTS_REVOKE),
-  );
-
-  const [rejection, setRejection] = useState<string | undefined>(undefined);
+  const revoking = useMutation(actMutation(ACT_KIND.MCP_CLIENTS_REVOKE));
   const refused: ActionResult = { status: ACTION_RESULT_STATUS.REJECTED, reason: refusedWords };
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.MCP_CLIENT_REVOKE);
   const { mutateAsync: revokeAtOnce } = useMutation(actMutation(ACT_KIND.MCP_CLIENTS_REVOKE));
 
   // Note that a revoke drawn at once is told revoked on the press and sent apart from the question's mutation, so the question goes at once; a refusal puts the client back and says so in a toast, since the row that asked may have gone meanwhile.
-  const revokedAtOnce = (): Promise<ActionResult> => {
-    setRejection(undefined);
+  const revoke = (): Promise<ActionResult> => {
     onRevoked();
 
     const takenBack = () => {
-      onRefused?.();
+      onRefused();
       refusalToast(refused);
     };
 
@@ -314,30 +308,6 @@ export function useMcpClientRevoke(
     }, takenBack);
 
     return Promise.resolve(DRAWN_AT_ONCE);
-  };
-
-  const revoke = (): Promise<ActionResult> => {
-    if (instant) return revokedAtOnce();
-    setRejection(undefined);
-
-    return sendMcpClientsRevoke({ clientId }).then(
-      (answer): ActionResult => {
-        if ("failure" in answer) {
-          setRejection(refused.reason);
-
-          return refused;
-        }
-
-        onRevoked();
-
-        return { status: ACTION_RESULT_STATUS.ACCEPTED };
-      },
-      () => {
-        setRejection(refused.reason);
-
-        return refused;
-      },
-    );
   };
 
   const confirmAct = useConfirmAct(revoking, {
@@ -353,7 +323,7 @@ export function useMcpClientRevoke(
     confirmFailure(FAILURE_SURFACE.MCP_CLIENT_REVOKE),
   );
 
-  return { rejection, confirm };
+  return confirm;
 }
 
 /** One agent the account allowed: its line and its ⋯ holding Disconnect, or, once revoked, how long what it holds lasts. */
@@ -374,7 +344,7 @@ function ClientRow({
 }): React.JSX.Element {
   const name = mcpClientName(client);
 
-  const { rejection, confirm } = useMcpClientRevoke(
+  const confirm = useMcpClientRevoke(
     client.clientId,
     mcpClientRevokeRefused(name),
     () => onRevoked(client),
@@ -404,7 +374,6 @@ function ClientRow({
           leading: <SettingsRowMark>{clientMark(client)}</SettingsRowMark>,
           label: <ReplayWords masked={named}>{name}</ReplayWords>,
           description: revoked ? PAGE_LINE.REVOKED : <ClientLine client={client} />,
-          error: refusedShown(rejection, FAILURE_SURFACE.MCP_CLIENT_REVOKE),
           landed: arrived,
         }}
       />

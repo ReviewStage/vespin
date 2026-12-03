@@ -1,4 +1,5 @@
 import { BROWSER_LIVE } from "@repo/features/browser-live-wire";
+import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duration-limit";
 import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
 import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
@@ -25,8 +26,6 @@ import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
 import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
 import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
-
-const WEBSOCKET_FUNCTION_MAX_DURATION_SECONDS = 800;
 
 const API_PREFIX = "/api/";
 
@@ -181,7 +180,7 @@ export function functionDefinitions(routeKeys: readonly string[]): readonly Func
     ...GROUPS.map((group) => ({ ...group, dispatches: true })),
     ...STANDALONE_ROUTES.map((route) => ({
       file: route,
-      maxDuration: WEBSOCKET_FUNCTION_MAX_DURATION_SECONDS,
+      maxDuration: FUNCTION_DURATION_LIMIT_SECONDS,
       routes: [route],
       dispatches: false,
     })),

@@ -33,9 +33,7 @@ import {
   pushDeviceStatusAnswerSchema,
 } from "@repo/features/push-device-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
-import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Option, Predicate, Schema } from "effect";
 import Constants from "expo-constants";
@@ -342,9 +340,6 @@ export function useKeptStandingSignOut(signedIn: boolean): void {
   }, [signedIn]);
 }
 
-// Note that "Notify me" belongs to the account's phone, not to a workspace, so Instant surfaces is asked of any workspace the account is in.
-const SELECT_INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
-
 /**
  * The phone's standing as Settings draws it, none until the service
  * answers, and the "Notify me" choice made from it, as the panel's
@@ -366,15 +361,10 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
     select: (state) => signedInAccountId(state.account),
   });
 
-  const { data: instant = false } = useQuery({
-    ...appStateQuery,
-    select: SELECT_INSTANT_ANYWHERE,
-  });
-
   const queryKey = [PUSH_STANDING_QUERY, accountId, key?.token];
   const mutationKey = [PUSH_STANDING_QUERY, accountId];
-  // Note that under Instant surfaces the section draws at once from the standing kept at the last read, which the read still asks again over.
-  const kept = instant ? keptStanding(accountId, key?.token) : undefined;
+  // Note that the section draws at once from the standing kept at the last read, which the read still asks again over.
+  const kept = keptStanding(accountId, key?.token);
 
   // A phone the service does not hold yet, or a read it did not answer, draws no standing.
   const { data: read } = useQuery({
@@ -389,11 +379,9 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
         : registeredPushDevice(acts, key)
             .then(() => acts[ACT_KIND.PUSH_DEVICE_STATUS](key))
             .then((answer) => {
-              // Note that under Instant surfaces a read the service refused leaves the standing drawn as it stands, rather than taking the section away.
+              // Note that a read the service refused leaves the standing drawn as it stands, rather than taking the section away.
               if ("failure" in answer) {
-                return instant
-                  ? (queries.getQueryData<PushDeviceStatusAnswer | null>(queryKey) ?? null)
-                  : null;
+                return queries.getQueryData<PushDeviceStatusAnswer | null>(queryKey) ?? null;
               }
 
               return answer;
@@ -404,10 +392,10 @@ export function usePushDeviceStanding(key: PushDeviceKey | undefined): UsePushDe
   const token = key?.token;
 
   useEffect(() => {
-    if (instant && accountId !== undefined && token !== undefined && read != null) {
+    if (accountId !== undefined && token !== undefined && read != null) {
       keepStanding(accountId, token, read);
     }
-  }, [instant, accountId, token, read]);
+  }, [accountId, token, read]);
 
   const { mutate } = useMutation({
     mutationKey,

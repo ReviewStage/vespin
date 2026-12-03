@@ -32,8 +32,6 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaceExperiment } from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
 import {
   hashKey,
   type Mutation,
@@ -43,7 +41,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { type PullRequestKey, partIn } from "./use-pull-request.js";
@@ -246,14 +244,6 @@ export function useFileViewed(key: PullRequestKey, path: string): FileViewed {
 
   const fileKey = [...marks.mutationKey, path];
 
-  const { data: instant = false } = useQuery({
-    ...appStateQuery,
-    select: useMemo(
-      () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-      [workspaceId],
-    ),
-  });
-
   const mark = useMutation({
     mutationKey: fileKey,
     scope: { id: hashKey(fileKey) },
@@ -274,16 +264,7 @@ export function useFileViewed(key: PullRequestKey, path: string): FileViewed {
         throw new MarkRefused(answer);
       }
 
-      // Note that the press stays out until the marks are read again after GitHub took it, which answers once that read has landed, so a read begun before it never undoes it; under Instant surfaces the change itself answers once the host's read after it landed, so no second read is asked.
-      if (!instant) {
-        await acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
-          part: PULL_REQUEST_PART.VIEWED,
-          workspaceId,
-          repository,
-          number,
-        });
-      }
-
+      // Note that the host answers the change only once its read of the marks after GitHub took it has landed, so a read begun before it never undoes the press.
       return { at: Date.now() };
     },
     retry: false,

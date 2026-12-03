@@ -28,7 +28,7 @@ import { pagePlaceSchema, pageVersionNumberSchema } from "./page-wire.js";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
-import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -42,7 +42,7 @@ export const INBOX_BOUNDS = {
   MAX_PATH_CHARS: 1_024,
   MAX_ALT_CHARS: 300,
   MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_VIDEO_BYTES: 4_000_000,
+  MAX_VIDEO_BYTES,
   MAX_LABEL_CHARS: 160,
   MAX_OPTIONS: 6,
   MAX_OPTION_DETAIL_CHARS: 600,
@@ -804,6 +804,18 @@ export const inboxMessageSchema = EffectSchema.Struct({
 
 export type InboxMessage = typeof inboxMessageSchema.Type;
 
+/** The member a message is addressed to, as every read of a thread names them, held or live: none where it names no one, or their account no longer stands. */
+export function addressedToOf(row: {
+  readonly addresseeId?: string | null | undefined;
+  readonly addresseeName?: string | null | undefined;
+}): Pick<InboxMessage, "addressedTo"> | undefined {
+  const { addresseeId, addresseeName } = row;
+
+  return addresseeId == null || addresseeName == null
+    ? undefined
+    : { addressedTo: { userId: addresseeId, name: addresseeName } };
+}
+
 /**
  * An Inbox thread's earlier pages as the host holds them (behind Instant
  * surfaces): the messages read older than those the account's items carry,
@@ -876,42 +888,6 @@ export function inboxThreadOlderOrReading(
   return { top: reading, messages: NO_OLDER_MESSAGES };
 }
 
-/** Where a window's ask of a thread's earlier page stands. */
-export const INBOX_OLDER_ASK = {
-  READING: "reading",
-  LANDED: "landed",
-  FAILED: "failed",
-} as const;
-
-export type InboxOlderAskStanding = (typeof INBOX_OLDER_ASK)[keyof typeof INBOX_OLDER_ASK];
-
-/** A window's ask of a thread's earlier page: the thread, the message it was read below, and where it stands. */
-export interface InboxOlderAsk {
-  readonly itemId: string;
-  readonly before: string;
-  readonly standing: InboxOlderAskStanding;
-}
-
-/**
- * Whether `was`, a window's last ask of a page, holds off another of
- * `itemId`'s below `cursor`: while it is read, and once it failed until Try
- * again asks it `again`. Note that a page that landed holds off nothing, so
- * pages that stop joining the thread, as once an ask carried in them was
- * settled, are read again from the cursor they fall back to.
- */
-export function inboxOlderAskHeldOff(
-  was: InboxOlderAsk | undefined,
-  itemId: string,
-  cursor: string,
-  again: boolean,
-): boolean {
-  if (was?.itemId !== itemId || was.before !== cursor) return false;
-
-  return (
-    was.standing === INBOX_OLDER_ASK.READING || (was.standing === INBOX_OLDER_ASK.FAILED && !again)
-  );
-}
-
 /** How a thread's carried run slid on beneath its earlier pages: the top they stood below, `from`; the run's new start, `top`, which they stand below once it slid; and the messages the run let go, which join them. */
 export interface InboxThreadSlide {
   readonly from: string;
@@ -963,7 +939,7 @@ export interface InboxThreadSlides {
 }
 
 /** `slides` with `slide` after them. */
-export function inboxThreadSlidesWith(
+function inboxThreadSlidesWith(
   slides: InboxThreadSlides | undefined,
   slide: InboxThreadSlide,
 ): InboxThreadSlides {
@@ -989,6 +965,41 @@ export function inboxThreadOlderWithSlides(
     ...older,
     top: slides.top,
     messages: inboxThreadJoined(older.messages, slides.messages),
+  };
+}
+
+/** The carried thread a window last drew of an item, and the slides it saw beneath the held earlier pages since. */
+export interface InboxThreadSeen {
+  readonly itemId: string | undefined;
+  readonly thread: readonly InboxMessage[];
+  readonly slides: InboxThreadSlides | undefined;
+}
+
+/**
+ * What a window has seen once it draws `thread`, the carried run of
+ * `itemId`'s thread, over the earlier pages `older` the host holds, a first
+ * page still read below `reading`: `seen` itself where it drew this very
+ * run, else the run with the slide it took from the one drawn before laid
+ * on the slides, so the messages it let go are drawn among the pages in the
+ * very draw that carries it, before the host lays them. Another item's
+ * slides are let go.
+ */
+export function inboxThreadSeen(
+  seen: InboxThreadSeen,
+  itemId: string | undefined,
+  thread: readonly InboxMessage[],
+  older: InboxThreadOlder | undefined,
+  reading: string | undefined,
+): InboxThreadSeen {
+  if (seen.itemId === itemId && seen.thread === thread) return seen;
+  const slides = seen.itemId === itemId ? seen.slides : undefined;
+  const base = inboxThreadOlderOrReading(inboxThreadOlderWithSlides(older, slides), reading);
+  const slide = seen.itemId === itemId ? inboxThreadSlideOf(base, seen.thread, thread) : undefined;
+
+  return {
+    itemId,
+    thread,
+    slides: slide === undefined ? slides : inboxThreadSlidesWith(slides, slide),
   };
 }
 

@@ -2236,9 +2236,9 @@ export function useSidePanel(
   const [toggleAskedOn, setToggleAskedOn] = useState<string | undefined>(undefined);
   const [seen, setSeen] = useState<OpenTask>(task);
 
-  // The tab a pin, a notification, or a step of the history asked for, while it is still the one chosen, and whether it was asked for on another stop than the one standing, which it is carried to.
+  // The tab a pin, a notification, or a step of the history asked for, while it is still the one chosen, whether it was asked for on another stop than the one standing, which it is carried to, and the stop it was asked on.
   const [asked, setAsked] = useState<
-    { task: string; tab: SidePanelTab; carry: boolean } | undefined
+    { task: string; tab: SidePanelTab; carry: boolean; from: string | undefined } | undefined
   >(undefined);
 
   // Whether the panel is to stand as it is across the next stop arrived at (`SidePanelControl.onCarry`).
@@ -2430,9 +2430,14 @@ export function useSidePanel(
   const stop = task.stop ?? taskId;
   const keptOn = (task.stop === undefined || taskId === undefined) && !narrow ? place : undefined;
 
+  // A tab asked for on another task's stop, while it is carried there. Note that it rides through every stop on its way, as
+  // the task open before it while the window opens the one asked for, so what a link opened stands once it lands; back on
+  // the stop it was asked on, as where that task's open was refused, it is given up.
+  const passing = asked?.carry === true && asked.task !== taskId ? asked : undefined;
+
   // How the panel stands on the task is kept on it as it changes, so it is there to come back to;
   // not while a tab asked for on another stop is carried there, which is that stop's to keep.
-  const elsewhere = carrying || (asked?.carry === true && asked.task !== taskId);
+  const elsewhere = carrying || passing !== undefined;
 
   useEffect(() => {
     if (keptOn !== undefined && !elsewhere) update((held) => withPanelKept(held, keptOn));
@@ -2445,7 +2450,11 @@ export function useSidePanel(
 
       if (place !== undefined) update((held) => withShownCarried(held, place));
     } else if (asked?.carry === true && asked.task === taskId) setAsked({ ...asked, carry: false });
-    else update((held) => withPanelOf(held, keptOn));
+    else if (passing === undefined || passing.from === stop) {
+      if (passing !== undefined) setAsked(undefined);
+      update((held) => withPanelOf(held, keptOn));
+    }
+
     setStanding(stop);
   }
 
@@ -2551,7 +2560,7 @@ export function useSidePanel(
   const onShow = useCallback(
     (on: string, tab: SidePanelTab) => {
       if (retiredKind(tab)) return;
-      setAsked({ task: on, tab, carry: on !== taskId || stop !== taskId });
+      setAsked({ task: on, tab, carry: on !== taskId || stop !== taskId, from: stop });
       setOpened((was) => was + 1);
       update((held) => {
         const here =

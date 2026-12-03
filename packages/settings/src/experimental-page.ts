@@ -42,12 +42,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
   },
-  [EXPERIMENT.INSTANT_SURFACES]: {
-    on: (workspace: string) =>
-      `Lets every list and page in ${workspace} draw at once from what the device kept, take only what changed, and show a member's changes before the server answers.`,
-    off: (workspace: string) =>
-      `Returns every list and page in ${workspace} to waiting on the server before it draws.`,
-  },
   [EXPERIMENT.UNIFIED_SURFACES]: {
     on: (workspace: string) =>
       `Makes the screens and actions in ${workspace} that were built twice behave one way everywhere.`,

@@ -22,6 +22,7 @@ import {
   openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
+import { countWords, TERM } from "@repo/features/words";
 import { Clock, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, readInput } from "../output.js";
@@ -443,7 +444,7 @@ const readAllCommand = Command.make("read-all", {}, () =>
     const { marked } = yield* askService(hosted.inbox.markAllRead, { workspaceId: workspace.id });
     yield* answer({
       json: { workspace: { id: workspace.id, slug: workspace.slug }, marked },
-      lines: [`Marked ${marked} ${marked === 1 ? "thread" : "threads"} read.`],
+      lines: [`Marked ${countWords(marked, TERM.THREAD)} read.`],
     });
   }),
 ).pipe(

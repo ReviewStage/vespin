@@ -1,4 +1,5 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
+import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
@@ -12,7 +13,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
-import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
+import { sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relation-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
@@ -25,9 +26,8 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
-import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BAR_TITLE,
   type BarMenu,
@@ -58,7 +58,6 @@ import {
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
-  wordsHandedBack,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
@@ -86,7 +85,6 @@ import {
   type RepositoryPick,
   runsOnOptions,
   type StartAnswer,
-  startRefusalWords,
   useModelPick,
   useRepositoryPick,
   useRunsOnPick,
@@ -144,11 +142,6 @@ const NO_FORK: AgentFork = { agentId: "", opening: "" };
 const AGENT_WORD = "agent";
 
 const JOINED = " · ";
-
-const START_REFUSAL: SuggestionRefusal = (refused) => ({
-  reason: FAILURE_REASON.OTHER,
-  text: startRefusalWords(refused),
-});
 
 const TEST_IDS = {
   NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach" },
@@ -518,72 +511,6 @@ function sameStanding(was: Standing, now: Standing): boolean {
   return was.key === now.key && was.params === now.params;
 }
 
-function useSheetStart(
-  kept: KeptWords,
-  setNote: (note: string | undefined) => void,
-): UseSheetStartResult {
-  const router = useRouter();
-  const onTab = useOnTab();
-  const write = useWrite();
-  const [starting, setStarting] = useState(false);
-
-  const go = (
-    start: () => Promise<StartAnswer>,
-    refusal?: string | undefined,
-    brief?: string | undefined,
-  ): boolean => {
-    if (starting) return false;
-
-    if (refusal !== undefined) {
-      setNote(refusal);
-      buzz(BUZZ.WARNING);
-
-      return false;
-    }
-
-    setStarting(true);
-    setNote(undefined);
-    const started: Started = {};
-    write(
-      () =>
-        start().then((answer) => {
-          started.answer = answer;
-
-          return answer;
-        }),
-      {
-        refused: (answer) => ("refused" in answer ? answer.refused : undefined),
-        inPlace: setNote,
-        went: BUZZ.SUCCESS,
-      },
-    )
-      .then((went) => {
-        const answer = started.answer;
-
-        if (!went || answer === undefined || "refused" in answer) return;
-        kept.release();
-        router.dismiss();
-        router.navigate(
-          onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: answer.taskId })),
-        );
-
-        const title = brief === undefined ? "" : cardTitle(brief);
-
-        if (answer.agentId !== undefined) {
-          router.push({
-            pathname: onTab(iosAgentRoute(answer.agentId)),
-            params: title === "" ? {} : { brief: title },
-          });
-        }
-      })
-      .finally(() => setStarting(false));
-
-    return true;
-  };
-
-  return { starting, go };
-}
-
 function useClosingStart(
   kept: KeptWords,
   setNote: (note: string | undefined) => void,
@@ -712,21 +639,9 @@ export function NewAgentScreen({
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
   const kept = useKeptWords(drafted);
-  const sheet = useSheetStart(kept, setNote);
   const closing = useClosingStart(kept, setNote, LANDING.AGENT);
-  const starting = sheet.starting || closing.starting;
+  const starting = closing.starting;
   const skills = useSkillOffer(prompt, setPrompt, { taskId: taskId });
-
-  const instantSelect = useMemo(
-    () =>
-      selectWorkspaceExperiment(
-        startsOn?.workspaceId ?? taskWorkspace,
-        EXPERIMENT.INSTANT_SURFACES,
-      ),
-    [startsOn?.workspaceId, taskWorkspace],
-  );
-
-  const { data: instantStart = false } = useQuery({ ...appStateQuery, select: instantSelect });
 
   const pills = useComposerPills(
     { words: prompt, onWords: setPrompt, pictures },
@@ -744,7 +659,10 @@ export function NewAgentScreen({
 
     const result = await sendSuggestion(
       { agentId: suggestion.agentId, buttonId: suggestion.buttonId, sent },
-      START_REFUSAL,
+      (refused) => ({
+        reason: FAILURE_REASON.OTHER,
+        text: startRefusalWords(refused, startsOnId),
+      }),
     );
 
     return "reached" in result
@@ -787,41 +705,10 @@ export function NewAgentScreen({
       );
     }
 
-    // Note that under Instant surfaces a suggestion starts as the plain start does: the sheet closes at once and a refusal is said in the failure notice, since nothing is left open to hand its words back to.
-    if (instantStart) {
-      return closing.go(
-        () => startSuggested(opened.suggestion, asked, pictures.files ?? []),
-        pictures.refusal,
-        opened.suggestion.title ?? asked,
-      );
-    }
-
-    if (sheet.starting) return false;
-
-    if (pictures.refusal !== undefined) {
-      setNote(pictures.refusal);
-      buzz(BUZZ.WARNING);
-
-      return false;
-    }
-
-    const carried = pictures.take();
-
-    return sheet.go(
-      () =>
-        startSuggested(
-          opened.suggestion,
-          asked,
-          carried.map(({ file }) => file),
-        ).then((answer) => {
-          if ("refused" in answer) {
-            setPrompt((now) => wordsHandedBack(typed, now));
-            pictures.putBack(carried);
-          }
-
-          return answer;
-        }),
-      undefined,
+    // Note that a suggestion starts as the plain start does: the sheet closes at once and a refusal is said in the failure notice, since nothing is left open to hand its words back to.
+    return closing.go(
+      () => startSuggested(opened.suggestion, asked, pictures.files ?? []),
+      pictures.refusal,
       opened.suggestion.title ?? asked,
     );
   };

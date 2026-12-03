@@ -19,8 +19,9 @@ import {
   type IssueState,
 } from "@repo/features/github-repositories-wire";
 import type { GitHubFailure } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
-import { type GitHubBearer, githubRead, readOptional, repositoryParts } from "./github-app.js";
+import { type GitHubBearer, githubRead, readOptional } from "./github-app.js";
 import { GitHubOpenerSchema, openerFieldsOf } from "./pull-requests.js";
 
 /** What a repository with its issues turned off answers on its issues path. */

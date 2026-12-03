@@ -106,6 +106,7 @@ import {
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
+  ChipPullRequestsProvider,
   EmptyState,
   GLYPH,
   GlassDock,
@@ -211,14 +212,13 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
-import { useFeedPagesLead } from "../place-standing.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns, useShowSidebarAct } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
 import {
   SPLIT_TAB,
   STAYS_PAGE,
@@ -233,6 +233,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -947,8 +948,8 @@ export function threadRouteBar(rail: boolean) {
 
 /**
  * The line under a thread's first message where its earlier messages stand,
- * as the panel's says it: none where the experiment is off or the thread
- * carries every message it holds, and its words gone once every earlier
+ * as the panel's says it: none where the thread carries every message it
+ * holds, and its words gone once every earlier
  * message is read, the first message still standing alone.
  */
 function olderLine(
@@ -1282,6 +1283,8 @@ function ThreadDetail({
     workspaces.find((each) => each.id === workspaceId),
   );
 
+  const chipPullRequests = useChipPullRequests(task?.id);
+
   const openOptionPage = useOpenOptionPage(workspaceId, openLink);
 
   const askDoors: OptionMediaDoors = {
@@ -1293,13 +1296,14 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
+  // Note that a chip naming a pull request one of the thread's task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
       ownerId={item.id}
       kind={PRODUCT_PICTURE_KIND.INBOX}
     >
-      {node}
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
     </PicturesProvider>
   );
 
@@ -1554,7 +1558,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
-  const feedLead = useFeedPagesLead();
+  const pageLead = useShowSidebarAct();
 
   const {
     show,
@@ -1611,14 +1615,14 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
       )}
       {choosing !== undefined ? (
         <Stack.Toolbar placement="left">
-          {feedLead === undefined ? null : (
+          {pageLead === undefined ? null : (
             <Stack.Toolbar.Button
-              {...(feedLead.symbol === undefined ? {} : { icon: glyphSymbol(feedLead.symbol) })}
+              {...(pageLead.symbol === undefined ? {} : { icon: glyphSymbol(pageLead.symbol) })}
               tintColor={colors.TEXT}
-              accessibilityLabel={feedLead.label}
-              onPress={feedLead.onPress}
+              accessibilityLabel={pageLead.label}
+              onPress={pageLead.onPress}
             >
-              {feedLead.label}
+              {pageLead.label}
             </Stack.Toolbar.Button>
           )}
           <Stack.Toolbar.Button
@@ -1834,6 +1838,8 @@ function InboxSplitScreen({
     ) : (
       <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
     );
+
+  useListOverEmptyPage(APP_SIDEBAR && selected === undefined);
 
   const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
 

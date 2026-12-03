@@ -50,21 +50,23 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
+import { countWords, readingWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 /** What the line under an Inbox thread's first message says of the messages older than those its item carries, on every client. */
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
-  READING_EARLIER: "Reading earlier messages…",
+  READING_EARLIER: readingWords("earlier messages"),
   EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
-/** What the Inbox feed says where its list holds nothing, on every client. */
+/** What the Inbox's list, its pane, and its feed say where they hold nothing, on every client: one set of words, the caught-up state the one both lists reach. */
 export const INBOX_FEED_EMPTY = {
-  NOTHING: "Nothing here.",
-  NOTHING_UNREAD: "Nothing unread.",
+  NOTHING: "Nothing here",
+  NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
+  CAUGHT_UP_LINE: "Nothing is waiting on you.",
   SHOW_ALL: "Show all",
 } as const;
 
@@ -75,9 +77,9 @@ export const INBOX_READ_MARK = {
 
 export const SEARCH_INBOX = "Search inbox";
 
-export const READING_INBOX = "Reading your inbox…";
+export const READING_INBOX = readingWords("your inbox");
 
-export const READING_OLDER_INBOX = "Reading older items…";
+export const READING_OLDER_INBOX = readingWords("older items");
 
 export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
 
@@ -85,7 +87,7 @@ export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
 
-export const NOTHING_HERE = "Nothing here";
+export const NOTHING_HERE = INBOX_FEED_EMPTY.NOTHING;
 
 export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 
@@ -314,7 +316,7 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
       if (next === undefined) return "Every step ticked · Mark done";
       const left = steps.length - done.size;
 
-      return `${left} ${left === 1 ? "step" : "steps"} left${PREVIEW_PART}${next}`;
+      return `${countWords(left, TERM.STEP)} left${PREVIEW_PART}${next}`;
     }
 
     case INBOX_ASK.ANSWER:
@@ -428,7 +430,7 @@ export interface InboxActivity {
 }
 
 function stepsLeft(steps: number): string {
-  return `${steps} ${steps === 1 ? "step" : "steps"} left`;
+  return `${countWords(steps, TERM.STEP)} left`;
 }
 
 function pressable(ask: InboxDecideAsk): boolean {
@@ -1032,7 +1034,7 @@ export function inboxWaitingKept(
 }
 
 export function threadsWords(count: number): string {
-  return count === 1 ? "1 thread" : `${count} threads`;
+  return countWords(count, TERM.THREAD);
 }
 
 export const AGENT_THREADS_WAITING_WORDS = "Inbox";
@@ -1089,6 +1091,44 @@ export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined)
   return (
     readerId !== undefined && needsReader(item, readerId) && awaitsNod(item) && !item.needsReply
   );
+}
+
+/** The revision of an item a reader last opened, which opening it again leaves as it is. */
+export interface InboxOpened {
+  readonly id: string;
+  readonly revision: number;
+}
+
+/** What opening an item does: the revision it now stands opened at, and whether opening it acknowledges it now. */
+export interface InboxOpening {
+  readonly opened: InboxOpened;
+  readonly nods: boolean;
+}
+
+/**
+ * What `readerId` opening `item`, `was` the revision last opened, does: it
+ * acknowledges the item once for each revision, where opening it settles it
+ * (`acknowledgedOnOpen`) and the reply box holds no words or files, which
+ * stay a reply to send. Note that a revision opened over a draft is opened
+ * all the same, so a box emptied of its draft does not settle it under the
+ * reader's hands; it is acknowledged only once it is opened again.
+ */
+export function nodOnOpen(
+  was: InboxOpened | undefined,
+  item: InboxRow,
+  readerId: string,
+  draft: { readonly note: string; readonly attachments: readonly unknown[] },
+): InboxOpening {
+  if (was !== undefined && was.id === item.id && was.revision === item.revision) {
+    return { opened: was, nods: false };
+  }
+
+  const empty = draft.note.trim() === "" && draft.attachments.length === 0;
+
+  return {
+    opened: { id: item.id, revision: item.revision },
+    nods: empty && acknowledgedOnOpen(item, readerId),
+  };
 }
 
 export function settledOnRead(item: InboxRow, readerId: string | undefined, now: number): boolean {
@@ -1691,7 +1731,7 @@ export const INBOX_SHOW_COUNT = {
 } as const satisfies Record<InboxShow, { readonly one: string; readonly many: string }>;
 
 export function needsYouWords(count: number): string {
-  return `${count} ${count === 1 ? NEEDS_YOU.COUNT.one : NEEDS_YOU.COUNT.many}`;
+  return countWords(count, NEEDS_YOU.COUNT);
 }
 
 export function threadsWaitingWords(waiting: number): string {

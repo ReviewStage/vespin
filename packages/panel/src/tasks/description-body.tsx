@@ -16,6 +16,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
+import { countWords, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
@@ -314,7 +315,7 @@ function DescriptionByline({
 }
 
 function changedLine(count: number, named: boolean): string {
-  const sections = `${count} ${count === 1 ? "section" : "sections"}`;
+  const sections = countWords(count, TERM.SECTION);
 
   return `Changed since you last looked · ${sections}${named ? " by " : ""}`;
 }

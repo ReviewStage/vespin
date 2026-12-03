@@ -11,7 +11,6 @@
  * carries it; one that changed no row answers none.
  */
 
-import { createHash } from "node:crypto";
 import {
   type Sound,
   type SoundClip,
@@ -19,6 +18,7 @@ import {
   soundClipSlotSchema,
   soundClipTypeSchema,
 } from "@repo/features/sound-clip-wire";
+import { sha256Hex } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -176,10 +176,6 @@ const findClip = SqlSchema.findOneOption({
         .where(owned(key)),
     ),
 });
-
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 /** Keeps `clip` as a sound of the account's under `name`, chosen at once for `slot` where one is named, and answers the sound kept. */
 export function addSound(

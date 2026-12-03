@@ -1,5 +1,6 @@
 // skill-edit.tsx -- Settings' Create skill and Edit skill, the panel's form drawn natively: a box for an npx skills command or GitHub link and its Fill, then a skill's name, its description, whether agents use it on their own, and its instructions, which a pasted SKILL.md fills in, then whom it is for and Create, or Save.
 
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import type {
   InstalledSkillContent,
   InstalledSkillSummary,
@@ -13,6 +14,7 @@ import {
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { skillDrawsAtOnce, skillListFields } from "@repo/features/pending-skills-model";
 import { EMPTY_SKILL_FORM, type SkillForm } from "@repo/features/skill-form";
 import {
   DRAFT_STATE,
@@ -34,7 +36,7 @@ import { readingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldRead } from "@repo/host/held-read";
 import {
   ActionRow,
@@ -56,6 +58,7 @@ import {
   WordsField,
 } from "@repo/ui-native";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
@@ -63,6 +66,13 @@ import { useCloseSheet } from "../../../close-sheet.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { LINK_OPENS, useOpenLink } from "../../../open-link.js";
+import {
+  skillAsked,
+  skillLeftIn,
+  skillLeftTaken,
+  skillLetGo,
+  skillMade,
+} from "../../../pending-skills.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -244,7 +254,10 @@ function EditSkill({
  * instructions as Markdown. Whom it is for stands at the head where the
  * workspace is shared; Create, or Save, in the bar sends the form, buzzing
  * and going back to Skills, a refusal said under the instructions. Back
- * asks first while the form holds words.
+ * asks first while the form holds words. Create goes back at once, the
+ * skill standing in Skills as Saving… until the service answers
+ * (`pending-skills.ts`), and a refusal is said in the failure notice, its
+ * fields kept for the next Create skill.
  */
 function SkillForms({
   workspace,
@@ -261,11 +274,30 @@ function SkillForms({
   const write = useWrite();
   const openLink = useOpenLink(undefined, LINK_OPENS.OUT_OF_SHEET);
 
-  const [form, setForm] = useState<SkillForm>(() =>
-    editing === undefined ? EMPTY_SKILL_FORM : formOfInstalled(editing.summary, editing.content),
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const readerId = account === undefined ? undefined : signedInAccountId(account);
+
+  // A refused create's fields, which the next Create skill of the same account in its workspace opens on, once.
+  const [leftOver] = useState(() =>
+    editing === undefined && readerId !== undefined
+      ? skillLeftIn(readerId, workspace.id)
+      : undefined,
   );
 
-  const [scope, setScope] = useState<InstalledSkillScope>(INSTALLED_SKILL_SCOPE.PERSONAL);
+  useEffect(() => {
+    if (leftOver !== undefined) skillLeftTaken(leftOver);
+  }, [leftOver]);
+
+  const [form, setForm] = useState<SkillForm>(() =>
+    editing === undefined
+      ? (leftOver?.form ?? EMPTY_SKILL_FORM)
+      : formOfInstalled(editing.summary, editing.content),
+  );
+
+  const [scope, setScope] = useState<InstalledSkillScope>(
+    leftOver?.scope ?? INSTALLED_SKILL_SCOPE.PERSONAL,
+  );
+
   const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
@@ -336,6 +368,57 @@ function SkillForms({
     setDrafting({ text: source.trim() });
   };
 
+  /**
+   * Creates the skill with the sheet gone at once: it stands in Skills as
+   * Saving… under a key of its own until the list carries the skill the
+   * service made, and a refusal lets it go, keeps the fields for the next
+   * Create skill, and says why in the failure notice.
+   */
+  const createAtOnce = (accountId: string, sent: SkillForm) => {
+    const key = randomUUID();
+    const { name, description } = skillListFields(sent);
+    const refused = { accountId, workspaceId: workspace.id, scope, form };
+    skillAsked({
+      key,
+      accountId,
+      workspaceId: scope === INSTALLED_SKILL_SCOPE.WORKSPACE ? workspace.id : undefined,
+      scope,
+      name,
+      description,
+      at: Date.now(),
+    });
+    kept.release();
+    close();
+
+    void write(
+      () =>
+        acts[ACT_KIND.INSTALLED_SKILLS_CREATE]({
+          workspaceId: workspace.id,
+          scope,
+          form: sent,
+        }).then(
+          (answer) => {
+            if ("failure" in answer) skillLetGo(key, refused);
+            else skillMade(key, answer.skill.id);
+
+            return answer;
+          },
+          (cause: unknown) => {
+            skillLetGo(key, refused);
+
+            throw cause;
+          },
+        ),
+      {
+        // Note that the notice says the refusal in the app's own words for it, never the skill's name the service may name.
+        refused: (answer) =>
+          "failure" in answer ? failureLine({ failure: answer.failure }) : undefined,
+        unanswered: failureLine(UNANSWERED),
+        went: BUZZ.SUCCESS,
+      },
+    );
+  };
+
   const send = () => {
     // Note that a second press before the first one's render is turned away by the ref, which state would not yet say.
     if (out.current || !sendable) return;
@@ -345,6 +428,13 @@ function SkillForms({
     const sent = sentForm(form);
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
+
+    // Note that a create stands as Saving… only where its fields pass the service's checks, so words shaped like a credential wait on the service.
+    if (editing === undefined && readerId !== undefined && skillDrawsAtOnce(sent)) {
+      createAtOnce(readerId, sent);
+
+      return;
+    }
 
     void write(
       () =>

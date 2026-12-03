@@ -35,8 +35,11 @@
  *   not hold, one OpenAI signed out, one the deployment cannot open, or
  *   OpenAI not answering fails the call with that refusal.
  * - A local agent runs on its machine's own Codex login
- *   (`AGENT_PAYER.MAC_SIGN_IN`): its launch declares no credential and asks
- *   no plan, and the token route refuses its runner.
+ *   (`AGENT_PAYER.MAC_SIGN_IN`) first: its launch declares no credential and
+ *   asks no plan, and the token route refuses its runner. Once that login is
+ *   at its limit, it goes on on the account's OpenAI API key, handed to its
+ *   runner for the launch, and never on a ChatGPT plan, whose token only our
+ *   route hands out (`launchPayerOf`).
  * - A turn its starter's OpenAI API key pays for is launched with
  *   `OPENAI_API_KEY`, which the runner names as app-server's provider
  *   `env_key` in place of the token command, declared as a fixed credential:
@@ -60,14 +63,14 @@ import {
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
-import { PROVIDER_KEY_UNREADABLE, parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import type { Agent } from "@repo/database/models/agent-store";
+import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { Duration, Effect, Option, type Redacted, Result } from "effect";
+import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import { ownApiKeyOf } from "../../accounts/own-api-key.js";
+import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
@@ -82,7 +85,12 @@ import {
   type PlanRefusal,
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
-import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import {
+  deploymentKeyRing,
+  launchPayerOf,
+  planStandsAhead,
+  subscriptionStanding,
+} from "./agent-runtime-choice.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { codexCommandRoute } from "./harness-commands.js";
 import { launchModeOn } from "./permission-mode.js";
@@ -178,28 +186,16 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   /**
    * The subscription's sign-in asked whether it still pays, the account's
-   * first where none is named, its access token renewed first where it is
-   * due, answering the plan it pays from; the runner asks the route for the
-   * token, so none is handed here.
+   * first where none is named: refused by the rule every harness's plan is
+   * (`subscriptionStanding`), then its access token renewed first where it
+   * is due, answering the plan it pays from; the runner asks the route for
+   * the token, so none is handed here.
    */
   const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    const environment = yield* HostedEnvironment;
-    const ring = environment.providerKeyEncryptionKeys;
-    const parsed = ring === undefined ? undefined : parseKeyRing(ring);
-
-    if (parsed === undefined || Result.isFailure(parsed)) {
-      return yield* new LaunchRefused({
-        reason: "no key ring",
-        planRefusal: PLAN_REFUSAL.UNREADABLE,
-      });
-    }
-
-    const access = yield* refreshChatGptAccess(
-      userId,
-      parsed.success,
-      CODEX_TOKEN_MARGIN,
-      subscriptionId,
-    );
+    // Note that the ring is read first, so a deployment without one is never told to the member as their plan's refusal.
+    const ring = yield* deploymentKeyRing;
+    yield* subscriptionStanding(userId, RUNNER_HARNESS.CODEX, subscriptionId);
+    const access = yield* refreshChatGptAccess(userId, ring, CODEX_TOKEN_MARGIN, subscriptionId);
 
     if (access.outcome !== CHATGPT_ACCESS.READY) {
       return yield* new LaunchRefused({
@@ -214,24 +210,19 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     return access.plan;
   });
 
-  /** Who pays for the agent's turns and on which subscription, as its latest launch chose them; none for an agent from before payers were. */
-  const recordedPayer = (agent: Agent) =>
-    Effect.map(readAgentRouting(userId, agent.id), (routing) => ({
-      payer: Option.getOrUndefined(Option.flatMapNullishOr(routing, (row) => row.payer)),
-      subscriptionId: Option.getOrUndefined(
-        Option.flatMapNullishOr(routing, (row) => row.subscriptionId),
-      ),
-    }));
-
   /**
    * The account's OpenAI API key the launch chose opened, declared as `OPENAI_API_KEY`, which
    * the runner names as app-server's provider `env_key` in place of the
    * plan's token command; a Preview's stand-in where the key is gone or
    * unreadable (`accounts/own-api-key.ts`); refused where neither is.
    */
-  const apiKeyEnv = (keyId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>
+  const apiKeyEnv = (
+    keyId: string | undefined,
+    layout: Pick<MachineLayout, "codexHome">,
+    machine: AgentMachineKind | undefined,
+  ) =>
     Effect.gen(function* () {
-      const environment = yield* HostedEnvironment;
+      const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
       const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, environment, keyId);
 
       if (key === undefined) {
@@ -260,9 +251,9 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   /**
    * The credential a launch starts with, chosen here alone (`launchPayerOf`):
-   * none on a device, whose Codex runs on the machine's own login; else the
-   * account's key, which the agent's machine hands over as it decides, or
-   * the chosen subscription's token, asked of our route over HTTPS.
+   * none on a device's own login; else the account's key, which the agent's
+   * machine hands over as it decides, or the chosen subscription's token,
+   * asked of our route over HTTPS.
    */
   const launch = (agent: Agent, layout: MachineLayout) =>
     Effect.gen(function* () {
@@ -275,7 +266,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       }
 
       return yield* turn.payer === AGENT_PAYER.API_KEY
-        ? apiKeyEnv(turn.subscriptionId, layout)
+        ? apiKeyEnv(turn.subscriptionId, layout, agent.machine)
         : planEnv(turn.subscriptionId, layout);
     });
 
@@ -315,6 +306,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
+        mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
         integrations: yield* options.integrations(agent),
         tokenUrl,
         ...(layout.installedSkills === undefined
@@ -326,7 +318,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return written;
     });
 
-  // The agent's model and effort as they stand, once the plan is asked, as a launch asks it.
+  // The agent's model and effort as they stand, once the plan is asked as every harness asks it (`planStandsAhead`), its sign-in renewed as a launch renews it.
   const ahead = (agent: Agent) => {
     const model = codexModelOf(agent);
     const effort = effortOf(agent.effort);
@@ -337,22 +329,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       ...(effort === undefined ? undefined : { effort }),
     };
 
-    // Note that an agent on its API key or its machine's own login has no plan to ask, and its runner holds what it launched with;
-    // a plan that refuses stands aside where another payer has room (`roomAfterLimit`), as the turn's relaunch on that payer chooses it.
-    const asked = Effect.gen(function* () {
-      if (agent.machine === AGENT_MACHINE.DEVICE) return;
-      const recorded = yield* recordedPayer(agent);
-
-      if (recorded.payer === AGENT_PAYER.API_KEY) return;
-      yield* standingPlan(recorded.subscriptionId).pipe(
-        Effect.catchTag("LaunchRefused", (refused) =>
-          Effect.flatMap(
-            roomAfterLimit(userId, MODEL_PROVIDER.OPENAI, recorded.subscriptionId),
-            (room) => (room ? Effect.void : Effect.fail(refused)),
-          ),
-        ),
-      );
-    });
+    const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
 
     return Effect.as(asked, { lines: [choice] });
   };

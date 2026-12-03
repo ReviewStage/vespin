@@ -66,8 +66,8 @@ import {
   DisclosureBody,
   DisclosureChevron,
   DisclosureSummary,
-  FAILURE_NOTE_TIME,
-  FailureNote,
+  ERROR_STATE_TIME,
+  ErrorState,
   GAP,
   GLYPH_ARRIVAL,
   GLYPH_INK,
@@ -2072,9 +2072,9 @@ export function TranscriptTodos({
       <FoldBody className="mt-list-gap mr-0 mb-tight-gap ml-transcript-gutter select-text">
         <TodoItems todos={todos} live={live} />
         {errorText === undefined ? null : (
-          <FailureNote failure={UNREPORTED.TOOL} time={FAILURE_NOTE_TIME.PAST}>
+          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
             {errorText}
-          </FailureNote>
+          </ErrorState>
         )}
       </FoldBody>
     </Tool>
@@ -2256,9 +2256,9 @@ export function TranscriptSubagent({
       {failure === undefined ? null : (
         // Set in under the job's words, where a call's failure stands under its line.
         <div className="subagent-failure ml-transcript-gutter">
-          <FailureNote failure={UNREPORTED.TOOL} time={FAILURE_NOTE_TIME.PAST}>
+          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
             {failure}
-          </FailureNote>
+          </ErrorState>
         </div>
       )}
     </div>

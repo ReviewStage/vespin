@@ -37,8 +37,9 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useConfirmAct } from "../confirm-act.js";
+import { ANSWER_ACCEPTED, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
+import { useRefusalToast } from "../settings/instant-writes.js";
 import { replayMaskedError } from "../settings/marks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
@@ -209,20 +210,32 @@ export function useMoveTaskDialog(
 
   const chosen = moveChosen(others, picked, repository);
 
-  const moveAct = useConfirmAct(moving, {
-    send: () =>
-      task === undefined || chosen === undefined
-        ? Promise.resolve()
-        : moving.mutateAsync({ taskId: task.id, workspaceId: chosen.id, quiet: true }),
-    answered: (moved): ActionResult =>
-      moved
-        ? { status: ACTION_RESULT_STATUS.ACCEPTED }
-        : { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.REFUSED },
-    refusedFirst: () =>
-      task === undefined || chosen === undefined
-        ? { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.CHOOSE }
-        : undefined,
-  });
+  const moveAnswered = (moved: boolean): ActionResult =>
+    moved
+      ? { status: ACTION_RESULT_STATUS.ACCEPTED }
+      : { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.REFUSED };
+
+  // Note that the question goes as Move is pressed, the task already drawn moved, and a refusal, the task back, is said in a toast.
+  const moveRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_MOVE);
+
+  const moveAct = useConfirmAct(
+    moving,
+    {
+      send: () =>
+        task === undefined || chosen === undefined
+          ? Promise.resolve()
+          : moving.mutateAsync({ taskId: task.id, workspaceId: chosen.id, quiet: true }),
+      answered: moveAnswered,
+      refusedFirst: () =>
+        task === undefined || chosen === undefined
+          ? { status: ACTION_RESULT_STATUS.REJECTED, reason: TASK_MOVE_WORDS.CHOOSE }
+          : undefined,
+    },
+    {
+      answered: (sent) => (sent === undefined ? ANSWER_ACCEPTED : moveAnswered(sent)),
+      said: moveRefusalToast,
+    },
+  );
 
   const confirm = useConfirmDialog(
     { subject: offered, surfaceOpen: tasks.shown },

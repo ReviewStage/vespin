@@ -1,7 +1,12 @@
 # show-sidebar.yaml -- shows an iPad's sidebar where it is hidden, as a reader does, by the system's own Show Sidebar; nothing where it stands, or where none can, as on an iPhone.
 #
 # Note that the system names its button Show Sidebar while the sidebar is
-# hidden and Hide Sidebar while it stands, so only the first is pressed.
+# hidden and Hide Sidebar while it stands, so only the first is pressed, and
+# pressed until the second stands: an upright iPad stands the page alone,
+# whose Show Sidebar brings the list over it first, and the list's own Show
+# Sidebar then the sidebar over both (#11876). The list's button stands in
+# the page's place and over it, and the page's stays in the tree under the
+# overlay, so the second press lands on the list's (vjnat11855's z60 lanes).
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -18,5 +23,10 @@ env:
     when:
       visible: "Show Sidebar"
     commands:
-      - tapOn: "Show Sidebar"
-      - waitForAnimationToEnd
+      - repeat:
+          times: 2
+          while:
+            notVisible: "Hide Sidebar"
+          commands:
+            - tapOn: "Show Sidebar"
+            - waitForAnimationToEnd

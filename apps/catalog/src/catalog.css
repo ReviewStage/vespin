@@ -271,6 +271,10 @@ body {
   height: 64px;
 }
 
+.catalog-new-above-frame-pair {
+  height: 128px;
+}
+
 .catalog-new-above-scroller {
   min-height: 0;
   flex: 1;

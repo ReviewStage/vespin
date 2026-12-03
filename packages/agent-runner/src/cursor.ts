@@ -11,7 +11,6 @@ import type {
   SteerAckOutcome,
 } from "@cursor/sdk";
 import {
-  Clock,
   Data,
   Duration,
   Effect,
@@ -28,7 +27,25 @@ import { type CursorAgentHandle, type CursorRun, CursorSdk } from "./cursor-sdk.
 import { linkInstalledSkills } from "./cursor-skills.js";
 import { type CursorStore, cursorStore, restoredEntries } from "./cursor-store.js";
 import { type CursorTools, openCursorTools } from "./cursor-tools.js";
-import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
+import {
+  type LaunchContext,
+  type LaunchOutcome,
+  runsOnHost,
+  toolEnvOf,
+  withheldExcept,
+} from "./launch.js";
+import {
+  awaitCancel,
+  cancelUnanswered,
+  controlLoop,
+  ended,
+  forwardLines,
+  type Heard,
+  LOOP_SIGNAL,
+  monotonicMillis,
+  watchSilence,
+  wentSilent,
+} from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
 import {
   type CheckoutSnapshot,
@@ -49,22 +66,12 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_UNANSWERED,
-  RUNNER_WARM,
-  type RunnerEnd,
   type TurnFilesSummary,
 } from "./protocol.js";
 import { RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
-
-const WITHHELD_FROM_SHELL = [
-  RUNNER_ENV.BEARER,
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-] as const;
 
 const SETTING_SOURCES = ["project"] as const;
 
@@ -112,8 +119,7 @@ function detailOf(cause: unknown): string {
 }
 
 const SIGNAL = {
-  LINE: "line",
-  INPUT_CLOSED: "input_closed",
+  ...LOOP_SIGNAL,
   RUN_ENDED: "run_ended",
   STEERED: "steered",
   CANCEL_UNANSWERED: "cancel_unanswered",
@@ -183,14 +189,12 @@ interface CursorLaunch {
   readonly calls: CursorModelCall[];
 }
 
-function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
-  return { end, failure };
-}
-
 function shellEnvironment(env: Readonly<Record<string, string | undefined>>) {
-  const withheld = Object.fromEntries(WITHHELD_FROM_SHELL.map((name) => [name, undefined]));
-
-  return { ...toolEnvOf(env), ...withheld };
+  return {
+    ...toolEnvOf(env),
+    [RUNNER_ENV.BEARER]: undefined,
+    ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
+  };
 }
 
 function modelSelectionOf(selection: CursorModelSelection): ModelSelection {
@@ -263,13 +267,6 @@ const accepted = Effect.fn("agent-runner/cursor/accepted")(function* (
   }
 });
 
-interface Heard {
-  at: number;
-  readonly calls: Set<string>;
-}
-
-const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
-
 function hear(heard: Heard, message: SDKMessage, now: number) {
   heard.at = now;
 
@@ -280,26 +277,6 @@ function hear(heard: Heard, message: SDKMessage, now: number) {
   if (message.status === TOOL_CALL_RUNNING) heard.calls.add(message.call_id);
   else heard.calls.delete(message.call_id);
 }
-
-const watchSilence = Effect.fn("agent-runner/cursor/watchSilence")(function* (
-  launch: CursorLaunch,
-  run: CursorRun,
-  heard: Heard,
-) {
-  for (;;) {
-    const quiet = (yield* monotonicMillis) - heard.at;
-
-    if (quiet >= RUNNER_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
-
-    const wait =
-      heard.calls.size > 0 ? RUNNER_UNANSWERED.SILENCE_MS : RUNNER_UNANSWERED.SILENCE_MS - quiet;
-
-    yield* Effect.sleep(Duration.millis(wait));
-  }
-
-  yield* Effect.logWarning("agent-runner: the Cursor run went silent");
-  yield* Queue.offer(launch.signals, { kind: SIGNAL.RUN_SILENT, run });
-});
 
 function postCalls(launch: CursorLaunch): Effect.Effect<void> {
   return Effect.suspend(() =>
@@ -347,9 +324,15 @@ const follow = Effect.fn("agent-runner/cursor/follow")(function* (
     Effect.flatMap((signal) => Queue.offer(launch.signals, signal)),
   );
 
-  yield* Effect.forkScoped(
-    Effect.andThen(Effect.forkChild(watchSilence(launch, run, heard)), posted),
+  const silent = watchSilence(
+    heard,
+    RUNNER_UNANSWERED.SILENCE_MS,
+    launch.signals,
+    { kind: SIGNAL.RUN_SILENT, run },
+    "the Cursor run",
   );
+
+  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), posted));
 });
 
 function sendOptionsOf(launch: CursorLaunch): SendOptions {
@@ -469,10 +452,7 @@ const cancel = Effect.fn("agent-runner/cursor/cancel")(function* (
     Effect.catch(() => Effect.logWarning("agent-runner: the Cursor run's cancel failed")),
     Effect.forkScoped,
   );
-  yield* Effect.sleep(Duration.millis(RUNNER_CONTROL.ANSWER_MS)).pipe(
-    Effect.andThen(Queue.offer(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, run })),
-    Effect.forkScoped,
-  );
+  yield* awaitCancel(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, run });
 });
 
 const takeMessage = Effect.fn("agent-runner/cursor/takeMessage")(function* (
@@ -686,6 +666,13 @@ const takeSteered = Effect.fn("agent-runner/cursor/takeSteered")(function* (
     : undefined;
 });
 
+function turnOf(launch: CursorLaunch, run: CursorRun) {
+  const { state } = launch;
+  const current = state.kind === LAUNCH_STATE.RUN && state.run === run;
+
+  return { current, stopping: current && state.stopping };
+}
+
 function takeSignal(
   launch: CursorLaunch,
   signal: Signal,
@@ -706,19 +693,10 @@ function takeSignal(
       return takeRunEnded(launch, signal);
     case SIGNAL.STEERED:
       return takeSteered(launch, signal);
-    case SIGNAL.CANCEL_UNANSWERED: {
-      const { state } = launch;
-      const going = state.kind === LAUNCH_STATE.RUN && state.run === signal.run && state.stopping;
-
-      return Effect.succeed(going ? ended(RUNNER_END.STOPPED) : undefined);
-    }
-
-    case SIGNAL.RUN_SILENT: {
-      const { state } = launch;
-      const going = state.kind === LAUNCH_STATE.RUN && state.run === signal.run && !state.stopping;
-
-      return Effect.succeed(going ? ended(RUNNER_END.FAILED, CURSOR_SILENT_DETAIL) : undefined);
-    }
+    case SIGNAL.CANCEL_UNANSWERED:
+      return Effect.succeed(cancelUnanswered(turnOf(launch, signal.run)));
+    case SIGNAL.RUN_SILENT:
+      return Effect.succeed(wentSilent(turnOf(launch, signal.run), CURSOR_SILENT_DETAIL));
 
     case SIGNAL.CUT_OFF:
       return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
@@ -786,14 +764,6 @@ const linkSkills = Effect.fn("agent-runner/cursor/linkSkills")(function* (config
   );
 });
 
-function forwardLines(context: LaunchContext<CursorConfig>, signals: Queue.Queue<Signal>) {
-  return Stream.fromQueue(context.lines).pipe(
-    Stream.runForEach((text) => Queue.offer(signals, { kind: SIGNAL.LINE, text })),
-    Effect.andThen(Queue.offer(signals, { kind: SIGNAL.INPUT_CLOSED })),
-    Effect.forkScoped,
-  );
-}
-
 const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
   context: LaunchContext<CursorConfig>,
   apiKey: string | undefined,
@@ -854,25 +824,14 @@ const openLaunch = Effect.fn("agent-runner/cursor/openLaunch")(function* (
   return launch;
 });
 
-function nextSignal(launch: CursorLaunch): Effect.Effect<Option.Option<Signal>> {
-  const { state, signals, context } = launch;
-
-  if (state.kind !== LAUNCH_STATE.IDLE || !state.warm) return Effect.asSome(Queue.take(signals));
-  const window = Duration.millis(context.config.warmForMs ?? RUNNER_WARM.IDLE_CAP_MS);
-
-  return Queue.take(signals).pipe(Effect.timeoutOption(window));
-}
-
 const control = Effect.fn("agent-runner/cursor/control")(
   function* (launch: CursorLaunch) {
-    for (;;) {
-      const next = yield* nextSignal(launch);
-
-      if (Option.isNone(next)) return ended(RUNNER_END.IDLED);
-      const done = yield* takeSignal(launch, next.value);
-
-      if (done !== undefined) return done;
-    }
+    return yield* controlLoop({
+      signals: launch.signals,
+      config: launch.context.config,
+      warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+      take: (signal: Signal) => takeSignal(launch, signal),
+    });
   },
   Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
 );
@@ -910,13 +869,15 @@ export const runCursor = Effect.fn("agent-runner/runCursor")(function* (
 ) {
   const { config } = context;
   const onHost = runsOnHost(context.env);
-  const apiKey = onHost ? undefined : context.env[RUNNER_ENV.CURSOR_API_KEY];
+  const handed = context.env[RUNNER_ENV.CURSOR_API_KEY];
+  // Note that a key a host's launch was handed pays ahead of the machine's own sign-in, which stood aside for it at its limit.
+  const apiKey = handed === undefined || handed === "" ? undefined : handed;
 
-  if (!onHost && (apiKey === undefined || apiKey === "")) {
+  if (!onHost && apiKey === undefined) {
     return ended(RUNNER_END.FAILED, NO_KEY);
   }
 
-  if (onHost && !(yield* machineSignedIn(config.sdk))) {
+  if (onHost && apiKey === undefined && !(yield* machineSignedIn(config.sdk))) {
     return ended(RUNNER_END.FAILED, CURSOR_SIGNED_OUT_DETAIL);
   }
 

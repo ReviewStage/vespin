@@ -25,7 +25,10 @@
 // Nothing in it is a link, so no row or region opens a page of the app: a
 // person swipes it away more often than they open it, and a swipe the
 // system read as a tap opened an agent. A tap still opens the
-// app, as iOS opens it on any activity. The colors are the brand's, written
+// app, as iOS opens it on any activity. In StandBy the system stands the
+// minimal presentation at the top of the screen and, once tapped, the Lock
+// Screen's scaled up to fill it on the default background, red in Night
+// Mode; the small family is Apple Watch's and CarPlay's alone. The colors are the brand's, written
 // into this target's asset catalog by `app.config.ts`. Every presentation
 // has a preview at the end of the file.
 
@@ -79,7 +82,7 @@ struct AgentsLiveActivity: Widget {
       } compactTrailing: {
         CompactTrailing(state: state)
       } minimal: {
-        RunningCount(state: state)
+        MinimalCount(state: state)
       }
       .keylineTint(state.keyline)
     }
@@ -444,6 +447,36 @@ struct ElapsedTime: View {
     } else {
       Text(.currentDate, format: .timer(countingUpIn: start..<Date.distantFuture, maxFieldCount: fields))
     }
+  }
+}
+
+/// The minimal presentation: the count alone, in a square as wide as it is tall (`SquareLayout`).
+///
+/// Note that the system sizes the minimal presentation's bubble to what it
+/// holds, round or oval by its shape, beside the island and alone at the top
+/// of StandBy's screen. A lone digit stands half as wide as its line is tall,
+/// so its bubble stood as an upright oval, which StandBy drew as a dark leaf;
+/// in its square the bubble is round, as the system's own are.
+struct MinimalCount: View {
+  let state: AgentsActivityAttributes.ContentState
+
+  var body: some View {
+    SquareLayout {
+      RunningCount(state: state)
+    }
+  }
+}
+
+/// Stands its one view at the center of a square whose side is the longer of the view's own width and height.
+struct SquareLayout: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+    let side = max(size.width, size.height)
+    return CGSize(width: side, height: side)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified)
   }
 }
 

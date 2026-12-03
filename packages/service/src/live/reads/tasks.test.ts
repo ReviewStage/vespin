@@ -12,6 +12,7 @@ import {
   pinAgent,
   renameAgentCommitted,
 } from "@repo/database/models/agent-store";
+import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { listTasksFollowersNamed } from "@repo/database/models/task-follower-store";
@@ -39,20 +40,30 @@ import {
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_OWNER,
   AGENT_STATUS,
   type AgentSummary,
   CHECK_SUMMARY,
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_SCOPE,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { agentsOfTask, pullRequestsOfTask } from "@repo/features/task-agents-model";
 import {
+  listedAgentOf,
   PERSON_PAGE_READ,
   PERSON_PAGE_TASKS,
   SETTLED_PAGE_SIZE,
   type SettledPageCursor,
   settledPageCursorOf,
+  standsLive,
   TASK_LIST_READ,
   TASK_PAGE_READ,
   TASK_RELATIONS_READ,
@@ -74,7 +85,11 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { agentSummary, summaryAccounts, summaryDevices } from "../../agents/coder-host/status.js";
-import { continuedByOf, standingsOf } from "../../agents/coder-host/stop.js";
+import {
+  continuedByOf,
+  summaryOf as heldSummaryOf,
+  standingsOf,
+} from "../../agents/coder-host/stop.js";
 import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -474,6 +489,80 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       }),
   );
 
+  // Note that `liveTaskOf` and `standsLive` are one rule written twice, the
+  // service's SQL and the reader's own, which lets a task go at the
+  // `liveSince` the service answered. Each case runs through both, so a
+  // change to one alone (`>` for `>=` at the edge, a pin of the task's or of
+  // its agent's forgotten, Canceled read as open) fails here, rather than as
+  // a task the reader drops while the service still sends it.
+  it.effect.each([
+    { name: "open, touched before the window", status: TASK_STATUS.TODO, ago: 1, stands: true },
+    { name: "Done, touched at the window's edge", status: TASK_STATUS.DONE, ago: 0, stands: true },
+    {
+      name: "Canceled, touched before the window",
+      status: TASK_STATUS.CANCELED,
+      ago: 1,
+      stands: false,
+    },
+    {
+      name: "Done, before the window, pinned by the reader",
+      status: TASK_STATUS.DONE,
+      ago: 1,
+      pin: "reader",
+      stands: true,
+    },
+    {
+      name: "Done, before the window, pinned by a teammate",
+      status: TASK_STATUS.DONE,
+      ago: 1,
+      pin: "teammate",
+      stands: false,
+    },
+    {
+      name: "Done, before the window, its agent pinned by the reader",
+      status: TASK_STATUS.DONE,
+      ago: 1,
+      pin: "agent",
+      stands: true,
+    },
+  ] as const)("hold a task in the live window as the reader's rule does: $name", (row) =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const reader = yield* openUser;
+      const teammate = yield* openUser;
+      const plan = yield* startTask(reader, { name: "Teammate invitations" });
+      yield* joinWorkspace(plan.workspaceId, teammate);
+      const agent = yield* openAgent(reader, { taskId: plan.id }, 60_000);
+      const pin = "pin" in row ? row.pin : undefined;
+      yield* updateTask(reader, plan.id, { status: row.status });
+
+      if (pin === "reader") yield* updateTask(reader, plan.id, { pinned: true });
+
+      if (pin === "teammate") yield* updateTask(teammate, plan.id, { pinned: true });
+
+      if (pin === "agent") yield* pinAgent(reader, agent.id, true, "a1");
+
+      const since = NOW - 24 * 60 * 60_000;
+      yield* db
+        .update(task)
+        .set({ updatedAt: new Date(since - row.ago) })
+        .where(eq(task.id, plan.id));
+
+      const served = (yield* liveRowsOf(reader, String(since))).tasks.some(
+        ({ id }) => id === plan.id,
+      );
+
+      const whole = yield* liveRowsOf(reader);
+      const held = whole.tasks.find(({ id }) => id === plan.id);
+      assert.ok(held !== undefined);
+
+      const agentPinned = taskAgentPinsOfLiveRows(whole).some(({ taskId }) => taskId === plan.id);
+
+      assert.equal(served, row.stands, "the service's window");
+      assert.equal(standsLive(held, agentPinned, since), row.stands, "the reader's window");
+    }),
+  );
+
   it.effect(
     "deliver the rows the held list is built from, every status, pin, archive, parent, and pull request alike, to every member and to no one else",
     () =>
@@ -805,7 +894,9 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const page = yield* settledPageOf(teammate, workspaceId);
         assert.deepEqual(page.plans, order.slice(0, SETTLED_PAGE_SIZE));
         assert.deepEqual(page.agents, [agent.id]);
-        assert.notEqual(page.next, undefined);
+        // The page ends on the task that kept no finish: the reader's cursor reads its last save, as the service's order did (`taskFinishedAt`, `FINISHED_AT`).
+        const unkept = finished[SETTLED_PAGE_SIZE - 1];
+        assert.deepEqual(page.next, { finishedAt: unkept?.at.getTime(), taskId: unkept?.id });
 
         // A task of the first page reopened, and one of the next renamed, while the reader pages: the next page reads past where the first ended, the rename with it.
         yield* updateTask(owner, first, { status: TASK_STATUS.TODO });
@@ -974,6 +1065,57 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
         assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
       }),
+  );
+
+  it.effect("name the run that owns an agent on no task as the held summary does", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const workspaceId = yield* openWorkspace(owner);
+
+      const automation = Option.getOrThrow(
+        yield* createAutomation(owner, {
+          organizationId: workspaceId,
+          repositories: ["acme/relay"],
+          name: "Nightly triage",
+          trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the new issues." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+          scope: AUTOMATION_SCOPE.WORKSPACE,
+        }),
+      );
+
+      const run = Option.getOrThrow(
+        yield* recordAutomationRun(automation, {
+          dedupeKey: randomUUID(),
+          firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: NOW },
+          firedAt: new Date(NOW),
+        }),
+      );
+
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: "Triage the new issues.",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          automationRunId: run.id,
+        }),
+      );
+
+      const row = (yield* liveRowsOf(owner)).agents.find(({ id }) => id === agent.id);
+      assert.ok(row !== undefined, "the live list carries the agent");
+      const expected = { kind: AGENT_OWNER.RUN, automationId: automation.id, runId: run.id };
+
+      assert.deepEqual(listedAgentOf(row, true, undefined).owner, expected);
+      assert.deepEqual((yield* heldSummaryOf(owner, agent)).owner, expected);
+    }),
   );
 
   it.effect(

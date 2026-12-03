@@ -1,16 +1,13 @@
 /**
- * inbox-older-kept.ts -- the pages of the account's older Inbox items All read, kept behind Instant surfaces so the next launch draws them at once and pages on past them, with the tasks and agents that hold them.
+ * inbox-older-kept.ts -- the pages of the account's older Inbox items All read, kept so the next launch draws them at once and pages on past them, with the tasks and agents that hold them.
  *
  * All reads the account's settled items older than its feed holds a page at
  * a time (`compose-agents.ts`'s `olderPage`), and the session holds them in
- * memory (`inbox-older-items.ts`). Behind Instant surfaces the pages read
- * are held as well as a log of their own (`kept-older-pages.ts`), and the
+ * memory (`inbox-older-items.ts`). The pages read are held as well as a log of their own (`kept-older-pages.ts`), and the
  * newest of them a bound allows are kept on the account's disk
  * (`keptInboxOlder`), each item as the session holds it, each write the
  * service answered taken into it, beside the rows of the tasks and agents
- * it stands on, which its group is drawn under. Only the items of a
- * workspace Instant surfaces is on in are kept or drawn back, so one the
- * account no longer reads, or one with it off, is neither.
+ * it stands on, which its group is drawn under.
  *
  * All asking for its newest page draws what was kept at once, marked kept,
  * its holders drawn into the task list as cold ones, and reads the kept
@@ -80,8 +77,6 @@ export interface InboxOlderKeep {
     read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
   ) => Effect.Effect<OlderPageAnswer>;
-  /** Lets go of the items a launch before kept that drew and no page has said of since, in each workspace Instant surfaces is no longer on in or the account no longer reads, and keeps what is left. */
-  readonly instantMoved: Effect.Effect<void>;
   /** Lets go of the pages held, as a sign-out does. */
   readonly clear: () => void;
 }
@@ -91,8 +86,8 @@ interface InboxOlderKeepDependencies {
   readonly older: OlderInboxItems;
   /** Where the pages are kept across a launch; none keeps nothing. */
   readonly kept: HeldKept<string, KeptInboxOlder> | undefined;
-  /** Whether Instant surfaces is on in the workspace named, which an item of it is kept and drawn back behind. */
-  readonly instantIn: (workspaceId: string) => boolean;
+  /** Whether the account still reaches a workspace, whose items alone are kept and drawn back. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
@@ -186,15 +181,15 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
   const { older, kept } = dependencies;
   let holding: Holding | undefined;
 
-  /** Whether `row` stands in a workspace Instant surfaces is on in, as `holders` place it. */
-  const instantRow = (row: PlacedInboxItem, holders: Holders) => {
+  /** Whether `row` stands in a workspace the account still reaches, as `holders` place it. */
+  const reachedRow = (row: PlacedInboxItem, holders: Holders) => {
     const task =
       row.taskId === null ? undefined : holders.tasks.find((each) => each.id === row.taskId);
 
     const agent = holders.agents.find((each) => each.id === row.agentId);
     const workspaceId = task?.workspaceId ?? agent?.workspaceId;
 
-    return workspaceId !== undefined && dependencies.instantIn(workspaceId);
+    return workspaceId !== undefined && dependencies.reachesWorkspace(workspaceId);
   };
 
   // Note that only a holding still the session's is kept, so a page answering after a sign-out keeps nothing.
@@ -207,20 +202,20 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       const run = windowOfStanding(keptPages(window, KEPT_ITEMS_ROOM), (row) => {
         const now = older.heldNow(row.id);
 
-        return now !== undefined && instantRow(now, holders) ? now : undefined;
+        return now !== undefined && reachedRow(now, holders) ? now : undefined;
       });
 
       return kept.keep(held.userId, { ...run, holders: holdersOf(run.rows, holders) });
     });
 
-  /** Draws what was kept for `held`'s account, where anything of a workspace Instant surfaces is on in was, and holds it as its window. */
+  /** Draws what was kept for `held`'s account, where anything was, and holds it as its window. */
   const drawKept = (held: Holding, drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>) =>
     Effect.gen(function* () {
       const stored = kept === undefined ? undefined : yield* kept.loaded(held.userId);
 
       if (stored === undefined || holding !== held) return;
       const { holders, ...window } = stored;
-      const drawn = windowOfStanding(window, (row) => (instantRow(row, holders) ? row : undefined));
+      const drawn = windowOfStanding(window, (row) => (reachedRow(row, holders) ? row : undefined));
 
       if (drawn.rows.length === 0) return;
       yield* drawHolders(holdersOf(drawn.rows, holders));
@@ -339,23 +334,8 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       return span.window.before === undefined ? {} : { next: span.window.before };
     });
 
-  const instantMoved = Effect.suspend(() => {
-    const held = holding;
-
-    if (held === undefined || held.unverified.length === 0) return Effect.void;
-    const off = held.unverified.filter((item) => !instantRow(item, held.holders));
-
-    if (off.length === 0) return Effect.void;
-    const ids = new Set(off.map((item) => item.id));
-    held.unverified = held.unverified.filter((item) => !ids.has(item.id));
-    older.gone([...ids]);
-
-    return keepNow(held);
-  });
-
   return {
     page,
-    instantMoved,
     clear: () => {
       holding = undefined;
     },

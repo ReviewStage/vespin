@@ -138,7 +138,8 @@ export interface ComposerQueueing {
   readonly onQueue: () => void;
   readonly editing: boolean;
   readonly onSave: () => void;
-  readonly onSteer: () => void;
+  /** Steers the queued message being edited; none while it may not go now (`queuedMayGoNow`). */
+  readonly onSteer: (() => void) | undefined;
   readonly onCancel: () => void;
 }
 
@@ -340,7 +341,8 @@ export function AgentComposer({
 
   const showsStop = empty && stoppable && !composer.sending && !editingQueued;
   const queues = queueing?.working && !empty && !held && !files.reading && !editingQueued;
-  const modifierHeld = useModifierHeld(queues || editingQueued);
+  const steersQueued = editingQueued && queueing.onSteer !== undefined;
+  const modifierHeld = useModifierHeld(queues || steersQueued);
   const queuesNow = queues && queueing.enterQueues !== modifierHeld;
   const sendNote = noteWhileOffline(composer.note, connected);
   const repositoryRemedy = useRepositoryRemedy();
@@ -512,7 +514,7 @@ export function AgentComposer({
   };
 
   const sendOtherWay = (pressQueues: boolean) => {
-    if (editingQueued) return sentBy(queueing.onSteer);
+    if (editingQueued) return queueing.onSteer === undefined ? undefined : sentBy(queueing.onSteer);
 
     if (pressQueues) return steer();
 
@@ -525,7 +527,7 @@ export function AgentComposer({
     if (!modEnterSends(event)) return false;
 
     if (editingQueued) {
-      if (!sendHeld) sendOtherWay(false);
+      if (!sendHeld && steersQueued) sendOtherWay(false);
 
       return true;
     }
@@ -541,7 +543,7 @@ export function AgentComposer({
       ? SEND_WAY.SAVE
       : queuesNow
         ? SEND_WAY.QUEUE
-        : (queues || editingQueued) && modifierHeld
+        : (queues || steersQueued) && modifierHeld
           ? SEND_WAY.STEER
           : undefined;
 
@@ -645,7 +647,7 @@ export function AgentComposer({
           inWords: answer?.inWords,
           refuses: answer?.refuses,
           chord: wording?.chord,
-          onHold: queues || editingQueued ? () => sendOtherWay(queuesNow === true) : undefined,
+          onHold: queues || steersQueued ? () => sendOtherWay(queuesNow === true) : undefined,
           empty,
           held: sendHeld,
           busy: composer.sending,

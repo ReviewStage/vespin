@@ -27,7 +27,6 @@ import {
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
-  INBOX_BOUNDS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   type InboxAnswers,
@@ -44,7 +43,6 @@ import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -91,7 +89,7 @@ import { isWireString } from "@repo/wire";
 
 import { CheckIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActorGlyph, ActorLine, ActorRef, commentAuthor } from "../actor-ref.js";
+import { ActorGlyph, ActorRef, commentAuthor } from "../actor-ref.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import {
   AgentCrumbMenu,
@@ -108,7 +106,6 @@ import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
 import { SENDING } from "./held-reply.js";
@@ -362,31 +359,9 @@ function AnswerValues({
   );
 }
 
-function EarlierMessages({
-  by,
-  place,
-}: {
-  by: ItemAgent;
-  place: VirtualRowPlace;
-}): React.JSX.Element {
-  return (
-    <li
-      {...place}
-      className="inbox-thread-earlier relative pb-ui-20 pl-inbox-earlier text-caption-inline text-muted-foreground before:absolute before:top-0 before:-bottom-inbox-face-half before:left-inbox-line before:w-ui-2 before:bg-border before:content-['']"
-      data-inbox-earlier=""
-    >
-      <ActorLine>
-        {"Earlier messages are in "}
-        <AgentName by={by} />
-        {"’s tab"}
-      </ActorLine>
-    </li>
-  );
-}
-
 /**
  * The row under a thread's first message where messages older than those
- * the account's items carry stand, under Instant surfaces: read as the
+ * the account's items carry stand: read as the
  * reader moves toward the top (`Conversation`'s `onNearTop`), each page
  * landing below this row and above the messages drawn after it, which the
  * log's anchoring holds still; where the last ask failed, that failure with
@@ -443,7 +418,6 @@ function AnsweredMarker(): React.JSX.Element {
 const THREAD_ROW = {
   EVENT: "event",
   MESSAGE: "message",
-  EARLIER: "earlier",
   OLDER: "older",
   PENDING: "pending",
   UNDELIVERED: "undelivered",
@@ -460,7 +434,6 @@ type ThreadRow =
       readonly key: string;
       readonly message: InboxMessage;
     }
-  | { readonly kind: typeof THREAD_ROW.EARLIER; readonly key: string }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
       readonly kind: typeof THREAD_ROW.PENDING;
@@ -477,8 +450,8 @@ const THREAD_ROW_ESTIMATE_PX = 96;
 
 const DRAFT_ROW_KEY = "draft-reply";
 
-/** What stands under a thread's first message where it carries no more than its newest run: a pointer to the agent's tab, or, under Instant surfaces, the row its older pages are read at. */
-type ThreadEarlier = typeof THREAD_ROW.EARLIER | typeof THREAD_ROW.OLDER;
+/** What stands under a thread's first message where it carries no more than its newest run: the row its older pages are read at. */
+type ThreadEarlier = typeof THREAD_ROW.OLDER;
 
 function threadRows(
   thread: readonly InboxMessage[],
@@ -934,7 +907,7 @@ export interface InboxNewThread {
   ) => Promise<NewThreadRefused | undefined>;
 }
 
-// Note that with Instant surfaces on in `instantIn`, the host draws the start at once at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`pendingRepliesOn`).
+// Note that where `instantIn` names the workspace, the host draws the start at once at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`pendingRepliesOn`).
 function startThread(
   offer: InboxNewThread,
   control: Pick<TaskInboxControl, "onUndeliveredStart">,
@@ -1131,7 +1104,6 @@ export function InboxPane({
   const draft = control.draftOf(item);
   const carried = item.thread ?? NO_MESSAGES;
   const workspaceId = holderWorkspaceId(holder);
-  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
   const older = useThreadOlder(item.id, workspaceId, carried);
 
   const thread = useMemo(
@@ -1148,14 +1120,9 @@ export function InboxPane({
 
   const events = useMemo(() => inboxThreadEvents(item, thread), [item, thread]);
 
-  // Note that under Instant surfaces the thread's older pages are read in place, so the pointer to the agent's tab stands only with it off.
-  const earlier: ThreadEarlier | undefined = instant
-    ? older.load !== undefined || older.failed
-      ? THREAD_ROW.OLDER
-      : undefined
-    : carried.length >= INBOX_BOUNDS.MAX_MESSAGES_READ
-      ? THREAD_ROW.EARLIER
-      : undefined;
+  // Note that the thread's older pages are read in place.
+  const earlier: ThreadEarlier | undefined =
+    older.load !== undefined || older.failed ? THREAD_ROW.OLDER : undefined;
 
   const rows = useMemo(
     () => threadRows(thread, events, pending, undelivered, earlier),
@@ -1214,9 +1181,7 @@ export function InboxPane({
   };
 
   const instantIn =
-    instant && workspaceId !== undefined
-      ? { workspaceId, taskId: holderTask(holder)?.id ?? null }
-      : undefined;
+    workspaceId !== undefined ? { workspaceId, taskId: holderTask(holder)?.id ?? null } : undefined;
 
   const onDraft = (next: InboxDraft) => control.onPicks(item, next);
   const asking = openAskOf(thread);
@@ -1419,8 +1384,6 @@ export function InboxPane({
                             place={place}
                           />
                         );
-                      case THREAD_ROW.EARLIER:
-                        return <EarlierMessages by={by} place={place} />;
                       case THREAD_ROW.OLDER:
                         return <ThreadOlderRow older={older} place={place} />;
                       case THREAD_ROW.UNDELIVERED: {

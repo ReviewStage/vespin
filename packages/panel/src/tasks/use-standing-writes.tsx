@@ -15,7 +15,7 @@
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting, agentsOfTask } from "@repo/features/task-agents-model";
+import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
   isTaskSettled,
   type TaskManagerRef,
@@ -127,15 +127,6 @@ function standingTasksOf(rows: TaskRows, taskIds: readonly string[]): readonly T
 
     return held?.id === taskId ? [held] : [];
   });
-}
-
-/** How many of the task's agents are starting or running, read off the agents the list follows, else its count of them. */
-function workingAgents(rows: TaskRows, task: TaskSummary): number {
-  const listed = rows.agents();
-
-  return listed === undefined
-    ? (task.agents?.working ?? 0)
-    : agentsOfTask(listed, task.id).filter((agent) => agentStillWriting(agent.status)).length;
 }
 
 /** What the window knows a standing's people by, which main draws them by until the list carries them: the member assigned's name, and the Manager picked. */
@@ -327,7 +318,10 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     const rows = standingDoors.rows();
     const changed = tasks.filter((task) => asked.some((change) => change.taskId === task.id));
 
-    const working = changed.reduce((count, task) => count + workingAgents(rows, task), 0);
+    const working = changed.reduce(
+      (count, task) => count + taskAgentsWorking(rows.agents(), task),
+      0,
+    );
 
     if (working === 0) return false;
     setHeld({

@@ -16,14 +16,12 @@ import {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
 import { heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -32,7 +30,6 @@ import { useWrite } from "../use-write.js";
 import { useFollowedAgent } from "./use-agent.js";
 
 const QUERY_ROOT = {
-  SETUP: "workspace-sandbox-setup",
   SHELLS: "agent-shells",
 } as const;
 
@@ -45,7 +42,7 @@ function shellsOf(read: ShellsRead | undefined): TerminalsAnswer | undefined {
 export interface OfferedRunAction {
   readonly action: RunAction;
   readonly runs: boolean;
-  /** Whether its Run or Stop is under way, which its answer settles or a refusal takes back; never under `main`'s behavior, outside Instant surfaces. */
+  /** Whether its Run or Stop is under way, which its answer settles or a refusal takes back. */
   readonly pending: boolean;
   readonly onPress: () => void;
 }
@@ -68,18 +65,12 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     workspaceId !== undefined &&
     runActionsAsked({ machine: agent.machine, repository: agent.repository });
 
-  // Note that under Instant surfaces the setup is the host's held read, as the panel's run actions button reads it: drawn at once from what the phone kept, and asked again as a teammate saves it.
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
-  const heldId = asks && instant ? workspaceId : undefined;
+  // Note that the setup is the host's held read, as the panel's run actions button reads it: drawn at once from what the phone kept, and asked again as a teammate saves it.
+  const heldId = asks ? workspaceId : undefined;
 
   useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }));
 
-  const held = heldValue(
+  const setup = heldValue(
     useHeld(
       useCallback(
         (state: AppStateSnapshot) =>
@@ -88,14 +79,6 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       ),
     ),
   );
-
-  const { data: asked } = useQuery({
-    queryKey: [QUERY_ROOT.SETUP, accountId, workspaceId],
-    enabled: asks && !instant,
-    queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]({ workspaceId: workspaceId ?? "" }),
-  });
-
-  const setup = instant ? held : asked;
 
   const actions = asks
     ? runActionsIn(
@@ -210,14 +193,10 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       pressing.current.add(action.id);
 
       // Note that the press stands pending until its write settles: a Run's once its shells are read again, a Stop's once its answer's shells are laid down, and either at once on a refusal, so the row says how it stands with no gap between.
-      if (instant) setPendingIds((now) => new Set(now).add(action.id));
+      setPendingIds((now) => new Set(now).add(action.id));
 
       const press =
-        instant && shells === undefined
-          ? pressFromRead(action)
-          : runs
-            ? stop(action)
-            : run(action, stopped);
+        shells === undefined ? pressFromRead(action) : runs ? stop(action) : run(action, stopped);
 
       void press.finally(() => {
         pressing.current.delete(action.id);
@@ -225,11 +204,9 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
       });
     };
 
-    return { action, runs, pending: instant && pendingIds.has(action.id), onPress };
+    return { action, runs, pending: pendingIds.has(action.id), onPress };
   };
 
-  // Note that under Instant surfaces the actions are drawn from the held setup at once, each read as not running, and the polled shells lay how each runs over them as they answer.
-  if (instant) return actions.map(offer);
-
-  return shells === undefined ? [] : actions.map(offer);
+  // Note that the actions are drawn from the held setup at once, each read as not running, and the polled shells lay how each runs over them as they answer.
+  return actions.map(offer);
 }

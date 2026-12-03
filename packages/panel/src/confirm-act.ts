@@ -13,9 +13,9 @@
  * here beside the mutation's, until the next answer or until it is let go.
  *
  * An act the host draws at once as a pool write, taken back where the
- * service refuses it, may close its question as it is pressed (`atOnce`):
- * the send goes on apart from the question, which stands busy on none, and
- * a refusal, the row already back, is said where `atOnce` says it, a toast,
+ * service refuses it, closes its question as it is pressed (`atOnce`): the
+ * send goes on apart from the question, which stands busy on none, and a
+ * refusal, the row already back, is said where `atOnce` says it, a toast,
  * since the question that asked has gone.
  */
 
@@ -58,16 +58,15 @@ export function sameAnswer(answer: ActionResult): ActionResult {
   return answer;
 }
 
-/** How a question whose act is drawn at once goes as it is pressed: whether it is, its send's answer read as the act's, and where a refusal is said once the question has gone. */
+/** How a question whose act is drawn at once goes as it is pressed: its send's answer read as the act's, and where a refusal is said once the question has gone. */
 export interface ConfirmAtOnce<Sent> {
-  readonly on: boolean;
   readonly answered: (sent: Sent | undefined) => ActionResult;
   readonly said: (refusal: ActionResult) => void;
 }
 
 /**
  * The act `mutation` stands for, sent and read as `act` says; where
- * `atOnce` is on, sent apart from the question as it is pressed, its
+ * `atOnce` is given, sent apart from the question as it is pressed, its
  * question going at once and a refusal said through `atOnce`.
  */
 export function useConfirmAct<Answer, Sent>(
@@ -78,10 +77,7 @@ export function useConfirmAct<Answer, Sent>(
   const [first, setFirst] = useState<ActionResult | undefined>(undefined);
   const { isPending, data, error, reset } = mutation;
 
-  const answer =
-    error !== null ? act.failed?.(error) : data === undefined ? undefined : act.answered(data);
-
-  if (atOnce?.on === true) {
+  if (atOnce !== undefined) {
     return {
       run: () => {
         const refusal = act.refusedFirst?.();
@@ -104,6 +100,9 @@ export function useConfirmAct<Answer, Sent>(
       reset: () => setFirst(undefined),
     };
   }
+
+  const answer =
+    error !== null ? act.failed?.(error) : data === undefined ? undefined : act.answered(data);
 
   return {
     run: () => {

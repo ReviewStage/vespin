@@ -15,9 +15,10 @@
  * place when it lands.
  *
  * The store is the account's own (`held-kept.ts`), deleted with it at
- * sign-out. Note that only the pages of a task whose workspace has
- * `EXPERIMENT.INSTANT_SURFACES` on are read from or kept here, so with it
- * off a page is read exactly as before.
+ * sign-out. Note that only the pages of a task the account's list holds are
+ * read from or kept here, since a version kept is answered without asking
+ * the service, so a page of a task read outside the list is read exactly as
+ * before.
  */
 
 import { taskPageVersionAnswerSchema } from "@repo/features/page-wire";
@@ -42,7 +43,7 @@ const keptPageSchema = Schema.Struct({
 
 type KeptPage = typeof keptPageSchema.Type;
 
-/** One page as an ask names it: its task, which says whether its workspace keeps pages, and the page. */
+/** One page as an ask names it: its task, which says whether its pages are kept, and the page. */
 interface PageAsked {
   readonly taskId: string;
   readonly pageId: string;
@@ -53,7 +54,7 @@ interface PageVersionsKept {
    * `asked` at `version` from the kept copy where it is that version, or
    * else as `served` answers it, keeping a page `served` answers; with no
    * version, the newest as `served` answers it, kept likewise. Where its
-   * task's workspace keeps no pages, `served` alone.
+   * task's pages are not kept, `served` alone.
    */
   readonly read: (
     asked: PageAsked,
@@ -63,8 +64,8 @@ interface PageVersionsKept {
   /**
    * The version of `asked` kept, read through its task, without asking the
    * service, so a newest read draws it at once and swaps in the service's
-   * answer when that lands; none where none is kept, or its task's
-   * workspace keeps no pages.
+   * answer when that lands; none where none is kept, or its task's pages
+   * are not kept.
    */
   readonly standing: (asked: PageAsked) => Effect.Effect<TasksPageAnswer | undefined>;
 }

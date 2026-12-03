@@ -13,6 +13,7 @@ import {
   keyRemovalWords,
   keyStanding,
   keysOf,
+  MACHINE_SIGN_IN_FIRST,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
   planDownWords,
@@ -98,7 +99,6 @@ import {
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useAsyncAction } from "@repo/ui/use-async-action";
 import { type InlineRename, type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -125,7 +125,7 @@ import {
 } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
-import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 
 /**
@@ -436,10 +436,9 @@ function CredentialMenu({
 
 /* ----- A pasted secret ----- */
 
-/** A pasted secret's form as its steps hold it: the words in it, the save under way, and why the last one kept nothing. */
+/** A pasted secret's form as its steps hold it: the words in it, and why the last paste was refused before it was sent. */
 interface PastedSecret {
   readonly pasted: string;
-  readonly saving: boolean;
   readonly rejection: string | undefined;
   readonly change: (value: string) => void;
   readonly save: () => void;
@@ -449,10 +448,11 @@ interface PastedSecret {
 
 /**
  * A pasted secret's save, a Claude token's and an API key's alike: it sends
- * the paste once, trimmed, clears it as soon as the service keeps it, and
- * tells its owner (`onKept`); a refusal stands under the field saying why,
- * the paste kept. A paste no key could be is refused as the provider's
- * invalid one, unsent.
+ * the paste once, trimmed. The host draws the key by its hint as it is
+ * asked, so the paste leaves the field at once and its owner hears it
+ * (`onKept`); a refusal, the row taken back, says why in a toast in the
+ * app's own words, never the key's. A paste no key could be is refused
+ * under the field as the provider's invalid one, unsent, the paste kept.
  */
 function usePastedSecret({
   payload,
@@ -471,58 +471,39 @@ function usePastedSecret({
   );
 
   const [pasted, setPasted] = useState("");
-  const saving = useAsyncAction(() => failed);
-  const instant = useInstantAccountWrites();
+  const [rejection, setRejection] = useState<string | undefined>(undefined);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
 
   const save = (value = pasted) => {
     const key = value.trim();
 
-    if (key === "" || saving.running) return;
+    if (key === "") return;
 
     if (!pastedKeyFits(key)) {
-      saving.refuse(refused(PROVIDER_KEY_REJECTION.INVALID));
+      setRejection(refused(PROVIDER_KEY_REJECTION.INVALID));
 
       return;
     }
 
-    // Note that the host draws the key by its hint as it is asked, so the paste leaves the field at once and a refusal, the row taken back, says why in a toast in our own words, never the key's.
-    if (instant) {
-      setPasted("");
-      onKept();
-      void sendProviderKeysSave(payload(key)).then(
-        (answer) => {
-          if ("failure" in answer) refusalToast(rejectedWith(failed));
-          else if (answer.rejected !== undefined)
-            refusalToast(rejectedWith(refused(answer.rejected)));
-        },
-        () => refusalToast(rejectedWith(failed)),
-      );
-
-      return;
-    }
-
-    void saving.run(() =>
-      sendProviderKeysSave(payload(key)).then((answer) => {
-        if ("failure" in answer) return failed;
-
-        if (answer.rejected !== undefined) return refused(answer.rejected);
-        // Kept: the secret leaves the field, and the row draws the service's word for it.
-        setPasted("");
-        onKept();
-
-        return undefined;
-      }),
+    setRejection(undefined);
+    setPasted("");
+    onKept();
+    void sendProviderKeysSave(payload(key)).then(
+      (answer) => {
+        if ("failure" in answer) refusalToast(rejectedWith(failed));
+        else if (answer.rejected !== undefined)
+          refusalToast(rejectedWith(refused(answer.rejected)));
+      },
+      () => refusalToast(rejectedWith(failed)),
     );
   };
 
   return {
     pasted,
-    saving: saving.running,
-    rejection: saving.refusal,
+    rejection,
     change: (value) => {
       setPasted(value);
-      saving.clear();
+      setRejection(undefined);
     },
     save: () => save(),
     paste: (value) => save(value),
@@ -558,7 +539,6 @@ interface PasteKind {
   /** What the field is called, which says what to paste. */
   readonly label: string;
   readonly placeholder: string;
-  readonly running: string;
   readonly payload: (key: string) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>;
   readonly failed: string;
   readonly refused: (rejection: ProviderKeyRejection) => string;
@@ -575,7 +555,6 @@ function setupTokenPaste(placement: PlanPlacement): PasteKind {
     first: SETUP_TOKEN_FIRST,
     label: WORDS.PASTE_TOKEN,
     placeholder: WORDS.TOKEN_EXAMPLE,
-    running: WORDS.SAVING_TOKEN,
     payload: (key) => ({
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
       kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
@@ -593,7 +572,6 @@ function keyPaste(provider: SettingsProvider, replacing?: string): PasteKind {
     first: keyFirst(provider),
     label: WORDS.PASTE_KEY,
     placeholder: HARNESS[provider].keyExample,
-    running: WORDS.CHECKING_KEY,
     payload: (key) => ({
       provider,
       key,
@@ -641,8 +619,6 @@ function CredentialPasteSteps({
       label={kind.label}
       placeholder={kind.placeholder}
       saved={held}
-      busy={secret.saving}
-      busyWords={kind.running}
       error={refusedShown(secret.rejection, FAILURE_SURFACE.AGENT_KEY_SAVE)}
       value={secret.pasted}
       onChange={secret.change}
@@ -664,44 +640,27 @@ function usePlanRemoval(
   plan: SubscriptionKeySummary,
   onUnconfirmed: (unconfirmed: boolean) => void,
 ): DialogConfirm {
-  const { mutateAsync: sendProviderKeysRemove, ...keyRemoving } = useMutation(
-    actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE),
-  );
-
+  const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const refused = PLAN_DISCONNECT_REFUSED[provider];
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
 
   const disconnect = useCallback((): Promise<ActionResult> => {
     const removal = { provider, kind: plan.kind, subscriptionId: plan.id };
 
-    // Note that a removal drawn at once is sent apart from the question's mutation, so the question never stands busy on it.
-    const removed = (instant ? removeAtOnce(removal) : sendProviderKeysRemove(removal))
+    // Note that the host takes the plan's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast; the removal is sent apart from the question's mutation, so the question never stands busy on it.
+    void removeAtOnce(removal)
       .catch(() => undefined)
       .then((answer): ActionResult => {
         if (answer === undefined || "failure" in answer) return refused;
         onUnconfirmed(answer.revocationUnconfirmed === true);
 
         return ACCEPTED_KEY;
-      });
-
-    // Note that the host takes the plan's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast.
-    if (!instant) return removed;
-    void removed.then(refusalToast);
+      })
+      .then(refusalToast);
 
     return Promise.resolve(ACCEPTED_KEY);
-  }, [
-    sendProviderKeysRemove,
-    onUnconfirmed,
-    provider,
-    plan.kind,
-    plan.id,
-    refused,
-    instant,
-    refusalToast,
-    removeAtOnce,
-  ]);
+  }, [onUnconfirmed, provider, plan.kind, plan.id, refused, refusalToast, removeAtOnce]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: disconnect,
@@ -718,12 +677,8 @@ function usePlanRemoval(
 
 /** One of the provider's API keys' Remove, by its id, asked first. */
 function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): DialogConfirm {
-  const { mutateAsync: sendProviderKeysRemove, ...keyRemoving } = useMutation(
-    actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE),
-  );
-
+  const keyRemoving = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
   const keyId = key.id;
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
   const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
 
@@ -733,21 +688,17 @@ function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): Dia
       ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
     };
 
-    // Note that a removal drawn at once is sent apart from the question's mutation, so the question never stands busy on it.
-    const removed = (instant ? removeAtOnce(removal) : sendProviderKeysRemove(removal))
+    // Note that the host takes the key's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast; the removal is sent apart from the question's mutation, so the question never stands busy on it.
+    void removeAtOnce(removal)
       .catch(() => undefined)
-      .then((answer): ActionResult => {
-        if (answer === undefined || "failure" in answer) return KEY_REMOVE_REFUSED;
-
-        return ACCEPTED_KEY;
-      });
-
-    // Note that the host takes the key's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast.
-    if (!instant) return removed;
-    void removed.then(refusalToast);
+      .then(
+        (answer): ActionResult =>
+          answer === undefined || "failure" in answer ? KEY_REMOVE_REFUSED : ACCEPTED_KEY,
+      )
+      .then(refusalToast);
 
     return Promise.resolve(ACCEPTED_KEY);
-  }, [sendProviderKeysRemove, provider, keyId, instant, refusalToast, removeAtOnce]);
+  }, [provider, keyId, refusalToast, removeAtOnce]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: remove,
@@ -1357,7 +1308,9 @@ function KeyRow({
 /**
  * A harness's card: its header, whose Add adds a plan or a key, then its
  * plans and its keys in the order new turns try them, each dragged by its
- * grip or moved from its ⋯. Each row ends in its press, its steps opening
+ * grip or moved from its ⋯, and, for a harness a member's machine runs, a
+ * line saying its agents there use the machine's own sign-in first
+ * (`MACHINE_SIGN_IN_FIRST`). Each row ends in its press, its steps opening
  * under it while `open` names it, an add's under the header. The focus goes
  * back to Add as an add's steps go.
  */
@@ -1392,6 +1345,7 @@ function HarnessCredentials({
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
+  const machineFirst = MACHINE_SIGN_IN_FIRST[provider];
   const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
 
   // Note that the focus goes back to the row's press wherever the steps' going left it on nothing, and again once a credential they kept draws in its place, since the keys the host lays can land a draw after the steps go.
@@ -1510,6 +1464,7 @@ function HarnessCredentials({
           })}
         />
       )}
+      {machineFirst === undefined ? null : <SettingsLine>{machineFirst}</SettingsLine>}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>

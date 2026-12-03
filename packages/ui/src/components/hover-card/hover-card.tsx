@@ -1,3 +1,4 @@
+import { readingWords } from "@repo/features/words";
 import type { HTMLAttributes, ReactNode } from "react";
 import type { StatusTone } from "../../status-tone.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
@@ -12,8 +13,9 @@ const HEAD = "ui-hover-card-head flex items-baseline gap-icon-gap";
 const LEAD = "ui-hover-card-lead flex items-center gap-control-gap";
 const LED_HEAD = "min-w-0 flex-1";
 
+// Note that the head's glyph stands at the control's glyph seat, the size a chip's glyph in the card (a pull request's branches) stands at, so the head's mark and the glyphs under it read as one size.
 const GLYPH =
-  "ui-hover-card-glyph inline-flex h-lh w-menu-glyph flex-none items-center justify-center self-start [&>:not(.ui-avatar,:has(.ui-avatar))]:size-hover-card-glyph [&>.ui-status-glyph>svg]:size-hover-card-glyph";
+  "ui-hover-card-glyph inline-flex h-lh w-menu-glyph flex-none items-center justify-center self-start [&>:not(.ui-avatar,:has(.ui-avatar))]:size-control-icon [&>.ui-status-glyph>svg]:size-control-icon";
 
 const TITLE = "ui-hover-card-title flex min-w-0 flex-1 flex-col gap-0.5";
 
@@ -55,7 +57,7 @@ const FIGURE =
 const SCROLL = "ui-hover-card-scroll -mx-2 flex max-h-hover-card-list flex-col";
 const SCROLL_BODY = "ui-hover-card-scroll-body px-2";
 
-const CARD_READING = "Reading…";
+const CARD_READING = readingWords("the details");
 
 const SUB_WIDTH = "50%";
 

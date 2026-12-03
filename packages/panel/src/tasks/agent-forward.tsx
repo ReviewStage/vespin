@@ -4,6 +4,7 @@ import {
   PORTS_LOOK_EVERY_MS,
   type SharedPort,
 } from "@repo/features/agent-ports-model";
+import { turnUnderWay } from "@repo/features/agent-status";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import {
   type AgentSharedPortAnswerView,
@@ -11,6 +12,7 @@ import {
   type PortForwardingAnswer,
 } from "@repo/features/port-forward-acts";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind } from "@repo/host/contract";
 import { HOST_CAPABILITY } from "@repo/settings";
@@ -47,7 +49,6 @@ import { useCopyToast } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast, useToast } from "../toast.js";
 import { appStateQuery, selectCapability, selectPortForwarding } from "../use-app-state.js";
-import { turnUnderWay } from "./agent-model.js";
 import { linkPressOf } from "./use-open-link.js";
 
 const OFF: PortForwardingAnswer = { on: false, running: false, ports: [] };
@@ -67,8 +68,8 @@ const WORDS = {
   OPEN: "Open",
   FORWARDING_TO: "Forwarding to",
   WAITING: "Nothing is running yet. Ports show here once the agent starts a server.",
-  READING: "Looking for ports…",
-  NOT_READ: "Couldn't read the ports.",
+  READING: readingWords("the ports"),
+  NOT_READ: readFailedWords("the ports"),
   STOPPED: "The sandbox is asleep. Ports show here once it runs again.",
   FORWARDING: "Forwarding to this Mac",
   CREATING: "Creating the link",

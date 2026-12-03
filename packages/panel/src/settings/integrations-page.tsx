@@ -38,7 +38,7 @@ import {
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
+import { INTEGRATION_ROW_NAMED, IntegrationLinkRow, IntegrationRow } from "../integration-row.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { focusSearchField } from "../search-field.js";
@@ -351,7 +351,7 @@ function ProviderRows({
         <IntegrationRow
           key={row.connection}
           row={row}
-          status={statuses.statusOf(row.connection)}
+          named={INTEGRATION_ROW_NAMED.PROVIDER}
           health={healthOf(row.connection)}
           statuses={statuses}
           tokens={tokens}

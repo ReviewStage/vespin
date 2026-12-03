@@ -131,6 +131,20 @@ export function isTaskSettled(status: TaskStatus | undefined): status is TaskSet
   return TASK_SETTLED.some((settled) => settled === status);
 }
 
+/**
+ * When a settled task was finished: its `completedAt`, else its last save,
+ * for one finished before the service kept that. The service orders a
+ * settled page by the same rule in SQL (`FINISHED_AT`,
+ * `packages/service/src/live/reads/tasks.ts`), which a cursor this answers
+ * is read against.
+ */
+export function taskFinishedAt(task: {
+  readonly completedAt?: number | null | undefined;
+  readonly updatedAt: number;
+}): number {
+  return task.completedAt ?? task.updatedAt;
+}
+
 /** The order a menu lists the statuses in: the order work moves through them, the settled last. */
 export const TASK_STATUS_ORDER: readonly TaskStatus[] = [
   TASK_STATUS.BACKLOG,
@@ -394,6 +408,76 @@ export function taskStartDefaults(
     managerAgentId: asked.managerAgentId ?? null,
     inheritedManagerAgentId: inherited ?? null,
   };
+}
+
+/**
+ * The status columns of a task moved to `status` at `now`: a settled status
+ * stamps when it was finished, and an open one clears the stamp, so a Done or
+ * Canceled task always holds one and an open one never does. The service's
+ * write and the host's drawn row both read it, each in its own time's shape.
+ */
+export function taskStatusColumns<Time>(status: TaskStatus, now: Time) {
+  return { status, completedAt: isTaskSettled(status) ? now : null };
+}
+
+/** What a change to a task names that its assignee follows from. */
+export interface AssigneeChange {
+  /** The member it names, null for no one; left out where it names none. */
+  readonly assigneeId?: string | null | undefined;
+  readonly status?: TaskStatus | undefined;
+  /** False where the change never assigns its mover, as an agent's does not. */
+  readonly assignsMover?: boolean | undefined;
+}
+
+/** A task as it stood before the change, as far as its assignee follows from it. */
+export interface AssigneeStanding {
+  readonly status: TaskStatus;
+  readonly assigneeId: string | null;
+}
+
+/** Who makes the change, and, where it moves the task to another workspace, who of them is a member there. */
+export interface AssigneeMover {
+  readonly moverId: string;
+  readonly moved?: { readonly moverMember: boolean; readonly assigneeMember: boolean } | undefined;
+}
+
+/**
+ * The assignee a change leaves a task with; undefined where it writes none.
+ * One the change names wins. A task moved to a workspace its assignee is no
+ * member of goes unassigned. A task no one is on is its mover's once it moves
+ * into progress, as Linear's start assigns, unless the change never assigns
+ * its mover or the mover is no member where it lands. The service's write and
+ * the host's drawn row both read it.
+ */
+export function assigneeAfterChange(
+  change: AssigneeChange,
+  standing: AssigneeStanding,
+  { moverId, moved }: AssigneeMover,
+): string | null | undefined {
+  if (change.assigneeId !== undefined) return change.assigneeId;
+
+  if (moved !== undefined && standing.assigneeId !== null && !moved.assigneeMember) return null;
+
+  const started =
+    change.assignsMover !== false &&
+    change.status === TASK_STATUS.IN_PROGRESS &&
+    standing.status !== TASK_STATUS.IN_PROGRESS &&
+    standing.assigneeId === null &&
+    (moved === undefined || moved.moverMember);
+
+  return started ? moverId : undefined;
+}
+
+/**
+ * Whether a blocker holds up the task waiting on it: one still open does;
+ * one settled does not, nor one the reader does not hold, settled past the
+ * list's window or out of its reach, since the service counts only open
+ * blockers the reader reaches (`taskBlockedFor`).
+ */
+export function blocksWork(
+  blocker: { readonly status?: TaskStatus | undefined } | undefined,
+): boolean {
+  return blocker !== undefined && !isTaskSettled(blocker.status);
 }
 
 /** Whether a start names its relations through one door at most: `relations`, or the old door's `relation`, never both. */

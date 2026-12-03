@@ -11,6 +11,17 @@ export {
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
 export {
+  GITHUB_HOST,
+  GITHUB_REPOSITORY_GRAMMAR,
+  GITHUB_REPOSITORY_MAX_CHARS,
+  GITHUB_SSO_URL_PATTERN,
+  isGithubHost,
+  isGithubRepositoryName,
+  repositoryParts,
+  sameRepository,
+} from "./github-repository.js";
+
+export {
   HTTP_METHOD,
   HTTP_STATUS,
   type HttpMethod,
@@ -42,6 +53,8 @@ export {
 } from "./json.js";
 
 export { keepIdentity } from "./keep-identity.js";
+
+export { sha256Hex } from "./sha256-hex.js";
 
 export { LEGACY_APP_WORD, literalsReadingLegacy } from "./legacy-app-word.js";
 

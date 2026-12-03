@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER, type PageOwner, pageVersionNumberSchema } from "@repo/features/page-wire";
 import { Context, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -8,6 +7,7 @@ import {
   authDeployment,
   DEPLOYMENT_ENVIRONMENT,
 } from "../auth/auth-deployment.js";
+import { sameText, signToken, verifyToken } from "../auth/signed-token.js";
 import { text } from "../core.js";
 import { CRON_ENVIRONMENT } from "../maintenance/maintenance-bounds.js";
 
@@ -68,19 +68,6 @@ const PageLinkClaimsJson = Schema.fromJsonString(
   }),
 );
 
-function signatureOf(key: Redacted.Redacted, claims: string): string {
-  return createHmac("sha256", Redacted.value(key))
-    .update(`${PAGE_LINK_PURPOSE}.${claims}`)
-    .digest("base64url");
-}
-
-function sameText(offered: string, held: string): boolean {
-  const left = Buffer.from(offered);
-  const right = Buffer.from(held);
-
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
 export function loadsAFrame(request: Request): boolean {
   return request.headers.get(FRAME_DESTINATION.HEADER) === FRAME_DESTINATION.FRAME;
 }
@@ -92,11 +79,11 @@ function originOf(address: string): string | undefined {
 export function mintPageLink(sandbox: PageSandbox, page: LinkedPage, now: number): string {
   const until = now + Duration.toMillis(PAGE_LINK_LIFETIME);
 
-  const claims = Buffer.from(
+  const token = signToken(
+    sandbox.key,
+    PAGE_LINK_PURPOSE,
     Schema.encodeSync(PageLinkClaimsJson)({ site: sandbox.origin, ...page, until }),
-  ).toString("base64url");
-
-  const token = `${claims}.${signatureOf(sandbox.key, claims)}`;
+  );
 
   return new URL(`/${PAGE_LINK_ROUTE.STEP}/${token}`, sandbox.origin).href;
 }
@@ -106,15 +93,11 @@ export function readPageLink(
   token: string,
   now: number,
 ): LinkedPage | undefined {
-  const [claims, signature, ...rest] = token.split(".");
+  const claims = verifyToken(sandbox.key, PAGE_LINK_PURPOSE, token);
 
-  if (claims === undefined || signature === undefined || rest.length > 0) return undefined;
+  if (claims === undefined) return undefined;
 
-  if (!sameText(signature, signatureOf(sandbox.key, claims))) return undefined;
-
-  const read = Schema.decodeUnknownOption(PageLinkClaimsJson)(
-    Buffer.from(claims, "base64url").toString("utf8"),
-  );
+  const read = Schema.decodeUnknownOption(PageLinkClaimsJson)(claims);
 
   if (Option.isNone(read)) return undefined;
   const { site, until, ...page } = read.value;

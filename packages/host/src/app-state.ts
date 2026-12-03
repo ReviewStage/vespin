@@ -32,7 +32,7 @@ import type {
   AutomationSummary,
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -565,13 +565,13 @@ export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnC
 /** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
-/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread (Instant surfaces). */
+/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread. */
 export type AppInboxThreadsOlder = Readonly<Record<string, AppHeldById<InboxThreadOlder>>>;
 
 /** Each member's machines the windows hold, by the workspace and then the member. */
 export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
 
-/** A person's page as the host holds it under Instant surfaces: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
+/** A person's page as the host holds it: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
 export interface AppPersonPage {
   readonly counts: {
     readonly assigned: number;
@@ -585,6 +585,9 @@ export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>
 
 /** Each workspace's billing the windows hold, by the workspace. */
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
+
+/** Each workspace's usage this month by day and member the windows hold, by the workspace. */
+export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
 
 /** Each skill read whole the windows hold, by its workspace and then the skill. */
 type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
@@ -683,6 +686,7 @@ export interface AppHostReads {
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
   [LIVE_READ.WORKSPACE_BILLING]: BillingStatusAnswer;
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: BillingDailyUsageAnswer;
   [LIVE_READ.COMPUTER_USE_STATUS]: ComputerUseStatus;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: InstalledSkillContentView;
   [LIVE_READ.INBOX_ITEMS]: AppInboxItems;
@@ -790,6 +794,7 @@ export interface AppState {
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
@@ -921,6 +926,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {

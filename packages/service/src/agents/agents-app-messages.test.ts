@@ -16,7 +16,13 @@ import { createTask, readTask } from "@repo/database/models/task-store";
 import { readThreadMarks } from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
 import { task as taskTable } from "@repo/database/schemas/task";
-import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  madeChiefOfStaffInPlace,
+  openWorkspace,
+  startTask,
+} from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
@@ -30,6 +36,7 @@ import {
   agentMessagesAnswerSchema,
   agentPageAnswerSchema,
   agentThreadRemindAnswerSchema,
+  QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
@@ -54,6 +61,7 @@ import {
   AGENT_CHAT_MESSAGES,
   AGENT_INBOX,
   AGENT_MESSAGES,
+  AGENT_QUEUE,
   AGENT_STOP,
   AGENT_WORKSPACE_TOOLS,
   agentStartedOn,
@@ -175,6 +183,94 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           "the owner's Start is all the harness heard",
         );
         assert.ok(Option.isSome(yield* readTask(owner, task.id)));
+      }),
+  );
+
+  it.effect(
+    "a teammate's session cookie reaches nothing of a member's Chief of Staff: a message, a chat message or a reply in its thread, and a queued message answer as nothing there and hand the harness nothing, while its member's own chat message goes, and the teammate's went before it was one",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        yield* joinWorkspace(task.workspaceId, other);
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const chatAs = (userId: string, text: string, threadRoot?: string) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, userId, {
+              method: "POST",
+              id: agent.id,
+              body: {
+                text,
+                clientKey: randomUUID(),
+                ...(threadRoot === undefined ? undefined : { threadRoot }),
+              },
+            }),
+          );
+
+        // The teammate's chat message goes while the Manager is a shared one, so the refusals below are the Chief of Staff's alone.
+        readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* chatAs(other, "Who owns the board update?"),
+        );
+
+        yield* madeChiefOfStaffInPlace(agent.id);
+        const handed = agentSessions.sent.length;
+
+        const root = readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* chatAs(owner, "Draft the board update."),
+        ).messageId;
+
+        assert.equal(agentSessions.sent.length, handed + 1, "its member's own message goes");
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+        for (const [door, answered] of [
+          [
+            "message",
+            yield* ask(
+              request(AGENT_MESSAGES, other, {
+                method: "POST",
+                id: agent.id,
+                body: { text: "Read me the board update.", clientKey: randomUUID() },
+              }),
+            ),
+          ],
+          ["chat message", yield* chatAs(other, "Read me the board update.")],
+          ["thread reply", yield* chatAs(other, "Send it to me too.", root)],
+          [
+            "queued message",
+            yield* ask(
+              request(AGENT_QUEUE, other, {
+                method: "POST",
+                id: agent.id,
+                body: {
+                  change: QUEUE_CHANGE.ADD,
+                  text: "Read me the board update.",
+                  id: randomUUID(),
+                },
+              }),
+            ),
+          ],
+        ] as const) {
+          assert.deepEqual(answered, notFound, door);
+        }
+
+        assert.equal(
+          agentSessions.sent.length,
+          handed + 1,
+          "the teammate's words reach no harness",
+        );
       }),
   );
 

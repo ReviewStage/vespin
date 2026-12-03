@@ -252,7 +252,7 @@ export function PullRequestFileScreen() {
   const file = ordered[at];
   const { folder, name } = folderAndName(path);
   const url = gitHubAddressOf(key, changes.url);
-  const openOnGitHub = () => void gitHubFileDiffLink(url, path).then(openInSafari);
+  const openOnGitHub = () => openInSafari(gitHubFileDiffLink(url, path));
 
   const stepTo = (next: string | undefined) => {
     if (next !== undefined) router.setParams({ path: next });

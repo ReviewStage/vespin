@@ -1,11 +1,11 @@
+import { mediaTypeOf } from "@repo/features/conversation-picture-wire";
+import { sniffPictureType } from "@repo/features/image-signature";
 import {
   LINK_PREVIEW_BOUNDS,
-  LINK_PREVIEW_PICTURE_TYPE,
   LINK_PREVIEW_REFUSAL,
   type LinkPreview,
   type LinkPreviewAnswer,
   type LinkPreviewPicture,
-  type LinkPreviewPictureType,
 } from "@repo/features/link-preview-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration, Effect, Option } from "effect";
@@ -51,29 +51,6 @@ const HTML_TYPES: ReadonlySet<string> = new Set(["text/html", "application/xhtml
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
-const ASCII = new TextEncoder();
-
-const SIGNATURES: readonly (readonly [LinkPreviewPictureType, (bytes: Uint8Array) => boolean])[] = [
-  [LINK_PREVIEW_PICTURE_TYPE.PNG, (bytes) => opensWith(bytes, [0x89, 0x50, 0x4e, 0x47])],
-  [LINK_PREVIEW_PICTURE_TYPE.JPEG, (bytes) => opensWith(bytes, [0xff, 0xd8, 0xff])],
-  [LINK_PREVIEW_PICTURE_TYPE.GIF, (bytes) => opensWith(bytes, [...ASCII.encode("GIF8")])],
-  [
-    LINK_PREVIEW_PICTURE_TYPE.WEBP,
-    (bytes) =>
-      opensWith(bytes, [...ASCII.encode("RIFF")]) &&
-      opensWith(bytes.subarray(8), [...ASCII.encode("WEBP")]),
-  ],
-  [LINK_PREVIEW_PICTURE_TYPE.ICO, (bytes) => opensWith(bytes, [0x00, 0x00, 0x01, 0x00])],
-];
-
-function opensWith(bytes: Uint8Array, opening: readonly number[]): boolean {
-  return opening.every((byte, at) => bytes[at] === byte);
-}
-
-function pictureTypeOf(bytes: Uint8Array): LinkPreviewPictureType | undefined {
-  return SIGNATURES.find(([, opens]) => opens(bytes))?.[0];
-}
-
 const READ_OUTCOME = {
   ANSWERED: "answered",
   REFUSED: "refused",
@@ -91,10 +68,6 @@ type Reached =
 
 const REFUSED = { outcome: READ_OUTCOME.REFUSED } as const;
 const UNREAD = { outcome: READ_OUTCOME.UNREAD } as const;
-
-function mediaTypeOf(header: string | undefined): string | undefined {
-  return header?.split(";")[0]?.trim().toLowerCase();
-}
 
 function charsetParameterOf(header: string | undefined): string | undefined {
   return /;\s*charset\s*=\s*["']?([\w-]+)/iu.exec(header ?? "")?.[1]?.toLowerCase();
@@ -166,7 +139,7 @@ function pictureAt(
       const { status, bytes } = reach.answer;
 
       if (status < 200 || status >= 300 || bytes.byteLength === 0) return undefined;
-      const type = pictureTypeOf(bytes);
+      const type = sniffPictureType(bytes);
 
       return type === undefined
         ? undefined

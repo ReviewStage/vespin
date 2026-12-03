@@ -1,6 +1,11 @@
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { account } from "@repo/database/schemas/auth";
+import {
+  SOCIAL_PROVIDER,
+  SOCIAL_PROVIDER_LABEL,
+  type SocialProvider,
+} from "@repo/features/sign-in-provider";
 import { valueKind } from "@repo/wire";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { and, eq } from "drizzle-orm";
@@ -21,17 +26,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { SqlSchema } from "effect/sql";
 import { text } from "../core.js";
-import { GITHUB_PROVIDER_ID, GitHubApp, type GitHubAppService } from "../github/github-app.js";
+import { GitHubApp, type GitHubAppService } from "../github/github-app.js";
 import { AUTH_SECRET_ENVIRONMENT } from "./auth-deployment.js";
-
-const SIGN_IN_PROVIDER = { GOOGLE: "google", GITHUB: GITHUB_PROVIDER_ID } as const;
-
-type SignInProvider = (typeof SIGN_IN_PROVIDER)[keyof typeof SIGN_IN_PROVIDER];
-
-const SIGN_IN_PROVIDER_NAME = {
-  [SIGN_IN_PROVIDER.GOOGLE]: "Google",
-  [SIGN_IN_PROVIDER.GITHUB]: "GitHub",
-} as const satisfies Record<SignInProvider, string>;
 
 const PROVIDER_DEADLINE = Duration.seconds(5);
 
@@ -42,7 +38,7 @@ const GOOGLE_REVOKED_STATUS = 200;
 const GITHUB_SIGN_IN_REQUIRED_TAG = "GitHubSignInRequired";
 
 export interface SignInGrant {
-  readonly provider: SignInProvider;
+  readonly provider: SocialProvider;
   readonly token: Redacted.Redacted;
 }
 
@@ -76,7 +72,7 @@ const readGoogleRows = SqlSchema.findAll({
           accessTokenExpiresAt: account.accessTokenExpiresAt,
         })
         .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, SIGN_IN_PROVIDER.GOOGLE))),
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GOOGLE))),
     ),
 });
 
@@ -125,11 +121,11 @@ function defectKind(cause: unknown): string {
 }
 
 function bestEffort<A, E extends { readonly message: string }, R>(
-  provider: SignInProvider,
+  provider: SocialProvider,
   step: Effect.Effect<A, E, R>,
   fallback: A,
 ): Effect.Effect<A, never, R> {
-  const warning = `${SIGN_IN_PROVIDER_NAME[provider]} could not revoke a deleted account's sign-in`;
+  const warning = `${SOCIAL_PROVIDER_LABEL[provider]} could not revoke a deleted account's sign-in`;
 
   return step.pipe(
     Effect.timeout(PROVIDER_DEADLINE),
@@ -156,7 +152,7 @@ function signInRevocation(
   const githubGrants = (userId: string) =>
     github.userToken(userId).pipe(
       Effect.map((bearer): readonly SignInGrant[] => [
-        { provider: SIGN_IN_PROVIDER.GITHUB, token: bearer.token },
+        { provider: SOCIAL_PROVIDER.GITHUB, token: bearer.token },
       ]),
       Effect.catchTag(GITHUB_SIGN_IN_REQUIRED_TAG, () => Effect.succeed([])),
     );
@@ -175,20 +171,20 @@ function signInRevocation(
         const token = yield* unsealed(sealed, sessionSecret);
 
         if (Option.isSome(token))
-          grants.push({ provider: SIGN_IN_PROVIDER.GOOGLE, token: token.value });
+          grants.push({ provider: SOCIAL_PROVIDER.GOOGLE, token: token.value });
       }
 
       return grants;
     });
 
   const revokers: Record<
-    SignInProvider,
+    SocialProvider,
     (
       token: Redacted.Redacted,
     ) => Effect.Effect<void, { readonly message: string }, HttpClient.HttpClient>
   > = {
-    [SIGN_IN_PROVIDER.GOOGLE]: revokeAtGoogle,
-    [SIGN_IN_PROVIDER.GITHUB]: github.revokeUserGrant,
+    [SOCIAL_PROVIDER.GOOGLE]: revokeAtGoogle,
+    [SOCIAL_PROVIDER.GITHUB]: github.revokeUserGrant,
   };
 
   return {
@@ -196,8 +192,8 @@ function signInRevocation(
       Effect.map(
         Effect.all(
           [
-            bestEffort(SIGN_IN_PROVIDER.GITHUB, githubGrants(userId), []),
-            bestEffort(SIGN_IN_PROVIDER.GOOGLE, googleGrants(userId), []),
+            bestEffort(SOCIAL_PROVIDER.GITHUB, githubGrants(userId), []),
+            bestEffort(SOCIAL_PROVIDER.GOOGLE, googleGrants(userId), []),
           ],
           { concurrency: "unbounded" },
         ),

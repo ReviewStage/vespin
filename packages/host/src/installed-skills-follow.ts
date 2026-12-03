@@ -1,5 +1,3 @@
-import { looksLikeCredential } from "@repo/features/credential-shape";
-import { skillHead, skillRefusal } from "@repo/features/installed-skill-check";
 import {
   INSTALLED_SKILLS_READ,
   type InstalledSkillLiveRow,
@@ -16,9 +14,9 @@ import {
   type InstalledSkillRemovedView,
   type installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
-import { INSTALLED_SKILL_MAIN_FILE } from "@repo/features/installed-skill-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { type SkillForm, skillFileOfForm } from "@repo/features/skill-form";
+import { skillListFields } from "@repo/features/pending-skills-model";
+import type { SkillForm } from "@repo/features/skill-form";
 import {
   type EntityPool,
   type FieldChange,
@@ -53,7 +51,7 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * every held read whose scope they are in shows, each standing until those
  * reads carry it.
  *
- * Under Instant surfaces a form's save is drawn over its skill at once: the
+ * A form's save is drawn over its skill at once: the
  * name, description, and invocation the service will read off its
  * `SKILL.md` (`skillUpdated`), standing until the reads carry it, and taken
  * back on a refusal. Only the skill's list fields are drawn, never its
@@ -204,36 +202,7 @@ export const SKILL_MADE: WriteDeclaration<
 /** What a write of a skill's form answers: the skill as the service wrote it, or why it refused. */
 type SkillWrittenView = typeof installedSkillWrittenViewSchema.Type;
 
-/** The fields of a skill's row its form sets, as the service reads them off the `SKILL.md` the form writes. */
-function formFields(
-  form: SkillForm,
-): Pick<InstalledSkillLiveRow, "name" | "description" | "userInvocable"> {
-  const { name, description, userInvocable } = skillHead(skillFileOfForm(form), "");
-
-  return { name, description, userInvocable };
-}
-
-/**
- * Whether a form may be drawn before the service answers: its `SKILL.md`
- * passes the checks the service makes of it (`skillRefusal`), and the fields
- * drawn look like no credential (`looksLikeCredential`). Note that what is
- * drawn goes out to the windows before the service answers, so words that
- * may be a credential wait on it, even where it would refuse the save for
- * another reason, such as a name another skill holds.
- */
-export function drawsAtOnce(form: SkillForm): boolean {
-  const file = skillFileOfForm(form);
-  const { name, description } = formFields(form);
-
-  return (
-    !looksLikeCredential(`${name}\n${description}`) &&
-    skillRefusal(skillHead(file, ""), [
-      { path: INSTALLED_SKILL_MAIN_FILE, bytes: new TextEncoder().encode(file) },
-    ]) === undefined
-  );
-}
-
-/** A skill's form saved, and whether its list fields are drawn over it at once (`drawsAtOnce`). */
+/** A skill's form saved, and whether its list fields are drawn over it at once (`@repo/features/pending-skills-model`'s `skillDrawsAtOnce`). */
 export interface SkillUpdate {
   readonly skillId: string;
   readonly form: SkillForm;
@@ -257,7 +226,7 @@ export function skillUpdated(
     change:
       ({ form, drawn }) =>
       () =>
-        drawn ? formFields(form) : {},
+        drawn ? skillListFields(form) : {},
     send: (update) =>
       Effect.map(send(update), (answer) => {
         if (!("skill" in answer)) return { refused: answer };

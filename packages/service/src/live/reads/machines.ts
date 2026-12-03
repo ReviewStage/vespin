@@ -17,7 +17,9 @@
  * It is woken on the account's topic by a machine joining, renamed,
  * removed, its settings changed on it or from anywhere, or its app coming
  * or going (`deviceSync`). The secret's hash is never selected, since what
- * a statement selects is what leaves.
+ * a statement selects is what leaves. A reader past a sync id is answered
+ * whole each time one of those moves (`WHOLE_ON_MOVE`), since an account's
+ * machines are a few rows, and held otherwise.
  */
 
 import { queryBuilder } from "@repo/database/core/query";
@@ -27,7 +29,7 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { deviceSync } from "@repo/database/sync/tables";
 import { MACHINES_READ } from "@repo/features/machine-live";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
-import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
+import { bindLiveRead, liveRowsStatement, WHOLE_ON_MOVE } from "../live-read-binding.js";
 
 /** Whether the machine runs agents as a host, as the hosts read lists one. */
 const host: SQL<boolean> = sql<boolean>`${device.version} is not null`;
@@ -43,6 +45,7 @@ const alwaysAllowedApps: SQL<readonly string[] | null> = sql<
 export const machinesRead = bindLiveRead(MACHINES_READ, {
   reads: [deviceSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
+  delta: WHOLE_ON_MOVE,
   statements: ({ userId }) => ({
     machines: liveRowsStatement(
       MACHINES_READ.parts.machines,

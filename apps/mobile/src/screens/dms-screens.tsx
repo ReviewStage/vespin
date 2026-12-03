@@ -21,7 +21,7 @@ import { type DmsShown, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
@@ -147,6 +147,8 @@ function DmsStackScreen() {
 function DmsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
+
+  useListOverEmptyPage(true);
 
   return (
     <TabColumns

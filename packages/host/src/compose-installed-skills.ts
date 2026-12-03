@@ -9,6 +9,7 @@ import {
   type InstalledSkillContentView,
 } from "@repo/features/installed-skill-view";
 import type { LIVE_READ } from "@repo/features/live-wire";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
 import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -17,11 +18,10 @@ import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INSTALLED_SKILL_ACTS, INSTALLED_SKILL_FOLLOWS } from "./contract/index.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
-import type { ExperimentOn, HeldKeptStore } from "./held-kept.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
-  drawsAtOnce,
   heldInstalledSkills,
   SKILL_MADE,
   skillRemoved,
@@ -55,8 +55,6 @@ export interface InstalledSkillsDependencies {
   held?: HeldKeptStore | undefined;
   /** The windows coming forward, on which each skill View holds is read again. */
   focus: WindowFocus;
-  /** Whether Instant surfaces is on in the workspace named, or in any of the account's, behind which a form's save is drawn over its skill at once; none reads it as off. */
-  instant?: ExperimentOn | undefined;
 }
 
 export interface InstalledSkillsComposer extends Composer {
@@ -76,7 +74,7 @@ interface Unmade {
   readonly failure: string;
 }
 
-/** Which skill one read whole is: the workspace View stands in under Instant surfaces, and the skill. */
+/** Which skill one read whole is: the workspace View stands in, and the skill. */
 class SkillContentKey extends Data.Class<{
   readonly workspaceId: string;
   readonly skillId: string;
@@ -193,18 +191,10 @@ function composed(
       return view;
     });
 
-  const instantIn: ExperimentOn = (workspaceId) => dependencies.instant?.(workspaceId) === true;
-
   const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
 
-  // Note that a skill of the reader's own belongs to no workspace, so its save is drawn at once where Instant surfaces is on in any of the account's, as the page it is saved from asks of its own; one no read holds has nothing to draw over.
-  const savedAtOnce = (skillId: string) => {
-    const shown = skillWorkspace(pool, skillId);
-
-    if (shown === undefined) return false;
-
-    return shown.workspaceId === null ? instantIn() : instantIn(shown.workspaceId);
-  };
+  // Note that a skill no read holds has nothing to draw over, so its save waits on the service.
+  const savedAtOnce = (skillId: string) => skillWorkspace(pool, skillId) !== undefined;
 
   const acts: InstalledSkillsComposer["acts"] = {
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
@@ -216,7 +206,7 @@ function composed(
       Effect.tap(
         Effect.suspend(() =>
           gate() && savedAtOnce(update.skillId)
-            ? pool.write(updated, { ...update, drawn: drawsAtOnce(update.form) })
+            ? pool.write(updated, { ...update, drawn: skillDrawsAtOnce(update.form) })
             : drawnWritten(asked(client.update(update.skillId, update.form))),
         ),
         (view) =>

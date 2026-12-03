@@ -1,5 +1,6 @@
 import { fencedBlock } from "@repo/features/markdown-fence";
 import { PULL_REQUEST_WRITE_BOUNDS } from "@repo/features/pull-request-write-wire";
+import { countWords } from "@repo/features/words";
 import {
   ANNOUNCE,
   BLOCK_MENU_GROUP,
@@ -32,7 +33,7 @@ const COMMENT_EDITOR_WORDS = {
   ADD_SUGGESTION: "Add a suggestion",
   room: (label: string) => `${label}, in Markdown`,
   over: (by: number) =>
-    `${by.toLocaleString("en-US")} ${by === 1 ? "character" : "characters"} over GitHub's limit.`,
+    `${countWords(by, { one: "character", many: "characters" }, { grouped: true })} over GitHub's limit.`,
 } as const;
 
 const SUGGESTION_INFO = "suggestion";

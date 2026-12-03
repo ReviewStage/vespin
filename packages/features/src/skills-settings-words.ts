@@ -22,6 +22,7 @@ import {
 import { fencedBlock } from "./markdown-fence.js";
 import { TASK_SKILL_SOURCE, type TaskSkillSource } from "./task-wire.js";
 import { withoutTrailingNewlines } from "./trailing-newlines.js";
+import { noneYetWords, readingWords, TERM } from "./words.js";
 import type { Workspace, WorkspaceMember } from "./workspace-wire.js";
 
 /** How many characters of a commit a row shows. */
@@ -30,9 +31,9 @@ const SHORT_SHA = 7;
 /** What the page and the dialog say that no row's data says. */
 export const SKILLS_LINE = {
   PERSONAL: "Only you",
-  NONE: "No skills yet.",
+  NONE: noneYetWords(TERM.SKILL),
   READ_FAILED: "Your skills could not be read.",
-  READING: "Reading…",
+  READING: readingWords("the skill"),
   UNSUPPORTED: "Paste a SKILL.md, a GitHub link, or an npx skills add line.",
   ONLY_YOU: "Only you",
   VIEW: "Open",

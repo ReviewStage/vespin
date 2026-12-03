@@ -1,4 +1,4 @@
-import { AGENT_WARM_EVERY_MS, agentWarmable } from "@repo/features/agent-warm";
+import { AGENT_WARM_EVERY_MS, agentWarmable, agentWarmSayer } from "@repo/features/agent-warm";
 import { AGENT_CHAT, type AgentChat, type AgentSummary } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Duration, Effect, Schedule } from "effect";
@@ -32,19 +32,12 @@ const WARM_EVERY = Duration.millis(AGENT_WARM_EVERY_MS);
 /** This page's own id as a chat's holder, so each window holds and lets go of its own. */
 const HOLDER = crypto.randomUUID();
 
-/** This window's last word on a chat, which the next waits on. */
-let saying: Promise<unknown> = Promise.resolve();
+/** This window's warm words, each said once the one before it was answered (`agentWarmSayer`). */
+const say = agentWarmSayer();
 
-/**
- * Says the agent's chat stands as `chat` in this window. Note that each
- * word goes only once the one before it was answered, because a hidden
- * that overtook a newer shown would let go of the hold the shown just
- * beat; a word that fails is let go, and the next minute's tries again.
- */
+/** Says the agent's chat stands as `chat` in this window. */
 function said(agentId: string, chat: AgentChat): void {
-  saying = saying
-    .then(() => askAct(ACT_KIND.AGENTS_WARM, { agentId, chat, holder: HOLDER }))
-    .catch(() => undefined);
+  say(() => askAct(ACT_KIND.AGENTS_WARM, { agentId, chat, holder: HOLDER }));
 }
 
 /** Whether an agent's sandbox may be held warm, read of its row; never for none. */

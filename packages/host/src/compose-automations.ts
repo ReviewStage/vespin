@@ -63,13 +63,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import {
-  type ExperimentOn,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -104,8 +98,6 @@ export interface AutomationsDependencies {
   client: AutomationsClient;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in a workspace, which an automation's older runs, and the workspace's own, are paged behind. */
-  instant: ExperimentOn;
 }
 
 export interface AutomationsComposer extends Composer {
@@ -121,17 +113,17 @@ type Waits = ByKind<Map<string, TxWait>>;
 /** An automation's runs as its window holds them once an older page was read, oldest first (`kept-log.ts`), each page below the run it names. */
 type RunsWindow = LogWindow<AutomationRunSummary, string>;
 
-/** A workspace's runs as its window holds them while Instant surfaces is on there, oldest first, each page below the run it names. */
+/** A workspace's runs as its window holds them, oldest first, each page below the run it names. */
 type WorkspaceRunsWindow = LogWindow<AutomationWorkspaceRun, string>;
 
 interface Held {
   readonly slices: ByKind<HeldSlice<string>>;
   readonly windows: Map<string, RunsWindow>;
-  /** The automations an older page of runs was laid on, by the workspace whose Instant surfaces it was read under, which their live read's newest page is joined on to while it stays on. */
-  readonly paged: Map<string, string>;
+  /** The automations an older page of runs was laid on, which their live read's newest page is joined on to. */
+  readonly paged: Set<string>;
   /** The runs each automation's held read draws, which an older page is laid on apart from its follow. */
   readonly runRows: HeldRows<string, readonly AutomationRunSummary[]>;
-  /** Each workspace's runs as its window holds them, by workspace, while Instant surfaces is on there. */
+  /** Each workspace's runs as its window holds them, by workspace. */
   readonly workspaceWindows: Map<string, WorkspaceRunsWindow>;
   /** The runs each workspace's held read draws, which an older page is laid on apart from its follow. */
   readonly workspaceRunRows: HeldRows<string, readonly AutomationWorkspaceRun[]>;
@@ -179,6 +171,37 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
   });
 }
 
+/** How much of a workspace's runs past its newest page a launch keeps, in characters of JSON, a whole page at a time, so the kept copy stays well inside its read's room (`HELD_KEPT_CHARACTERS_EACH`). */
+const KEPT_OLDER_WORKSPACE_RUNS = 96 * 1024;
+
+/**
+ * The runs of a workspace a launch keeps, newest first: its newest page
+ * whole, then each page older than it whole while the older pages come to
+ * no more than `KEPT_OLDER_WORKSPACE_RUNS`. Note that a run's id is where
+ * the runs older than it are read, so the window a launch lays the kept runs
+ * back as reads on below the oldest kept (`workspaceRunsWindow`), and that
+ * the runs a reader scrolled to are otherwise kept whole, which past the
+ * read's room keeps none of them at all.
+ */
+function keptWorkspaceRunsOf(
+  newestFirst: readonly AutomationWorkspaceRun[],
+): readonly AutomationWorkspaceRun[] {
+  const page = AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE;
+  let end = Math.min(page, newestFirst.length);
+  let older = 0;
+
+  while (end < newestFirst.length) {
+    const next = newestFirst.slice(end, end + page);
+    older += JSON.stringify(next).length;
+
+    if (older > KEPT_OLDER_WORKSPACE_RUNS) break;
+    end += next.length;
+  }
+
+  return newestFirst.slice(0, end);
+}
+
+/** A workspace's runs kept across a launch, trimmed to their newest pages (`keptWorkspaceRunsOf`). */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
   refusedHere: ReadonlySet<string>,
@@ -201,6 +224,8 @@ function keptWorkspaceRuns(
           ? Effect.as(kept.forget(workspaceId), undefined)
           : Effect.succeed(runs),
       ),
+    keep: (workspaceId, runs) =>
+      Effect.suspend(() => kept.keep(workspaceId, keptWorkspaceRunsOf(runs))),
   };
 }
 
@@ -504,13 +529,11 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.RUNS], automationId);
 
-      // Note that the runs stand as the live read answers them, its page standing as the window an older page is read below, until an older page is laid while Instant surfaces is on: then each newest page is joined on by id, the service's own page alone kept; and a window paged as the experiment turns off is let go, so its older runs go with the next answer.
+      // Note that the runs stand as the live read answers them, its page standing as the window an older page is read below, until an older page is laid: then each newest page is joined on by id, the service's own page alone kept.
       const draw = (runs: readonly AutomationRunSummary[]) => {
         const page = runsPage(runs);
-        const pagedIn = paged.get(automationId);
 
-        if (pagedIn === undefined || !dependencies.instant(pagedIn)) {
-          paged.delete(automationId);
+        if (!paged.has(automationId)) {
           windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
           const out = runsOut.get(automationId);
 
@@ -533,7 +556,6 @@ function automationFollows(
             Effect.addFinalizer(() =>
               Effect.sync(() => {
                 windows.delete(automationId);
-                paged.delete(automationId);
                 paged.delete(automationId);
               }),
             ),
@@ -573,15 +595,9 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
-      // Note that with Instant surfaces off in the workspace each answer stands whole, as its page is; on, each is joined by id onto the runs drawn, from those a launch before kept, so no run drawn moves or goes as newer runs push it off the service's page, and an older page laid under them stays.
+      // Note that each answer is joined by id onto the runs drawn, from those a launch before kept, so no run drawn moves or goes as newer runs push it off the service's page, and an older page laid under them stays.
       const draw = (runs: readonly AutomationWorkspaceRun[]) => {
         if (runs.some((run) => refusedHere.has(run.automation.id))) return answers.refused();
-
-        if (!dependencies.instant(workspaceId)) {
-          workspaceWindows.delete(workspaceId);
-
-          return answers.answered(runs);
-        }
 
         const drawn = answers.rows();
 
@@ -670,7 +686,7 @@ export function composeAutomations(
     const lists: Held["lists"] = new Map();
     const refusedHere = new Set<string>();
     const windows: Held["windows"] = new Map();
-    const paged: Held["paged"] = new Map();
+    const paged: Held["paged"] = new Set();
     const runsOut: Held["runsOut"] = new Map();
     const workspaceWindows: Held["workspaceWindows"] = new Map();
     const workspaceResets: Held["workspaceResets"] = new Map();
@@ -758,8 +774,7 @@ function composed(
 
   /**
    * The page of an automation's runs below those its window holds, laid
-   * under them, with Instant surfaces on in its workspace as it is asked and
-   * as it lands. Note that the window is the one its live read's last answer
+   * under them. Note that the window is the one its live read's last answer
    * left, or the runs drawn where it has not answered yet, so a page landing once a newer answer moved where the window is
    * read below lays nothing, rather than lay what it read over runs since
    * drawn; and that a read whose runs reached the history's start, or that
@@ -767,18 +782,14 @@ function composed(
    */
   const olderRuns = ({
     automationId,
-    workspaceId,
   }: AutomationRunsOlderParams): Effect.Effect<AutomationRunsOlderView> =>
     Effect.gen(function* () {
       const drawn = runRows.rowsOf(automationId);
 
       // Note that runs a launch before kept stand as the window until the live read first answers.
-      const held = !dependencies.instant(workspaceId)
-        ? undefined
-        : (windows.get(automationId) ??
-          (drawn === undefined
-            ? undefined
-            : withNewestPage(undefined, runsPage(drawn), NEWEST_RUNS)));
+      const held =
+        windows.get(automationId) ??
+        (drawn === undefined ? undefined : withNewestPage(undefined, runsPage(drawn), NEWEST_RUNS));
 
       if (held?.before === undefined) return NO_OLDER_RUNS;
       const before = held.before;
@@ -786,9 +797,6 @@ function composed(
 
       if ("failure" in answer) return answer;
       const standing = windows.get(automationId) ?? held;
-
-      // Note that a page landing as Instant surfaces turned off lays nothing but says older runs still stand, since the history's start was not what stopped it.
-      if (!dependencies.instant(workspaceId)) return { more: true };
       const laid = withOlderPage(standing, before, runsPage(answer.runs));
 
       if (laid === undefined || runRows.rowsOf(automationId) === undefined) {
@@ -796,7 +804,7 @@ function composed(
       }
 
       windows.set(automationId, laid);
-      paged.set(automationId, workspaceId);
+      paged.add(automationId);
       runRows.lay(automationId, handedOnAcross(laid.rows.toReversed()));
 
       return { more: laid.before !== undefined };
@@ -804,9 +812,8 @@ function composed(
 
   /**
    * The page of a workspace's runs below those its window holds, laid under
-   * them as the read's own page (`paged`), so the device keeps it with them,
-   * with Instant surfaces on in the workspace as it is asked and as it
-   * lands. Note that, as an automation's older runs are (`olderRuns`), the
+   * them as the read's own page (`paged`), so the device keeps it with them.
+   * Note that, as an automation's older runs are (`olderRuns`), the
    * window is the one its live read's last answer left, or the runs drawn
    * where it has not answered yet, so a page landing once a newer answer
    * moved where the window is read below lays nothing; and that a read
@@ -819,10 +826,9 @@ function composed(
     Effect.gen(function* () {
       const drawn = workspaceRunRows.rowsOf(workspaceId);
 
-      const held = !dependencies.instant(workspaceId)
-        ? undefined
-        : (workspaceWindows.get(workspaceId) ??
-          (drawn === undefined ? undefined : workspaceRunsWindow(drawn)));
+      const held =
+        workspaceWindows.get(workspaceId) ??
+        (drawn === undefined ? undefined : workspaceRunsWindow(drawn));
 
       if (held?.before === undefined) return NO_OLDER_RUNS;
       const before = held.before;
@@ -831,9 +837,6 @@ function composed(
 
       if ("failure" in answer) return answer;
       const standing = workspaceWindows.get(workspaceId) ?? held;
-
-      // Note that a page landing as Instant surfaces turned off lays nothing but says older runs still stand, since the start of the runs was not what stopped it.
-      if (!dependencies.instant(workspaceId)) return { more: true };
       const list = lists.get(workspaceId);
 
       // Note that a page out as the runs past the live page were let go, or carrying a run of an automation made personal while it was out, lays nothing, and says older runs still stand, so the next ask reads it again as the account reads it now.
@@ -1000,8 +1003,7 @@ function composed(
   };
 
   /**
-   * Run now with Instant surfaces on in the automation's workspace: drawn at
-   * once as a queued run on its row and atop its runs, under the press's key,
+   * Run now: drawn at once as a queued run on its row and atop its runs, under the press's key,
    * the run the service made standing in its place until the runs' read
    * carries it, and taken back on a refusal, which its caller says.
    */
@@ -1025,10 +1027,6 @@ function composed(
       return answer;
     });
 
-  const workspaceOf = (automationId: string) =>
-    dependencies.pool.row(AUTOMATION, automationId)?.organizationId ??
-    listShowing(automationId)?.workspaceId;
-
   const acts: AutomationsComposer["acts"] = {
     AUTOMATIONS_CREATE: declaredWrite(dependencies.pool, made, {
       read: (asked: AutomationCreateParams) =>
@@ -1047,26 +1045,7 @@ function composed(
     }),
     AUTOMATIONS_CHANGE: declaredWrite(dependencies.pool, changed),
     AUTOMATIONS_DELETE: declaredWrite(dependencies.pool, deleted),
-    AUTOMATIONS_RUN: (run) =>
-      Effect.gen(function* () {
-        const workspaceId = workspaceOf(run.automationId);
-
-        if (
-          workspaceId !== undefined &&
-          workspaceId !== null &&
-          dependencies.instant(workspaceId)
-        ) {
-          return yield* instantRun(run);
-        }
-
-        const answer = yield* asked(client.runNow(run));
-
-        if ("run" in answer) {
-          yield* confirmed(answer.txid, waitsShowing(run.automationId, undefined, true));
-        }
-
-        return answer;
-      }),
+    AUTOMATIONS_RUN: instantRun,
     AUTOMATIONS_NEW_WEBHOOK_SECRET: (named) =>
       Effect.gen(function* () {
         if (!gate()) return UNANSWERED;

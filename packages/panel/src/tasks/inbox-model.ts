@@ -12,7 +12,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { TASK_FILE_BOUNDS } from "@repo/features/task-wire";
 import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
-import type { AppInboxWaitingItem } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { ARCHIVED_AGENT_WORDS, UNHEARD_OFFLINE } from "./agent-model.js";
 import type { SnippetLines } from "./code-snippet-model.js";
@@ -89,10 +88,6 @@ export function keyedItem(
       (latest, item) => (latest === undefined || item.postedAt > latest.postedAt ? item : latest),
       undefined,
     );
-}
-
-export function holdsAsk(item: Pick<AppInboxWaitingItem, "asking">): boolean {
-  return item.asking !== false;
 }
 
 const CODE_CONTEXT_LINES = 3;

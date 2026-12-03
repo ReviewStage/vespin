@@ -39,6 +39,7 @@ export function DailyBars<Day extends { readonly day: string }>({
   height,
   radius,
   generatedAt,
+  valueFormatter,
   onOpenDay,
 }: {
   config: ChartConfig;
@@ -54,6 +55,8 @@ export function DailyBars<Day extends { readonly day: string }>({
   radius: [number, number, number, number];
   /** When the answer was read, which names the day still counting. */
   generatedAt: number;
+  /** How the tooltip draws each series' value, where a plain count would misread it, as dollars; a count where none is named. */
+  valueFormatter?: ((value: number) => string) | undefined;
   onOpenDay?: ((day: string) => void) | undefined;
 }): React.JSX.Element {
   const partialDay = partialDayKey(data, generatedAt);
@@ -92,6 +95,7 @@ export function DailyBars<Day extends { readonly day: string }>({
           content={
             <ChartTooltipContent
               labelFormatter={(value) => formatTooltipDay(String(value), partialDay)}
+              {...(valueFormatter === undefined ? {} : { valueFormatter })}
             />
           }
         />

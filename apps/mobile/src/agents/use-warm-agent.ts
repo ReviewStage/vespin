@@ -1,4 +1,4 @@
-import { AGENT_WARM_EVERY_MS, agentWarmable } from "@repo/features/agent-warm";
+import { AGENT_WARM_EVERY_MS, agentWarmable, agentWarmSayer } from "@repo/features/agent-warm";
 import { AGENT_CHAT, type AgentChat } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { everyForeground } from "@repo/runtime/effect";
@@ -12,7 +12,8 @@ import { useFollowedAgent } from "./use-agent.js";
 
 const HOLDER = randomUUID();
 
-let saying: Promise<unknown> = Promise.resolve();
+/** The app's warm words, each said once the one before it was answered (`agentWarmSayer`). */
+const say = agentWarmSayer();
 
 function onAppStateChanged(listener: () => void): () => void {
   const subscription = AppState.addEventListener("change", listener);
@@ -34,13 +35,14 @@ export function useWarmAgent(agentId: string): void {
     useCallback(() => {
       if (warmId === undefined) return undefined;
 
-      const said = (chat: AgentChat) => {
-        saying = saying
-          .then(() => acts[ACT_KIND.AGENTS_WARM]({ agentId: warmId, chat, holder: HOLDER }))
-          .catch((cause: unknown) => {
-            console.warn("The agent's chat was not said to the service.", cause);
-          });
-      };
+      const said = (chat: AgentChat) =>
+        say(() =>
+          acts[ACT_KIND.AGENTS_WARM]({ agentId: warmId, chat, holder: HOLDER }).catch(
+            (cause: unknown) => {
+              console.warn("The agent's chat was not said to the service.", cause);
+            },
+          ),
+        );
 
       said(AGENT_CHAT.SHOWN);
 

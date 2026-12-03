@@ -6,12 +6,12 @@ import {
 } from "@repo/features/description-comment-wire";
 import { REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { IRREVERSIBLE_WORDS } from "@repo/features/words";
+import { countWords, IRREVERSIBLE_WORDS, TERM } from "@repo/features/words";
 import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type DialogQuestion,
-  FailureNote,
+  ErrorState,
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
@@ -70,7 +70,7 @@ export const PAGE_REVIEW_WORDS = {
   REMOVED: "Comment removed from your review",
   NOT_SENT: "Some comments could not be sent.",
   /** A held pin's name. */
-  pin: (count: number) => `${count} ${count === 1 ? "comment" : "comments"} in your review`,
+  pin: (count: number) => `${countWords(count, TERM.COMMENT)} in your review`,
 } as const;
 
 /** Where a page's review goes, said before what it holds. */
@@ -497,7 +497,7 @@ export function CommentReviewPress<Held extends PendingComment>({
         }))}
         note={
           review.failed ? (
-            <FailureNote
+            <ErrorState
               // Note that a retry that lands closes the panel, as Send does.
               onRetry={() =>
                 void review.send("").then((sent) => {
@@ -510,7 +510,7 @@ export function CommentReviewPress<Held extends PendingComment>({
               })}
             >
               <ReplayUnmask>{PAGE_REVIEW_WORDS.NOT_SENT}</ReplayUnmask>
-            </FailureNote>
+            </ErrorState>
           ) : null
         }
         // Note that a review a stopped send posted part of is finished by Retry, never taken back, as a review submitted on GitHub is not.
