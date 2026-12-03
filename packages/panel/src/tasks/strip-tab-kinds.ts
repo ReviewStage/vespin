@@ -402,11 +402,10 @@ const STRIP_TAB_KINDS = {
     untitled: () => PAGE_WORDS,
     look: () => ({ kind: TAB_KIND.PAGE, title: PAGE_WORDS }),
     surface: surfaceOf(PRODUCT_SURFACE.PAGE),
-    link: (tab, holder) => ({
-      kind: LINK_DESTINATION.PAGE,
-      taskId: holder.taskId,
-      pageId: tab.page,
-    }),
+    link: (tab, holder) =>
+      "taskId" in holder
+        ? { kind: LINK_DESTINATION.PAGE, taskId: holder.taskId, pageId: tab.page }
+        : { kind: LINK_DESTINATION.PAGE, agentId: holder.managerId, pageId: tab.page },
     // A task's pages not read yet pass over no tab, and once read, a page gone since is passed over.
     drawsAgain: (tab, draws) => draws.pages === undefined || draws.pages.includes(tab.page),
     reopens: true,

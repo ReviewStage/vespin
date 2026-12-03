@@ -11,7 +11,7 @@ import {
   pageShowerSchema,
   pageWriteSchema,
 } from "@repo/features/page-wire";
-import { and, desc, eq, exists, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -74,7 +74,7 @@ function ownedBy(owner: PageOwner): SQL {
 
 /** The condition that the Manager row a statement reads is one the account reaches, as its chat is read. */
 function managerReachableBy(userId: string): SQL {
-  return and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentReachableBy(userId)) as SQL;
+  return sql`(${eq(agentTable.kind, AGENT_KIND.MANAGER)} and ${agentReachableBy(userId)})`;
 }
 
 /** The task's id under its row's lock until the transaction ends; nothing where the account reaches no such task. */
@@ -128,7 +128,7 @@ function reachedBy(userId: string): SQL {
       .where(and(eq(agentTable.id, taskPageVersion.managerId), managerReachableBy(userId))),
   );
 
-  return or(onTask, onManager) as SQL;
+  return sql`(${onTask} or ${onManager})`;
 }
 
 /** The newest version's number of one page of the owner; nothing where the owner has no such page. */

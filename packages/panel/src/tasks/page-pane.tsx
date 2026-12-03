@@ -20,7 +20,7 @@ import {
   type PagePicked,
   pagePickAnswerSchema,
 } from "@repo/features/page-pick";
-import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import {
   PAGE_ZOOM_ACTUAL,
   PAGE_ZOOM_KEY,
@@ -934,7 +934,7 @@ export function PagePane({
   findActive,
   comments,
 }: {
-  /** The task the page stands on. */
+  /** The task the page stands on, or the Manager that showed it. */
   place: PagePlace;
   page: PageLine;
   /** Whether the panel holds the window's keys, so the tab's find answers ⌘F. */
@@ -1075,7 +1075,9 @@ export function PagePane({
       ? []
       : [
           openPageInBrowserItem(
-            { kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId: page.id },
+            "taskId" in place
+              ? { kind: LINK_DESTINATION.PAGE, taskId: place.taskId, pageId: page.id }
+              : { kind: LINK_DESTINATION.PAGE, agentId: place.managerId, pageId: page.id },
             workspace,
           ),
         ];
@@ -1123,7 +1125,7 @@ export function PagePane({
     <FindScope
       className="page-view-find"
       active={findActive}
-      subject={{ task: place.taskId, tab: pageTab(page.id) }}
+      subject={{ task: pagePlaceId(place), tab: pageTab(page.id) }}
     >
       <Fill className="page-view file-view">
         {phone ? (

@@ -24,7 +24,7 @@ import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
-import { pagePlaceSchema, pageVersionNumberSchema } from "./page-wire.js";
+import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
@@ -268,7 +268,7 @@ const KNOWN_OPTION_MEDIA = [
     pageId: wireUuidSchema,
     version: pageVersionNumberSchema,
     title: EffectSchema.String,
-    place: pagePlaceSchema,
+    place: taskPagePlaceSchema,
   }),
   EffectSchema.Struct({
     type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.LINK)),

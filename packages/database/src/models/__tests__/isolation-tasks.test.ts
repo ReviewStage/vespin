@@ -761,10 +761,12 @@ it.layer(getTestDB())(
           Effect.gen(function* () {
             const owner = yield* openAccount;
             const workspace = yield* openWorkspace(owner);
+
             const task = yield* createTask(owner, {
               organizationId: workspace,
               name: "Invitations",
             });
+
             const coder = yield* openAgent(owner, workspace, task.id);
             const onCoder: PageOwner = { kind: PAGE_OWNER.MANAGER, managerId: coder };
 

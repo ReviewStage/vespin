@@ -5,10 +5,31 @@ import type { MessageFileChip } from "@repo/features/message-files";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
 import { KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
+import { LONE_LINK, loneLinkOf } from "./lone-link.js";
+import { LoneLinkCard } from "./lone-link-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 const NONE_SHOWN: readonly ShownPicture[] = [];
+
+/** A message's words that are one Markdown link and nothing else: its words and its target. */
+const LINK_ALONE = /^\[([^\]\n]+)\]\(([^()\s]+)\)$/u;
+
+/**
+ * The Manager's words drawn: a page's link alone, as `show_page` writes a
+ * page into the chat, as the page's card (`lone-link-card.tsx`), which opens
+ * it beside the chat; any other words as the transcript draws them.
+ */
+function managerWords(text: string): ReactNode {
+  const words = <TranscriptWords text={text} />;
+  const [, label, target] = LINK_ALONE.exec(text.trim()) ?? [];
+
+  if (label === undefined || target === undefined) return words;
+
+  if (loneLinkOf(target)?.kind !== LONE_LINK.PAGE) return words;
+
+  return <LoneLinkCard target={target} words={label} fallback={words} />;
+}
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
@@ -69,6 +90,6 @@ export function ChatMessageBody({
           {files.length === 0 ? null : <KeptFileChips files={files} />}
         </div>
       ),
-    words: message.text === "" ? null : <TranscriptWords text={message.text} />,
+    words: message.text === "" ? null : managerWords(message.text),
   });
 }

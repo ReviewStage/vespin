@@ -606,6 +606,7 @@ function OwnAgentPage({
         {
           kind: HERE.TASK,
           taskId: undefined,
+          managerId: manager ? agent.id : undefined,
           workspaceId,
           repository,
           agentIds: agents.agentIds,
@@ -614,7 +615,16 @@ function OwnAgentPage({
         openPullRequest,
         openPageBeside,
       ),
-    [workspaceId, repository, agents.agentIds, agents.heldIds, openPullRequest, openPageBeside],
+    [
+      manager,
+      agent.id,
+      workspaceId,
+      repository,
+      agents.agentIds,
+      agents.heldIds,
+      openPullRequest,
+      openPageBeside,
+    ],
   );
 
   const ids = useId();

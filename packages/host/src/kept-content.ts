@@ -172,7 +172,7 @@ function charactersOf<Value>(value: Value): number {
   return characters;
 }
 
-/** Whether a key names content of the agent: its pictures and its workers', and its pull request's images. */
+/** Whether a key names content of the agent: its pictures and its workers', its pull request's images, and, for a Manager, its pages. */
 export function keptOfAgent(agentId: string): (key: KeptKey) => boolean {
   return (key) =>
     Match.value(key).pipe(
@@ -180,6 +180,10 @@ export function keptOfAgent(agentId: string): (key: KeptKey) => boolean {
         KEPT_KIND.AGENT_PICTURE,
         KEPT_KIND.GITHUB_IMAGE,
         (kept) => kept.agentId === agentId,
+      ),
+      Match.tag(
+        KEPT_KIND.PAGE_VERSION,
+        (kept) => kept.ownerKind === PAGE_OWNER.MANAGER && kept.ownerId === agentId,
       ),
       Match.orElse(() => false),
     );

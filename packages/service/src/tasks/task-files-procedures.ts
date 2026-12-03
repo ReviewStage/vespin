@@ -206,6 +206,7 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const pageId = yield* pathUuid(input.page);
 
       const read = yield* hostedStoreOrUnavailable(readPageById(context.userId, pageId, undefined));
+
       const onTask = Option.filter(
         read,
         ({ owner }) => owner.kind === PAGE_OWNER.TASK && owner.taskId === taskId,

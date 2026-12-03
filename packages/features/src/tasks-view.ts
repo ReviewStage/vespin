@@ -1045,11 +1045,18 @@ export const tasksPictureKeepAnswerSchema = EffectSchema.Union([
 export type TasksPictureKeepAnswer = typeof tasksPictureKeepAnswerSchema.Type;
 
 /** One version of one page of a task, as the frame drawing it names it. */
-export const tasksPageParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
-  pageId: EffectSchema.NonEmptyString,
-  version: pageVersionNumberSchema,
-});
+export const tasksPageParamsSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    taskId: EffectSchema.NonEmptyString,
+    pageId: EffectSchema.NonEmptyString,
+    version: pageVersionNumberSchema,
+  }),
+  EffectSchema.Struct({
+    managerId: EffectSchema.NonEmptyString,
+    pageId: EffectSchema.NonEmptyString,
+    version: pageVersionNumberSchema,
+  }),
+]);
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 

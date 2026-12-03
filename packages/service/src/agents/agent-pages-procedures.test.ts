@@ -7,8 +7,13 @@ import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { PAGE_OWNER, PAGE_SHOWER, taskPagesAnswerSchema } from "@repo/features/page-wire";
+import { getTestDB, joinWorkspace, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import {
+  PAGE_OWNER,
+  PAGE_SHOWER,
+  taskPagesAnswerSchema,
+  taskPageVersionAnswerSchema,
+} from "@repo/features/page-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { type Context, Effect, Option, Result } from "effect";
@@ -18,12 +23,12 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { agentPagesProcedures } from "./agent-pages-procedures.js";
 
 /**
- * The pages a released desktop still asks an agent for, answered by the
- * hosted oRPC router the way the web route answers them, over a real
- * dialect: every page stands on a task, so a member of the agent's workspace
- * lists none and reads no version, even of a page the agent showed on its
- * task, and a path that names no UUID, or a version that is no whole
- * number, is refused.
+ * The pages a Manager showed in its chat, answered by the hosted oRPC router
+ * the way the web route answers them, over a real dialect: a member who
+ * reaches the Manager lists them and reads a version, an outsider lists none
+ * and reads none, a coding agent holds none, even of a page it showed on its
+ * task, and a path that names no UUID, or a version that is no whole number,
+ * is refused.
  *
  * Synthetic accounts, bearers, workspaces, agents, and pages throughout.
  */
@@ -82,7 +87,7 @@ function readOk<S extends Parameters<typeof readEither>[0]>(schema: S, answered:
   return read.success;
 }
 
-it.layer(getTestDB())("an agent's own pages over HTTP", (it) => {
+it.layer(getTestDB())("a Manager's pages over HTTP", (it) => {
   it.effect(
     "a member lists none of an agent's pages and reads no version, even of one it showed on its task",
     () =>
@@ -131,6 +136,59 @@ it.layer(getTestDB())("an agent's own pages over HTTP", (it) => {
         assert.equal(
           (yield* ask(teammate, versionPath(agentId, chart.id, "zero"))).status,
           HOSTED_HTTP_STATUS.BAD_REQUEST,
+        );
+      }),
+  );
+
+  it.effect(
+    "a member who reaches a Manager lists the pages it showed and reads a version, and an outsider reads none of them",
+    () =>
+      Effect.gen(function* () {
+        const starter = yield* openAccount;
+        const teammate = yield* openAccount;
+        const outsider = yield* openAccount;
+        const workspace = yield* openWorkspace(starter);
+        yield* joinWorkspace(workspace, teammate);
+        yield* openWorkspace(outsider);
+        const manager = yield* openManagerAgent(starter, workspace);
+
+        const plan = Option.getOrThrow(
+          yield* writePage(
+            starter,
+            { kind: PAGE_OWNER.MANAGER, managerId: manager.id },
+            { title: "Plan", html: "<h1>Plan</h1>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+          ),
+        );
+
+        const bearers = new Map(
+          [starter, teammate, outsider].map((id) => [`Bearer ${id}`, id] as const),
+        );
+
+        const ask = (userId: string, path: string) => answer(bearers, get(userId, path));
+
+        assert.deepEqual(
+          readOk(taskPagesAnswerSchema, yield* ask(teammate, pagesPath(manager.id))).pages.map(
+            (page) => page.id,
+          ),
+          [plan.id],
+        );
+        assert.equal(
+          readOk(
+            taskPageVersionAnswerSchema,
+            yield* ask(teammate, versionPath(manager.id, plan.id, "1")),
+          ).page.html,
+          "<h1>Plan</h1>",
+        );
+        assert.deepEqual(
+          readOk(taskPagesAnswerSchema, yield* ask(outsider, pagesPath(manager.id))),
+          {
+            pages: [],
+          },
+        );
+        assert.equal(
+          (yield* ask(outsider, versionPath(manager.id, plan.id, "1"))).status,
+          HOSTED_HTTP_STATUS.NOT_FOUND,
         );
       }),
   );

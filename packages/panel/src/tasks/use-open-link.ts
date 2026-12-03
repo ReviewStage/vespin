@@ -87,9 +87,10 @@ import { numberedTaskIdNow } from "./use-link-standing.js";
  * on the route tree.
  */
 
-/** A task's page a press comes from, or an agent on no task's, and what it holds: the task it shows in `taskId`, none for an agent on no task. */
+/** A task's page a press comes from, or an agent on no task's, and what it holds: the task it shows in `taskId`, none for an agent on no task, and the Manager it shows, whose own pages open beside it. */
 export type PagesHere = {
   readonly kind: typeof HERE.TASK;
+  readonly managerId?: string | undefined;
 } & Holding;
 
 /** The tasks the window lists, as their rows name their pull requests, and the window's door to a pull request's tab on one of them. */
@@ -225,15 +226,22 @@ type PagePlaceBeside = (place: LinkDestination, here: PagesHere) => Route;
  * task than the one it shows, read on its own place, every task's beside an
  * agent on no task's page, which shows none; a task's page's own is the
  * window's, which opens it as the panel's, and so is an older link's page
- * an agent showed on itself, which the window finds the task of. Every
- * other place is the window's.
+ * an agent showed on itself, which the window finds the task of, but for a
+ * page the Manager a page shows showed in its chat, which opens beside its
+ * chat. Every other place is the window's.
  */
 const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>>> = {
   PAGE: (at, here) => {
     // Note that a task named by a number no one found the task for is no place a page reads on, so the window finds it on the service.
     if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
 
-    if (!("taskId" in at) || at.taskId === here.taskId) return NOTHING;
+    if ("agentId" in at) {
+      return here.managerId !== undefined && at.agentId === here.managerId
+        ? beside({ kind: THING.PAGE, pageId: at.pageId, place: { managerId: at.agentId } })
+        : NOTHING;
+    }
+
+    if (at.taskId === here.taskId) return NOTHING;
     const place: PagePlace = { taskId: at.taskId };
 
     return beside({ kind: THING.PAGE, pageId: at.pageId, place });

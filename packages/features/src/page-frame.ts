@@ -7,7 +7,9 @@
  * on, the page, and the version by the ids the service gave them, and
  * nothing else: no query, no fragment, and one host for every page, since
  * the frame's sandbox gives each page an opaque origin of its own whatever
- * the address says. A page on a task is `/<taskId>/<pageId>/<version>`.
+ * the address says. A page on a task is `/<taskId>/<pageId>/<version>`, and
+ * one a Manager showed in its chat is `/manager/<managerId>/<pageId>/<version>`;
+ * a task's id is a uuid, so it is never the word `manager`.
  *
  * A browser has no scheme of our own, so the web draws a page from a site
  * of its own instead (`PAGE_SANDBOX_ORIGIN`). Its frame loads the version
@@ -54,16 +56,19 @@ export type PageFrameAnswer = typeof pageFrameAnswerSchema.Type;
 
 const PAGE_HOST = "page";
 
-/** The page one address names, on its task. */
-export interface FramedPage {
-  readonly taskId: string;
-  readonly pageId: string;
-  readonly version: number;
-}
+/** The step a Manager's page is framed under, before the Manager's id. */
+const MANAGER_STEP = "manager";
+
+/** The page one address names: on a task, or on the Manager that showed it. */
+export type FramedPage =
+  | { readonly taskId: string; readonly pageId: string; readonly version: number }
+  | { readonly managerId: string; readonly pageId: string; readonly version: number };
 
 /** The address one version of one page is drawn from. */
 export function pageFrameUrl(page: FramedPage): string {
-  return `${PAGE_SCHEME}://${PAGE_HOST}/${page.taskId}/${page.pageId}/${page.version}`;
+  const owner = "taskId" in page ? page.taskId : `${MANAGER_STEP}/${page.managerId}`;
+
+  return `${PAGE_SCHEME}://${PAGE_HOST}/${owner}/${page.pageId}/${page.version}`;
 }
 
 /**
@@ -73,7 +78,9 @@ export function pageFrameUrl(page: FramedPage): string {
  * own and every load asks for a fresh one.
  */
 export function hostedPageFramePath(page: FramedPage): string {
-  return `/api/tasks/${page.taskId}/pages/${page.pageId}/versions/${page.version}/frame`;
+  return "taskId" in page
+    ? `/api/tasks/${page.taskId}/pages/${page.pageId}/versions/${page.version}/frame`
+    : `/api/agents/${page.managerId}/pages/${page.pageId}/versions/${page.version}/frame`;
 }
 
 /** The version a frame's address spells, read only as `pageFrameUrl` spells it, so `02` or `2e0` names nothing. */
@@ -95,6 +102,16 @@ export function framedPageOf(url: string): FramedPage | undefined {
   const steps = parsed.pathname.slice(1).split("/");
 
   if (steps.some((step) => step === "")) return undefined;
+
+  if (steps[0] === MANAGER_STEP) {
+    const [, managerId, pageId, spelled, ...rest] = steps;
+    const version = versionOf(spelled);
+
+    if (managerId === undefined || pageId === undefined || version === undefined) return undefined;
+
+    return rest.length > 0 ? undefined : { managerId, pageId, version };
+  }
+
   const [taskId, pageId, spelled, ...rest] = steps;
   const version = versionOf(spelled);
 

@@ -16,9 +16,15 @@ const CHART: PageVersion = {
   html: "<!doctype html><script>document.body.textContent = 'sent'</script>",
 };
 
+/** The Manager that showed a page in its chat, which a page's address may name in its task's place. */
+const MANAGER_ID = "8e2f4a1b-3c5d-4e6f-9a0b-1c2d3e4f5a6b";
+
+/** The chart, read on the task or on the Manager that each showed it. */
 const readPage = (page: TasksPageParams) =>
   Effect.succeed(
-    page.taskId === TASK_ID && page.pageId === CHART.id && page.version === CHART.version
+    ("taskId" in page ? page.taskId === TASK_ID : page.managerId === MANAGER_ID) &&
+      page.pageId === CHART.id &&
+      page.version === CHART.version
       ? { page: CHART }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
   );
@@ -65,4 +71,20 @@ it.effect(
       );
       assert.ok(!policy.get("img-src")?.includes("https:"));
     }),
+);
+
+it.effect("a page a Manager showed is read on the Manager its address names, never on a task", () =>
+  Effect.gen(function* () {
+    const onManager = yield* pageResponse(
+      pageFrameUrl({ managerId: MANAGER_ID, pageId: CHART.id, version: 2 }),
+      readPage,
+    );
+
+    const onTask = yield* pageResponse(
+      pageFrameUrl({ taskId: MANAGER_ID, pageId: CHART.id, version: 2 }),
+      readPage,
+    );
+
+    assert.deepEqual([onManager.status, onTask.status], [200, 404]);
+  }),
 );

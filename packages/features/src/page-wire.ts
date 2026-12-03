@@ -127,17 +127,28 @@ export function taskPageOwner(taskId: string): PageOwner {
   return { kind: PAGE_OWNER.TASK, taskId };
 }
 
+/** What a reader names a page's task by, where a page stands on a task alone, as an Inbox thread's option names it. */
+export const taskPagePlaceSchema = EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString });
+
 /**
  * What a reader names a page's owner by as it crosses to the window: a
  * task, or a Manager, by its id alone, the field naming which, as a frame's
  * address and a page's link name it.
  */
 export const pagePlaceSchema = EffectSchema.Union([
-  EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString }),
+  taskPagePlaceSchema,
   EffectSchema.Struct({ managerId: EffectSchema.NonEmptyString }),
 ]);
 
 export type PagePlace = typeof pagePlaceSchema.Type;
+
+/** A reader's place of a task's pages, as a surface that stands on a task alone names it. */
+export type TaskPagePlace = typeof taskPagePlaceSchema.Type;
+
+/** The id a page's owner is named by, a task's or a Manager's, which never collide, as a key of what is held of it. */
+export function pagePlaceId(place: PagePlace): string {
+  return "taskId" in place ? place.taskId : place.managerId;
+}
 
 /** The owner a reader's place names. */
 export function pageOwnerOfPlace(place: PagePlace): PageOwner {

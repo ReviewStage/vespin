@@ -333,6 +333,7 @@ export function runShowPage(
     } satisfies WireRecord;
 
     if (binding.chat === undefined) return answer;
+
     const row = yield* writeChatRow(binding.chat, { id, title }).pipe(
       Effect.tapError(logStoreFailure),
       Effect.option,

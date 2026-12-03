@@ -7,6 +7,7 @@ import {
   createAgent,
   fillAgentTitle,
   readAgent,
+  readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import {
   claimAutomationRun,
@@ -1044,10 +1045,7 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
 });
 
 /** A Manager the account started in the workspace, on no task, its session recorded as the store hook records it. */
-async function managerOn(
-  userId: string,
-  workspaceId: string,
-): Promise<CallingAgent & { readonly id: string }> {
+async function managerOn(userId: string, workspaceId: string): Promise<CallingAgent> {
   const started = await database.run(
     createAgent(userId, {
       ...AGENT_CHOICE,
@@ -1067,7 +1065,7 @@ async function managerOn(
   const session = sessionId();
   assert.equal(await database.run(claimRuntimeSession(target, session, new Date(NOW))), true);
 
-  return { ...target, sessionId: session, id: started.value.agent.id };
+  return { ...target, sessionId: session };
 }
 
 test("start_agent from a Manager starts the agent as the member whose line opened its turn, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
@@ -2234,7 +2232,9 @@ test("show_page from a Manager stands the page on the Manager and lands its link
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
-  const managerId = manager.id;
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
 
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
@@ -2246,6 +2246,7 @@ test("show_page from a Manager stands the page on the Manager and lands its link
     "call-show",
     sandbox,
   );
+
   assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(shown));
   const page = isRecord(shown.page) ? shown.page : assert.fail(JSON.stringify(shown));
   assert.deepEqual([page.version, page.managerId, page.taskId], [1, managerId, undefined]);
@@ -2253,6 +2254,7 @@ test("show_page from a Manager stands the page on the Manager and lands its link
   const chat = await database.run(
     queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
   );
+
   const row = chat.find((message) => message.id === shown.message_id);
   assert.ok(row !== undefined, "the page lands in the chat as a row of its own");
   assert.match(
@@ -2266,6 +2268,7 @@ test("show_page from a Manager stands the page on the Manager and lands its link
     "call-revise",
     sandbox,
   );
+
   assert.deepEqual(isRecord(revised.page) ? [revised.page.id, revised.page.version] : [], [
     page.id,
     2,
@@ -2279,12 +2282,14 @@ test("show_page from a Manager stands the page on the Manager and lands its link
 
   // A coding agent's page stands on its task, as before, and writes no chat row.
   const coder = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+
   const coded = await coder(
     AGENT_TOOL.SHOW_PAGE,
     { title: "Seats", path: "plan.html" },
     "call-coder",
     sandbox,
   );
+
   assert.deepEqual(
     [coded.status, isRecord(coded.page) ? coded.page.taskId : undefined, coded.message_id],
     [ACTION_RESULT_STATUS.ACCEPTED, agents.caller.taskId, undefined],

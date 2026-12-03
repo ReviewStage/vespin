@@ -1,5 +1,5 @@
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import type { PageLine, TaskPagePlace } from "@repo/features/page-wire";
 import { TERM } from "@repo/features/words";
 import { GROUP_HEADING, GROUP_LOOK, GroupHeader, type SelectionAct, TaskRows } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -54,7 +54,7 @@ export function OverviewPages({
   /** The task's pages, each by its newest version; none while they are read. */
   pages: readonly PageLine[] | undefined;
   /** The task the pages stand on, whose pages a row's card previews. */
-  place: PagePlace;
+  place: TaskPagePlace;
   /** Whether the task's page is on screen, which each row's menu asks on. */
   shown: boolean;
   onOpenPage: (pageId: string) => void;
