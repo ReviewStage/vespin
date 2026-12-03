@@ -93,6 +93,7 @@ export function applySectionWrite(
   switch (write.kind) {
     case TASK_SECTION_WRITE.CREATE: {
       if (state.sections.some((section) => section.id === write.id)) return state;
+
       if (sectionsAtCap(state.sections.length)) return state;
       const { id, workspaceId, title, icon } = write;
 
