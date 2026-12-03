@@ -43,7 +43,7 @@
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
-import { turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
+import { queuedTurnOf, turnStatusOf, turnsAwaitingRunner } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, QueuedTurnListener } from "@repo/database/models/writer";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
@@ -258,6 +258,27 @@ export const turnQueueFromEnvironment = Layer.effect(
     ),
   ),
 );
+
+/**
+ * The conversation's queued turn published again, not under its id, which
+ * Queues would drop as the first publish's, so a delivery comes however
+ * the first one was answered: as a launch that ends with the turn's line
+ * untaken hands it to the next, and as a change of the agent's permission
+ * mode hands it to a launch in the mode that stands, since a launch on the
+ * mode before takes no message that starts a turn (`runnerLinesPast`) while
+ * its delivery may already have been acknowledged. Nothing where no turn is
+ * queued.
+ */
+export const queuedTurnRepublished = /* @__PURE__ */ Effect.fnUntraced(function* (target: {
+  readonly userId: string;
+  readonly conversationId: string;
+}) {
+  const queued = yield* queuedTurnOf(target.conversationId);
+
+  if (Option.isNone(queued)) return;
+  const queue = yield* TurnQueue;
+  yield* queue.publish({ ...target, turnId: queued.value }, TURN_PUBLISH.UNKEYED);
+});
 
 /** The store writer's listener for the turns it leaves queued: each published under its id. */
 export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {

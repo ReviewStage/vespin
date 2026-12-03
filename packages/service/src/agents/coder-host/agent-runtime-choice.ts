@@ -39,7 +39,8 @@
  * runner among them (`turnPayerOf`): the first credential of the
  * provider's, in the one order the account keeps its subscriptions of the
  * harness's plan and its API keys in, with room, a subscription having room
- * where it is signed in and at no limit whose named reset is still ahead,
+ * where it is signed in and its usage, read afresh where its last reading
+ * is stale (`refreshStalePlanUsage`), says it is at no limit,
  * and a key unless its provider refused it or last refused it for quota or credit, so an
  * agent goes back to the top subscription as soon as its limit resets;
  * where none has room, its first key, which a turn finds topped up or not;
@@ -66,11 +67,16 @@
 
 import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, recordAgentPayer } from "@repo/database/models/agent-store";
+import { type Agent, readAgentRouting, recordAgentPayer } from "@repo/database/models/agent-store";
 import { type Device, deviceLayout, devicesSeenSince } from "@repo/database/models/device-store";
-import { openProviderKey, parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  type KeyRing,
+  openProviderKey,
+  parseKeyRing,
+} from "@repo/database/models/provider-key-seal";
 import {
   listAccountProviderKeyRows,
+  listProviderKeyRows,
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -104,9 +110,13 @@ import {
 } from "@repo/features/provider-key-wire";
 import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { previewKeysOf } from "../../accounts/own-api-key.js";
+import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
+import { LaunchRefused } from "../machine/agent-machine.js";
+import { PLAN_REFUSAL, type PlanRefusal } from "../sessions/agent-sessions.js";
 import type { NativeRuntime } from "./native-runtime.js";
 
 /** No credential of the account's pays for a coding agent on the provider's models: neither its subscription, selected in Settings, nor its API key. */
@@ -169,11 +179,18 @@ export interface TurnPayer {
   readonly subscriptionId: string | undefined;
 }
 
-/** The statuses of a ChatGPT sign-in or an API key an agent cannot launch on: its provider refused it or said the account is not eligible, or the deployment cannot open it. */
-const UNUSABLE_SIGN_IN: ReadonlySet<string> = new Set([
-  PROVIDER_KEY_STATUS.INVALID,
-  PROVIDER_KEY_STATUS.INELIGIBLE,
-  PROVIDER_KEY_STATUS.UNREADABLE,
+/**
+ * The statuses of a subscription or an API key no turn runs on, each with
+ * the plan's refusal it answers: its provider refused it or said the account
+ * is not eligible, or the deployment cannot open it. The one rule a launch's
+ * choice passes a credential over by (`keptPlans`, `hasRoom`) and a launch
+ * or a message on a subscription is refused by (`subscriptionStanding`), so
+ * a plan no launch would choose takes no message either.
+ */
+const UNUSABLE_STATUS: ReadonlyMap<string, PlanRefusal> = new Map([
+  [PROVIDER_KEY_STATUS.INVALID, PLAN_REFUSAL.SIGNED_OUT],
+  [PROVIDER_KEY_STATUS.INELIGIBLE, PLAN_REFUSAL.INELIGIBLE],
+  [PROVIDER_KEY_STATUS.UNREADABLE, PLAN_REFUSAL.UNREADABLE],
 ]);
 
 /**
@@ -221,23 +238,24 @@ function keptPlans(
 
   return ofPlan.filter(
     (row) =>
-      !UNUSABLE_SIGN_IN.has(row.status) &&
+      !UNUSABLE_STATUS.has(row.status) &&
       Result.isSuccess(openProviderKey(parsed.success, owner, row)),
   );
 }
 
 /**
  * Whether a credential has room for a turn at `now`: one its provider did
- * not refuse and the deployment can open, as `UNUSABLE_SIGN_IN` says of a
- * sign-in and a key alike; a subscription at no limit that still stands, and
- * a key its provider did not last refuse for quota. Note that a launch falls
- * back to the first key where no key has room (`turnPayerOf`), as before.
+ * not refuse and the deployment can open, as `UNUSABLE_STATUS` says of a
+ * sign-in and a key alike; a subscription its usage as last read says is
+ * at no limit (`planStanding`), and a key its provider did not last refuse
+ * for quota, nor at a limit whose named reset is still to come (a Gemini
+ * key's, `gemini-moments.ts`). Note that a launch falls back to the first
+ * key where no key has room (`turnPayerOf`), as before.
  */
 const hasRoom = (row: ProviderKeyRow, now: number): boolean =>
-  !UNUSABLE_SIGN_IN.has(row.status) &&
-  (row.kind === PROVIDER_KEY_KIND.API_KEY
-    ? row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
-    : planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED);
+  !UNUSABLE_STATUS.has(row.status) &&
+  planStanding(row, now) !== PROVIDER_KEY_STATUS.LIMIT_REACHED &&
+  (row.kind !== PROVIDER_KEY_KIND.API_KEY || row.status !== PROVIDER_KEY_STATUS.QUOTA_EXCEEDED);
 
 /**
  * The subscription a turn is refused on where none has room and no key
@@ -550,6 +568,27 @@ function firstPayerRow(
 }
 
 /**
+ * The plans among `ordered` whose usage a launch at `now` reads afresh
+ * before it chooses (`usageStale`): those ahead of the first payer with
+ * room on a reading it needs not make again, since the choice never turns
+ * on one past it, and never one its provider refused, which it passes over
+ * whatever its usage.
+ */
+function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly ProviderKeyRow[] {
+  const toRead: ProviderKeyRow[] = [];
+
+  for (const row of ordered) {
+    const stale = usageStale(row, now);
+
+    if (!stale && hasRoom(row, now)) break;
+
+    if (stale && !UNUSABLE_STATUS.has(row.status)) toRead.push(row);
+  }
+
+  return toRead;
+}
+
+/**
  * Who would pay for the next turn of the account's agents on the provider's
  * harness, as above, chosen now and written nowhere: the first of its
  * subscriptions and its saved API keys, in the account's order, with room;
@@ -561,8 +600,15 @@ function firstPayerRow(
 export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
-  const { rows, plans, ordered, environment, now } = yield* payersOf(userId, provider);
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
+  // Note that a plan's room is read from its usage, so a stale reading of a plan the choice may take is asked afresh first, and read again where it was.
+  const stood = yield* payersOf(userId, provider);
+  const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
+
+  const { rows, plans, ordered, environment, now } = asked
+    ? yield* payersOf(userId, provider)
+    : stood;
+
   const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
 
   if (first !== undefined) {
@@ -584,7 +630,7 @@ const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   const chosen = yield* nextTurnPayerOf(userId, provider);
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
 
@@ -600,7 +646,7 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Pick<Agent, "id" | "machine">,
   provider: ModelProvider,
-): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   if (agent.machine !== AGENT_MACHINE.DEVICE) return yield* turnPayerOf(userId, agent.id, provider);
   yield* recordAgentPayer(userId, agent.id, AGENT_PAYER.MAC_SIGN_IN, null);
 
@@ -686,6 +732,131 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return resets.length === 0 ? undefined : Math.min(...resets);
 });
+
+/**
+ * The deployment's key ring, which every sealed credential opens under,
+ * from the keys it is configured with; a launch is refused where it has
+ * none. Note that the refusal names no plan, because a missing ring is the
+ * deployment's fault, not the account's: it answers as the service
+ * unavailable and is reported, rather than telling the member to sign in
+ * again to a plan that is fine.
+ */
+export const keyRingOf = (
+  keys: Redacted.Redacted | undefined,
+): Effect.Effect<KeyRing, LaunchRefused> => {
+  const parsed = keys === undefined ? undefined : parseKeyRing(keys);
+
+  return parsed === undefined || Result.isFailure(parsed)
+    ? Effect.fail(new LaunchRefused({ reason: "no key ring" }))
+    : Effect.succeed(parsed.success);
+};
+
+/** The deployment's key ring, as `keyRingOf` reads it from the deployment's environment. */
+export const deploymentKeyRing: Effect.Effect<KeyRing, LaunchRefused, HostedEnvironment> =
+  Effect.gen(function* () {
+    return yield* keyRingOf((yield* HostedEnvironment).providerKeyEncryptionKeys);
+  });
+
+/**
+ * The account's subscription of the plan the runtime launches on, by its
+ * id, or the account's first where none is named, where it may pay a turn
+ * now: refused in the plan's words where it is gone, where its status is
+ * one no turn runs on (`UNUSABLE_STATUS`), or where it is at a limit whose
+ * named reset is still ahead. A launch on the plan and every message to a
+ * live runner on it ask it (`planStandsAhead`), so a plan another agent's
+ * turn found refused stops this agent's too.
+ */
+export const subscriptionStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  runtime: NativeRuntime,
+  subscriptionId: string | undefined,
+): Effect.fn.Return<ProviderKeyRow, StoreFailure | LaunchRefused, DatabaseServices> {
+  const kind = HARNESS_SPEC[runtime].plan;
+
+  const rows =
+    kind === undefined
+      ? []
+      : (yield* listProviderKeyRows(userId, kind)).filter(
+          (each) => each.provider === SUBSCRIPTION_KIND_PROVIDER[kind],
+        );
+
+  const row =
+    subscriptionId === undefined ? rows[0] : rows.find((each) => each.id === subscriptionId);
+
+  if (row === undefined) {
+    return yield* new LaunchRefused({
+      reason: "no subscription",
+      planRefusal: PLAN_REFUSAL.SIGNED_OUT,
+    });
+  }
+
+  const refusal = UNUSABLE_STATUS.get(row.status);
+
+  if (refusal !== undefined) {
+    return yield* new LaunchRefused({ reason: `subscription ${row.status}`, planRefusal: refusal });
+  }
+
+  const planResetsAt = planLimitResetsAt(row, yield* Clock.currentTimeMillis);
+
+  if (planResetsAt !== undefined) {
+    return yield* new LaunchRefused({
+      reason: "plan limit reached",
+      planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
+      planResetsAt,
+    });
+  }
+
+  return row;
+});
+
+/** Who pays for the agent's turns and on which subscription, as its latest launch chose them (`launchPayerOf`); none for an agent from before payers were. */
+export const recordedPayer = (
+  userId: string,
+  agentId: string,
+): Effect.Effect<
+  { readonly payer: AgentPayer | undefined; readonly subscriptionId: string | undefined },
+  StoreFailure,
+  DatabaseServices
+> =>
+  Effect.map(readAgentRouting(userId, agentId), (routing) => ({
+    payer: Option.getOrUndefined(Option.flatMapNullishOr(routing, (row) => row.payer)),
+    subscriptionId: Option.getOrUndefined(
+      Option.flatMapNullishOr(routing, (row) => row.subscriptionId),
+    ),
+  }));
+
+/**
+ * Whether a message may go to the agent's live runner as its plan stands,
+ * asked ahead of every message on every harness: the subscription its
+ * latest launch recorded is asked as the harness asks it (`standing`), so a
+ * message to a runner on a refused, ineligible, unreadable, or limited plan
+ * is refused as a launch would be, unless another payer has room
+ * (`roomAfterLimit`), as the turn's relaunch on that payer would choose it,
+ * which the message then reaches. A runner idle on another credential than
+ * a launch would now choose is launched again before it gets here
+ * (`staleWarm`). An agent on its starter's API key or on its machine's own
+ * login has no plan to ask, and its runner holds what it launched with; one
+ * with no payer recorded, from before payers were, is asked as the plan's.
+ */
+export const planStandsAhead = <E, R>(
+  userId: string,
+  agent: Pick<Agent, "id" | "machine">,
+  provider: ModelProvider,
+  standing: (subscriptionId: string | undefined) => Effect.Effect<unknown, E | LaunchRefused, R>,
+): Effect.Effect<void, E | StoreFailure | LaunchRefused, R | DatabaseServices> =>
+  Effect.gen(function* () {
+    if (agent.machine === AGENT_MACHINE.DEVICE) return;
+    const recorded = yield* recordedPayer(userId, agent.id);
+
+    if (recorded.payer === AGENT_PAYER.API_KEY) return;
+    yield* standing(recorded.subscriptionId).pipe(
+      Effect.catchTag("LaunchRefused", (refused) =>
+        Effect.flatMap(roomAfterLimit(userId, provider, recorded.subscriptionId), (room) =>
+          room ? Effect.void : Effect.fail(refused),
+        ),
+      ),
+    );
+  });
 
 /**
  * The provider whose credential an agent lacks to take a message, or none

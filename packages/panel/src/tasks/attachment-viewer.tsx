@@ -20,7 +20,7 @@ import {
   DIALOG_VEIL,
   Dialog,
   DialogCard,
-  FailureNote,
+  ErrorState,
   IconButton,
   IMAGE_OPENING,
   type ImageOpening,
@@ -365,7 +365,7 @@ function AttachmentBody({
     return (
       <div className="attachment-viewer-body min-h-0 flex-auto attachment-viewer-lines mx-auto flex w-viewer-text flex-col bg-card-code">
         {diagram.refused ? (
-          <FailureNote
+          <ErrorState
             failure={failureShown({
               surface: FAILURE_SURFACE.DESCRIPTION_DIAGRAM,
               cause: FAILURE_CONDITION.REFUSED,
@@ -374,7 +374,7 @@ function AttachmentBody({
             onRetry={diagram.retry}
           >
             {DIAGRAM_REFUSED_LINE}
-          </FailureNote>
+          </ErrorState>
         ) : null}
         <WholeFile
           name={file.name}

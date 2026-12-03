@@ -48,7 +48,7 @@ import type {
   AppTranscriptRead,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, turningOf } from "./held-kept.js";
 import {
   keptRun,
   type LogPage,
@@ -725,15 +725,17 @@ function keptWorkerKeyOf({ agentId, callId }: TranscriptKey): string {
  * Each transcript a window opened, its newest messages kept in `store`
  * across a launch and laid back as a window that read no page, which the
  * newest page read joins onto (`toldTranscript`). Note that while Instant
- * surfaces is off in the agent's workspace (`instant`) an agent's own transcript keeps its messages
- * alone and a worker's keeps nothing, as before it, and that while it is on
+ * surfaces is off where the transcript is kept (`instant`), the workspace of
+ * its agent's task or, for a worker of an agent with no task, the agent's
+ * own, an agent's own transcript keeps its messages alone and a worker's
+ * keeps nothing, as before it, and that while it is on
  * each keeps its cursor, its word, and its older pages too (`keptLog`),
  * under reads of their own, so turning it either way never draws one the
  * other kept; a copy let go goes from both.
  */
 export function keptTranscripts(
   store: HeldKeptStore,
-  instant: (agentId: string) => boolean,
+  instant: (key: TranscriptKey) => boolean,
 ): HeldKept<TranscriptKey, AppTranscript> {
   const kept = keptHeld(store, {
     read: "transcript",
@@ -787,13 +789,13 @@ export function keptTranscripts(
   return {
     loaded: (key) =>
       Effect.suspend(() => {
-        if (instant(key.agentId)) return loggedOf(key).loaded(key);
+        if (instant(key)) return loggedOf(key).loaded(key);
 
         return key.callId === undefined ? kept.loaded(key.agentId) : Effect.undefined;
       }),
     keep: (key, rows) =>
       Effect.suspend(() => {
-        if (instant(key.agentId)) return loggedOf(key).keep(key, rows);
+        if (instant(key)) return loggedOf(key).keep(key, rows);
 
         return key.callId === undefined ? kept.keep(key.agentId, rows) : Effect.void;
       }),
@@ -802,6 +804,9 @@ export function keptTranscripts(
         loggedOf(key).forget(key),
         key.callId === undefined ? kept.forget(key.agentId) : Effect.void,
       ),
+    // Note that the log and a worker's transcript kept behind Instant surfaces are drawn only while it is on, so a hold taken while it read as off lays them as it turns on.
+    ...turningOf(kept),
+    behindExperiment: true,
   };
 }
 

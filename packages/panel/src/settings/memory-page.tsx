@@ -600,27 +600,38 @@ function NothingShown({
  * the one before answered, the first refusal stopping the rest. Note that
  * the host draws a forget gone the moment it is asked and keeps it gone
  * until the read carries it, so the answer only says whether it was taken.
+ * Under Instant surfaces (`atOnce`) every forget is laid at once, the
+ * question going as it is pressed, and the answer is the first refusal
+ * among them, each refused memory coming back on its own.
  */
-function memoriesForgetMutation(place: MemoriesFollowParams) {
+function memoriesForgetMutation(place: MemoriesFollowParams, atOnce: boolean) {
   return mutationOptions({
     mutationKey: [ACT_KIND.MEMORIES_FORGET, place.workspaceId, place.managerId],
-    mutationFn: (ids: readonly string[]): Promise<ActionResult> =>
-      ids.reduce<Promise<ActionResult>>(
-        (before, id) =>
-          before.then((result) =>
-            result.status !== ACTION_RESULT_STATUS.ACCEPTED
-              ? result
-              : sendAct(ACT_KIND.MEMORIES_FORGET, { ...place, id })
-                  .catch(() => undefined)
-                  .then(
-                    (answer): ActionResult =>
-                      answer === undefined || "failure" in answer
-                        ? { status: ACTION_RESULT_STATUS.REJECTED, reason: PAGE_LINE.FORGET_FAILED }
-                        : { status: ACTION_RESULT_STATUS.ACCEPTED },
-                  ),
-          ),
-        Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED }),
-      ),
+    mutationFn: (ids: readonly string[]): Promise<ActionResult> => {
+      const forgetOne = (id: string) =>
+        sendAct(ACT_KIND.MEMORIES_FORGET, { ...place, id })
+          .catch(() => undefined)
+          .then(
+            (answer): ActionResult =>
+              answer === undefined || "failure" in answer
+                ? { status: ACTION_RESULT_STATUS.REJECTED, reason: PAGE_LINE.FORGET_FAILED }
+                : ANSWER_ACCEPTED,
+          );
+
+      return atOnce
+        ? Promise.all(ids.map((id) => forgetOne(id))).then(
+            (answers) =>
+              answers.find((each) => each.status !== ACTION_RESULT_STATUS.ACCEPTED) ??
+              ANSWER_ACCEPTED,
+          )
+        : ids.reduce<Promise<ActionResult>>(
+            (before, id) =>
+              before.then((result) =>
+                result.status !== ACTION_RESULT_STATUS.ACCEPTED ? result : forgetOne(id),
+              ),
+            Promise.resolve(ANSWER_ACCEPTED),
+          );
+    },
   });
 }
 
@@ -894,10 +905,13 @@ function MemoryList({
   /** The step the workspace's links name it by, which a memory's source is written under. */
   workspaceStep: string;
 }): React.JSX.Element {
-  const forgets = memoriesForgetMutation(place);
+  const atOnce = useInstantWorkspaceWrites(place.workspaceId);
+  const forgetRefusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_FORGET);
+  const forgets = memoriesForgetMutation(place, atOnce);
   const forgettingAll = useMutation(forgets);
-  // Note that a forget out locks every Forget in its workspace until it answers.
-  const forgetting = useIsMutating({ mutationKey: forgets.mutationKey }) > 0;
+  const out = useIsMutating({ mutationKey: forgets.mutationKey }) > 0;
+  // Note that a forget out locks every Forget in its workspace until it answers, but under Instant surfaces, where the host has already drawn it gone and each forget is its own write.
+  const forgetting = out && !atOnce;
   const { members, former } = useMemberDirectory();
   const agents = useKnownNames().agents;
   const copy = useCopyToast();
@@ -960,10 +974,14 @@ function MemoryList({
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, chosen.length > 0 ? unchoose : undefined);
   const forgettable = asked.filter((memory) => memory.forgettable);
 
-  const forgetConfirmAct = useConfirmAct(forgettingAll, {
-    send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
-    answered: sameAnswer,
-  });
+  const forgetConfirmAct = useConfirmAct(
+    forgettingAll,
+    {
+      send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
+      answered: sameAnswer,
+    },
+    { on: atOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
+  );
 
   const forgetConfirm = useConfirmDialog(
     { subject: asked.length > 0, surfaceOpen: true },

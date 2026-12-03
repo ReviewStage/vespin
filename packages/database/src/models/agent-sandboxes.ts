@@ -29,6 +29,9 @@
  * sandbox booting alone, since its boot keeps the last use it began from,
  * unless the boot began before the sweep's cutoff and never ended. The task
  * list reads the row of the agent's current session (`sandboxNamedFor`).
+ * An automation run's own archive moves its agent's last use back the same
+ * way, past the release sweep's bound (`@repo/service`'s
+ * `automations/run-archive.ts`), so the next sweep releases it.
  *
  * Every write of `state` is guarded on the moves `AGENT_SANDBOX_TRANSITIONS`
  * declares into the state it writes.
@@ -349,6 +352,26 @@ const markStopped = SqlSchema.void({
     ),
 });
 
+const markAgentUnused = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String, usedAt: Schema.Date }),
+  execute: ({ agentId, usedAt }) =>
+    Database.use((db) =>
+      db
+        .update(agentSandboxTable)
+        // Note that the last use moves back, never on, as a stop moves it.
+        .set({
+          usedAt: sql`least(${agentSandboxTable.usedAt}, ${usedAt.toISOString()}::timestamptz)`,
+        })
+        .where(
+          and(
+            eq(agentSandboxTable.agentId, agentId),
+            eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+            isNull(agentSandboxTable.bootingSince),
+          ),
+        ),
+    ),
+});
+
 /**
  * The name of the sandbox opened for the session the expression gives, as
  * `@repo/service`'s `agentSandboxName` names it: the prefix and the first
@@ -427,6 +450,15 @@ export function recordAgentSandboxStopped(
   usedAt: Date,
 ): SandboxUseEffect<void> {
   return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markStopped({ sandboxName, usedAt }));
+}
+
+/**
+ * Every LIVE sandbox of the agent not booting, its last use moved back to
+ * `usedAt`, so a release sweep whose cutoff that is past reads it due; one
+ * the agent opens or uses again writes its last use on as ever, and stays.
+ */
+export function recordAgentSandboxesUnused(agentId: string, usedAt: Date): SandboxUseEffect<void> {
+  return markAgentUnused({ agentId, usedAt });
 }
 
 /**

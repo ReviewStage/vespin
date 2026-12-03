@@ -1,3 +1,5 @@
+import { teammateStarter } from "@repo/features/agent-starter";
+import { offersStop, turnUnderWay } from "@repo/features/agent-status";
 import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
 import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
 import { EXPERIMENT } from "@repo/settings";
@@ -9,7 +11,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentModeControl, useAgentPermissionMode } from "./agent-approvals.js";
 import { ForwardChip } from "./agent-forward.js";
-import { modelsRunOn, offersStop, teammateStarter, turnUnderWay } from "./agent-model.js";
+import { modelsRunOn } from "./agent-model.js";
 import { AgentPlace } from "./agent-place.js";
 import type { AgentServersControl } from "./agent-servers.js";
 import { type AgentModelControl, useAgentModel } from "./use-agent-model.js";

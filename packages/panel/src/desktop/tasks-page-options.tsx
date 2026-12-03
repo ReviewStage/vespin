@@ -1,7 +1,7 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { NEEDS_YOU } from "@repo/features/inbox-list-model";
 import type { SettledPages } from "@repo/features/settled-paging";
-import { NO_REPOSITORY, repositoryLabel, repositoryParts } from "@repo/features/task-list-model";
+import { NO_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
 import {
   MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
@@ -83,6 +83,7 @@ import {
 } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowMeasurements } from "@repo/ui/virtual-rows";
+import { repositoryParts } from "@repo/wire";
 import type { Store } from "@tanstack/react-store";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark, actorCard, UnassignedMark } from "../actor-ref.js";
@@ -136,6 +137,8 @@ export interface TasksViewFrame {
   readonly onDisplay: (display: TasksDisplay) => void;
   /** What the view tells the paging of settled tasks past those the list holds, while it shows them in full: a run that may hold them at its end, and whether it draws any (`use-settled-pages.ts`); none pages none. */
   readonly settledPages?: SettledPages | undefined;
+  /** Reads the page of settled tasks again where the last failed, and draws that failure under the view; none while it did not. */
+  readonly onRetrySettled?: (() => void) | undefined;
   /** Whether the run is a fixture's, whose choices the view keeps nothing of. */
   readonly staged: boolean;
   /** Where the view's chosen tasks are held across the page's visits; the view's own while nothing outlives it. */
@@ -462,7 +465,7 @@ function fieldValues(
           .filter((repository): repository is string => repository !== null)
           .sort(
             (a, b) =>
-              repositoryParts(a).name.localeCompare(repositoryParts(b).name) || a.localeCompare(b),
+              repositoryParts(a).repo.localeCompare(repositoryParts(b).repo) || a.localeCompare(b),
           )
           .map((repository) => ({
             value: repository,
@@ -471,7 +474,7 @@ function fieldValues(
               repository,
               [...held].map((each) => ({ repository: each })),
             ),
-            label: repositoryParts(repository).name,
+            label: repositoryParts(repository).repo,
             detail: repositoryParts(repository).owner,
             icon: <RepositoryPicture repository={repository} pictures={pictures} />,
           })),

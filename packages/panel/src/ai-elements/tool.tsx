@@ -22,8 +22,8 @@ import {
   cn,
   DISCLOSURE_BODY,
   DisclosureBody,
-  FAILURE_NOTE_TIME,
-  FailureNote,
+  ERROR_STATE_TIME,
+  ErrorState,
   GlyphSlot,
   LineSummary,
   NOTE_LINE_LOOK,
@@ -414,9 +414,9 @@ export interface ToolOutputProps {
 function ToolFailure({ errorText }: { errorText: string }): ReactNode {
   return (
     <div data-tool-output="">
-      <FailureNote failure={UNREPORTED.TOOL} time={FAILURE_NOTE_TIME.PAST}>
+      <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
         {errorText}
-      </FailureNote>
+      </ErrorState>
     </div>
   );
 }

@@ -11,6 +11,17 @@ export {
 export { COMMAND_PREFIX, type CommandPrefix, CommandPrefixSchema } from "./command-prefix.js";
 
 export {
+  GITHUB_HOST,
+  GITHUB_REPOSITORY_GRAMMAR,
+  GITHUB_REPOSITORY_MAX_CHARS,
+  GITHUB_SSO_URL_PATTERN,
+  isGithubHost,
+  isGithubRepositoryName,
+  repositoryParts,
+  sameRepository,
+} from "./github-repository.js";
+
+export {
   HTTP_METHOD,
   HTTP_STATUS,
   type HttpMethod,
@@ -67,6 +78,8 @@ export {
 
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
+export { cutText } from "./text-cut.js";
+
 export {
   TURN_OPEN,
   TURN_ORIGIN,
@@ -119,5 +132,13 @@ export {
   USER_MESSAGE_METADATA,
   type UserMessageMetadata,
 } from "./ui-message-metadata.js";
+
+export {
+  isLowercaseUuid,
+  isUuid,
+  LOWERCASE_UUID_PATTERN,
+  UUID_HEX_SOURCE,
+  UUID_PATTERN,
+} from "./uuid.js";
 
 export { valueKind } from "./value-kind.js";

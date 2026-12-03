@@ -45,8 +45,8 @@ import { DesktopTasks } from "./desktop-tasks.js";
  * transcript is followed from the agent's id before the task's list of
  * agents answers, the page draws from the task's listed row while its
  * description was never read, and a read that never answered and failed
- * offers Try again in its own place, never a page over the task. Synthetic
- * throughout.
+ * offers Try again in its own place, never a page over the task; and one
+ * opened from a list lands on its details. Synthetic throughout.
  */
 
 const TASK: Task = {
@@ -184,7 +184,7 @@ test("a task whose description was never read and could not be read draws from i
   assert.match(document?.textContent ?? "", /The description could not be read\./u);
   assert.ok(
     [...(document?.querySelectorAll("button") ?? [])].some((button) =>
-      /Retry/u.test(button.textContent ?? ""),
+      /Try again/u.test(button.textContent ?? ""),
     ),
     "Try again, in the description's place",
   );
@@ -216,7 +216,7 @@ const LISTED = {
 };
 
 /** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as the router stands it. */
-function mountTab() {
+function mountTab(tasks: typeof LISTED = LISTED) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
 
@@ -225,7 +225,7 @@ function mountTab() {
     const homeView = useHomeRoute({ listed: () => control?.workspace?.slug });
 
     control = useTasksTab({
-      tasks: LISTED,
+      tasks,
       run: { fixtureMode: false, profile: "idle" },
       signedIn: true,
       account: "dev@example.com",
@@ -313,4 +313,17 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
     opened: true,
   });
   assert.equal(tab.control().workspace?.id, ACME.id);
+});
+
+test("a task opened from a list in a wide room lands on its details, not on an agent's tab", async () => {
+  const open = { ...LISTED, activeTaskId: "alerts" };
+  handState({}, { tasks: open });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab(open);
+  await settle();
+  act(() => tab.control().onSelect("alerts"));
+  await settle();
+
+  assert.equal(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW);
 });

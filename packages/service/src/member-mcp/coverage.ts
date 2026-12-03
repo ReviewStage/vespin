@@ -345,6 +345,9 @@ export const MEMBER_MCP_EXCLUSIONS = {
     chatEdit: SCREEN_ONLY,
   },
   events: { record: INTERNAL },
+  automations: {
+    workspaceRuns: SCREEN_ONLY,
+  },
   github: {
     connect: NEEDS_BROWSER,
     claim: NEEDS_BROWSER,
@@ -487,8 +490,16 @@ export const MEMBER_MCP_EXCLUSIONS = {
     // Note that a follower's card reads their machines; an agent's own calls are refused naming the machines they could reach.
     machines: SCREEN_ONLY,
   },
-  // Billing is an owner's or admin's, read on the Billing page and set up and managed on Stripe's own pages.
-  billing: { status: SCREEN_ONLY, setup: NEEDS_BROWSER, portal: NEEDS_BROWSER },
+  // Billing is read on the Billing page, the whole of it by an owner or admin and a member's own usage by the member, and set up and managed on Stripe's own pages.
+  billing: {
+    status: SCREEN_ONLY,
+    members: SCREEN_ONLY,
+    daily: SCREEN_ONLY,
+    breakdown: SCREEN_ONLY,
+    tokens: SCREEN_ONLY,
+    setup: NEEDS_BROWSER,
+    portal: NEEDS_BROWSER,
+  },
   // Note that a skill's folder is sent as the desktop's Settings › Skills read it from the Mac, and a paste is drafted into Create skill's form; an agent installs one through `install_skill`.
   installedSkills: {
     importFolder: SCREEN_ONLY,

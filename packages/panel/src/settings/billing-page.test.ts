@@ -19,7 +19,8 @@ import { BillingPage } from "./billing-page.js";
  * fails, and a press then reads the status again before it opens Stripe,
  * since the failed read may have missed a card Checkout just saved, and
  * opens the page for the workspace pressed even once Settings has moved to
- * another. Synthetic workspaces and amounts.
+ * another; a member reads their own usage alone, never the status the
+ * service refuses them. Synthetic workspaces and amounts.
  */
 
 const ACME: Workspace = {
@@ -41,6 +42,14 @@ const STATUS: BillingStatusAnswer = {
 };
 
 const roots: Root[] = [];
+
+/** Whether an act sent opens one of Stripe's pages, as a press on Set up billing or Manage billing does. */
+function opensStripe(sent: { readonly kind: string }): boolean {
+  return (
+    sent.kind === ACT_KIND.WORKSPACE_BILLING_SETUP ||
+    sent.kind === ACT_KIND.WORKSPACE_BILLING_PORTAL
+  );
+}
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
@@ -180,15 +189,54 @@ test("a press after a failed refresh opens Stripe for the workspace pressed, tho
     ),
   );
   await act(async () => answerAcme({ ...STATUS, setUp: true }));
-  await vi.waitFor(() =>
-    assert.equal(
-      sent.some((each) => each.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
-      true,
-    ),
-  );
+  await vi.waitFor(() => assert.equal(sent.some(opensStripe), true));
 
-  assert.deepEqual(
-    sent.filter((each) => each.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
-    [{ kind: ACT_KIND.WORKSPACE_BILLING_PORTAL, workspaceId: ACME.id }],
+  assert.deepEqual(sent.filter(opensStripe), [
+    { kind: ACT_KIND.WORKSPACE_BILLING_PORTAL, workspaceId: ACME.id },
+  ]);
+});
+
+test("a member reads their own rows alone, though the read holds every member's, and never asks for the status", async () => {
+  const sent: string[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request.kind);
+
+      return Promise.resolve(
+        request.kind === ACT_KIND.WORKSPACE_BILLING_DAILY
+          ? {
+              status: FAKE_ANSWER.DONE,
+              // Every member's rows, as a read made while the reader still managed the workspace holds them.
+              value: {
+                live: true,
+                month: "2026-11",
+                months: ["2026-11"],
+                generatedAt: Date.parse("2026-11-20T12:00:00Z"),
+                days: [
+                  { day: "2026-11-02", userId: "user-maya", amountMicroUsd: 6_100_000 },
+                  { day: "2026-11-02", userId: "user-theo", amountMicroUsd: 1_000_000 },
+                  { day: "2026-11-09", userId: "user-theo", amountMicroUsd: 800_000 },
+                ],
+              },
+            }
+          : { status: FAKE_ANSWER.DONE, value: undefined },
+      );
+    },
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const workspace: Workspace = { ...ACME, role: WORKSPACE_ROLE.MEMBER };
+  act(() =>
+    root.render(withQueryClient(createElement(BillingPage, { workspace, readerId: "user-theo" }))),
   );
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /Your usage.*\$1\.80/));
+
+  assert.doesNotMatch(
+    container.textContent ?? "",
+    /Set up billing|Manage billing|Included|\$6\.10/,
+  );
+  assert.equal(sent.includes(ACT_KIND.WORKSPACE_BILLING_STATUS), false);
 });

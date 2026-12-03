@@ -39,6 +39,7 @@ import {
   automationListAnswerSchema,
   automationRunAnswerSchema,
   automationRunsAnswerSchema,
+  automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -483,6 +484,68 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
+    "a workspace's runs are paged below the run a reader names, newest first across its automations, each with its automation, to its own account alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const made = (name: string) =>
+          Effect.map(
+            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+              method: "POST",
+              body: { ...weekdays(task.workspaceId), name },
+            }),
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation,
+          );
+
+        const triage = yield* made("Triage");
+        const digest = yield* made("Digest");
+        // Note that these ids stand apart from those an automation's own runs test lays in the same database.
+        const runId = (at: number) => `00000000-0000-4000-9000-${String(at).padStart(12, "0")}`;
+        const ofRun = (at: number) => (at % 2 === 0 ? triage : digest);
+
+        // Note that runs 104 and 105 fired at the same instant, so only their ids place them either side of the page's cut.
+        const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, at === 104 ? 105 : at));
+
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values(
+            Array.from({ length: 110 }, (_, at) => ({
+              id: runId(at),
+              automationId: ofRun(at).id,
+              userId: owner,
+              dedupeKey: `run-${at}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: firedAt(at),
+            })),
+          ),
+        );
+
+        const below = (at: number) =>
+          `${HOSTED_SERVICE_PATH.AUTOMATION_WORKSPACE_RUNS}?workspaceId=${task.workspaceId}&before=${runId(at)}`;
+
+        const runsOf = (path: string, userId: string) =>
+          Effect.map(ask(path, userId), (answer) =>
+            readAnswer(automationWorkspaceRunsAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).runs.map(
+              (run) => [run.id, run.automation.name],
+            ),
+          );
+
+        const down = (newest: number, oldest: number) =>
+          Array.from({ length: newest - oldest + 1 }, (_, index) => {
+            const at = newest - index;
+
+            return [runId(at), ofRun(at).name];
+          });
+
+        assert.deepEqual(yield* runsOf(below(105), owner), down(104, 5));
+        assert.deepEqual(yield* runsOf(below(5), owner), down(4, 0));
+        assert.deepEqual(yield* runsOf(below(105), other), []);
+      }),
+  );
+
+  it.effect(
     "a webhook's secret is answered once and kept only as its hash, and a paused automation resumed is due again with why it was paused cleared",
     () =>
       Effect.gen(function* () {
@@ -592,6 +655,18 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
         yield* runOnce();
+        // A later run that took the first run's agent up again, as a same-agent automation's does: that agent's status is the newest run's to say, and the first run's reads completed.
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values({
+            automationId: ran.id,
+            userId: owner,
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.MANUAL },
+            status: AUTOMATION_RUN_STATUS.STARTED,
+            agentId: agent.id,
+            firedAt: new Date(Date.UTC(2100, 0, 1)),
+          }),
+        );
 
         const endedOn = (name: string, status: TurnStatus, failure: string | null) =>
           Effect.gen(function* () {
@@ -671,7 +746,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(runs, history.runs);
         assert.deepEqual(
           runs.map((each) => `${each.agent?.status}:${each.agent?.failureReason ?? ""}`).toSorted(),
-          [`${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`, `${AGENT_STATUS.RUNNING}:`],
+          [
+            `${AGENT_STATUS.COMPLETED}:`,
+            `${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`,
+            `${AGENT_STATUS.RUNNING}:`,
+          ],
         );
 
         for (const [automationId, said] of [

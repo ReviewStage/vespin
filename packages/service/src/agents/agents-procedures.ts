@@ -36,7 +36,6 @@ import { isWorkspaceMember, readAccountNames } from "@repo/database/models/works
 import { storeWriter } from "@repo/database/models/writer";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { PERMISSION_MODE_APPLIES } from "@repo/features/agent-approval-wire";
-import { runtimeChoiceRefusal } from "@repo/features/agent-runtime-models";
 import {
   AGENT_ARCHIVER,
   AGENT_BOUNDS,
@@ -73,7 +72,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
-import { archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
+import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
   clearedAgentById,
   deletedAgent,
@@ -111,7 +110,6 @@ import {
   summaryDevices,
 } from "./coder-host/status.js";
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
-import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
@@ -623,29 +621,8 @@ export function agentsProcedures(
         return { ...changed, permissionModeApplies: PERMISSION_MODE_APPLIES.NEXT_TURN };
       }
 
-      const route = Option.getOrUndefined(
-        yield* hostedStoreOrUnavailable(nativeRouteOfReached(agent.conversationId)),
-      );
-
-      if (runtimeChoiceRefusal(route?.runtime, body, route?.payer) !== undefined) {
-        const to = harnessOfModel(body.model);
-
-        const switching =
-          route !== undefined &&
-          to !== undefined &&
-          to !== route.runtime &&
-          runtimeChoiceRefusal(to, body) === undefined &&
-          (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent, to)));
-
-        if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-        const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
-        const switched = yield* switchedAgent(userId, agent, choice);
-
-        return { agent: yield* summaryOf(userId, switched) };
-      }
-
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
-      const changed = yield* hostedChange(changedAgent(userId, agent, { choice }));
+      const changed = yield* hostedChange(agentChoiceWritten(userId, agent, choice));
 
       return yield* committedAgent(userId, changed);
     }),

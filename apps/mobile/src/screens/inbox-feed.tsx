@@ -1240,6 +1240,7 @@ export function InboxFeedList({
   scopes,
   messageMenu,
   removeDue,
+  onAtEnd,
 }: {
   readonly entries: readonly PhoneFeedEntry[];
   readonly narrowing: boolean;
@@ -1251,6 +1252,7 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly messageMenu: ReturnType<typeof useRemind>["messageMenu"];
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
@@ -1320,6 +1322,7 @@ export function InboxFeedList({
       empty={empty}
       narrowing={narrowing}
       scopes={scopes}
+      onAtEnd={onAtEnd}
     />
   );
 }

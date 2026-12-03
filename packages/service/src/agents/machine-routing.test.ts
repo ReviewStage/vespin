@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { followAgent, setAgentFollowerMachines } from "@repo/database/models/agent-follower-store";
 import { createAgent } from "@repo/database/models/agent-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
 import { followTask, setFollowerMachines } from "@repo/database/models/task-follower-store";
 import { createTask } from "@repo/database/models/task-store";
@@ -109,11 +109,13 @@ const route = (
   target: { readonly userId: string; readonly conversationId: string },
   ask: {
     readonly kind?: MachineCommandKind;
+    readonly machine?: string;
     readonly account?: boolean;
   },
 ) =>
   routeOf(target, {
     kind: ask.kind ?? MACHINE_COMMAND_KIND.SHELL,
+    machine: ask.machine,
     accountListening: () => Effect.succeed(ask.account ?? false),
     noMachine: NO_MACHINE,
   });
@@ -121,7 +123,77 @@ const route = (
 const setAgent = (agentId: string, set: { deviceId?: string; targetDeviceId?: string | null }) =>
   Database.use((db) => db.update(agentTable).set(set).where(eq(agentTable.id, agentId)));
 
+const routedTo = (route: MachineRoute) =>
+  route.kind === MACHINE_ROUTE.MACHINE ? route.machine.id : undefined;
+
 it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
+  it.effect("a call naming a machine by its id or its name goes there over the agent's pick", () =>
+    Effect.gen(function* () {
+      const { owner, agentId, target } = yield* openPeople;
+      const laptop = yield* openMachine(owner, "Laptop", true);
+      const studio = yield* openMachine(owner, "Studio", true);
+      yield* setAgent(agentId, { targetDeviceId: studio });
+
+      assert.equal(routedTo(yield* route(target, {})), studio, "the pick, where none is named");
+      assert.equal(routedTo(yield* route(target, { machine: laptop })), laptop);
+      assert.equal(routedTo(yield* route(target, { machine: "laptop" })), laptop);
+    }),
+  );
+
+  it.effect(
+    "a name matching no machine the call may use, or several, is refused listing the ids of those that can take it",
+    () =>
+      Effect.gen(function* () {
+        const { owner, target } = yield* openPeople;
+        const laptop = yield* openMachine(owner, "Laptop", true);
+        yield* openMachine(owner, "Studio", false);
+        yield* openMachine(owner, "Studio", false);
+
+        assert.deepEqual(yield* route(target, { machine: "Mac Mini" }), {
+          kind: MACHINE_ROUTE.REFUSED,
+          reason: `Not run: no machine this agent may use has the id or name "Mac Mini". Leave \`machine\` out to send it where your calls go by default. It can go to Laptop (Ana), id "${laptop}": pass one's id in \`machine\`, or a member can make one this agent's machine from its composer or this call's card.`,
+          why: MACHINE_UNREACHED.UNKNOWN_MACHINE,
+          others: [{ id: laptop, name: "Laptop", owner: { userId: owner, name: "Ana" } }],
+        });
+
+        const several = yield* route(target, { machine: "Studio" });
+
+        assert.match(
+          several.kind === MACHINE_ROUTE.REFUSED ? several.reason : "",
+          /^Not run: 2 machines this agent may use are named "Studio", so name the one you mean by its id\./u,
+        );
+      }),
+  );
+
+  it.effect(
+    "a local agent's call naming no machine goes to its pick, else the machine it runs on ahead of the owner's default",
+    () =>
+      Effect.gen(function* () {
+        const { owner, agentId, target } = yield* openPeople;
+        const laptop = yield* openMachine(owner, "Laptop", true);
+        const studio = yield* openMachine(owner, "Studio", true);
+        yield* changeMachine(owner, studio, { makeDefault: true });
+        yield* setAgent(agentId, { deviceId: laptop });
+
+        assert.equal(routedTo(yield* route(target, {})), laptop);
+        assert.equal(
+          routedTo(yield* route(target, { kind: MACHINE_COMMAND_KIND.COMPUTER })),
+          laptop,
+        );
+
+        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.NEVER });
+        assert.equal(
+          routedTo(yield* route(target, {})),
+          studio,
+          "its own machine that would refuse is passed over",
+        );
+
+        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.ASK });
+        yield* setAgent(agentId, { targetDeviceId: studio });
+        assert.equal(routedTo(yield* route(target, {})), studio, "a member's pick wins");
+      }),
+  );
+
   it.effect(
     "a follower's machine is reached only while their switch is on, and never by a shell command where it is set to Never",
     () =>
@@ -135,6 +207,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const shell = yield* route(target, {});
         yield* setFollowerMachines(teammate, taskId, false);
         const switchedOff = yield* route(target, computer);
+        const namedOff = yield* route(target, { machine: "Studio" });
 
         assert.deepEqual(on, {
           kind: MACHINE_ROUTE.MACHINE,
@@ -144,6 +217,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         assert.match(
           switchedOff.kind === MACHINE_ROUTE.REFUSED ? switchedOff.reason : "",
           /^Not run: Ben doesn't let this task's or Manager's agents use their machines\./u,
+        );
+        assert.ok(
+          namedOff.kind === MACHINE_ROUTE.REFUSED &&
+            namedOff.why === MACHINE_UNREACHED.UNKNOWN_MACHINE &&
+            namedOff.machine === undefined,
+          "a machine it may not use is never named back",
         );
       }),
   );

@@ -39,6 +39,7 @@ import {
   MENTION_KIND,
   type Mention,
   mentionChipLabel,
+  mentionWrittenTitle,
 } from "@repo/features/mention-link";
 import { DIAGRAM_LANGUAGE } from "@repo/features/mermaid-diagram";
 import { placeChipLook } from "@repo/features/place-chip-model";
@@ -157,6 +158,8 @@ export interface MarkdownChip {
   readonly of?: Entity | undefined;
   /** Whether its link was written bare, its address spelled out, so the name the app holds for it wins over the kind it is called by until then (`heldChipName`). */
   readonly bare?: true | undefined;
+  /** The title a pull request's link was written with, which its chip leaves out for its key (`mentionWrittenTitle`), and which its long press preview reads where the app holds no title of its own; none for any other chip. */
+  readonly written?: string | undefined;
 }
 
 /**
@@ -421,8 +424,10 @@ function linkChip(href: string, label: string, reading: MarkdownReading): Markdo
   const shown = mentionChipLabel(chip.mention, chip.name);
   const drawn = chipOf(entity.kind, shown, linkTarget(href), entity);
   const github = githubAddressOf(chip.mention);
+  const written = "bare" in bare ? undefined : mentionWrittenTitle(chip.mention, chip.name);
+  const titled = written === undefined ? bare : { ...bare, written };
 
-  return github === undefined ? { ...drawn, ...bare } : { ...drawn, ...bare, github };
+  return github === undefined ? { ...drawn, ...titled } : { ...drawn, ...titled, github };
 }
 
 /** The GitHub pull request's or issue's page a mention names, as the panel's chip asks GitHub of it; none for any other. */

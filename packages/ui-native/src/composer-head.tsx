@@ -1,4 +1,4 @@
-// composer-head.tsx -- what stands over a composer's field inside its glass: the pictures attached to the message as thumbnails and its pasted text files as chips by name and lines, each taken off by its ×, the skills a `/` offers, the line saying the field holds a sent message's words to send in its place, and a note of what a send does, such as denying a call waiting.
+// composer-head.tsx -- what stands over a composer's field inside its glass: the pictures attached to the message as thumbnails and its pasted text files as chips by name and lines, each taken off by its ×, the skills a `/` offers, the line saying the field holds a sent message's words to send in its place, a note of what a send does, such as denying a call waiting, and the one head an agent's, a thread's, and an Inbox thread's composer stand them in.
 
 import { Button, HStack, Image, ScrollView, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -12,7 +12,10 @@ import {
   lineLimit,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { ArchivedNote } from "./agent-end.js";
+import { AskNote } from "./ask-card.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -606,5 +609,63 @@ export function EditingLine({ onCancel }: { readonly onCancel: () => void }) {
         </Text>
       </Button>
     </HStack>
+  );
+}
+
+/** The skills a `/` being typed offers a composer: the skills, what stands where none are, and the pick that writes one in. */
+export type SkillOffered = {
+  readonly skills: readonly SkillSuggestion[];
+  readonly empty: string | undefined;
+  readonly pick: (name: string) => void;
+};
+
+/** What a composer's head may hold, top to bottom; each part left out stands nowhere. */
+export type ComposerHeadParts = {
+  /** What leads the head, such as the replies a send refused, a call standing elsewhere, or the dock's held row. */
+  readonly lead?: ReactNode | undefined;
+  /** Unarchives the agent the box writes to, while it is archived. */
+  readonly onUnarchive?: (() => void) | undefined;
+  /** What the box offers under the archived line, such as an open ask's controls. */
+  readonly controls?: ReactNode | undefined;
+  /** The skills a `/` being typed offers. */
+  readonly skills?: SkillOffered | undefined;
+  /** Gives the field back what it held, while it holds a sent message's words to send in its place. */
+  readonly onCancelEdit?: (() => void) | undefined;
+  /** The newest note of what a send or a pick did, such as a refusal. */
+  readonly note?: string | undefined;
+};
+
+/**
+ * The head over a composer's field, as an agent's box, a thread's box, and
+ * an Inbox thread's box all stand it: what leads it, the archived line with
+ * Unarchive, the box's own controls, the skills a `/` offers, the line
+ * saying the field holds a sent message's words, and the newest note, in
+ * that order. Note that it is none where every part is left out, so the
+ * composer stands no head at all rather than an empty one.
+ */
+export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
+  const { lead, onUnarchive, controls, skills, onCancelEdit, note } = parts;
+
+  const empty =
+    lead === undefined &&
+    onUnarchive === undefined &&
+    controls === undefined &&
+    skills === undefined &&
+    onCancelEdit === undefined &&
+    note === undefined;
+
+  if (empty) return undefined;
+
+  return (
+    <>
+      {lead}
+      {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
+      {controls}
+      {skills === undefined ? null : (
+        <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
+      )}
+      {onCancelEdit === undefined ? null : <EditingLine onCancel={onCancelEdit} />}
+      {note === undefined ? null : <AskNote words={note} />}
+    </>
   );
 }

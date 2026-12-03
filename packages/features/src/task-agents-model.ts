@@ -3,11 +3,13 @@ import {
   AGENT_MACHINE,
   AGENT_STATUS,
   type AgentFailure,
+  type AgentMachineKind,
   type AgentStatus,
   type AgentSummary,
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "./agent-wire.js";
+import { GITHUB_ACCESS, type GitHubAccess } from "./github-repositories-wire.js";
 import type { TaskAgentsSummary, TaskPullRequestLine, TaskPullRequests } from "./task-wire.js";
 
 /**
@@ -122,15 +124,26 @@ const WORKING: ReadonlySet<ListedAgent["status"]> = new Set([
 /** What ordering a task's agents reads of each. */
 type OrderedAgent = Pick<ListedAgent, "id" | "taskId" | "status" | "createdAt" | "archivedAt">;
 
-/** Those at work first, then the rest, newest started first within each, and by id among those started at one instant. */
-function workingFirst(a: OrderedAgent, b: OrderedAgent): number {
-  const working = Number(WORKING.has(b.status)) - Number(WORKING.has(a.status));
-
-  if (working !== 0) return working;
-
+/**
+ * Newest started first, and the first id among those started at one
+ * instant. Every order of a task's agents by their start reads this one,
+ * the held and live summaries alike, so two agents started together give a
+ * pull request to the same agent in both.
+ */
+export function newestStarted(
+  a: { readonly createdAt: number; readonly id: string },
+  b: { readonly createdAt: number; readonly id: string },
+): number {
   if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
 
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Those at work first, then the rest, newest started first within each (`newestStarted`). */
+function workingFirst(a: OrderedAgent, b: OrderedAgent): number {
+  const working = Number(WORKING.has(b.status)) - Number(WORKING.has(a.status));
+
+  return working === 0 ? newestStarted(a, b) : working;
 }
 
 /** A task's agents among those the window holds, the archived left out, those at work first, then the rest, newest started first within each. */
@@ -204,6 +217,30 @@ const FOLLOWED_STATUSES: ReadonlySet<AgentStatus> = new Set([
 /** Whether an agent in this status may still write more. */
 export function agentStillWriting(status: AgentStatus): boolean {
   return FOLLOWED_STATUSES.has(status);
+}
+
+/** What decides who may steer an agent and change its queue: its starter, and what of the starter's own it runs on. */
+export interface AgentQueueReach {
+  /** The member who started it; none where a client's own agent leaves its starter unsaid. */
+  readonly starterId: string | undefined;
+  readonly machine?: AgentMachineKind | undefined;
+  /** The GitHub access it pushes with, which only the service knows; no client is told it. */
+  readonly githubAccess?: GitHubAccess | undefined;
+}
+
+/**
+ * Whether the reader may steer the agent and change its queue, every message
+ * in it whoever queued it: its starter always, and any other member who may
+ * message it unless it runs on its starter's own Mac or GitHub token, since a
+ * message steered or handed on goes as the member who queued it. Note that
+ * the service refuses one more case no client can see, an agent on a plan
+ * only its starter writes to (`admitsPlanWriter`), so a client offers the
+ * controls there and draws the refusal.
+ */
+export function controlsQueue(agent: AgentQueueReach, readerId: string | undefined): boolean {
+  if (agent.starterId === undefined || agent.starterId === readerId) return true;
+
+  return agent.machine !== AGENT_MACHINE.DEVICE && agent.githubAccess !== GITHUB_ACCESS.TOKEN;
 }
 
 /**

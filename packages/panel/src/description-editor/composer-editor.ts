@@ -8,7 +8,6 @@ import {
   writeInline,
 } from "@repo/features/composer-markdown";
 import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
-import { fenceAfter } from "@repo/features/description-sections";
 import {
   escapedLiteralMarkers,
   escapedMarkers,
@@ -17,6 +16,7 @@ import {
   isPictureName,
   unescapedMarkers,
 } from "@repo/features/file-marker";
+import { fenceAfter } from "@repo/features/markdown-fence";
 import {
   cutReply,
   MESSAGE_BLOCK,

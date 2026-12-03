@@ -17,7 +17,7 @@ import {
 } from "@repo/database/models/device-agent-store";
 import { deviceLayout, devicesNamed, devicesSeenSince } from "@repo/database/models/device-store";
 import { hostRemoved } from "@repo/database/models/host-store";
-import { parseKeyRing, sealMacLaunchSecrets } from "@repo/database/models/provider-key-seal";
+import { sealMacLaunchSecrets } from "@repo/database/models/provider-key-seal";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { CHECKOUT_RESTORE_EXIT } from "@repo/features/checkout-restore";
@@ -56,11 +56,11 @@ import {
   Exit,
   Option,
   Redacted,
-  Result,
   Schema,
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
+import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
 import { agentCommitIdentity, type CheckoutServices } from "../coder-host/checkout.js";
 import {
   type AgentMachineService,
@@ -347,16 +347,7 @@ function deviceMachineOver(
   const signsInOwnGithub = (pin: DeviceAgentPin) =>
     registered(pin, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
 
-  const keyRing = Effect.gen(function* () {
-    const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
-
-    if (ring === undefined || Result.isFailure(ring)) {
-      return yield* new LaunchRefused({ reason: "no key ring" });
-    }
-
-    return ring.success;
-  });
+  const keyRing = keyRingOf(Option.getOrUndefined(environment)?.providerKeyEncryptionKeys);
 
   return {
     owns: (session) => Effect.map(pinOfSession(session), Option.isSome),

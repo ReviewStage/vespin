@@ -4,6 +4,7 @@ import {
   invitationAcceptQuery,
   invitationAcceptUrl,
   inviteesOf,
+  isInvitableEmail,
 } from "./workspace-invitation-wire.js";
 
 test("the accept page reads back the invitation and the address the invite page wrote, plus and ampersand included", () => {
@@ -34,5 +35,19 @@ test("a pasted To line splits into its addresses, each named where it was, a nam
       { email: "priya@acme.dev", name: undefined, invitable: true },
       { email: "sam@gmail", name: undefined, invitable: false },
     ],
+  );
+});
+
+test("an address the service refuses is not invitable on the form either, one it invites still is", () => {
+  const refused = ["a@b.c", "a&b@example.com", "josé@example.com", "first.@example.com"];
+  const invited = ["ada+luke@example.com", "o'brien@acme.co.uk", "THEO@Acme.Dev"];
+
+  assert.deepEqual(
+    refused.filter((email) => isInvitableEmail(email)),
+    [],
+  );
+  assert.deepEqual(
+    invited.filter((email) => !isInvitableEmail(email)),
+    [],
   );
 });

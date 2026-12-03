@@ -74,7 +74,7 @@ import { GLYPH, StarIcon, StarOffIcon } from "@repo/ui/icons";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
+import { ACTION_RESULT_STATUS, type ActionResult, sameRepository } from "@repo/wire";
 import {
   type QueryClient,
   queryOptions,
@@ -156,11 +156,6 @@ const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 function rejected(cause: unknown): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(cause) };
-}
-
-/** Whether two names are one repository, as GitHub's names ignore case. */
-function sameRepository(one: string, other: string): boolean {
-  return one.toLowerCase() === other.toLowerCase();
 }
 
 /** Whether a script holds nothing to run: empty, or only whitespace, which the service takes as removing it. */
@@ -449,16 +444,21 @@ function ScriptRow({
   const shown = edited ?? script;
   const changed = edited !== undefined && edited !== script;
 
-  const removeAct = useConfirmAct(saving, {
-    send: () => {
-      // Note that an edit of only whitespace is emptied, so the empty script the delete leaves agrees with it and lets it go; an edit with words in it is kept, whatever the delete answers.
-      setEdited((now) => (now !== undefined && blank(now) ? "" : now));
+  // Note that under Instant surfaces the question goes as Delete is pressed, the host drawing the script gone; a refusal brings it back and is said under the row, as a save's is.
+  const removeAct = useConfirmAct(
+    saving,
+    {
+      send: () => {
+        // Note that an edit of only whitespace is emptied, so the empty script the delete leaves agrees with it and lets it go; an edit with words in it is kept, whatever the delete answers.
+        setEdited((now) => (now !== undefined && blank(now) ? "" : now));
 
-      return saving.mutateAsync({ target, script: "" });
+        return saving.mutateAsync({ target, script: "" });
+      },
+      answered: () => ACCEPTED,
+      failed: rejected,
     },
-    answered: () => ACCEPTED,
-    failed: rejected,
-  });
+    { on: instant, answered: () => ACCEPTED, said: saidUnderTheRow },
+  );
 
   const removal = useConfirmDialog(
     { subject: true, surfaceOpen: true },
@@ -786,6 +786,9 @@ interface RunActionWritten {
   readonly availableIn: RunActionAvailability;
 }
 
+/** Says nothing of a refusal drawn at once, which the row that saved says under itself as every save's (`saveRefusal`). */
+function saidUnderTheRow(): void {}
+
 /** An action as saved, written back as it stands. */
 function writtenOf(action: RunAction): RunActionWritten {
   return {
@@ -819,8 +822,12 @@ function runActionSavable(draft: RunActionDraft): boolean {
  */
 function useSaveRunActions(workspaceId: string) {
   const queries = useQueryClient();
+  // Note that under Instant surfaces the host draws each save the moment it is asked, so the rows go on taking changes while one is out (`runActionsHeld`).
+  const atOnce = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  // Note that the lists out are held here rather than read off the mutation, whose state a rename's or a discard's reset lets go while its saves are still out.
+  const [out, setOut] = useState<readonly OutRunActions[]>([]);
 
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: ({
       repository,
       actions,
@@ -843,12 +850,41 @@ function useSaveRunActions(workspaceId: string) {
           ...(availableIn === RUN_ACTION_AVAILABILITY.BOTH ? undefined : { availableIn }),
         })),
       }),
+    onMutate: ({ repository, actions }) =>
+      setOut((before) => [
+        ...before.filter((each) => !sameRepository(each.repository, repository)),
+        {
+          repository,
+          actions,
+          saves:
+            (before.find((each) => sameRepository(each.repository, repository))?.saves ?? 0) + 1,
+        },
+      ]),
     onSuccess: (answer, { repository }) =>
       drawAnswer(queries, workspaceId, answer, { runActionsOf: repository }),
+    onSettled: (_answer, _error, { repository }) =>
+      setOut((before) =>
+        before.flatMap((each) =>
+          !sameRepository(each.repository, repository)
+            ? [each]
+            : each.saves > 1
+              ? [{ ...each, saves: each.saves - 1 }]
+              : [],
+        ),
+      ),
   });
+
+  return { ...mutation, atOnce, out };
 }
 
-/** The section's one save of a repository's run actions. */
+/** A repository's newest list asked for while any of its saves is out, and how many are. */
+interface OutRunActions {
+  readonly repository: string;
+  readonly actions: readonly RunActionWritten[];
+  readonly saves: number;
+}
+
+/** The section's one save of a repository's run actions, whether the host draws each at once, and the lists out. */
 type RunActionSave = ReturnType<typeof useSaveRunActions>;
 
 /**
@@ -861,9 +897,36 @@ function pendingRunActions(
 ): readonly RunActionWritten[] | undefined {
   const { isPending, variables } = saving;
 
+  if (saving.atOnce) {
+    return saving.out.find((each) => sameRepository(each.repository, repository))?.actions;
+  }
+
   return isPending && variables !== undefined && sameRepository(variables.repository, repository)
     ? variables.actions
     : undefined;
+}
+
+/**
+ * Whether `repository`'s rows wait out the save that is out. Every one does
+ * where saves are not drawn at once. Where they are, each save builds on
+ * the newest list its repository's saves out ask for, so only one adding an
+ * action the service has not named yet holds them, since a later list
+ * could only name it again as new.
+ */
+function runActionsHeld(saving: RunActionSave, repository: string): boolean {
+  if (!saving.atOnce) return saving.isPending;
+  const pending = pendingRunActions(saving, repository);
+
+  return pending !== undefined && pending.some((each) => each.id === undefined);
+}
+
+/** `actions` as the save out leaves them, each as it asks for it, which the next save builds on. */
+function standingRunActions(
+  saving: RunActionSave,
+  repository: string,
+  actions: readonly RunAction[],
+): RunActionWritten[] {
+  return actions.map((action) => drawnRunAction(saving, repository, action));
 }
 
 /**
@@ -918,7 +981,7 @@ function useRunActionOrder(
 
     if (one === undefined || from === to) return;
     moved.splice(to, 0, one);
-    saving.mutate({ repository, actions: moved.map(writtenOf) });
+    saving.mutate({ repository, actions: standingRunActions(saving, repository, moved) });
   };
 
   return { ordered, move };
@@ -966,7 +1029,7 @@ function RunActionRow({
   /** Moves a saved action one place up (-1) or down (1), as the grip's drag would; none for one just added. */
   onMove?: ((by: -1 | 1) => void) | undefined;
 }): React.JSX.Element {
-  const busy = saving.isPending;
+  const busy = runActionsHeld(saving, repository);
   const savedLabel = action?.label ?? "";
   const savedCommand = action?.command ?? "";
   // A saved action's icon, availability, and default stand as the save still out asks for them, so a pick never flashes back to the stored one.
@@ -977,8 +1040,8 @@ function RunActionRow({
   const renames = renameWrite(saving, {
     ask: (id: string, name: string) => ({
       repository,
-      actions: actions.map((each) =>
-        each.id === id ? { ...writtenOf(each), label: name } : writtenOf(each),
+      actions: standingRunActions(saving, repository, actions).map((each) =>
+        each.id === id ? { ...each, label: name } : each,
       ),
       renamed: { id, name },
     }),
@@ -1003,7 +1066,12 @@ function RunActionRow({
   const availability = drawn === undefined ? newAvailability : drawn.availableIn;
 
   // An edit the saved command now agrees with, its own save's or another's, is let go, as a script's is (`ScriptRow`).
-  if (edited !== undefined && action !== undefined && edited === savedCommand && !busy) {
+  if (
+    edited !== undefined &&
+    action !== undefined &&
+    edited === savedCommand &&
+    !saving.isPending
+  ) {
     setEdited(undefined);
   }
 
@@ -1011,7 +1079,7 @@ function RunActionRow({
   const previewLines = useTypedCodeColoring(SCRIPT_LANGUAGE, savedCommand);
   const changed = action !== undefined && edited !== undefined && edited !== savedCommand;
   const editing = changed || added !== undefined;
-  const standing = () => actions.map(writtenOf);
+  const standing = () => standingRunActions(saving, repository, actions);
 
   const saveChange = (change: Partial<RunActionWritten>) => {
     if (action === undefined) return;
@@ -1032,9 +1100,14 @@ function RunActionRow({
             ...standing(),
             { id: undefined, isDefault: false, availableIn: newAvailability, ...typed },
           ]
-        : standing().map((each) => (each.id === action.id ? { ...each, ...typed } : each));
+        : // Note that a saved action's Save writes its command alone, since its name, icon, and the rest are saved as they change and may still be out.
+          standing().map((each) => (each.id === action.id ? { ...each, command } : each));
 
-    saving.mutate({ repository, actions: next }, { onSuccess: () => added?.onCancel() });
+    // Note that the draft goes on this save's own answer rather than the mutation's per-call callback, which another repository's save out meanwhile would detach; a refusal is said under the repository's row.
+    saving.mutateAsync({ repository, actions: next }).then(
+      () => added?.onCancel(),
+      () => undefined,
+    );
   };
 
   const discard = () => {
@@ -1047,15 +1120,20 @@ function RunActionRow({
   // Note that ⌘S and ⌘↩ answer only what the row's Save would: an edit that may be saved, with no save already out.
   const saveKey = canSave && !busy ? save : undefined;
 
-  const removeAct = useConfirmAct(saving, {
-    send: () =>
-      saving.mutateAsync({
-        repository,
-        actions: actions.filter((each) => each.id !== action?.id).map(writtenOf),
-      }),
-    answered: () => ACCEPTED,
-    failed: rejected,
-  });
+  // Note that under Instant surfaces the question goes as Delete is pressed, the host drawing the action gone; a refusal brings it back and is said under the repository's row, as every save's is.
+  const removeAct = useConfirmAct(
+    saving,
+    {
+      send: () =>
+        saving.mutateAsync({
+          repository,
+          actions: standing().filter((each) => each.id !== action?.id),
+        }),
+      answered: () => ACCEPTED,
+      failed: rejected,
+    },
+    { on: saving.atOnce, answered: () => ACCEPTED, said: saidUnderTheRow },
+  );
 
   const removal = useConfirmDialog(
     { subject: true, surfaceOpen: true },
@@ -1068,8 +1146,8 @@ function RunActionRow({
   const setDefault = (on: boolean) =>
     saving.mutate({
       repository,
-      actions: actions.map((each) => ({
-        ...writtenOf(each),
+      actions: standing().map((each) => ({
+        ...each,
         isDefault: on && each.id === action?.id,
       })),
     });
@@ -1435,8 +1513,8 @@ function RunActionsOfRepository({
 }): React.JSX.Element {
   const order = useRunActionOrder(saving, repository, actions);
 
-  // Note that the move itself is let go while a save is out, so a drag already under way drops nothing over the save, since each move saves the whole list as it reads it now.
-  const drag = useRowDrag(manages && !saving.isPending ? order.move : undefined, {
+  // Note that the move itself is let go while the save out holds the rows (`runActionsHeld`), so a drag already under way drops nothing over a save it cannot build on.
+  const drag = useRowDrag(manages && !runActionsHeld(saving, repository) ? order.move : undefined, {
     handle: SETTINGS_ORDER_HANDLE,
   });
 

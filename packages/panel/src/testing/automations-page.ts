@@ -14,6 +14,7 @@ import {
   AUTOMATION_CALL_FAILURE,
   AUTOMATION_FOLLOW,
   type AutomationCreateParams,
+  type AutomationWorkspaceRunsOlderView,
 } from "@repo/features/automation-view";
 import {
   AUTOMATION_ACTION,
@@ -287,6 +288,10 @@ class AutomationsWorld {
   runs: AutomationRunSummary[] = [];
   /** Every run of the workspace's automations, as its Runs tab's read holds them. */
   workspaceRuns: AutomationWorkspaceRun[] = [];
+  /** What each ask of the workspace's older runs answers in turn, then that none older stands. */
+  olderRunsAnswers: AutomationWorkspaceRunsOlderView[] = [];
+  /** How many times the workspace's older runs were asked. */
+  olderRunsAsked = 0;
   /** Every Run now asked, by the automation it runs. */
   runsAsked: string[] = [];
   /** Whether a read of an automation's runs is held unanswered, as one still out on the wire. */
@@ -404,6 +409,8 @@ beforeEach(() => {
   world.agentsFound = () => [];
   world.runs = [];
   world.workspaceRuns = [];
+  world.olderRunsAnswers = [];
+  world.olderRunsAsked = 0;
   world.runsAsked = [];
   world.runsHeld = false;
   world.runHeld = false;
@@ -490,6 +497,13 @@ beforeEach(() => {
 
         world.standing = [made, ...world.standing];
         layStanding();
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
+      }
+
+      if (request.kind === ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER) {
+        world.olderRunsAsked += 1;
+        const value = world.olderRunsAnswers.shift() ?? { more: false };
 
         return Promise.resolve({ status: FAKE_ANSWER.DONE, value });
       }

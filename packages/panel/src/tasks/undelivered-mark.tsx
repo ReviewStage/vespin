@@ -1,5 +1,6 @@
 import type { Failure } from "@repo/features/failure-remedy";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import { MessageFailedMark, MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
@@ -35,8 +36,8 @@ import type { HeldComposer } from "./use-agent-composer.js";
  * A Manager's chat is drawn as a team channel, so a line of its that did
  * not go is marked as a channel marks one rather than as a bubble is
  * (`NotSentLine`): its words faded and, under them, a red alert and "Not
- * sent" with Retry and Delete in words beside it, why it did not go on
- * Retry's hint, so nothing has to be opened to see it or mend it.
+ * sent", why it did not go, and Try again and Delete in words beside it, so
+ * nothing has to be opened to see it or mend it.
  */
 
 /** What a line that did not go says, on its time line and as its alert's name. */
@@ -46,7 +47,7 @@ const UNDELIVERED_WORDS = "Not delivered";
 const NOT_SENT_WORDS = "Not sent";
 
 /** The acts a line refused for now offers, in its alert's menu. */
-const ACT_WORDS = { RETRY: "Retry", EDIT: "Edit", DELETE: "Delete" } as const;
+const ACT_WORDS = { EDIT: "Edit", DELETE: "Delete" } as const;
 
 /** The lines of a transcript that did not go, by the id each was drawn under, why, and the acts on one refused for now. */
 interface SentLineMarks {
@@ -242,7 +243,7 @@ export function UndeliveredMark({ messageId }: { messageId: string }): ReactNode
           ? []
           : [
               [
-                { label: ACT_WORDS.RETRY, icon: <GLYPH.RETRY />, onSelect: () => retry(messageId) },
+                { label: VERB.TRY_AGAIN, icon: <GLYPH.RETRY />, onSelect: () => retry(messageId) },
                 {
                   label: ACT_WORDS.EDIT,
                   icon: <GLYPH.RENAME />,
@@ -271,9 +272,10 @@ export function UndeliveredMark({ messageId }: { messageId: string }): ReactNode
 
 /**
  * The line under a channel's message that did not go, its words faded
- * beside it (`ChannelMessage`'s `faded`): "Not sent", or the plan's limit's
- * own words, with Retry and Delete in words, Delete alone while the agent is
- * archived; refused for good, "Not sent" and why, with nothing to press.
+ * beside it (`ChannelMessage`'s `faded`): "Not sent" and why, or the plan's
+ * limit's own words, with Try again and Delete in words, Delete alone while the
+ * agent is archived; refused for good, "Not sent" and why, with nothing to
+ * press.
  */
 export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
   const marks = useContext(MarksContext);
@@ -305,7 +307,7 @@ export function NotSentLine({ messageId }: { messageId: string }): ReactNode {
       acts={[
         ...(retry === undefined
           ? []
-          : [{ label: ACT_WORDS.RETRY, onPress: () => retry(messageId) }]),
+          : [{ label: VERB.TRY_AGAIN, onPress: () => retry(messageId) }]),
         { label: ACT_WORDS.DELETE, onPress: () => marks.drop(messageId) },
       ]}
       failure={failureShown({

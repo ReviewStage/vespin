@@ -41,14 +41,15 @@ import {
   ROW_ACTION_TONE,
   Screen,
   ThreadPage,
+  TRY_AGAIN_WORDS,
   useColors,
   useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
-import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Href, Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
@@ -69,7 +70,11 @@ import {
   useTaskCommentsRead,
   useTaskCommentsRetry,
 } from "../tasks/use-comments.js";
-import { useStandingPageThread } from "../tasks/use-page-comments.js";
+import {
+  type PageSpot,
+  usePageCommentStart,
+  useStandingPageThread,
+} from "../tasks/use-page-comments.js";
 import { type TaskOverview, useTaskOverview } from "../tasks/use-tasks.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -193,7 +198,7 @@ function copyThreadLink(link: string): void {
     });
 }
 
-export function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
+function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
   if (pictures.attached.length === 0 && note === undefined) return undefined;
 
   return (
@@ -211,8 +216,6 @@ const COMMENTS_UNREAD = readFailedWords("the comments");
 const READING_DESCRIPTION = readingWords("the description");
 
 const DESCRIPTION_UNREAD = readFailedWords("the description");
-
-const TRY_AGAIN = "Try again";
 
 type Reopening = {
   readonly taskId: string;
@@ -279,7 +282,7 @@ function BlockState({ overview }: { readonly overview: TaskOverview | undefined 
       title={DESCRIPTION_UNREAD}
       symbol={GLYPH.COMMENT}
       readFailed
-      action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+      action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
     />
   );
 }
@@ -305,7 +308,7 @@ function ThreadMissing({
         title={COMMENTS_UNREAD}
         symbol={GLYPH.COMMENT}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }
@@ -328,7 +331,7 @@ export function commentPath(overview: TaskOverview | undefined): readonly string
   return [task?.name, key].filter((step): step is string => step !== undefined);
 }
 
-export function quoteOf(quote: string): string {
+function quoteOf(quote: string): string {
   return quote.trim() === "" ? WORDS.GONE : `“${quote.trim()}”`;
 }
 
@@ -569,45 +572,156 @@ function CommentThread({
   );
 }
 
-export function NewCommentScreen() {
-  const {
-    task: taskId = "",
-    from = "",
-    to = "",
-    quote = "",
-    again,
-    held,
-  } = useLocalSearchParams<{
-    task: string;
-    from: string;
-    to: string;
-    quote: string;
-    again?: string;
-    held?: string;
-  }>();
+/**
+ * What a new comment is anchored to, as its route's parameters name it:
+ * words of the task's description, by their span and quote, or a page an
+ * agent showed, by its id and version, and the element picked in it where
+ * the comment is on part of the page rather than the whole.
+ */
+type NewCommentParams = {
+  task: string;
+  from?: string;
+  to?: string;
+  quote?: string;
+  again?: string;
+  held?: string;
+  page?: string;
+  version?: string;
+  title?: string;
+  path?: string;
+  section?: string;
+};
 
-  return <NewComment taskId={taskId} from={from} to={to} quote={quote} again={again} held={held} />;
+/** A new comment's field and what its send does, as either anchor's start hands them. */
+type NewCommentStart = {
+  readonly words: string;
+  readonly onWords: (words: string) => void;
+  readonly pictures: CommentReply["pictures"];
+  readonly note: string | undefined;
+  readonly sendable: boolean;
+  readonly onSend: (typed: string) => boolean;
+};
+
+/**
+ * The comment sheet a new thread is started in, whatever it is anchored to:
+ * the sheet's bar, then what is quoted under the field's glass, or `empty`
+ * in its place while there is nothing to quote yet.
+ */
+function NewCommentSheet({
+  overview,
+  heading,
+  empty,
+  start,
+}: {
+  readonly overview: TaskOverview | undefined;
+  /** What the new thread quotes; none while its anchor is not read. */
+  readonly heading: string | undefined;
+  readonly empty?: ReactNode;
+  readonly start: NewCommentStart;
+}) {
+  const half = useSheetAtHalf();
+  const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
+  const path = commentPath(overview);
+  const dictated = useDictation(start.words, start.onWords);
+  const note = useNewestNote([start.note, dictated.note]);
+
+  const composer = {
+    placeholder: WORDS.ADD_COMMENT,
+    autoFocus: true,
+    words: start.words,
+    onWords: start.onWords,
+    sendable: start.sendable,
+    onSend: start.onSend,
+    head: fieldHead(start.pictures, note),
+    dictation: dictated.dictation,
+    onAdd: start.pictures.attach,
+    onDropPictures: start.pictures.drop,
+  };
+
+  return (
+    <>
+      <CommentSheetBar path={path} half={half} />
+      {heading === undefined ? (
+        <Screen clear={half}>{empty}</Screen>
+      ) : (
+        <GlassDock bar={<Composer {...composer} />}>
+          <Screen clear={half}>
+            <ThreadPage
+              quoted
+              path={path}
+              status={overview?.task.status}
+              title={heading}
+              messages={[]}
+              repository={overview?.task.repository}
+              onOpenLink={openLink}
+            />
+          </Screen>
+        </GlassDock>
+      )}
+    </>
+  );
 }
 
-function NewComment({
-  taskId,
-  from,
-  to,
-  quote,
-  again,
-  held: selected,
+/** A new thread on a page an agent showed, on the element picked in it or the page whole. */
+function NewPageComment({
+  params,
+  page,
 }: {
-  readonly taskId: string;
-  readonly from: string;
-  readonly to: string;
-  readonly quote: string;
-  readonly again?: string | undefined;
-  readonly held?: string | undefined;
+  readonly params: NewCommentParams;
+  readonly page: string;
 }) {
+  const { task: taskId, version = "", title = "", path, quote = "", section = "" } = params;
   const router = useRouter();
-  const half = useSheetAtHalf();
   const overview = useTaskOverview(taskId);
-  const openLink = useOpenLink(overview?.task.workspaceId, LINK_OPENS.OUT_OF_SHEET);
+  const task = overview?.task.id ?? taskId;
+
+  const spot = useMemo<PageSpot>(
+    () => ({
+      pageId: page,
+      version: Number(version),
+      element: path === undefined ? undefined : { path, quote, section },
+    }),
+    [page, version, path, quote, section],
+  );
+
+  const field = useMemo<Href>(
+    () => ({
+      pathname: COMMENT_ROUTE.NEW,
+      params: {
+        task: taskId,
+        page,
+        version,
+        title,
+        ...(path === undefined ? undefined : { path, quote, section }),
+      },
+    }),
+    [taskId, page, version, title, path, quote, section],
+  );
+
+  const start = usePageCommentStart(task, spot, field);
+
+  const send = (typed: string): boolean => {
+    const threadId = start.send(typed);
+
+    if (threadId === undefined) return false;
+    router.replace({ pathname: COMMENT_ROUTE.THREAD, params: { id: threadId, task, page } });
+
+    return true;
+  };
+
+  const heading =
+    spot.element === undefined ? title.trim() || WORDS.ON_PAGE : quoteOf(spot.element.quote);
+
+  return (
+    <NewCommentSheet overview={overview} heading={heading} start={{ ...start, onSend: send }} />
+  );
+}
+
+/** A new thread on words of the task's description, by their span and quote. */
+function NewDescriptionComment({ params }: { readonly params: NewCommentParams }) {
+  const { task: taskId, from = "", to = "", quote = "", again, held: selected } = params;
+  const router = useRouter();
+  const overview = useTaskOverview(taskId);
   const body = overview?.document?.description.body ?? "";
 
   const found = useMemo(
@@ -644,7 +758,6 @@ function NewComment({
   );
   const notices = useFailureNotices();
   const start = useCommentStart(overview?.task.id ?? taskId, held?.text ?? body, block);
-  const path = commentPath(overview);
   const task = overview?.task.id ?? taskId;
 
   const send = (typed: string): boolean => {
@@ -682,47 +795,26 @@ function NewComment({
     return true;
   };
 
-  const startDictated = useDictation(start.words, start.onWords);
-  const startNote = useNewestNote([start.note, startDictated.note]);
-
-  const composer = {
-    placeholder: WORDS.ADD_COMMENT,
-    autoFocus: true,
-    words: start.words,
-    onWords: start.onWords,
-    sendable: start.sendable && held !== undefined,
-    onSend: send,
-    head: fieldHead(start.pictures, startNote),
-    dictation: startDictated.dictation,
-    onAdd: start.pictures.attach,
-    onDropPictures: start.pictures.drop,
-  };
-
-  const empty = <BlockState overview={overview} />;
-
-  const page =
-    block === undefined ? undefined : (
-      <ThreadPage
-        quoted
-        path={path}
-        status={overview?.task.status}
-        title={quoteOf(block.quote ?? "")}
-        messages={[]}
-        repository={overview?.task.repository}
-        onOpenLink={openLink}
-      />
-    );
-
   return (
-    <>
-      <CommentSheetBar path={path} half={half} />
-      {block === undefined ? (
-        <Screen clear={half}>{empty}</Screen>
-      ) : (
-        <GlassDock bar={<Composer {...composer} />}>
-          <Screen clear={half}>{page}</Screen>
-        </GlassDock>
-      )}
-    </>
+    <NewCommentSheet
+      overview={overview}
+      heading={block === undefined ? undefined : quoteOf(block.quote ?? "")}
+      empty={<BlockState overview={overview} />}
+      start={{ ...start, sendable: start.sendable && held !== undefined, onSend: send }}
+    />
   );
+}
+
+/**
+ * A new comment thread in the comment sheet, on what its route anchors it
+ * to: a page an agent showed where the route names one, else words of the
+ * task's description.
+ */
+export function NewCommentScreen() {
+  const params = useLocalSearchParams<NewCommentParams>();
+  const anchored = { ...params, task: params.task ?? "" };
+
+  if (params.page !== undefined) return <NewPageComment params={anchored} page={params.page} />;
+
+  return <NewDescriptionComment params={anchored} />;
 }

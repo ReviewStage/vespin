@@ -24,11 +24,10 @@ import {
 import { FILES_CHANGED_KEY, FILES_CHANGED_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AnchoredPopover,
-  BUTTON_VARIANT,
-  Button,
   CHOICE_BAR_LOOK,
   ChoiceBar,
   Dialog,
+  DialogActions,
   IconButton,
   POPOVER_ALIGN,
   PopoverPanel,
@@ -212,14 +211,13 @@ const switchDrawn = (value: AppSettingValue<AppSettingField>) => value === true;
  */
 function LinesRows({ notes }: { notes: boolean }): React.JSX.Element {
   const { settings } = useFileViewSettings();
-  const wordWrapWrite = useSettingRowWrite("wordWrap", switchStored, switchDrawn, true);
-  const lineNumbersWrite = useSettingRowWrite("lineNumbers", switchStored, switchDrawn, true);
+  const wordWrapWrite = useSettingRowWrite("wordWrap", switchStored, switchDrawn);
+  const lineNumbersWrite = useSettingRowWrite("lineNumbers", switchStored, switchDrawn);
 
   const diffMinimizeCommentsWrite = useSettingRowWrite(
     "diffMinimizeComments",
     switchStored,
     switchDrawn,
-    true,
   );
 
   return (
@@ -316,7 +314,7 @@ function TypeRows(): React.JSX.Element {
     (value) => value ?? APP_SETTING_DEFAULTS.diffLineHeight,
   );
 
-  const diffLigaturesWrite = useSettingRowWrite("diffLigatures", switchStored, switchDrawn, true);
+  const diffLigaturesWrite = useSettingRowWrite("diffLigatures", switchStored, switchDrawn);
 
   return (
     <>
@@ -368,12 +366,7 @@ function DiffRows({ roomy }: { roomy: boolean }): React.JSX.Element {
     (value) => value ?? APP_SETTING_DEFAULTS.inlineDiff,
   );
 
-  const diffBackgroundsWrite = useSettingRowWrite(
-    "diffBackgrounds",
-    switchStored,
-    switchDrawn,
-    true,
-  );
+  const diffBackgroundsWrite = useSettingRowWrite("diffBackgrounds", switchStored, switchDrawn);
 
   return (
     <>
@@ -523,11 +516,7 @@ export function useViewSettingsSheet(scope: ViewSettingsScope): UseViewSettingsS
         title={VIEW_SETTINGS_LABEL}
         replayUnmasked
         onDismiss={close}
-        actions={
-          <Button variant={BUTTON_VARIANT.PRIMARY} onClick={close}>
-            <ReplayUnmask>Done</ReplayUnmask>
-          </Button>
-        }
+        actions={<DialogActions onDone={close} />}
       >
         <ViewSettingsRows scope={scope} />
       </Dialog>

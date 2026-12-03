@@ -13,6 +13,7 @@ import {
 } from "@repo/features/inbox-attachment-link";
 import { INBOX_FILE_TYPE } from "@repo/features/inbox-wire";
 import { insideCode } from "@repo/features/mention-link";
+import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type { InboxBodyPicture } from "../../inbox/inbox-store.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
@@ -50,15 +51,12 @@ export const KEPT_PICTURE_REFUSAL = {
   PDF: "Not posted: a picture names a description's PDF, which a post does not copy; draw a picture, a recording, or a sound clip:",
 } as const;
 
-/** An id as the service mints one: a UUID in lower case. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 /** Where a kept picture a post names stands: beside an agent's transcript, or in a task's description. */
 type KeptSource = { readonly shown: string } | { readonly description: DescriptionAttachmentRef };
 
 /** The kept picture a post's destination names; nothing for a path in the sandbox. */
 function keptSourceOf(destination: string): KeptSource | undefined {
-  if (UUID.test(destination)) return { shown: destination };
+  if (isLowercaseUuid(destination)) return { shown: destination };
   const description = descriptionAttachmentOf(destination);
 
   return description === undefined ? undefined : { description };

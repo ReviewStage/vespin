@@ -288,5 +288,14 @@ it.effect(
       yield* writer.held.forgotten(chat);
       yield* writer.held.kept(chat, '{"messages":["again"]}', bound);
       assert.equal(yield* writer.held.loaded(chat), '{"messages":["again"]}');
+
+      // A keep that first reads what it rewrites (`stored`, as `keptNested` does) after another tab let the key go is still from before it, so it is not kept.
+      const buttons = { read: "replyButtons", version: 1, key: "agent-2" };
+      yield* writer.held.kept(buttons, '{"b1":"Approve"}', bound);
+      yield* reader.held.forgotten(buttons);
+      yield* TestClock.adjust("1 second");
+      yield* (writer.held.stored ?? writer.held.loaded)(buttons);
+      yield* writer.held.kept(buttons, '{"b1":"Approve","b2":"Reject"}', bound);
+      assert.equal(yield* reader.held.loaded(buttons), undefined);
     }),
 );

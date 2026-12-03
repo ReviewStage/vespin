@@ -21,6 +21,8 @@ import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { automationsQuery, automationsRetryMutation, useHeld } from "../live-reads.js";
+import { useRoutedMemory } from "../places/routed-exits.js";
+import { useInstantWorkspaceWrites, useRefusalToast } from "../settings/instant-writes.js";
 
 /**
  * use-automations.ts -- the Automations pages' list: one workspace's automations, held while a page stands, and the writes that make, change, and delete one.
@@ -66,30 +68,64 @@ const AUTOMATION_DELETE_MUTATION = mutationOptions({
 /**
  * The question a Delete asks, from the list's row or the automation's own
  * page alike: it stands only while `automationId` names one, and once the
- * service took the deletion, `onDeleted` hears which.
+ * service took the deletion, `onDeleted` hears which. Under Instant
+ * surfaces in `workspaceId`, the host draws the automation gone the moment
+ * Delete is pressed, so the question goes and `onDeleted` hears it at once;
+ * a refusal, the automation back, is said in a toast.
  */
 export function useAutomationDeletion(
   automationId: string | undefined,
+  workspaceId: string | undefined,
   onDeleted: (automationId: string) => void,
 ) {
   const removing = useMutation(AUTOMATION_DELETE_MUTATION);
+  const atOnce = useInstantWorkspaceWrites(workspaceId);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AUTOMATION_DELETE);
+  const seenDeleted = useRoutedMemory().deletedAutomations;
 
-  const confirmAct = useConfirmAct(removing, {
-    send: () => {
-      if (automationId === undefined) return Promise.resolve();
+  const unseen = (automationId: string) =>
+    seenDeleted.setState((held) => {
+      const left = new Map(held);
+      left.delete(automationId);
 
-      return removing.mutateAsync(automationId).then((answer) => {
-        if (!("failure" in answer)) onDeleted(automationId);
-      });
+      return left;
+    });
+
+  const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
+    "failure" in answer
+      ? {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure],
+        }
+      : ACCEPTED;
+
+  const confirmAct = useConfirmAct(
+    removing,
+    {
+      send: () => {
+        if (automationId === undefined) return Promise.resolve();
+
+        if (atOnce) onDeleted(automationId);
+
+        return removing.mutateAsync(automationId).then((answer) => {
+          const refused = "failure" in answer;
+
+          if (!atOnce && !refused) onDeleted(automationId);
+
+          // Note that a deletion drawn at once and refused brings the automation back, so the window's history stops passing over its page.
+          if (atOnce && refused) unseen(automationId);
+
+          return answer;
+        });
+      },
+      answered,
     },
-    answered: (answer): ActionResult =>
-      "failure" in answer
-        ? {
-            status: ACTION_RESULT_STATUS.REJECTED,
-            reason: AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure],
-          }
-        : ACCEPTED,
-  });
+    {
+      on: atOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : answered(sent)),
+      said: refusalToast,
+    },
+  );
 
   return useConfirmDialog(
     { subject: automationId !== undefined, surfaceOpen: true },
@@ -105,10 +141,23 @@ export const WEBHOOK_SECRET_MUTATION = mutationOptions({
     sendAct(ACT_KIND.AUTOMATIONS_NEW_WEBHOOK_SECRET, { automationId }).catch(unreached),
 });
 
+/** One automation changed, as a row asks it without holding the list: the host's answer, or an act that never arrived. */
+export function useAutomationChange(): (
+  params: AutomationChangeParams,
+) => Promise<AutomationWriteAnswer> {
+  const { mutateAsync: sendChange } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CHANGE));
+
+  return useCallback(
+    (params: AutomationChangeParams): Promise<AutomationWriteAnswer> =>
+      sendChange(params).catch(unreached),
+    [sendChange],
+  );
+}
+
 /** One workspace's automations, none held while no workspace is listed, with the writes that make and change one. */
 export function useAutomations(workspaceId: string | undefined) {
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CREATE));
-  const { mutateAsync: sendChange } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CHANGE));
+  const change = useAutomationChange();
   const held = useHeld(automationsQuery(workspaceId));
   const { mutateAsync: retry } = useMutation(automationsRetryMutation());
   // Note that the read keeps one identity while its rows do, so a page memoized on it draws again only as they move.
@@ -139,12 +188,6 @@ export function useAutomations(workspaceId: string | undefined) {
     (params: AutomationCreateParams): Promise<AutomationWriteAnswer> =>
       sendCreate(params).catch(unreached),
     [sendCreate],
-  );
-
-  const change = useCallback(
-    (params: AutomationChangeParams): Promise<AutomationWriteAnswer> =>
-      sendChange(params).catch(unreached),
-    [sendChange],
   );
 
   /** One automation turned on or off, and why where the service refused it. */

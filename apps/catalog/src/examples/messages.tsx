@@ -167,7 +167,7 @@ function Messages(): React.JSX.Element {
               <MessageFailedMark
                 label="Not delivered"
                 reason="No answer came back."
-                groups={[[{ label: "Retry", icon: <RetryIcon />, onSelect: () => {} }]]}
+                groups={[[{ label: "Try again", icon: <RetryIcon />, onSelect: () => {} }]]}
                 failure={CATALOG_FAILURE}
               />
             </div>
@@ -323,7 +323,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-not-sent"
-        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+        title="A channel's message that did not go: its words faded, and under them Not sent, why, and Try again and Delete in words"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -336,7 +336,7 @@ function Messages(): React.JSX.Element {
                 label="Not sent"
                 reason="No answer came back."
                 acts={[
-                  { label: "Retry", onPress: () => {} },
+                  { label: "Try again", onPress: () => {} },
                   { label: "Delete", onPress: () => {} },
                 ]}
                 failure={CATALOG_FAILURE}

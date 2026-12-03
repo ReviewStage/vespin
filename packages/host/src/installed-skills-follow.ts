@@ -12,8 +12,11 @@ import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillIdParams,
   type InstalledSkillRemovedView,
+  type installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { skillListFields } from "@repo/features/pending-skills-model";
+import type { SkillForm } from "@repo/features/skill-form";
 import {
   type EntityPool,
   type FieldChange,
@@ -47,6 +50,14 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * service reads the paste afresh and mints the ids: its skills are made rows
  * every held read whose scope they are in shows, each standing until those
  * reads carry it.
+ *
+ * Under Instant surfaces a form's save is drawn over its skill at once: the
+ * name, description, and invocation the service will read off its
+ * `SKILL.md` (`skillUpdated`), standing until the reads carry it, and taken
+ * back on a refusal. Only the skill's list fields are drawn, never its
+ * instructions, and a write drawn is never kept on the device. A skill the
+ * form creates is drawn once the service answers, as an install is, since
+ * the service mints its id.
  *
  * A read the service did not answer is told unanswered and asked for again
  * after `LIVE_RESTART`, as a follow that stops is. One of a workspace the
@@ -187,3 +198,51 @@ export const SKILL_MADE: WriteDeclaration<
   change: ({ row }) => ({ made: row }),
   send: ({ txid }) => Effect.succeed({ answer: undefined, txid }),
 };
+
+/** What a write of a skill's form answers: the skill as the service wrote it, or why it refused. */
+type SkillWrittenView = typeof installedSkillWrittenViewSchema.Type;
+
+/** A skill's form saved, and whether its list fields are drawn over it at once (`@repo/features/pending-skills-model`'s `skillDrawsAtOnce`). */
+export interface SkillUpdate {
+  readonly skillId: string;
+  readonly form: SkillForm;
+  readonly drawn: boolean;
+}
+
+/**
+ * A skill's form saved, its name, description, and invocation drawn over the
+ * skill at once on every read holding it where it is `drawn`, sent as `send`
+ * asks, and the skill as the service answered it taken where a read hands no
+ * wait; a refusal puts the old fields back. Note that a save not drawn is
+ * still written through the pool, changing nothing, so it goes to the service
+ * after every save before it on the skill and never overtakes one.
+ */
+export function skillUpdated(
+  send: (update: SkillUpdate) => Effect.Effect<SkillWrittenView>,
+): WriteDeclaration<InstalledSkillLiveRow, SkillChange, SkillUpdate, SkillWrittenView> {
+  return {
+    kind: INSTALLED_SKILL,
+    keys: ({ skillId }) => [skillId],
+    change:
+      ({ form, drawn }) =>
+      () =>
+        drawn ? skillListFields(form) : {},
+    send: (update) =>
+      Effect.map(send(update), (answer) => {
+        if (!("skill" in answer)) return { refused: answer };
+        const row = skillRowOf(answer.skill);
+
+        return { answer, txid: answer.txid, taken: () => row };
+      }),
+  };
+}
+
+/** The workspace a skill some held read shows belongs to: its own, or none for one of the reader's own; undefined where no read holds it. */
+export function skillWorkspace(
+  pool: EntityPool,
+  skillId: string,
+): { readonly workspaceId: string | null } | undefined {
+  const row = pool.row(INSTALLED_SKILL, skillId);
+
+  return row === undefined ? undefined : { workspaceId: row.workspaceId };
+}

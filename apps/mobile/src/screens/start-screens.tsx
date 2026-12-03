@@ -1,4 +1,5 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
+import { startRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
@@ -12,7 +13,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
-import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
+import { sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relation-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
@@ -52,6 +53,7 @@ import {
   StartPage,
   sectionChoice,
   sectionGlyph,
+  TRY_AGAIN_WORDS,
   taskChoice,
   useColors,
   useWindowSizeClass,
@@ -84,7 +86,6 @@ import {
   type RepositoryPick,
   runsOnOptions,
   type StartAnswer,
-  startRefusalWords,
   useModelPick,
   useRepositoryPick,
   useRunsOnPick,
@@ -120,7 +121,7 @@ const WORDS = {
   SECTION: "Section",
   NO_SECTION: "No section",
   NO_REPOSITORIES: "The workspace's GitHub reaches no repository yet.",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   FORK_OF: (agent: string | undefined, fork: AgentFork) => {
     const named = agent ?? AGENT_WORD;
 
@@ -141,11 +142,6 @@ const NO_FORK: AgentFork = { agentId: "", opening: "" };
 const AGENT_WORD = "agent";
 
 const JOINED = " · ";
-
-const START_REFUSAL: SuggestionRefusal = (refused) => ({
-  reason: FAILURE_REASON.OTHER,
-  text: startRefusalWords(refused),
-});
 
 const TEST_IDS = {
   NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach" },
@@ -723,7 +719,10 @@ export function NewAgentScreen({
 
     const result = await sendSuggestion(
       { agentId: suggestion.agentId, buttonId: suggestion.buttonId, sent },
-      START_REFUSAL,
+      (refused) => ({
+        reason: FAILURE_REASON.OTHER,
+        text: startRefusalWords(refused, startsOnId),
+      }),
     );
 
     return "reached" in result

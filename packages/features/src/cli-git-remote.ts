@@ -1,6 +1,4 @@
-import { GITHUB_REPOSITORY_PATTERN } from "./link-grammar.js";
-
-const GITHUB_HOSTS: ReadonlySet<string> = new Set(["github.com", "www.github.com"]);
+import { isGithubHost, isGithubRepositoryName } from "@repo/wire";
 
 const SCP_REMOTE = /^(?:[^@/:]+@)?([^/:]+):(.+)$/u;
 
@@ -17,7 +15,7 @@ function repositoryOfPath(path: string): string | undefined {
   while (end > start && path[end - 1] === PATH_SEPARATOR) end -= 1;
   const named = path.slice(start, end).replace(/\.git$/u, "");
 
-  return GITHUB_REPOSITORY_PATTERN.test(named) ? named : undefined;
+  return isGithubRepositoryName(named) ? named : undefined;
 }
 
 export function githubRepositoryOfRemote(remote: string): string | undefined {
@@ -25,9 +23,7 @@ export function githubRepositoryOfRemote(remote: string): string | undefined {
   const address = URL.canParse(trimmed) ? new URL(trimmed) : undefined;
 
   if (address !== undefined && REMOTE_SCHEMES.has(address.protocol)) {
-    return GITHUB_HOSTS.has(address.hostname.toLowerCase())
-      ? repositoryOfPath(address.pathname)
-      : undefined;
+    return isGithubHost(address.hostname) ? repositoryOfPath(address.pathname) : undefined;
   }
 
   const scp = SCP_REMOTE.exec(trimmed);
@@ -35,5 +31,5 @@ export function githubRepositoryOfRemote(remote: string): string | undefined {
   if (scp === null) return undefined;
   const [, host = "", path = ""] = scp;
 
-  return GITHUB_HOSTS.has(host.toLowerCase()) ? repositoryOfPath(path) : undefined;
+  return isGithubHost(host) ? repositoryOfPath(path) : undefined;
 }

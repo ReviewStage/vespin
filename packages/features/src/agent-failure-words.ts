@@ -31,6 +31,7 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.REFUSAL]: "the model provider's safeguards flagged this conversation",
   [AGENT_FAILURE.CONNECTION_LOST]:
     "the connection to the model's provider was lost and did not come back",
+  [AGENT_FAILURE.NO_REPLY]: "the Manager ended without replying",
   [AGENT_FAILURE.OTHER]: undefined,
 } as const satisfies Record<AgentFailure, string | undefined>;
 

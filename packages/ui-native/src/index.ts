@@ -99,6 +99,8 @@ export {
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
+export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
+
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
@@ -123,12 +125,15 @@ export {
 export {
   type AttachedPicture,
   AttachedPictures,
+  type ComposerHeadParts,
+  composerHead,
   EditingLine,
   HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
   MentionSuggestions,
+  type SkillOffered,
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
@@ -142,7 +147,7 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { type DiffLineTarget, DiffView } from "./diff-view.js";
+export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
 
 export { diffLineText } from "./diff-view-model.js";
 
@@ -272,7 +277,7 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
-export { keptMembers, useKept } from "./kept.js";
+export { keptItems, keptMembers, useKept } from "./kept.js";
 
 export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
@@ -511,6 +516,7 @@ export {
   type PreviewMessage,
   previewMessages,
   type RowPreview,
+  syncedPullRequestAt,
   taskPreview,
   threadPreview,
 } from "./row-preview-model.js";
@@ -723,6 +729,7 @@ export {
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
+  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,

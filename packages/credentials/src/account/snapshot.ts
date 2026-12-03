@@ -1,13 +1,11 @@
+import { SOCIAL_PROVIDER, type SocialProvider } from "@repo/features/sign-in-provider";
 import { SIGN_IN_FAILURE } from "@repo/features/words";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Schema } from "effect";
 
-export const ACCOUNT_PROVIDER = {
-  GOOGLE: "google",
-  GITHUB: "github",
-} as const;
+export const ACCOUNT_PROVIDER = SOCIAL_PROVIDER;
 
-export type AccountProvider = (typeof ACCOUNT_PROVIDER)[keyof typeof ACCOUNT_PROVIDER];
+export type AccountProvider = SocialProvider;
 
 export function isAccountProvider(value: UnparsedWireValue): value is AccountProvider {
   return value === ACCOUNT_PROVIDER.GOOGLE || value === ACCOUNT_PROVIDER.GITHUB;

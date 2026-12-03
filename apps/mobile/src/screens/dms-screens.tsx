@@ -1,5 +1,6 @@
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { IOS_TAB, iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import {
   type BarMenu,
@@ -88,7 +89,11 @@ function DmsRows({ dms, open }: { readonly dms: DmsShown; readonly open?: string
     <RowList
       look={LIST_LOOK.PLAIN}
       selected={open}
-      onSelect={(id) => router.push(onOwnTab(iosAgentRoute(id)))}
+      onSelect={(id) => {
+        // Note that a Manager still on its way names no Manager yet, so it opens nothing.
+        if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
+        router.push(onOwnTab(iosAgentRoute(id)));
+      }}
       onRefresh={refreshTasks}
       empty={
         rows.length === 0 && dms.read ? (

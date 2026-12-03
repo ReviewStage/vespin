@@ -8,28 +8,43 @@ import {
   deviceAgentDiffArgsSchema,
   deviceAgentReadArgsSchema,
 } from "@repo/features/device-agent-wire";
-import { Duration, Effect, Option, Schema, Stream } from "effect";
+import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+import type { FreshFileWrite } from "./effect/seams.js";
 import { agentOnBox } from "./local-agent-box.js";
 
 /**
- * local-agent-requests.ts -- what a local agent's tools and the service ask of this Mac, answered only inside the agent's own folders: a file read, and a diff of its worktree.
+ * local-agent-requests.ts -- what a local agent's tools and the service ask of this Mac, answered only inside the agent's own folders: a file read, a diff of its worktree, and where a file the service sends may be written.
  *
  * The service asks for a path it built under one of the agent's folders
  * (`deviceAgentLayoutIn`), but a path is only words: a `..`, or a symlink the
  * agent made in its worktree, could name any file the developer can read.
  * So every target is resolved to its real path first, every symlink
- * followed, and answered only where that real path stands inside the real
- * path of one of the agent's own places (`agentPlaces`): its folder, which
+ * followed, and answered only where that real path stands inside one of
+ * the agent's own places (`agentPlaces`), each walked by name from the
+ * anchor the host trusts above it (`walkedFolder`), every folder between
+ * a real folder and never a link: its folder, which
  * holds its worktree and installed skills, its attachments under the host's
  * state, and its shared files under the machine's own temp folder, never
  * that temp folder itself, and those only while they are this machine's own
- * (`sharedFilesPrivate`). Anything else is refused as a path
+ * and closed to every other account (`sharedFilesPrivate`). Anything else is refused as a path
  * that names no file the agent may read, and a read answers no bytes. A
  * path that does not exist resolves to nothing, and is refused the same
  * way. No credential stands in the agent's folder: its GitHub sign-in is
  * the box user's own, in their home.
+ *
+ * A file the service sends is written by the same rule
+ * (`writtenAgentFile`): each folder from the anchor down to the target's,
+ * the agent's place among them, is checked by name, refused where it is a
+ * link, and made one at a time where missing; the bytes go to a fresh file
+ * made only for them and given its mode on the open file, renamed over the
+ * target, so no link or second name the agent planted is written through.
+ * What it leaves open is a folder swapped at a checked name between the
+ * check and the next folder made, the fresh file's open, or the rename,
+ * which then lands the write wherever the swap points: Node has no
+ * descriptor-relative calls to close it, and the agent runs unsandboxed
+ * as the box user, so it could write those paths itself.
  *
  * A read answers at most the bytes asked for, and never more than one past
  * `DEVICE_AGENT_BOUNDS.MAX_ANSWER_BYTES`, so the caller still sees a file
@@ -63,9 +78,12 @@ export function agentPlaces(layout: DeviceAgentLayout): readonly string[] {
  * launch, since a root the OS cleared from a temp folder every user shares
  * (Linux's `/tmp`) could be made again by someone else, who could then swap
  * the agent's folder beneath it for a link to anything the host can read.
+ * With `closed`, each must also give no other account any access, as the
+ * launch leaves them (`0o700`).
  */
-export const sharedFilesPrivate = (
+const sharedFilesHeld = (
   layout: DeviceAgentLayout,
+  closed: boolean,
 ): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -81,10 +99,100 @@ export const sharedFilesPrivate = (
       if (info.type !== "Directory" || Option.getOrUndefined(info.uid) !== owner.value) {
         return false;
       }
+
+      if (closed && (info.mode & 0o077) !== 0) return false;
     }
 
     return true;
   }).pipe(Effect.orElseSucceed(() => false));
+
+/** Whether the shared files are the agent's own to close: real folders the agent's owner owns, whatever their mode, as the launch finds them before it closes them. */
+export const sharedFilesOwned = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, false);
+
+/** Whether the shared files are private: the agent owner's own real folders, closed to every other account. */
+const sharedFilesPrivate = (layout: DeviceAgentLayout) => sharedFilesHeld(layout, true);
+
+/** The folder `path` stands in, as `/` joins it. */
+function parentOf(path: string): string {
+  return path.slice(0, Math.max(path.lastIndexOf("/"), 1));
+}
+
+/** Whether `path` itself is a symlink, never followed. */
+const isLink = (path: string): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+
+    return Option.isSome(yield* Effect.option(fileSystem.readLink(path)));
+  });
+
+/**
+ * The folders the host trusts as they resolve, each absolute: the box
+ * user's home, the host's state root, and the machine's temp folder. Only
+ * these are resolved, so a system alias above them (macOS's `/var`) still
+ * holds; every folder the host manages beneath them is walked by name.
+ */
+export type HostAnchors = readonly string[];
+
+/** The longest of the anchors that holds `folder` beneath it; nothing where none does. */
+function anchorOf(anchors: HostAnchors, folder: string): string | undefined {
+  return anchors
+    .map((anchor) => anchor.replace(/\/+$/u, ""))
+    .filter((anchor) => folder.startsWith(`${anchor}/`))
+    .sort((one, other) => other.length - one.length)[0];
+}
+
+/**
+ * The folder `folder` as it stands, checked by name without following a
+ * link, and, with `make`, made where missing: a failure where it is a
+ * link or no folder, where it is missing and not to be made, or where
+ * something took its name before it could be made.
+ */
+const folderHeld = (
+  folder: string,
+  make: boolean,
+): Effect.Effect<void, string, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+
+    if (yield* isLink(folder)) return yield* Effect.fail("a link");
+    const info = yield* Effect.option(fileSystem.stat(folder));
+
+    if (Option.isNone(info) && !make) return yield* Effect.fail("missing");
+
+    if (Option.isNone(info)) {
+      return yield* Effect.mapError(fileSystem.makeDirectory(folder, { mode: 0o700 }), String);
+    }
+
+    if (info.value.type !== "Directory") return yield* Effect.fail("no folder");
+  });
+
+/**
+ * The real path of `folder`, worked out from the anchor above it rather
+ * than from its own path: the anchor resolved, then each folder below it,
+ * the managed roots and the agent's place among them, checked by name and
+ * never followed (`folderHeld`), made where missing with `make`. Note that
+ * resolving any of them instead would let a link the agent left in its
+ * stead name any folder as the agent's own.
+ */
+const walkedFolder = (
+  anchors: HostAnchors,
+  folder: string,
+  make: boolean,
+): Effect.Effect<string, unknown, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const anchor = anchorOf(anchors, folder);
+
+    if (anchor === undefined) return yield* Effect.fail("under no anchor");
+    let real = yield* fileSystem.realPath(anchor);
+
+    for (const step of folder.slice(anchor.length + 1).split("/")) {
+      real = `${real}/${step}`;
+      yield* folderHeld(real, make);
+    }
+
+    return real;
+  });
 
 /** Whether `path`, already real, stands at or under `root`, already real. */
 function within(root: string, path: string): boolean {
@@ -101,6 +209,7 @@ function within(root: string, path: string): boolean {
  */
 const confinedPath = (
   layout: DeviceAgentLayout,
+  anchors: HostAnchors,
   target: string,
 ): Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
@@ -114,13 +223,57 @@ const confinedPath = (
 
     for (const place of agentPlaces(layout)) {
       if (place === layout.sharedFiles && !sharedPrivate) continue;
-      const root = yield* Effect.option(fileSystem.realPath(place));
+      const root = yield* Effect.option(walkedFolder(anchors, place, false));
 
       if (Option.isSome(root) && within(root.value, resolved.value)) return resolved;
     }
 
     return Option.none();
   });
+
+/**
+ * Whether a file the service sends was written where it asked, inside one
+ * of the agent's own places: refused where its path names no place, where
+ * it names the shared files while they are not private
+ * (`sharedFilesPrivate`), or where any folder on its way, the place
+ * included, or the target itself is a link. Each folder from the anchor
+ * above it is checked and made one at a time (`walkedFolder`). The bytes are written to a fresh file
+ * beside the target (`fresh.name`, unique to the write), made only for
+ * them and given the mode asked on the open file (`fresh.write`), then
+ * renamed over the target, so a hard link the agent made to a file outside
+ * is replaced, never written through, and no mode is set by name.
+ */
+export const writtenAgentFile = (
+  layout: DeviceAgentLayout,
+  anchors: HostAnchors,
+  file: { readonly path: string; readonly mode: number; readonly contents: Uint8Array },
+  fresh: { readonly name: string; readonly write: FreshFileWrite },
+): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    if (!file.path.startsWith("/")) return false;
+    const target = path.normalize(file.path);
+    const place = agentPlaces(layout).find((root) => target.startsWith(`${root}/`));
+
+    if (place === undefined) return false;
+
+    if (place === layout.sharedFiles && !(yield* sharedFilesPrivate(layout))) return false;
+    const name = target.slice(target.lastIndexOf("/") + 1);
+    const folder = yield* walkedFolder(anchors, parentOf(target), true);
+
+    const written = `${folder}/${name}`;
+
+    if (name === "" || (yield* isLink(written))) return false;
+    const staged = `${folder}/.${fresh.name}.vespin-write`;
+    yield* fresh.write(staged, file.contents, file.mode);
+    yield* fileSystem
+      .rename(staged, written)
+      .pipe(Effect.tapError(() => Effect.ignore(fileSystem.remove(staged))));
+
+    return true;
+  }).pipe(Effect.orElseSucceed(() => false));
 
 /** The first `bound` bytes of the regular file at `path`, real and confined; nothing where it is no file or cannot be read. */
 const readBounded = (path: string, bound: number) =>
@@ -142,6 +295,7 @@ const readBounded = (path: string, bound: number) =>
 /** A read asked: the bytes of the file it names, inside the agent's own places; no bytes for anything else. */
 const answeredRead = (
   layout: DeviceAgentLayout,
+  anchors: HostAnchors,
   read: Option.Option<typeof deviceAgentReadArgsSchema.Type>,
 ) =>
   Effect.gen(function* () {
@@ -151,7 +305,7 @@ const answeredRead = (
     });
 
     if (Option.isNone(read)) return answer(null);
-    const path = yield* confinedPath(layout, read.value.path);
+    const path = yield* confinedPath(layout, anchors, read.value.path);
 
     if (Option.isNone(path)) return answer(null);
 
@@ -229,6 +383,7 @@ const answeredDiff = (
 /** What one request of a local agent answers, inside the agent's own places given: a read of its tools', or a diff of the service's. */
 export const answeredLocalAgentRequest = (
   layout: DeviceAgentLayout,
+  anchors: HostAnchors,
   box: LocalAgentRequestBox,
   request: Pick<DeviceAgentRequest, "kind" | "args">,
 ): Effect.Effect<
@@ -238,4 +393,4 @@ export const answeredLocalAgentRequest = (
 > =>
   request.kind === DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT
     ? answeredDiff(layout, box, decodeDiffArgs(request.args))
-    : answeredRead(layout, decodeReadArgs(request.args));
+    : answeredRead(layout, anchors, decodeReadArgs(request.args));

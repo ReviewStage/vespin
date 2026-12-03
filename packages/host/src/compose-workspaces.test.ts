@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   LIVE_POLL_URL,
@@ -21,7 +21,9 @@ import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
 import type {
   AppPersonMachines,
   AppPersonPages,
+  AppSlackChannels,
   AppWorkspaceBilling,
+  AppWorkspaceBillingUsage,
   AppWorkspaceMembers,
   AppWorkspaceVariable,
 } from "./app-state.js";
@@ -75,6 +77,9 @@ function memberRow(member: WorkspaceMember, role: string = member.role) {
     image: null,
   };
 }
+
+/** A workspace call the service did not answer. */
+const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
 /** Lets every fiber settle, the test clock moved past the poll floor, and settle again. */
 const nextPoll = (turns: Effect.Effect<void>) =>
@@ -146,6 +151,125 @@ it.effect(
       assert.deepEqual(yield* launch(DANA.userId, false), { rows: status, kept: true });
       const another = yield* launch(ALAN.userId, false);
       assert.equal(another?.rows, undefined, "another account draws none of Dana's");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a workspace's usage this month is kept as the reader may see it now, so one no longer its admin draws their own days alone",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const danaDay = { day: "2026-12-01", userId: DANA.userId, amountMicroUsd: 2_000_000 };
+
+      const usage: BillingDailyUsageAnswer = {
+        live: true,
+        month: "2026-12",
+        months: ["2026-12"],
+        generatedAt: 0,
+        days: [danaDay, { day: "2026-12-02", userId: ALAN.userId, amountMicroUsd: 5_000_000 }],
+      };
+
+      // One launch signed in as Dana, holding Acme's usage this month; what Settings › Billing drew.
+      const launch = Effect.scoped(
+        Effect.gen(function* () {
+          const { call, workspaces, pushed, settled } = yield* subject(service, {
+            held: store,
+            instant: () => true,
+            accountId: () => DANA.userId,
+          });
+
+          yield* call("TASKS_REFRESH", undefined);
+          yield* settled;
+          yield* workspaces.acts.WORKSPACE_BILLING_USAGE_FOLLOW.hold({ workspaceId: ACME.id });
+          yield* settled;
+
+          const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING_USAGE).at(-1);
+
+          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
+          const held = told?.[1] as AppWorkspaceBillingUsage | undefined;
+          // The last answer is kept as its stretch ends.
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* settled;
+
+          return held?.[ACME.id];
+        }),
+      );
+
+      service.billingUsage = usage;
+      assert.deepEqual(yield* launch, { rows: usage });
+
+      service.billingUsage = undefined;
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+      assert.deepEqual(yield* launch, { rows: { ...usage, days: [danaDay] }, kept: true });
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a workspace's Slack channels are kept, drawn at once on its next launch, and a refusal says why and lets the copy go",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const general = { id: "C1", name: "general", private: false, member: true };
+
+      // One launch holding Acme's Slack channels; what Settings › Slack drew.
+      const launch = Effect.scoped(
+        Effect.gen(function* () {
+          const { call, workspaces, pushed, settled } = yield* subject(service, {
+            held: store,
+            instant: () => true,
+          });
+
+          yield* call("TASKS_REFRESH", undefined);
+          yield* settled;
+          yield* workspaces.acts.WORKSPACE_SLACK_CHANNELS_FOLLOW.hold({ workspaceId: ACME.id });
+          yield* settled;
+          const told = pushed.filter(([read]) => read === LIVE_READ.SLACK_CHANNELS).at(-1);
+          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
+          const channels = told?.[1] as AppSlackChannels | undefined;
+          // The last answer is kept as its stretch ends.
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* settled;
+
+          return channels?.[ACME.id];
+        }),
+      );
+
+      service.slackBotAnswer = {
+        ok: true,
+        answer: { configured: true, team: { id: "T1", name: "Acme" }, channels: [general] },
+      };
+      assert.deepEqual(yield* launch, { rows: [general] });
+
+      service.slackBotAnswer = UNANSWERED_WORKSPACE;
+      assert.deepEqual((yield* launch)?.rows, [general], "a Slack outage leaves the copy standing");
+
+      // A reader no longer its admin is answered the team without its channels, which lets the copy go.
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+      service.slackBotAnswer = {
+        ok: true,
+        answer: { configured: true, team: { id: "T1", name: "Acme" } },
+      };
+      const demoted = yield* launch;
+      assert.equal(demoted?.rows, undefined, "a demoted reader draws no channels");
+      assert.equal(demoted?.cause?.refusal, WORKSPACE_CALL_FAILURE.NOT_PERMITTED);
+
+      service.memberships = [PERSONAL, ACME];
+      service.slackBotAnswer = {
+        ok: true,
+        answer: { configured: true, team: { id: "T1", name: "Acme" }, channels: [general] },
+      };
+      yield* launch;
+      service.slackBotAnswer = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
+      const refused = yield* launch;
+      assert.equal(refused?.rows, undefined, "a refusal draws no channels");
+      assert.equal(refused?.cause?.refusal, WORKSPACE_CALL_FAILURE.NOT_PERMITTED);
+
+      service.slackBotAnswer = UNANSWERED_WORKSPACE;
+      assert.equal((yield* launch)?.rows, undefined, "nothing kept stands past the refusal");
     }),
 );
 
@@ -518,6 +642,96 @@ it.effect(
         },
       ]);
       assert.ok(!kept?.includes("us-east-1"), "no config's value on the disk");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a delete draws at once over the kept variables before the service answers, and a refused one is taken back",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      // Note that the read never answers, so only the copy kept at the last launch stands.
+      service.environmentGate = Effect.never;
+      const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
+      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
+
+      const held: HeldKeptStore = {
+        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
+        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
+        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      };
+
+      const { workspaces, act, pushed, settled } = yield* subject(service, {
+        held,
+        instant: () => true,
+      });
+
+      yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      assert.deepEqual(variablesShown(pushed), [kept]);
+      const answered = yield* Deferred.make<void>();
+      service.variablesAnswered = Deferred.await(answered);
+      service.variableDeleted = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
+
+      const deleting = yield* Effect.forkChild(
+        act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "REGION" }),
+      );
+
+      yield* settled;
+      assert.deepEqual(variablesShown(pushed), []);
+      yield* Deferred.succeed(answered, undefined);
+      assert.deepEqual(yield* Fiber.join(deleting), { refused: WORKSPACE_NOT_PERMITTED_REFUSAL });
+      assert.deepEqual(variablesShown(pushed), [kept]);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a variable added and deleted over the kept variables stays deleted when the first answer, read between them, carries it",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      const gate = yield* Deferred.make<void>();
+      service.environmentGate = Deferred.await(gate);
+      const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
+      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
+
+      const held: HeldKeptStore = {
+        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
+        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
+        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      };
+
+      const { workspaces, act, pushed, settled } = yield* subject(service, {
+        held,
+        instant: () => true,
+      });
+
+      yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      const added = { name: "API_TOKEN", secret: true, createdAt: 5, updatedAt: 5 };
+      service.variablesSaved = { ok: true, answer: { variables: [added] } };
+      service.variableDeleted = { ok: true, answer: { variables: [] } };
+
+      yield* act("WORKSPACE_ENVIRONMENT_SAVE", {
+        workspaceId: ACME.id,
+        secret: true,
+        variables: [{ name: "API_TOKEN", value: "typed" }],
+      });
+
+      yield* act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "API_TOKEN" });
+      // Note that the first answer was read after the save and before the delete.
+      service.live.environment.set({
+        variables: [REGION_ROW, { ...REGION_ROW, ...added, createdById: DANA.userId }],
+      });
+      yield* Deferred.succeed(gate, undefined);
+      yield* settled;
+
+      assert.deepEqual(
+        variablesShown(pushed)?.map(({ name }) => name),
+        ["REGION"],
+      );
     }),
 );
 

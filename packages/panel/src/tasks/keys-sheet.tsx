@@ -6,9 +6,9 @@ import {
   shortcutMatches,
 } from "@repo/settings/shortcuts";
 import {
-  Button,
   DIALOG_SIZE,
   Dialog,
+  DialogActions,
   SCROLL_SIZE,
   ScrollArea,
   SETTINGS_ROW_DENSITY,
@@ -16,7 +16,6 @@ import {
   SettingsSection,
   Shortcut,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useRef } from "react";
 
 /**
@@ -40,7 +39,6 @@ import { useRef } from "react";
 /** What the sheet says. */
 const SHEET_WORDS = {
   TITLE: "Keyboard shortcuts",
-  DONE: "Done",
 } as const;
 
 /** One key the sheet lists: what it does, and its chord. */
@@ -84,11 +82,7 @@ export function KeysSheet({
         event.preventDefault();
         onDismiss();
       }}
-      actions={
-        <Button ref={done} onClick={onDismiss}>
-          <ReplayUnmask>{SHEET_WORDS.DONE}</ReplayUnmask>
-        </Button>
-      }
+      actions={<DialogActions doneRef={done} onDone={onDismiss} />}
     >
       <ScrollArea size={SCROLL_SIZE.CONTENT}>
         <div className="flex flex-col gap-page-section-gap">

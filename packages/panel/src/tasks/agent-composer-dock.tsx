@@ -1,4 +1,5 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
+import { offersStop } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
@@ -9,7 +10,6 @@ import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
-import { offersStop } from "./agent-model.js";
 import {
   type AgentPictureDoor,
   AgentPicturesProvider,
@@ -71,7 +71,13 @@ function DrawnComposerDock({
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
   closedRemedy: ReactNode;
   queue:
-    | { readonly controls: boolean; readonly working: boolean; readonly editing: QueueEditing }
+    | {
+        readonly controls: boolean;
+        readonly working: boolean;
+        readonly editing: QueueEditing;
+        /** Whether a queued message may go now (`queuedMayGoNow`); absent where it always may. */
+        readonly mayGoNow?: boolean | undefined;
+      }
     | undefined;
   place: {
     readonly owner: Actor | undefined;
@@ -145,7 +151,7 @@ function DrawnComposerDock({
                       onQueue: queueEditing.queue,
                       editing: queueEditing.editing !== undefined,
                       onSave: queueEditing.save,
-                      onSteer: queueEditing.steer,
+                      onSteer: queue.mayGoNow === false ? undefined : queueEditing.steer,
                       onCancel: queueEditing.cancel,
                     }
               }

@@ -283,6 +283,22 @@ private func grantPanelOrigin(_ size: NSSize, beside window: NSRect) -> NSPoint 
     return NSPoint(x: x, y: y)
 }
 
+/// The card's shape as a material's mask: a rounded square stretched by its caps to whatever size the card takes.
+/// Note that a behind-window material is blurred by the window server over its view's whole frame, which its layer's
+/// corner radius never clips, so only a mask image rounds what it shows.
+private func grantPanelMask() -> NSImage {
+    let edge = 2 * GRANT_PANEL_RADIUS + 1
+    let mask = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { bounds in
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: GRANT_PANEL_RADIUS, yRadius: GRANT_PANEL_RADIUS).fill()
+        return true
+    }
+    mask.capInsets = NSEdgeInsets(
+        top: GRANT_PANEL_RADIUS, left: GRANT_PANEL_RADIUS, bottom: GRANT_PANEL_RADIUS, right: GRANT_PANEL_RADIUS)
+    mask.resizingMode = .stretch
+    return mask
+}
+
 /// The app as a Finder row draws it, its icon and name on a light rounded row, which drags the bundle's file URL as
 /// Finder drags an app, so a Privacy & Security list takes it; it dims while it is dragged.
 private final class AppRowView: NSView, NSDraggingSource {
@@ -411,9 +427,7 @@ private final class GrantPanel: NSObject {
         card.material = .hudWindow
         card.blendingMode = .behindWindow
         card.state = .active
-        card.wantsLayer = true
-        card.layer?.cornerRadius = GRANT_PANEL_RADIUS
-        card.layer?.masksToBounds = true
+        card.maskImage = grantPanelMask()
         card.addSubview(stack)
         card.addSubview(closer)
         NSLayoutConstraint.activate([
@@ -452,7 +466,11 @@ private final class GrantPanel: NSObject {
                     panel.setFrameOrigin(origin)
                     placedAt = origin
                 }
-                if !panel.isVisible { panel.orderFrontRegardless() }
+                if !panel.isVisible {
+                    panel.orderFrontRegardless()
+                    // Note that the shadow is cast from what the panel drew, so it is cast again once the card stands.
+                    panel.invalidateShadow()
+                }
             } else if panel.isVisible, window == nil || !moved {
                 panel.orderOut(nil)
             }

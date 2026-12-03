@@ -18,8 +18,10 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
+import { workspaceFolderOf } from "../workspace-drive.js";
 import { writtenMention } from "../written-mentions.js";
 import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
@@ -452,6 +454,8 @@ export interface ManagerPlace {
   readonly workspaceRepositories?: readonly string[] | undefined;
   /** Its instructions, as its team wrote them, which close its lines; none where it has none. */
   readonly instructions?: string | null | undefined;
+  /** Whether it runs in a cloud sandbox, whose machine holds its workspace's repositories under `/workspace`; none on a member's own device. */
+  readonly inSandbox?: boolean | undefined;
 }
 
 /** A Manager's instructions as its every turn carries them, as its team wrote them; none where they are empty. */
@@ -471,6 +475,27 @@ function managerRepositoryOf(repositories: readonly string[]): string {
 }
 
 /**
+ * Where a Manager in a cloud sandbox finds its repositories: the workspace's
+ * drive, forked onto its machine, holds each at `/workspace/<owner>/<name>`
+ * (`workspaceFolderOf`). Note that a repository missing there is one whose
+ * copy could not be made, its fill failed or its token was not read, so it
+ * is told to say that, because a Manager that looked for its repositories
+ * elsewhere told its member it had none.
+ */
+function managerRepositoryLines(place: ManagerPlace): readonly string[] {
+  if (place.inSandbox !== true || place.repositories.length === 0) return [];
+  const root = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
+
+  const folders = place.repositories
+    .map((each) => `\`${root}/${workspaceFolderOf(each)}\``)
+    .join(", ");
+
+  return [
+    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there is one whose copy could not be made on your machine: say that, never that the workspace has no repositories.`,
+  ];
+}
+
+/**
  * What a Manager is told beyond the coder's lines: its role,
  * how it starts and briefs work, and when it reaches a person, its asks
  * named only where they reach an Inbox (`chat_send`'s `ask`), and last its
@@ -487,6 +512,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    ...managerRepositoryLines(place),
     `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
@@ -609,6 +635,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
       role: agent.managerRole,
       workspaceRepositories: context.repositories,
       instructions: agent.instructions,
+      inSandbox: agent.machine !== AGENT_MACHINE.DEVICE,
     },
     asksInChat(context.standing),
   )}`;

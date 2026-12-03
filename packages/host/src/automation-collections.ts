@@ -8,8 +8,11 @@ import type {
   AutomationCreateParams,
 } from "@repo/features/automation-view";
 import {
+  AUTOMATION_FIRING,
+  AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
+  type AutomationRunSummary,
   type AutomationSummary,
 } from "@repo/features/automation-wire";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
@@ -83,6 +86,36 @@ export function writtenFields(
   };
 }
 
+/** The run a Run now still out is drawn as, queued, under the press's own key until the service answers. */
+export function startingRun(key: string, firedAt: number): AutomationRunSummary {
+  return {
+    id: key,
+    firing: { kind: AUTOMATION_FIRING.MANUAL },
+    status: AUTOMATION_RUN_STATUS.QUEUED,
+    reason: null,
+    agent: null,
+    firedAt,
+    settledAt: null,
+  };
+}
+
+/**
+ * An automation's last run as `run` stands, drawn on its row. Note that the
+ * run's agent is left for the read to carry, since the row draws one from
+ * its turn's fields, which the service's answer does not name.
+ */
+export function ranFields(run: AutomationRunSummary): Partial<AutomationRow> {
+  return {
+    ...NO_RUN,
+    runId: run.id,
+    runFiring: run.firing,
+    runStatus: run.status,
+    runReason: run.reason,
+    runFiredAt: run.firedAt,
+    runSettledAt: run.settledAt,
+  };
+}
+
 export function askedRow(
   made: AutomationCreateParams & { readonly id: string },
   maker: { readonly userId: string; readonly at: number },
@@ -145,6 +178,8 @@ export interface AutomationListDependencies {
 export interface AutomationListCollections {
   readonly answer: (rows: AutomationsLiveRows) => Effect.Effect<void>;
   readonly holds: (automationId: string) => boolean;
+  /** Whether the service answered the list this session, so what it holds is every automation the account reads there now, not what a launch before kept. */
+  readonly served: () => boolean;
 }
 
 export function automationListCollections(
@@ -152,6 +187,7 @@ export function automationListCollections(
 ): Effect.Effect<AutomationListCollections, never, Scope.Scope> {
   return Effect.gen(function* () {
     let answered = false;
+    let served = false;
     let open = true;
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -187,11 +223,13 @@ export function automationListCollections(
           automations.answer(rows.automations),
           Effect.suspend(() => {
             answered = true;
+            served = true;
 
             return drawn;
           }),
         ),
       holds: automations.holds,
+      served: () => served,
     };
   });
 }

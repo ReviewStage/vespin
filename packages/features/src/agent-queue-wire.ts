@@ -10,6 +10,12 @@ export const QUEUE_PAUSE = {
 
 export type QueuePause = (typeof QUEUE_PAUSE)[keyof typeof QUEUE_PAUSE];
 
+/** What a message queued through the member's tool or the CLI came to: waiting behind the turn, or handed on at once to an agent standing idle. */
+export const QUEUE_DELIVERY = {
+  QUEUED: "queued",
+  HANDED_ON: "handed-on",
+} as const;
+
 export const AGENT_QUEUE_BOUNDS = {
   MAX_MESSAGES: 50,
   MAX_REFUSAL_CHARS: 64,

@@ -1,4 +1,5 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { WORKSPACE_BOUNDS } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -258,7 +259,7 @@ export function TeamForm({
 }): React.JSX.Element {
   return (
     <Stack gap={GAP.FIELD}>
-      <FormField label="Workspace" error={nameError}>
+      <FormField label={NEW_WORKSPACE_WORDS.NAME} error={nameError}>
         {(control) => (
           <Inline wrap={false}>
             <PhotoPick
@@ -274,7 +275,7 @@ export function TeamForm({
                 ref={nameRef}
                 field={control}
                 value={form.name}
-                placeholder="Team name"
+                placeholder={NEW_WORKSPACE_WORDS.NAME}
                 spellCheck={false}
                 maxLength={WORKSPACE_BOUNDS.MAX_NAME_CHARS}
                 disabled={disabled}
@@ -285,7 +286,7 @@ export function TeamForm({
           </Inline>
         )}
       </FormField>
-      <FormField label="Add teammates by email" optional>
+      <FormField label={NEW_WORKSPACE_WORDS.INVITE} optional>
         {(control) => (
           <ReplayMask>
             <EmailChipsField

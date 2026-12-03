@@ -6,7 +6,7 @@ import {
   type UsageLimitAgent,
 } from "@repo/wire/ui-messages";
 import { AGENT_PERMISSION_MODE, type AgentPermissionMode } from "./agent-approval-wire.js";
-import { AGENT_PAYER, type AgentPayer } from "./agent-wire.js";
+import { AGENT_PAYER, AGENT_RUNTIME, type AgentPayer, type AgentRuntime } from "./agent-wire.js";
 import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
 import { PROVIDER_KEY_KIND } from "./provider-key-wire.js";
 
@@ -136,4 +136,10 @@ export function planPayerOfHarness(harness: Harness): AgentPayer {
   const { plan } = HARNESS_SPEC[harness];
 
   return plan === undefined ? AGENT_PAYER.API_KEY : PLAN_PAYER[plan];
+}
+
+export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? undefined
+    : planPayerOfHarness(runtime);
 }

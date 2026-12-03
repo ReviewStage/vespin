@@ -624,7 +624,7 @@ export function NotFound({
   /** The bar the place stands under; left out only where the state stands under a bar already drawn. */
   bar?: ToolbarProps | undefined;
   action?: EmptyStateAction | undefined;
-  /** Whether its words, which name no thing, show in a screen recording (`EmptyState`'s `replayUnmasked`); its bar's title is the bar's own to mark. */
+  /** Whether its words, which name no thing, show in a screen recording, its title, line, and way on alike; its bar's title is the bar's own to mark. */
   replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   const state = (
@@ -634,7 +634,9 @@ export function NotFound({
       action={action}
       replayUnmasked={replayUnmasked}
     >
-      {`This ${thing} doesn't exist, or you don't have access to it.`}
+      <ReplayWords unmasked={replayUnmasked}>
+        {`This ${thing} doesn't exist, or you don't have access to it.`}
+      </ReplayWords>
     </EmptyState>
   );
 

@@ -29,7 +29,7 @@ import {
 import { PlusIcon } from "@repo/ui/icons";
 import { grantedBySignIn } from "../integration-grant.js";
 import {
-  IntegrationAccountRow,
+  INTEGRATION_ROW_NAMED,
   IntegrationDisconnectRow,
   IntegrationRow,
   useRowGrant,
@@ -48,7 +48,7 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * account's ⋯ held on the list before, in its own place:
  *
  * - The provider's accounts, headed "<Provider> accounts", each a row named
- *   by the account (`IntegrationAccountRow`), its ⋯ keeping Rename where
+ *   by the account (`IntegrationRow`), its ⋯ keeping Rename where
  *   there are several and Reconnect while it stands quiet, and its button
  *   what it needs next: Reconnect for an expired sign-in or a connection a
  *   sign-in mends, Reopen and Cancel while the browser is waited on, Try
@@ -173,7 +173,7 @@ export function IntegrationProviderPage({
           <IntegrationRow
             key={row.connection}
             row={row}
-            status={statuses.statusOf(row.connection)}
+            named={INTEGRATION_ROW_NAMED.PROVIDER}
             health={healthOf(row.connection)}
             statuses={statuses}
             onRetryTools={() => retry(row.connection)}
@@ -208,9 +208,10 @@ export function IntegrationProviderPage({
         }
       >
         {rows.map((row, at) => (
-          <IntegrationAccountRow
+          <IntegrationRow
             key={row.connection}
             row={row}
+            named={INTEGRATION_ROW_NAMED.ACCOUNT}
             statuses={statuses}
             health={healthOf(row.connection)}
             // Note that Add account's refusal is said under the first account, the row nearest the press, and a search result lands there.

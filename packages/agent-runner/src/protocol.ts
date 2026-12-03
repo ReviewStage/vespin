@@ -4,7 +4,7 @@ import type {
   SessionCronSummary,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@cursor/sdk";
-import type { WireValue } from "@repo/wire";
+import { UUID_PATTERN, type WireValue } from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
 import type { ServerNotification } from "./codex-protocol/index.js";
@@ -19,6 +19,16 @@ export const RUNNER_ENV = {
   GEMINI_API_KEY: "GEMINI_API_KEY",
   PLACE: "APP_RUNNER_PLACE",
 } as const;
+
+export const PROVIDER_CREDENTIALS = [
+  RUNNER_ENV.CLAUDE_TOKEN,
+  RUNNER_ENV.API_KEY,
+  RUNNER_ENV.OPENAI_API_KEY,
+  RUNNER_ENV.CURSOR_API_KEY,
+  RUNNER_ENV.GEMINI_API_KEY,
+] as const;
+
+export type ProviderCredential = (typeof PROVIDER_CREDENTIALS)[number];
 
 export const GATEWAY_ENV = {
   ANTHROPIC_BASE_URL: "ANTHROPIC_BASE_URL",
@@ -491,9 +501,7 @@ export const ContentBlockSchema = Schema.Union([TextBlockSchema, ImageBlockSchem
 
 export type ContentBlock = typeof ContentBlockSchema.Type;
 
-const UuidSchema = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
-);
+const UuidSchema = Schema.String.check(Schema.isPattern(UUID_PATTERN));
 
 const MessageLineSchema = Schema.Struct({
   type: Schema.Literal(INPUT_LINE.MESSAGE),
@@ -669,8 +677,13 @@ export const RUNNER_UNANSWERED = {
 
 export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
+// Note that agy waits up to 10 minutes on a silent response, so the watchdog waits 12 and
+// agy gets its first restart of a stalled request. It stays under the service's progress
+// deadline, which a throttled renewal can leave at about 13 minutes
+// (`TURN_DEADLINE`). agy's further retries (up to 4 minutes) can still outlast us; only a
+// per-harness service deadline would cover them.
 export const GEMINI_UNANSWERED = {
-  SILENCE_MS: 10 * 60 * 1_000,
+  SILENCE_MS: 12 * 60 * 1_000,
 } as const;
 
 export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;

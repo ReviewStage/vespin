@@ -439,7 +439,6 @@ function useMentionState(
       agentId,
       typed,
       found,
-      describing: description !== undefined,
       followerIds: new Set((current?.followers ?? []).map((follower) => follower.userId)),
       pages: pageRows,
       pullRequests,

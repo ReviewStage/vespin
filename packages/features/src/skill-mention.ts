@@ -13,11 +13,12 @@
  * alone: the editor bundle reads the same words.
  */
 
+import { lineInFence } from "./markdown-fence.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { skillWord } from "./skill-word.js";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal, type TaskSkill } from "./task-wire.js";
 import type { TasksSkillsAnswer } from "./tasks-view.js";
-import { noMatchWords, TERM } from "./words.js";
+import { noMatchWords, noneYetWords, TERM } from "./words.js";
 
 /** A skill as the composer offers it: its name, what it is for, where it comes from, and, for one of the repository's, its `SKILL.md`, named from the repository's root. */
 export type SkillOption = TaskSkill;
@@ -28,7 +29,7 @@ export type SkillsRead = { readonly skills: readonly SkillOption[] } | { readonl
 /** What a composer's list of skills says where it has none to offer: still reading, none at all, or none the words typed match. */
 export const SKILL_LIST_NOTE = {
   READING: "Reading skills…",
-  NONE: "No skills yet",
+  NONE: noneYetWords(TERM.SKILL),
   NO_MATCH: noMatchWords(TERM.SKILL),
 } as const;
 
@@ -68,9 +69,6 @@ export interface TextRange {
 
 const SLASH = "/";
 
-/** A line that opens or closes a fenced block: up to three spaces, then three or more backticks or tildes. */
-const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/u;
-
 /** A run of backticks, which opens a code span the next run of the same length closes. */
 const TICKS = /`+/gu;
 
@@ -79,32 +77,6 @@ const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 /** A character that ends a word. */
 const SPACE = /\s/u;
-
-/** Whether the line holding the index stands inside a fenced block, its fence lines included. */
-function insideFence(text: string, at: number): boolean {
-  let open: string | undefined;
-  let start = 0;
-
-  for (const line of text.split("\n")) {
-    const end = start + line.length;
-    const fence = FENCE_LINE.exec(line)?.[1];
-
-    if (at >= start && at <= end) return open !== undefined || fence !== undefined;
-
-    // A fence closes on a run of its own character at least as long as the one that opened it.
-    if (fence !== undefined && open === undefined) open = fence;
-    else if (
-      fence !== undefined &&
-      open !== undefined &&
-      fence[0] === open[0] &&
-      fence.length >= open.length
-    )
-      open = undefined;
-    start = end + 1;
-  }
-
-  return false;
-}
 
 /** Whether the index stands inside a code span on its own line: between a run of backticks and the next run of the same length. */
 function insideSpan(text: string, at: number): boolean {
@@ -138,7 +110,7 @@ function insideSpan(text: string, at: number): boolean {
 
 /** Whether the index stands in code: inside a fenced block, or inside a code span on its own line. */
 export function insideCode(text: string, at: number): boolean {
-  return insideFence(text, at) || insideSpan(text, at);
+  return lineInFence(text, at) || insideSpan(text, at);
 }
 
 /** Whether a slash at the index starts a word: the message's start or a space before it, and no code around it. */

@@ -4,6 +4,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
+import type { LinkStanding } from "@repo/features/link-standing-model";
 import {
   MANAGER_CHAT_REACTION,
   type ManagerChatReactionCount,
@@ -66,7 +67,7 @@ import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
-import { EmptyState, type EmptyStateProps } from "./empty-state.js";
+import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
 import { useDockKeyboard, useDockRoom, useDockRoomKnown } from "./glass-bar.js";
@@ -220,9 +221,6 @@ const WORKER_HINT = {
   FOLDS: "Shows or hides the subagent's task and answer",
 } as const;
 
-/** What the spinner over the oldest row is heard as while an older page is read. */
-const READING_OLDER = "Loading earlier messages";
-
 /** How far a row's press reaches past its line, above and below, so a 28 pt line takes a press across the system's least target, 44 pt. */
 const LINE_REACH = { top: 8, bottom: 8 } as const;
 
@@ -244,10 +242,10 @@ const OLDER_REACH = 400;
 /** What stands over the oldest row where the page older than it could not be read, and what reads it again, as the panel says them. */
 const OLDER_WORDS = {
   FAILED: "Earlier messages could not be read.",
-  RETRY: "Try again",
+  RETRY: TRY_AGAIN_WORDS,
 } as const;
 
-/** What a gap between the messages held says while it waits for the reader to reach it, and while its messages are read, as the panel's gap says them, and what VoiceOver hears its press does. */
+/** What a gap between the messages held says while it waits for the reader to reach it, and while its messages are read (as the spinner over the oldest row is heard too), as the panel's gap says them, and what VoiceOver hears its press does. */
 const GAP_WORDS = {
   WAITING: "Earlier messages",
   READING: "Reading earlier messages",
@@ -771,6 +769,7 @@ function ChannelSaid({
                   look={MARKDOWN_LOOK.CONVERSATION}
                   typed={!sender.manager}
                   repository={drawing.repository}
+                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   width={width}
                   wordPictures={item.wordPictures}
@@ -992,6 +991,7 @@ function SentQuotes({
           <Markdown
             words={sent.words}
             repository={drawing.repository}
+            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -1003,6 +1003,7 @@ function SentQuotes({
           <Markdown
             words={sent.note}
             repository={drawing.repository}
+            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -1696,6 +1697,7 @@ function OpeningCard({
             words={item.drawn ?? item.words}
             typed
             repository={drawing.repository}
+            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={rowWidth(drawing.column) - (SPACE.EDGE - 4) * 2}
             wordPictures={item.wordPictures}
@@ -1861,6 +1863,8 @@ export interface TranscriptWriters {
 /** What drawing the list's rows needs beyond the rows. */
 interface RowDrawing {
   readonly repository: string | null | undefined;
+  /** What GitHub holds of the pull request or issue a chip in the words names, as the host read it, which its chip and its long press preview say; none while unread, or where the screen reads none. */
+  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   /** How wide the column the rows stand in is, inside the window's safe area and the reading width, known before any row is laid out. */
   readonly column: number;
   /** Opens a link or a chip a message names, by the address it was written as, where the app draws it or in Safari. */
@@ -2410,6 +2414,7 @@ function LineSaid({
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
                     repository={drawing.repository}
+                    linkStanding={drawing.linkStanding}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
                     wordPictures={item.wordPictures}
@@ -2556,6 +2561,7 @@ function RowBody({
                 <Markdown
                   words={item.words}
                   repository={drawing.repository}
+                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   suggestion={drawing.suggestion}
                   width={rowWidthOf(item, drawing)}
@@ -2846,7 +2852,7 @@ function OlderRow({ older }: { readonly older: OlderPages }) {
         <ActivityIndicator
           size="small"
           color={colors.TEXT_MUTED}
-          accessibilityLabel={READING_OLDER}
+          accessibilityLabel={GAP_WORDS.READING}
         />
       </View>
     );
@@ -3088,11 +3094,10 @@ function useRowDrawing(
   }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
 }
 
-/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it. */
-interface OpenedRow {
-  readonly key: string;
-  readonly at: number;
-}
+/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it; or a row a reveal brought into view, held at the reveal's own place (`REVEAL_POSITION`) for its height as it is laid out then. */
+type OpenedRow =
+  | { readonly key: string; readonly at: number }
+  | { readonly key: string; readonly revealed: true };
 
 /** A row the transcript is asked to bring into view, the ask told apart by its serial: a call's, which then takes VoiceOver's focus, or a message's, by its row's id, which is lit once as it lands (`LandedWash`). */
 export type TranscriptReveal =
@@ -3240,7 +3245,7 @@ export function AgentTranscript({
   useEffect(() => {
     itemsNow.current = items;
   }, [items]);
-  // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
+  // The row the reader last opened or closed, or a reveal last brought into view, held where they pressed it or the reveal lands it until they move the list themselves or it is moved for them (a send, Jump to latest, another reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
@@ -3391,18 +3396,30 @@ export function AgentTranscript({
     releaseGone();
   }, [items, releaseGone]);
 
+  // Where a revealed row stands below the list's top, as FlashList's `viewPosition` places it, from its height as it is laid out now, since the height the reveal was aimed with may still have been an estimate; none while it is not laid out.
+  const revealedAt = useCallback((key: string) => {
+    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
+    const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
+    const windowHeight = list.current?.getWindowSize().height;
+
+    return height === undefined || windowHeight === undefined
+      ? undefined
+      : (windowHeight - height) * REVEAL_POSITION;
+  }, []);
+
   const holdOpened = useCallback(() => {
     const held = opened.current;
     const top = held === undefined ? undefined : rowTop(held.key);
+    const at = held === undefined ? undefined : "at" in held ? held.at : revealedAt(held.key);
 
-    if (held === undefined || top === undefined) {
+    if (held === undefined || top === undefined || at === undefined) {
       releaseGone();
 
       return;
     }
 
-    list.current?.scrollToOffset({ offset: top - held.at, animated: false });
-  }, [rowTop, releaseGone]);
+    list.current?.scrollToOffset({ offset: top - at, animated: false });
+  }, [rowTop, revealedAt, releaseGone]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {
@@ -3477,8 +3494,8 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
-    // Note that the reveal takes the list over from a row the reader opened before, so the row it brings into view is not scrolled away again as content lands under it.
-    opened.current = undefined;
+    // Note that the reveal takes the list over from a row the reader opened before, and holds the row it brings into view where its scroll lands it, as a row the reader opens is held (`holdOpened`): the rows over it not yet measured stand at FlashList's estimate as the scroll is aimed, and one far taller than that, as a long brief just above a link's message, grew as it was drawn and pushed the row out of the tree below it.
+    opened.current = { key: itemKey(row), revealed: true };
     anchored.current = false;
 
     if ("callId" in reveal) {

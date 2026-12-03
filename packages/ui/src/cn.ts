@@ -377,7 +377,6 @@ const PAGE_PATTERNS = {
   "font-weight": ["public-page-hero"],
   leading: ["public-page-hero"],
   spacing: [
-    "failure-note-row",
     "field-least",
     "group-header-mark",
     "ui-64",

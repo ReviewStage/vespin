@@ -4,7 +4,13 @@ import { it } from "@effect/vitest";
 import { claimQueueHead, type QueuedMessageRow } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, leaveWorkspace, openTaskAgent } from "@repo/database/testing";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  madeChiefOfStaffInPlace,
+  openTaskAgent,
+} from "@repo/database/testing";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_PAYER,
@@ -21,6 +27,7 @@ import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js"
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   AGENT_PICTURE,
+  AGENT_QUEUE,
   type Answer,
   fakeAgentSessions,
   messagedAgent,
@@ -48,9 +55,6 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
  */
 
 it.layer(SUITE)("an agent's queue", (it) => {
-  /** Where a change to an agent's queue lands. */
-  const AGENT_QUEUE = "/api/agents/queue";
-
   /** One change to the agent's queue as its owner asks it, and the queue it answers. */
   const queueChanged = (
     ask: (request: Request) => Effect.Effect<Answer>,
@@ -230,8 +234,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
           "Owner's own words",
         );
 
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`update agent set manager_role = ${MANAGER_ROLE.CHIEF_OF_STAFF}, serves_user_id = user_id where id = ${stored.id}`;
+        yield* madeChiefOfStaffInPlace(stored.id);
         const chief = { ...stored, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
         yield* joinWorkspace(stored.organizationId, other);
         const sending = yield* openTaskAgent(other, stored.organizationId, stored.taskId ?? "");

@@ -3,6 +3,7 @@
 import { SymbolView } from "expo-symbols";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { NativeText as Text } from "./native-text.js";
@@ -11,8 +12,6 @@ import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 /** What reads a file again, as the app's other failures name it. */
-const TRY_AGAIN = "Try again";
-
 const styles = StyleSheet.create({
   well: {
     alignItems: "center",
@@ -31,7 +30,7 @@ const styles = StyleSheet.create({
  * failure's glyph over the panel's short line (`MEDIA_READ_WORDS`), then
  * Try again where it can read them again, rather than a spinner that never
  * ends, and after it the place they open elsewhere where the caller offers
- * one, such as a video's Open in Safari. Its whole sentence, with the
+ * one, such as a video's Open in browser. Its whole sentence, with the
  * media's own name, is what VoiceOver hears for the box, each press standing
  * apart as its own button.
  */
@@ -48,7 +47,7 @@ export function MediaFailed({
   readonly heard: string;
   /** Reads the media again; none offers nothing. */
   readonly onRetry?: (() => void) | undefined;
-  /** Opens the media where it can be read apart from the app, named for where, such as Open in Safari; none offers nothing. */
+  /** Opens the media where it can be read apart from the app, named for where, such as Open in browser; none offers nothing. */
   readonly elsewhere?: { readonly label: string; readonly onPress: () => void } | undefined;
   /** The box it stands in, the media's own frame and well, whose shape gives way to the room its words need. */
   readonly style?: StyleProp<ViewStyle>;
@@ -71,7 +70,7 @@ export function MediaFailed({
       </View>
       {onRetry === undefined ? null : (
         <InlineHost matchContents>
-          <Button label={TRY_AGAIN} look={BUTTON_LOOK.BORDERED} onPress={onRetry} />
+          <Button label={TRY_AGAIN_WORDS} look={BUTTON_LOOK.BORDERED} onPress={onRetry} />
         </InlineHost>
       )}
       {elsewhere === undefined ? null : (

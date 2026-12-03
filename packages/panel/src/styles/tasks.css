@@ -1857,11 +1857,12 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   }
 }
 
-/* An agent's log runs right up to the card's top edge; its foot keeps a
-   step of room, so the newest line, scrolled to or followed, stands whole
-   just above the card. */
+/* An agent's log runs right up to the card's top edge; its foot keeps the
+   room the log keeps between its blocks (`.agent-log-row-next`), so its
+   last line, whether a message, a working line, or a turn's "Worked for",
+   stands as far off the card as it does off the block before it. */
 .agent-log-over-composer {
-  --conversation-log-end: var(--ui-space-4);
+  --conversation-log-end: var(--ui-block-gap);
 }
 
 /* A to-do list's glyphs (transcript-blocks.tsx's `TodoItems`) stand at 14px

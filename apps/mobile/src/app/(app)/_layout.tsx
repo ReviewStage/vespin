@@ -23,6 +23,7 @@ import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { launchPillField, launchSharePage } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
+import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
 import { useInputLagCount } from "../../input-lag.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
@@ -186,6 +187,8 @@ export default function GuardedScreens() {
   // Note that the account's clear runs before the offline notice is said, since effects run in order and a clear after it would take a launch's offline notice away.
   useNoticeForAccount();
   useOfflineNotice();
+  // A thread start a launch before left waiting that the service refused is kept as Not delivered whatever screen stands.
+  useRefusedStartsKept();
   useShareSheet(updateNeeded);
   useHostConnectLink(signedIn && !updateNeeded);
   const app = signedIn && !updateNeeded;
@@ -306,10 +309,14 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.VARIABLE_VALUE}
             options={{ ...shortSheet, title: "Add variable" }}
           />
-          {/* Note that the pill field's scratch page is reached only by a launch that asks for it (`-pillField true`), which a flow shoots the field on. */}
-          <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
-          {/* Note that the share page's scratch page is reached only by a launch that asks for it (`-sharePage true`), which a flow shoots the page on; it stands as the launch's first screen, in the tabs' place, so on an iPad it stands across the whole window with no sidebar beside it (`useHoldPlacesStanding`). */}
-          <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />
+          {/* Note that the pill field's scratch page stands only for a test run's launch that asks for it (`-fixture inbox -pillField true`), which a flow shoots the field on; any other launch is guarded off it, so a link to it never opens it. */}
+          <Stack.Protected guard={launchPillField()}>
+            <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
+          </Stack.Protected>
+          {/* Note that the share page's scratch page stands only for a test run's launch that asks for it (`-fixture inbox -sharePage true`), which a flow shoots the page on; it stands as the launch's first screen, in the tabs' place, so on an iPad it stands across the whole window with no sidebar beside it (`useHoldPlacesStanding`). */}
+          <Stack.Protected guard={launchSharePage()}>
+            <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />
+          </Stack.Protected>
         </Stack.Protected>
         {/* Note that setup stands with no push, in the tabs' place, as the tabs do, since nothing slides it in. */}
         <Stack.Protected guard={app && gate !== SETUP_GATE.NONE}>

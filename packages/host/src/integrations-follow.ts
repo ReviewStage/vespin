@@ -379,6 +379,7 @@ export function heldIntegrations(
       tell: dependencies.tell,
       kept: gatedKept(
         dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
+        // Note that the account's integrations belong to the account, not to any one workspace, so they are kept behind Instant surfaces on in any of the account's workspaces.
         () => dependencies.instant?.() === true,
       ),
     });

@@ -2,6 +2,7 @@
 
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { playheadText } from "@repo/features/time-format";
+import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
@@ -34,11 +35,8 @@ const CANNOT_PLAY = "This video can't play here.";
 /** What the system's player stands as to a flow that drives the app, once it has read the video's file and can play it. */
 const VIDEO_PLAYER_ID = "video-player";
 
-/** What Open in Safari is heard to do. */
-const OPENS_IN_SAFARI = "Opens the video in Safari";
-
-/** What opens a video the player cannot play where it plays. */
-const OPEN_IN_SAFARI = "Open in Safari";
+/** What Open in browser is heard to do. */
+const OPENS_IN_BROWSER = "Opens the video in the browser";
 
 /** What a playable video is heard to do, as a video in Messages opens: the system's player full screen, whose controls VoiceOver reads there. */
 const OPENS_FULL_SCREEN = "Opens the video full screen";
@@ -167,7 +165,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
           elsewhere={
             onOpenElsewhere === undefined
               ? undefined
-              : { label: OPEN_IN_SAFARI, onPress: onOpenElsewhere }
+              : { label: VERB.OPEN_IN_BROWSER, onPress: onOpenElsewhere }
           }
           style={[styles.frame, tiled]}
         />
@@ -176,7 +174,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
   }
 
   if (source === undefined || failed) {
-    // Note that a well offering Open in Safari stands as two elements to VoiceOver, its words and its link, since one element would hide the link.
+    // Note that a well offering Open in browser stands as two elements to VoiceOver, its words and its link, since one element would hide the link.
     const offers = failed && onOpenElsewhere !== undefined;
 
     return (
@@ -206,7 +204,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
               <Press
                 onPress={onOpenElsewhere}
                 accessibilityRole="link"
-                accessibilityHint={OPENS_IN_SAFARI}
+                accessibilityHint={OPENS_IN_BROWSER}
                 hitSlop={SPACE.ROW}
               >
                 <Text
@@ -216,7 +214,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
                     color: colors.TEXT_BODY,
                   }}
                 >
-                  {OPEN_IN_SAFARI}
+                  {VERB.OPEN_IN_BROWSER}
                 </Text>
               </Press>
             ) : null}

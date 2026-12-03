@@ -160,7 +160,7 @@ const UNKNOWN_WORKSPACE_PHONE_PLACE = "unknown-workspace";
 
 const NOT_FOUND_TITLE = "Not found";
 
-const GO_HOME = "Go home";
+const BACK_TO_HOME = "Back to home";
 
 function VersionHistoryLoading({
   onExit,
@@ -657,7 +657,7 @@ export function DesktopShell({
 }): React.JSX.Element {
   const { account } = settings;
   const shell = useRef<HTMLDivElement>(null);
-  const updateNeeded = useUpdateNeeded();
+  const updateNeeded = useUpdateNeeded(tasks.workspace?.id);
 
   const gated =
     !updateNeeded && gates.accountRequired && account.status !== ACCOUNT_STATUS.SIGNED_IN;
@@ -1073,7 +1073,7 @@ export function UnknownWorkspacePlace(): React.JSX.Element {
             ? phoneBar({ place: UNKNOWN_WORKSPACE_PHONE_PLACE, start: null, end: null })
             : {}
         }
-        action={{ label: GO_HOME, onClick: tasks.onLeaveRouted }}
+        action={{ label: BACK_TO_HOME, onClick: tasks.onLeaveRouted }}
       />
     </ReplayUnmask>
   );

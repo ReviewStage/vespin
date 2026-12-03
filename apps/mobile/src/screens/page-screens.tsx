@@ -16,6 +16,7 @@ import {
   glyphSymbol,
   Screen,
   SealedPage,
+  TRY_AGAIN_WORDS,
   useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ import {
 const PAGE_WORDS = {
   FAILED: "The page could not be read.",
   MORE: "More",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   COMMENTS: "Comments",
   COMMENT_ON_PAGE: "Comment on page",
 } as const;

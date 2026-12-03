@@ -19,8 +19,9 @@
  */
 
 import type { GitHubFailure } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { Effect, Option, Schema } from "effect";
-import { type GitHubBearer, githubRead, readOptional, repositoryParts } from "./github-app.js";
+import { type GitHubBearer, githubRead, readOptional } from "./github-app.js";
 import { repositorySegments } from "./repository-file.js";
 
 /** What git holds an entry of a tree as: a file or a link (a blob), a folder (a tree), or a submodule (a commit). */

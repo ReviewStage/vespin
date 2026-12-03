@@ -10,7 +10,8 @@ import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { member, organization } from "@repo/database/schemas/auth";
 import { githubInstallIntent } from "@repo/database/schemas/github-install-intent";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { roleOf, WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { managesAs } from "@repo/features/workspace-role";
+import { roleOf } from "@repo/features/workspace-wire";
 import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -40,12 +41,6 @@ import { SqlClient, SqlSchema } from "effect/sql";
  * and we delete no row of its own accord: a row leaves with its
  * workspace.
  */
-
-/** The roles that connect GitHub to a workspace: an owner or an admin. */
-export const GITHUB_CONNECT_ROLES: ReadonlySet<string> = new Set([
-  WORKSPACE_ROLE.OWNER,
-  WORKSPACE_ROLE.ADMIN,
-]);
 
 /** How long a connect intent stands: room to choose an organization and its repositories on GitHub. */
 const INTENT_LIFETIME = Duration.hours(1);
@@ -410,7 +405,7 @@ export function linkInstallationAs(
   const checked = Effect.gen(function* () {
     const standing = yield* lockMemberRole({ userId, organizationId });
 
-    if (Option.isNone(standing) || !GITHUB_CONNECT_ROLES.has(roleOf(standing.value.role))) {
+    if (Option.isNone(standing) || !managesAs(roleOf(standing.value.role))) {
       return LINK_OUTCOME.NOT_PERMITTED;
     }
 

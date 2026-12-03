@@ -1,4 +1,4 @@
-import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import { literalsReadingUnknown, optionalReadingUnknown, sameRepository } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { PULL_REQUEST_STATE } from "./agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
@@ -6,10 +6,13 @@ import { countedNumber } from "./service-wire.js";
 
 export { githubRepositoryFullNameSchema };
 
-export function sameRepository(one: string | null, other: string | null): boolean {
-  if (one === null || other === null) return one === other;
-
-  return one.toLowerCase() === other.toLowerCase();
+/**
+ * Whether two tasks may stand in one tree by their repositories: a tree
+ * shares one repository, as GitHub names it whatever its case, or shares
+ * having none, so two tasks with no repository stand together.
+ */
+export function sameTreeRepository(one: string | null, other: string | null): boolean {
+  return (one === null && other === null) || sameRepository(one, other);
 }
 
 export const GITHUB_ACCESS = {

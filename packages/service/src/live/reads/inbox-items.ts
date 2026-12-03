@@ -97,7 +97,15 @@ function threadsPagedFor(query: Readonly<Record<string, string | undefined>>, re
   );
 }
 
-/** The items what moved names that another member's Chief of Staff posted: rows the reader never held, so none is answered gone to it. */
+/**
+ * The items what moved names that another member's Chief of Staff posted:
+ * rows the reader never held, so none is answered gone to it. Note that it
+ * never held one because an item's agent is fixed at its insert, and an
+ * agent's part and the member it serves are too, which the database holds
+ * (`agent_role_fixed`); the readers of the threads of the two Managers the
+ * conversion made Chiefs of Staff in place before that are answered whole
+ * once (`WithheldHealedAt`).
+ */
 function withheldItems(userId: string, moved: SyncMoved) {
   return liveStatementOf(
     queryBuilder

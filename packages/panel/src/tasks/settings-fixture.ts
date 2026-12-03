@@ -729,6 +729,103 @@ let acmeVariables: readonly WorkspaceVariable[] = [
   { name: "SENTRY_AUTH_TOKEN", secret: true, createdAt: NOW - 9 * DAY, updatedAt: NOW - 2 * HOUR },
 ];
 
+/** Each Acme member's share of a staged month, in micro-dollars, and how it rises and falls over the days: Maya's busy weeks, Ada's steady use, Theo's few, and a drive's one fill. */
+const STAGED_USAGE_SHARES = [
+  {
+    userId: FIXTURE_PERSON.MAYA.userId,
+    amountMicroUsd: 6_100_000,
+    weights: [3, 5, 8, 2, 0, 0, 6, 9, 7],
+  },
+  { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000, weights: [4, 3, 4, 5, 1, 1, 4] },
+  {
+    userId: FIXTURE_PERSON.THEO.userId,
+    amountMicroUsd: 1_800_000,
+    weights: [0, 0, 6, 0, 0, 3, 0, 2],
+  },
+  { userId: null, amountMicroUsd: 250_000, weights: [0, 0, 0, 0, 1] },
+] as const;
+
+/**
+ * A staged month of Acme's usage by day: each member's share of `scale` of
+ * the month's $12.40 spread over the month's days up to `through`, the last
+ * day taking what rounding leaves, so a member's days add up to their row
+ * of the usage by member.
+ */
+function stagedDailyUsage(month: string, through: number, scale: number) {
+  const first = Date.parse(`${month}-01T00:00:00Z`);
+  const days = Math.floor((through - first) / DAY) + 1;
+
+  return STAGED_USAGE_SHARES.flatMap(({ userId, amountMicroUsd, weights }) => {
+    const total = Math.round(amountMicroUsd * scale);
+
+    const shares = Array.from(
+      { length: days },
+      (_, at): number => weights[at % weights.length] ?? 0,
+    );
+
+    const sum = shares.reduce((all, share) => all + share, 0);
+    const amounts = shares.map((share) => Math.floor((total * share) / sum));
+    const last = shares.findLastIndex((share) => share > 0);
+
+    amounts[last] = (amounts[last] ?? 0) + total - amounts.reduce((all, each) => all + each, 0);
+
+    return amounts.flatMap((amount, at) =>
+      amount === 0
+        ? []
+        : [
+            {
+              day: new Date(first + at * DAY).toISOString().slice(0, 10),
+              userId,
+              amountMicroUsd: amount,
+            },
+          ],
+    );
+  });
+}
+
+/** One of the staged month's most costly agents: its title, repository, starter, and amount, its sessions and minutes in step with the amount. */
+function stagedAgent(
+  index: number,
+  title: string,
+  repository: string,
+  person: Person,
+  amountMicroUsd: number,
+) {
+  return {
+    agentId: `7a1c0e00-0000-4000-8000-00000000000${index}`,
+    title,
+    taskId: null,
+    repository,
+    userId: person.userId,
+    amountMicroUsd,
+    sessions: Math.round(amountMicroUsd / 260_000),
+    billedMinutes: Math.round(amountMicroUsd / 5_600),
+  };
+}
+
+/** A member's staged month of tokens on one model: its turns, its input (of which `cached` the cache answered), its output, and its list-price estimate, none where the model has no price. */
+function stagedTokens(
+  person: Person,
+  model: string,
+  turns: number,
+  inputTokens: number,
+  cachedInputTokens: number,
+  outputTokens: number,
+  listPriceMicroUsd: number | null,
+) {
+  return {
+    userId: person.userId,
+    model,
+    turns,
+    inputTokens,
+    outputTokens,
+    cachedInputTokens,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    listPriceMicroUsd,
+  };
+}
+
 /** The variables a write leaves, in name order as the service answers them. */
 function variablesAnswer(variables: readonly WorkspaceVariable[]) {
   acmeVariables = [...variables].sort((one, other) => one.name.localeCompare(other.name));
@@ -996,6 +1093,107 @@ const ANSWERS: StagedAnswers = {
     usage: [{ kind: "sandbox_session", amountMicroUsd: 12_400_000 }],
     includedMicroUsd: 10_000_000,
     owedMicroUsd: 2_400_000,
+  }),
+  // The same $12.40 by member: three of Acme's team, Priya none, and a drive's fill that was no member's.
+  [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
+    live: true,
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, amountMicroUsd: 6_100_000 },
+      { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000 },
+      { userId: FIXTURE_PERSON.THEO.userId, amountMicroUsd: 1_800_000 },
+      { userId: null, amountMicroUsd: 250_000 },
+    ],
+  }),
+  // The same members' October day by day through today, and the two months before it, whole and larger.
+  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => ({
+    live: true,
+    month,
+    months: ["2026-10", "2026-09", "2026-08"],
+    generatedAt: NOW,
+    days:
+      month === "2026-10"
+        ? stagedDailyUsage(month, NOW, 1)
+        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
+  }),
+  // The same $12.40 by where it went: Acme's three repositories, a drive's fill under none, and the month's most costly agents.
+  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
+    month,
+    repositories: [
+      { repository: "acme/relay", amountMicroUsd: 6_850_000, sessions: 41, billedMinutes: 1_212 },
+      { repository: "acme/web", amountMicroUsd: 3_300_000, sessions: 23, billedMinutes: 604 },
+      { repository: "acme/api", amountMicroUsd: 2_000_000, sessions: 12, billedMinutes: 361 },
+      { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
+    ],
+    agents: [
+      stagedAgent(
+        0,
+        "Fix the relay's reconnect backoff",
+        "acme/relay",
+        FIXTURE_PERSON.MAYA,
+        2_400_000,
+      ),
+      stagedAgent(1, "Usage alerts", "acme/relay", FIXTURE_PERSON.ADA, 1_900_000),
+      stagedAgent(
+        2,
+        "Move checkout to the new pricing table",
+        "acme/web",
+        FIXTURE_PERSON.MAYA,
+        1_550_000,
+      ),
+      stagedAgent(3, "Flaky export test", "acme/api", FIXTURE_PERSON.THEO, 1_200_000),
+      stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
+    ],
+  }),
+  // The same members' agents' tokens by model, one model the catalog names no price for.
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => ({
+    month,
+    rows: [
+      stagedTokens(
+        FIXTURE_PERSON.MAYA,
+        "anthropic/claude-opus-5.5",
+        214,
+        48_200_000,
+        41_300_000,
+        910_000,
+        18_640_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.MAYA,
+        "openai/gpt-6-astra",
+        63,
+        9_700_000,
+        7_100_000,
+        240_000,
+        2_910_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.ADA,
+        "anthropic/claude-sonnet-5.5",
+        158,
+        22_400_000,
+        19_800_000,
+        520_000,
+        5_380_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.ADA,
+        "cursor/composer-2.5",
+        37,
+        3_100_000,
+        2_600_000,
+        110_000,
+        null,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.THEO,
+        "anthropic/claude-opus-5.5",
+        41,
+        7_900_000,
+        6_800_000,
+        160_000,
+        3_060_000,
+      ),
+    ],
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {

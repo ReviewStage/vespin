@@ -5,12 +5,16 @@ import {
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
+  INBOX_STATUS_MOVES,
   type InboxAnswers,
   type InboxItem,
   type InboxMessage,
+  statusesMovingTo,
 } from "./inbox-wire.js";
 
 const PICTURE_TYPE = "image/";
+
+const ANSWERABLE = statusesMovingTo(INBOX_STATUS_MOVES, INBOX_STATUS.ANSWERED);
 
 export interface InboxReader {
   readonly userId: string;
@@ -60,9 +64,29 @@ export function acknowledgedNow(
     status: INBOX_STATUS.ANSWERED,
     ...(reader === undefined ? undefined : { answeredBy: reader }),
     settledAt: now,
-    updatedAt: Math.max(item.updatedAt, now),
     unread: false,
   };
+}
+
+/**
+ * The item as a member's plain reply sent at `at` leaves it, as the
+ * service's write does, its thread aside: moved to `at`, read, and, where it
+ * is a notice standing at the reply's `revision` with no ask open that may
+ * move to answered, acknowledged; a notice changed since stays as it was.
+ */
+export function repliedNow(
+  item: InboxItem,
+  revision: number | undefined,
+  reader: InboxReader | undefined,
+  at: number,
+): InboxItem {
+  const { markedUnread: _marked, ...rest } = item;
+  const replied = { ...rest, updatedAt: Math.max(item.updatedAt, at), unread: false };
+
+  const nods =
+    revision === item.revision && openAskId(item) === undefined && ANSWERABLE.includes(item.status);
+
+  return nods ? acknowledgedNow(replied, reader, at) : replied;
 }
 
 function filesNamed(files: readonly InboxSendingFile[] | undefined) {
@@ -105,7 +129,11 @@ export function answeredNow(
     [reply],
   );
 
-  return { ...acknowledgedNow(item, reader, now), thread };
+  return {
+    ...acknowledgedNow(item, reader, now),
+    thread,
+    updatedAt: Math.max(item.updatedAt, now),
+  };
 }
 
 export function closedNow(
@@ -190,6 +218,7 @@ export type InboxSending =
       readonly text: string;
       readonly answers?: InboxAnswers | undefined;
       readonly files?: readonly InboxSendingFile[] | undefined;
+      readonly revision?: number | undefined;
       readonly at: number;
     }
   | { readonly kind: typeof INBOX_SENDING.CLOSE; readonly revision: number; readonly at: number };
@@ -211,7 +240,7 @@ function sendingDrawn(
     return item;
   }
 
-  const { key, text, answers, files, at } = sending;
+  const { key, text, answers, files, revision, at } = sending;
 
   if (answers !== undefined) {
     return asksOpen(item, answers.ask)
@@ -229,7 +258,7 @@ function sendingDrawn(
     createdAt: at,
   };
 
-  return { ...item, thread: [...thread, reply], unread: false };
+  return repliedNow({ ...item, thread: [...thread, reply] }, revision, reader, at);
 }
 
 export function inboxSendingFiles(

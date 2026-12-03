@@ -1,3 +1,4 @@
+import { fenceCloses, fenceOpened } from "@repo/features/markdown-fence";
 import { type AnyExtension, type Editor, type JSONContent, Node } from "@tiptap/core";
 import { BulletList, TaskList } from "@tiptap/extension-list";
 import { MarkdownManager } from "@tiptap/markdown";
@@ -48,8 +49,8 @@ const FOOTNOTE = /\[\^[^\]\s]+\]/u;
  */
 const ESCAPED_ALERT = /^([^\S\n]*>[^\S\n]*)\\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\]/iu;
 
-/** A line opening or closing a code fence: the quote and list markers holding it, its run of backticks or tildes, and what follows it. */
-const FENCE_LINE = /^([\s>]*(?:(?:[-*+]|\d{1,9}[.)])\s+)?[\s>]*)(`{3,}|~{3,})(.*)$/u;
+/** The quote and list markers a line opens on, which hold a code fence the line opens or closes. */
+const FENCE_HOLDERS = /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])\s+)?[\s>]*/u;
 
 /** What separates a re-printed block from the next. */
 const BLOCK_GAP = "\n\n";
@@ -270,21 +271,18 @@ function alertsUnescaped(markdown: string): string {
   return markdown
     .split("\n")
     .map((line) => {
-      const [, markers = "", run, rest = ""] = FENCE_LINE.exec(line) ?? [];
+      const markers = FENCE_HOLDERS.exec(line)?.[0] ?? "";
+      const bare = line.slice(markers.length);
 
       if (fence === undefined) {
+        const run = fenceOpened(bare);
         fence = run === undefined ? undefined : { run, depth: quoteDepth(markers) };
 
         return run === undefined ? line.replace(ESCAPED_ALERT, "$1[!$2]") : line;
       }
 
-      // Note that a fence closes on a run as long or longer of its own mark, as many quotes deep, with nothing after it.
-      const closes =
-        run !== undefined &&
-        run[0] === fence.run[0] &&
-        run.length >= fence.run.length &&
-        quoteDepth(markers) === fence.depth &&
-        rest.trim() === "";
+      // Note that a fence closes only as many quotes deep as it opened.
+      const closes = fenceCloses(bare, fence.run) && quoteDepth(markers) === fence.depth;
 
       if (closes) fence = undefined;
 

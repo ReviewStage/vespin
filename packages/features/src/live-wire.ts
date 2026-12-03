@@ -112,6 +112,8 @@ export const LIVE_READ = {
   VIEW_CHOICES: "viewChoices",
   ALLOWED_COMMANDS: "allowedCommands",
   AGENT_ORIGINS: "agentOrigins",
+  /** The files one of an agent's turns changed, by the agent and the line that opened the turn, held while its Turn changes tab shows them under Instant surfaces. */
+  AGENT_TURN_CHANGES: "agentTurnChanges",
   /** A Manager's followers by the Manager, held while its Settings draws them under Instant surfaces. */
   AGENT_FOLLOWERS: "agentFollowers",
   /** A member's machines by their workspace and them, held while their person page draws them under Instant surfaces. */
@@ -120,6 +122,8 @@ export const LIVE_READ = {
   PERSON_PAGE: "personPage",
   /** A workspace's billing and this month's usage by the workspace, held while Settings › Billing or its door draws it under Instant surfaces. */
   WORKSPACE_BILLING: "workspaceBilling",
+  /** A workspace's usage this month by day and member, by the workspace, held while Settings › Billing draws it under Instant surfaces. */
+  WORKSPACE_BILLING_USAGE: "workspaceBillingUsage",
   /** Whether macOS lets agents see and use apps on this Mac, held while Settings draws its grants under Instant surfaces. */
   COMPUTER_USE_STATUS: "computerUseStatus",
   /** A skill read whole by its workspace and it, held while View draws it under Instant surfaces. */
@@ -127,6 +131,8 @@ export const LIVE_READ = {
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
   INBOX_THREAD: "inboxThread",
+  /** An Inbox thread's messages older than those the account's items carry, by its workspace and the thread, held while a window draws the thread under Instant surfaces. */
+  INBOX_THREAD_OLDER: "inboxThreadOlder",
   INBOX_FOUND: "inboxFound",
   HOLDER_INBOX: "holderInbox",
   INSTALLED_SKILLS: "installedSkills",

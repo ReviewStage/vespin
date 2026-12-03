@@ -332,6 +332,140 @@ export function startRelationsOf(request: {
   return request.relation === undefined ? [] : [request.relation];
 }
 
+/** What a start names of what its defaults fill in; each left out is the default's. */
+export interface TaskStartAsked {
+  readonly name?: string | undefined;
+  readonly status?: TaskStatus | undefined;
+  readonly priority?: TaskPriority | undefined;
+  /** The repository named, null for none; left out for the tree's, or none at the top. */
+  readonly repository?: string | null | undefined;
+  /** The member it is assigned to, null for no one; left out for its parent's, or no one at the top. */
+  readonly assigneeId?: string | null | undefined;
+  /** The Manager it is under, null for none; left out for its parent's, or none at the top. */
+  readonly managerAgentId?: string | null | undefined;
+}
+
+/** The tree a start joins, as far as the start takes from it: the task it starts under, and a task it starts over. */
+export interface TaskStartTree {
+  readonly parent?:
+    | {
+        readonly repository: string | null;
+        readonly assigneeId: string | null;
+        readonly managerAgentId: string | null;
+      }
+    | undefined;
+  readonly child?: { readonly repository: string | null } | undefined;
+}
+
+/** A new task's standing as it starts, every default filled in. */
+export interface TaskStartDefaults {
+  readonly name: string;
+  readonly status: TaskStatus;
+  readonly priority: TaskPriority;
+  readonly repository: string | null;
+  readonly assigneeId: string | null;
+  /** The Manager the start names; null where it names none. */
+  readonly managerAgentId: string | null;
+  /** The parent's Manager, taken where the start names none, which the service gives the child only where it still admits it; null for none. */
+  readonly inheritedManagerAgentId: string | null;
+}
+
+/**
+ * The defaults of a new task, the one statement of them the service's write
+ * and the host's drawn row both read: its name trimmed, or Untitled; to do
+ * and unweighed; the tree's repository, its parent's before its child's, over
+ * the one named; and, where it names none, its parent's assignee and Manager.
+ */
+export function taskStartDefaults(
+  asked: TaskStartAsked,
+  tree: TaskStartTree = {},
+): TaskStartDefaults {
+  const { parent } = tree;
+  const joined = parent ?? tree.child;
+  const named = asked.name?.trim() ?? "";
+  const inherited = asked.managerAgentId === undefined ? parent?.managerAgentId : undefined;
+
+  return {
+    name: named.length > 0 ? named : UNTITLED_TASK_NAME,
+    status: asked.status ?? TASK_STATUS.TODO,
+    priority: asked.priority ?? TASK_PRIORITY.NONE,
+    repository: joined === undefined ? (asked.repository ?? null) : joined.repository,
+    assigneeId: (asked.assigneeId === undefined ? parent?.assigneeId : asked.assigneeId) ?? null,
+    managerAgentId: asked.managerAgentId ?? null,
+    inheritedManagerAgentId: inherited ?? null,
+  };
+}
+
+/**
+ * The status columns of a task moved to `status` at `now`: a settled status
+ * stamps when it was finished, and an open one clears the stamp, so a Done or
+ * Canceled task always holds one and an open one never does. The service's
+ * write and the host's drawn row both read it, each in its own time's shape.
+ */
+export function taskStatusColumns<Time>(status: TaskStatus, now: Time) {
+  return { status, completedAt: isTaskSettled(status) ? now : null };
+}
+
+/** What a change to a task names that its assignee follows from. */
+export interface AssigneeChange {
+  /** The member it names, null for no one; left out where it names none. */
+  readonly assigneeId?: string | null | undefined;
+  readonly status?: TaskStatus | undefined;
+  /** False where the change never assigns its mover, as an agent's does not. */
+  readonly assignsMover?: boolean | undefined;
+}
+
+/** A task as it stood before the change, as far as its assignee follows from it. */
+export interface AssigneeStanding {
+  readonly status: TaskStatus;
+  readonly assigneeId: string | null;
+}
+
+/** Who makes the change, and, where it moves the task to another workspace, who of them is a member there. */
+export interface AssigneeMover {
+  readonly moverId: string;
+  readonly moved?: { readonly moverMember: boolean; readonly assigneeMember: boolean } | undefined;
+}
+
+/**
+ * The assignee a change leaves a task with; undefined where it writes none.
+ * One the change names wins. A task moved to a workspace its assignee is no
+ * member of goes unassigned. A task no one is on is its mover's once it moves
+ * into progress, as Linear's start assigns, unless the change never assigns
+ * its mover or the mover is no member where it lands. The service's write and
+ * the host's drawn row both read it.
+ */
+export function assigneeAfterChange(
+  change: AssigneeChange,
+  standing: AssigneeStanding,
+  { moverId, moved }: AssigneeMover,
+): string | null | undefined {
+  if (change.assigneeId !== undefined) return change.assigneeId;
+
+  if (moved !== undefined && standing.assigneeId !== null && !moved.assigneeMember) return null;
+
+  const started =
+    change.assignsMover !== false &&
+    change.status === TASK_STATUS.IN_PROGRESS &&
+    standing.status !== TASK_STATUS.IN_PROGRESS &&
+    standing.assigneeId === null &&
+    (moved === undefined || moved.moverMember);
+
+  return started ? moverId : undefined;
+}
+
+/**
+ * Whether a blocker holds up the task waiting on it: one still open does;
+ * one settled does not, nor one the reader does not hold, settled past the
+ * list's window or out of its reach, since the service counts only open
+ * blockers the reader reaches (`taskBlockedFor`).
+ */
+export function blocksWork(
+  blocker: { readonly status?: TaskStatus | undefined } | undefined,
+): boolean {
+  return blocker !== undefined && !isTaskSettled(blocker.status);
+}
+
 /** Whether a start names its relations through one door at most: `relations`, or the old door's `relation`, never both. */
 function relationsThroughOneDoor(request: {
   relation?: TaskCreateRelation;
@@ -1235,7 +1369,7 @@ export const descriptionRevisionSeqSchema = EffectSchema.Int.check(
  * of an earlier revision, which one it brought back and that revision's
  * latest save.
  */
-const descriptionRevisionLineSchema = EffectSchema.Struct({
+export const descriptionRevisionLineSchema = EffectSchema.Struct({
   seq: descriptionRevisionSeqSchema,
   lastEdit: descriptionLastEditSchema,
   /** The coding agent that wrote it; absent for any other writer, once the agent's row is gone, and from a service before it. */
@@ -1581,3 +1715,28 @@ export const taskSkillsAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TaskSkillsAnswer = typeof taskSkillsAnswerSchema.Type;
+
+/** Where a read of a description's history or of one of its versions stands. */
+export const HISTORY_READ = {
+  READING: "reading",
+  READY: "ready",
+  FAILED: "failed",
+} as const;
+
+/** The root of a version's read key, which a window lets go of with the account. */
+export const TASK_REVISION_KEY_ROOT = "task-revision";
+
+/**
+ * The key one description version's read is held under. A version never
+ * changes, but its content is formatted under the task's name and a save moves
+ * the plan it is drawn against, so the plan's last edit and its name are in the
+ * key, and a rename or an edit reads the version drawn again.
+ */
+export function taskRevisionKey(
+  taskId: string | undefined,
+  seq: number | undefined,
+  editedAt: number | undefined,
+  name: string | undefined,
+) {
+  return [TASK_REVISION_KEY_ROOT, taskId, seq, editedAt ?? null, name ?? null] as const;
+}

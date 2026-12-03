@@ -61,6 +61,11 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { SqlClient } from "effect/sql";
+import {
+  type InstallCallbackSeams,
+  type RefusedLanding,
+  refusedInitiatorLanding,
+} from "../auth/install-initiator.js";
 import type { HostedEnvironment } from "../environment.js";
 import {
   type HostedRefusal,
@@ -319,15 +324,23 @@ const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 });
 
+/** The landings an install whose initiator no longer manages the workspace chooses between. */
+const REFUSED_LANDING = {
+  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
+  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
+} as const satisfies RefusedLanding<IntegrationLandingStatus>;
+
 /** How an install the browser returned from settled. */
 const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
-  query: URLSearchParams,
+  seams: InstallCallbackSeams,
+  request: Request,
   redirectUri: string,
 ): Effect.fn.Return<
   IntegrationLandingStatus,
   HostedRefusal,
   DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment
 > {
+  const query = new URL(request.url).searchParams;
   const state = query.get(CALLBACK_QUERY.STATE);
 
   if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
@@ -341,7 +354,7 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
   if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return INTEGRATION_LANDING_STATUS.NOT_PERMITTED;
+    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 
   const error = query.get(CALLBACK_QUERY.ERROR);
@@ -371,24 +384,27 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
 });
 
 /** GET: the Redirect URL. Whatever Slack sent, the browser lands on the page with a word. */
-const callbackEndpoint = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  const web = yield* Effect.orDie(HttpServerRequest.toWeb(request));
-  const url = new URL(web.url);
+const callbackEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const web = yield* Effect.orDie(HttpServerRequest.toWeb(request));
+    const url = new URL(web.url);
 
-  const status = yield* callbackLanding(url.searchParams, slackInstallCallback(url.origin)).pipe(
-    Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
-  );
+    const status = yield* callbackLanding(seams, web, slackInstallCallback(url.origin)).pipe(
+      Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
+    );
 
-  return HttpServerResponse.redirect(integrationLandingPath(SLACK, status), { status: SEE_OTHER });
-});
+    return HttpServerResponse.redirect(integrationLandingPath(SLACK, status), {
+      status: SEE_OTHER,
+    });
+  });
 
 /** The route: the Redirect URL, and the hosted vocabulary's own refusal for any other path. */
-export function slackInstallApp(): WebRoutes<
-  DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment
-> {
+export function slackInstallApp(
+  seams: InstallCallbackSeams,
+): WebRoutes<DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment> {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK, callbackEndpoint),
+    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK, callbackEndpoint(seams)),
     hostedNotFoundRoute,
   );
 }

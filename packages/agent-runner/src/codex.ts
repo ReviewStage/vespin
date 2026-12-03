@@ -75,6 +75,7 @@ import {
   type LaunchOutcome,
   runsOnHost,
   toolEnvOf,
+  withheldExcept,
 } from "./launch.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "./mcp-servers.js";
 import { codexMemoryWatch } from "./out-of-memory.js";
@@ -862,8 +863,11 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       env: {
         ...env,
         PATH: pathWithCodexTools(config.executable, env.PATH),
-        [RUNNER_ENV.CLAUDE_TOKEN]: undefined,
-        [RUNNER_ENV.API_KEY]: undefined,
+        ...withheldExcept([
+          RUNNER_ENV.OPENAI_API_KEY,
+          RUNNER_ENV.CURSOR_API_KEY,
+          RUNNER_ENV.GEMINI_API_KEY,
+        ]),
       },
       inRunnerGroup: runsOnHost(env),
     },

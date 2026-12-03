@@ -68,7 +68,9 @@ import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-firs
 import {
   agentPlaces,
   answeredLocalAgentRequest,
-  sharedFilesPrivate,
+  type HostAnchors,
+  sharedFilesOwned,
+  writtenAgentFile,
 } from "./local-agent-requests.js";
 import {
   forgetOwnedAgent,
@@ -260,11 +262,14 @@ export function composeLocalAgents(
 
     const layoutIn = (home: string, agentId: string) => deviceAgentLayoutIn(rootsOf(home), agentId);
 
+    /** The folders an agent's places stand under that the host trusts as they resolve. */
+    const anchorsOf = (home: string): HostAnchors => [home, kernel.stateRoot, platform.tempFolder];
+
     const sharedFilesSecured = (layout: DeviceAgentLayout) =>
       Effect.gen(function* () {
         yield* fileSystem.makeDirectory(layout.sharedFiles, { recursive: true, mode: 0o700 });
 
-        if (!(yield* sharedFilesPrivate(layout))) return false;
+        if (!(yield* sharedFilesOwned(layout))) return false;
 
         for (const place of [path.dirname(layout.sharedFiles), layout.sharedFiles]) {
           yield* fileSystem.chmod(place, 0o700);
@@ -797,19 +802,11 @@ export function composeLocalAgents(
             let wroteAll = true;
 
             for (const file of files.value.files) {
-              const target = path.normalize(file.path);
+              const fresh = { name: kernel.createId(), write: platform.freshFile };
 
-              if (!agentPlaces(layout).some((place) => target.startsWith(`${place}/`))) {
+              if (!(yield* writtenAgentFile(layout, anchorsOf(folder), file, fresh))) {
                 wroteAll = false;
-                continue;
               }
-
-              yield* fileSystem.makeDirectory(path.dirname(target), {
-                recursive: true,
-                mode: 0o700,
-              });
-              yield* fileSystem.writeFile(target, file.contents, { mode: file.mode });
-              yield* fileSystem.chmod(target, file.mode);
             }
 
             return wroteAll;
@@ -1007,6 +1004,7 @@ export function composeLocalAgents(
 
             const answer = yield* answeredLocalAgentRequest(
               layout,
+              anchorsOf(folder),
               { env: shellVariables, gh: platform.clis.paths.gh },
               claimed,
             ).pipe(Effect.provideContext(services));

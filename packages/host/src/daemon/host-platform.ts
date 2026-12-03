@@ -3,6 +3,7 @@ import { DEVICE_CAPABILITY, type DeviceArch } from "@repo/features/device-agent-
 import type { LocalAgentClis, LocalAgentPlatformSeam } from "../effect/seams.js";
 import { agentOnBox } from "../local-agent-box.js";
 import { localAgentClis } from "../local-agent-setup.js";
+import { freshFileWritten } from "../node/fresh-file.js";
 import {
   agentSnapshotScript,
   agentWorktreeScript,
@@ -77,5 +78,6 @@ export function hostPlatform(options: HostPlatformOptions): LocalAgentPlatformSe
       }),
     snapshotScript: agentSnapshotScript,
     repositoryReachedScript: (repository) => repositoryReachedScript({ repository }),
+    freshFile: freshFileWritten,
   };
 }

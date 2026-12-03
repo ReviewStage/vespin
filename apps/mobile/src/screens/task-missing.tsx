@@ -1,22 +1,22 @@
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { BUTTON_LOOK, EmptyState, GLYPH } from "@repo/ui-native";
+import { BUTTON_LOOK, EmptyState, GLYPH, TRY_AGAIN_WORDS } from "@repo/ui-native";
 import { useFoundTask } from "../tasks/use-found-task.js";
 
 const READING_TASK = readingWords("the task");
 
 const TASK_UNREAD = readFailedWords("the task");
 
-const TRY_AGAIN = "Try again";
+const TASK_NOT_FOUND = "Task not found";
 
 export function TaskMissing({
   taskId,
   workspace,
-  notFound,
+  notFound = TASK_NOT_FOUND,
 }: {
   readonly taskId: string;
   readonly workspace?: string | undefined;
-  readonly notFound: string;
+  readonly notFound?: string | undefined;
 }) {
   const found = useFoundTask(taskId, workspace);
 
@@ -26,7 +26,7 @@ export function TaskMissing({
         title={TASK_UNREAD}
         symbol={GLYPH.TASK}
         readFailed
-        action={{ label: TRY_AGAIN, onPress: found.retry, look: BUTTON_LOOK.BORDERED }}
+        action={{ label: TRY_AGAIN_WORDS, onPress: found.retry, look: BUTTON_LOOK.BORDERED }}
       />
     );
   }

@@ -6,6 +6,7 @@
   "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages in on stdin, the harness's messages out to Vespin",
   "exports": {
     "./agy-install": "./src/agy-install.js",
+    "./approvals": "./src/approvals.js",
     "./checkout-diff": "./src/checkout-diff.js",
     "./pins": "./src/pins.js",
     "./protocol": "./src/protocol.js"
@@ -22,10 +23,13 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@effect/platform-node": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@repo/wire": "workspace:*",
     "@sentry/node": "catalog:",
     "@sentry/profiling-node": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "undici": "8.14.0"
   },
   "devDependencies": {
     "@cursor/sdk": "1.5.3",

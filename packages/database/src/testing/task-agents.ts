@@ -120,6 +120,23 @@ export const openChiefOfStaff = (userId: string, workspaceId: string) =>
     return { ...Option.getOrThrow(started).agent, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
   });
 
+/**
+ * The agent made its owner's Chief of Staff in place, as the conversion made
+ * two before an agent's part was fixed at its insert
+ * (`20261202024301_chief_of_staff_conversion`): the guard that now refuses
+ * the write (`agent_role_fixed`) is off for it alone, for a test of a row
+ * that stands so.
+ */
+export const madeChiefOfStaffInPlace = (agentId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`alter table "agent" disable trigger "agent_role_fixed"`;
+
+    yield* sql`update "agent" set "manager_role" = ${MANAGER_ROLE.CHIEF_OF_STAFF}, "serves_user_id" = "user_id" where "id" = ${agentId}`.pipe(
+      Effect.ensuring(Effect.orDie(sql`alter table "agent" enable trigger "agent_role_fixed"`)),
+    );
+  });
+
 /** An inbox item of the task's agent, open and holding its message's ask open, or open as a notice, its message asking nothing, where `asking` is false; its id. The task is null only for a migration's test on a database from before every item stood on one. */
 export const openInboxItem = (
   userId: string,

@@ -167,7 +167,8 @@ const APPROVAL_ANSWER_REFUSALS = [
  * agent's sessions would not take it (`runtime-sessions.ts`'s
  * `failedCallRefusal`): its device away or removed, a plan or a key that
  * cannot pay, its harness not reached, or the agent gone from its routing,
- * and a cloud agent refused for billing (`billing-gate.ts`).
+ * and a cloud agent refused for billing (`billing-gate.ts`), and a
+ * permission mode its harness cannot honor short of full access.
  * A choice the catalog refuses is an invalid request.
  */
 const START_REFUSALS = [
@@ -188,6 +189,7 @@ const START_REFUSALS = [
   HOSTED_API_ERROR.AGENT_PLAN_INELIGIBLE,
   HOSTED_API_ERROR.AGENT_RETIRED,
   HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE,
+  HOSTED_API_ERROR.PERMISSION_MODE_REFUSED,
 ] as const;
 
 /** One agent's path, its id the `{id}` segment. */

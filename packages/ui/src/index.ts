@@ -52,6 +52,8 @@ export * from "./components/banner/banner.js";
 
 export * from "./components/banner/connection-lost-notice.js";
 
+export * from "./components/banner/notice-card.js";
+
 export * from "./components/banner/usage-limit-notice.js";
 
 export * from "./components/banner/viewing-as-banner.js";
@@ -169,8 +171,6 @@ export * from "./components/error-state/error-state.js";
 export * from "./components/event-notes/event-notes.js";
 
 export * from "./components/facts/facts.js";
-
-export * from "./components/failure-note/failure-note.js";
 
 export * from "./components/feed-card/feed-card.js";
 
