@@ -99,10 +99,11 @@ import {
   selectAccount,
   selectAgentDefault,
   selectIntegrations,
+  selectWorkspaceExperiment,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { SETTINGS_PAGE } from "@repo/settings";
+import { EXPERIMENT, SETTINGS_PAGE } from "@repo/settings";
 import {
   ActionRow,
   BAR_TITLE,
@@ -173,6 +174,7 @@ import {
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { DISCARD_CHANGES_WORDS, DISCARD_WORDS, useKeptWords } from "../use-kept-words.js";
+import { useWrite } from "../use-write.js";
 
 const WORDS = {
   CANCEL: "Cancel",
@@ -898,6 +900,14 @@ function EditorForm({
   const repositories = useRepositoryPick(workspace);
   const { slackBot, sentry } = useWorkspaceIntegrations(workspace.id);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const write = useWrite();
+
+  const experimentSelect = useMemo(
+    () => selectWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES),
+    [workspace.id],
+  );
+
+  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
 
   const [defaults] = useState<DraftDefaults>(() => ({
     timezone: readerZone(),
@@ -979,14 +989,32 @@ function EditorForm({
       return;
     }
 
-    void saving.run(() =>
-      (automation === undefined
+    const sent = () =>
+      automation === undefined
         ? acts[ACT_KIND.AUTOMATIONS_CREATE]({
             ...createRequestOf(draft, workspace.id),
             ...(preset === undefined ? undefined : { preset }),
           })
-        : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} })
-      ).then((answer) => {
+        : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} });
+
+    // Note that a save that may mint a webhook's secret still waits, since the secret is shown once, in the sheet that minted it.
+    const mints =
+      draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK &&
+      saved?.triggerKind !== AUTOMATION_TRIGGER.WEBHOOK;
+
+    // Note that under Instant surfaces the host draws the save at once, so the sheet goes; a refusal takes the row back and says why in the failure notice.
+    if (instant && !mints) {
+      leave();
+      void write(sent, {
+        refused: (answer) =>
+          "failure" in answer ? AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure] : undefined,
+      });
+
+      return;
+    }
+
+    void saving.run(() =>
+      sent().then((answer) => {
         if ("failure" in answer) return AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure];
 
         if (
