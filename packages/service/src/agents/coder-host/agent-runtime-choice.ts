@@ -255,6 +255,8 @@ function macRunsProvider(device: Device, provider: ModelProvider): boolean {
   }
 }
 
+const runsAgentsWhenPicked = (device: Device): boolean => device.agentsPausedAt === null;
+
 function offerOf(device: Device): MacOffer {
   return {
     deviceId: device.id,
@@ -267,21 +269,14 @@ function offerOf(device: Device): MacOffer {
     ...(device.setupFailure === null ? undefined : { setupFailure: device.setupFailure }),
     ...(device.machineId === null ? undefined : { machineId: device.machineId }),
     ...(device.model === null ? undefined : { model: device.model }),
+    ...(runsAgentsWhenPicked(device) ? undefined : { paused: true }),
   };
 }
-
-const runsAgentsWhenPicked = (device: Device): boolean => device.agentsPausedAt === null;
 
 export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
 ): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
-});
-
-export const pickableMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
-  return (yield* devicesSeenSince(userId, new Date(0))).filter(runsAgentsWhenPicked).map(offerOf);
 });
 
 const MISSING_HARNESS_REFUSAL = {

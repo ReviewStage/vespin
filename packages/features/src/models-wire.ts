@@ -108,6 +108,7 @@ const macOfferSchema = EffectSchema.Struct({
   ),
   machineId: EffectSchema.optionalKey(EffectSchema.String),
   model: EffectSchema.optionalKey(EffectSchema.String),
+  paused: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 export type MacOffer = typeof macOfferSchema.Type;

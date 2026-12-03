@@ -859,8 +859,6 @@ export function changeMachine(
   }
 
   const write = Effect.gen(function* () {
-    if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
-
     const [changed] = yield* changeSettings({
       userId,
       id,
@@ -870,12 +868,16 @@ export function changeMachine(
       addApp: change.addApp,
     });
 
-    if (changed !== undefined && change.makeDefault === true) {
+    if (changed === undefined) return undefined;
+
+    if (change.makeDefault === true) {
       yield* clearDefault({ userId, id });
       yield* markDefault({ userId, id });
     }
 
-    return changed?.txid;
+    if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
+
+    return changed.txid;
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));

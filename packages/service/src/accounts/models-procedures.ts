@@ -4,8 +4,8 @@ import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
 import {
   accountFastOffer,
+  macOffers,
   markedUnconnected,
-  pickableMacOffers,
 } from "../agents/coder-host/agent-runtime-choice.js";
 import {
   HOSTED_REFUSAL,
@@ -59,7 +59,7 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       );
 
       const macs = macsWithCursor(
-        yield* hostedStoreOrUnavailable(pickableMacOffers(context.userId)),
+        yield* hostedStoreOrUnavailable(macOffers(context.userId)),
         cursorOn,
       );
 

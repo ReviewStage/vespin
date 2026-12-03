@@ -71,7 +71,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { pickableMacOffers, THIS_MAC } from "./agent-runtime-choice.js";
+import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -946,7 +946,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a device paused from running agents is refused by name when named and left out of the picker, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
+      "a device paused from running agents is refused by name when named and offered to clients as paused, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(true);
@@ -984,8 +984,8 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
               return [machine, deviceId ?? null];
             });
 
-          const offered = Effect.map(pickableMacOffers(owner), (offers) =>
-            offers.map((offer) => offer.deviceId),
+          const offered = Effect.map(macOffers(owner), (offers) =>
+            offers.map((offer) => [offer.deviceId, offer.paused === true]),
           );
 
           assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
@@ -993,7 +993,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             studio,
           ]);
 
-          // Paused, it is refused when named, left out of the picker, and passed over when only its newest agent points there.
+          // Paused, it is refused when named, offered as paused, and passed over when only its newest agent points there.
           assert.notEqual(yield* changeMachine(owner, studio, { runsAgents: false }), undefined);
           const named = { ...startOn(task.id, model), runsOn: onStudio };
           assert.deepEqual(
@@ -1001,12 +1001,12 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             Result.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.PAUSED)),
           );
           assert.ok(Option.isNone(yield* readAgentByKey(owner, named.idempotencyKey)));
-          assert.deepEqual(yield* offered, []);
+          assert.deepEqual(yield* offered, [[studio, true]]);
           assert.deepEqual(yield* runsAt(startOn(task.id, model)), [AGENT_MACHINE.VERCEL, null]);
 
           // Resumed, it runs what it is picked for again.
           yield* changeMachine(owner, studio, { runsAgents: true });
-          assert.deepEqual(yield* offered, [studio]);
+          assert.deepEqual(yield* offered, [[studio, false]]);
           assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
             AGENT_MACHINE.DEVICE,
             studio,
