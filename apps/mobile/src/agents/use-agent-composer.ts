@@ -203,22 +203,17 @@ export function useAgentComposer(
   const [words, setWords] = useState(() => keptDraft(agentId, thread)?.words ?? "");
   const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
   const [draftFor, setDraftFor] = useState(thread);
-  const [takenFor, setTakenFor] = useState<string | undefined>(undefined);
   const keptFor = useRef(thread);
 
   if (draftFor !== thread) {
     setDraftFor(thread);
     const kept = keptDraft(agentId, thread);
 
-    const emptyBox =
-      words === "" &&
-      (draftFor === undefined || keptThreadPictures(agentId, draftFor).length === 0);
-
-    setTakenFor(emptyBox ? thread : undefined);
-
-    if (kept !== undefined && emptyBox) {
+    if (kept !== undefined && words === "") {
       setWords(kept.words);
       setLaidFor(kept.laidFor);
+    } else if (kept !== undefined && kept.words !== "") {
+      setWords(wordsHandedBack(kept.words, words));
     }
   }
 
@@ -276,8 +271,9 @@ export function useAgentComposer(
     keepThreadPictures(agentId, was, []);
 
     if (now === undefined) return;
+    const saved = keptThreadPictures(agentId, now);
 
-    if (takenFor === now) pictures.putBack(keptThreadPictures(agentId, now));
+    if (saved.length > 0) pictures.putBack(saved);
     else keepThreadPictures(agentId, now, carried);
   });
 
