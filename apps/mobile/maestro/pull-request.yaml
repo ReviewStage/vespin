@@ -161,6 +161,7 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Agents"
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
@@ -211,6 +212,7 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - repeat:
     while:
       notVisible: "Pull request: pull request #128.*"

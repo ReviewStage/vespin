@@ -6,7 +6,6 @@ import { AutomationsListColumn, AutomationsSearchProvider } from "./automation-s
 import { DmsListColumn } from "./dms-screens.js";
 import { InboxHeldProvider } from "./inbox-screens.js";
 import { SearchListColumn, SearchWordsProvider } from "./search-screens.js";
-import { TasksListColumn } from "./task-screens.js";
 
 export function PlaceListColumn() {
   return (
@@ -23,7 +22,7 @@ function PlaceList() {
     case IOS_TAB.INBOX:
       return null;
     case IOS_TAB.TASKS:
-      return <TasksListColumn />;
+      return null;
     case IOS_TAB.DMS:
       return <DmsListColumn />;
     case IOS_TAB.SEARCH:

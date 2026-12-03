@@ -14,6 +14,7 @@ appId: dev.vespin.ios
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: More
 - tapOn: "More"
 - assertVisible: "Task relation"

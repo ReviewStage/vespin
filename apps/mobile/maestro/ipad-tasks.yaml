@@ -1,0 +1,154 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - extendedWaitUntil:
+          visible: "Recorded the invite flow"
+          timeout: 30000
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Home
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - assertVisible: "Agents"
+      - assertVisible: "Pinned"
+      - assertNotVisible: "Search tasks"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-tasks-landed
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as unread"
+      - tapOn: "Mark as unread"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/ipad-tasks-reland.yaml
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as read"
+      - assertVisible: "Mark as read"
+      - takeScreenshot: ipad-tasks-landed-unread
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      - tapOn:
+          id: "task-row"
+          text: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as read"
+      - assertVisible: "Mark as read"
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      - tapOn:
+          id: "task-row"
+          text: "Teammate invitations"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as unread"
+      - assertVisible: "Mark as unread"
+      - takeScreenshot: ipad-tasks-picked-read
+      - tapOn: "Mark as unread"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/ipad-tasks-reland.yaml
+      - tapOn:
+          id: "task-row"
+          text: "Teammate invitations"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as unread"
+      - assertVisible: "Mark as unread"
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      - tapOn:
+          text: "Build teammate invitations"
+          retryTapIfNoChange: false
+      - extendedWaitUntil:
+          visible: "Add a way to resend an invite that expired."
+          timeout: 30000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Pinned"
+      - takeScreenshot: ipad-tasks-agent
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Agents"
+      - takeScreenshot: ipad-tasks-agent-back
+      - tapOn: "Hide Sidebar"
+      - waitForAnimationToEnd
+      - assertVisible: "Show Sidebar"
+      - assertVisible: "New task"
+      - takeScreenshot: ipad-tasks-sidebar-folded
+      - tapOn: "Show Sidebar"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/view-options.yaml
+      - assertVisible: "Group by"
+      - takeScreenshot: ipad-tasks-view-options
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 10000
+      - takeScreenshot: ipad-tasks-portrait
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - extendedWaitUntil:
+          visible: "Pinned"
+          timeout: 10000
+      - takeScreenshot: ipad-tasks-portrait-sidebar
+      - tapOn:
+          id: "task-row"
+          text: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-tasks-portrait-picked

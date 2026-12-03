@@ -19,6 +19,7 @@ onFlowComplete:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - runFlow:
     file: subflows/scroll-in.yaml
     env:

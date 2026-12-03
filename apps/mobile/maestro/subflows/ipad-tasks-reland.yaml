@@ -1,0 +1,15 @@
+appId: dev.vespin.ios
+---
+- runFlow:
+    file: switcher.yaml
+- tapOn: "Relay, 6 members"
+- extendedWaitUntil:
+    visible: "No tasks"
+    timeout: 20000
+- runFlow:
+    file: switcher.yaml
+- tapOn: "Ada Lovelace, Personal workspace"
+- extendedWaitUntil:
+    visible: "Created by .*"
+    timeout: 20000
+- waitForAnimationToEnd

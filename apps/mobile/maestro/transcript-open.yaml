@@ -49,19 +49,10 @@ env:
     arguments:
       fixture: inbox
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/task-open.yaml
     env:
-      TAB: Home
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- inputText: "rounding"
-- assertVisible: "Ledger rounding"
-- tapOn: "Ledger rounding"
+      WORDS: rounding
+      TASK: Ledger rounding
 - extendedWaitUntil:
     visible: "Created by .*"
     timeout: 20000

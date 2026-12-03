@@ -43,13 +43,15 @@ onFlowComplete:
           file: subflows/tab.yaml
           env:
             TAB: Home
-      - assertVisible: "Pinned"
-      - assertNotVisible: "No task selected"
+      - extendedWaitUntil:
+          visible: "Pinned"
+          timeout: 20000
       - takeScreenshot: portrait-tasks
       - runFlow:
           file: subflows/open-row.yaml
           env:
             ROW: "Teammate invitations"
+            SIDEBAR: "true"
       - assertVisible: "Agents"
       - waitForAnimationToEnd:
           timeout: 5000

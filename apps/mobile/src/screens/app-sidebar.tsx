@@ -24,7 +24,7 @@ import {
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
 } from "@repo/ui-native";
-import { useIsFocused, useRouter, useSegments } from "expo-router";
+import { type Href, useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
@@ -32,6 +32,7 @@ import { useChiefOfStaff } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { listStandsAside } from "../place-standing.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
@@ -63,18 +64,21 @@ const SIDEBAR_PLACE = {
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
-function sidebarStep(id: string): SidebarStep {
-  switch (id) {
-    case SIDEBAR_PLACE.SEARCH:
-    case SIDEBAR_PLACE.DMS:
-    case SIDEBAR_PLACE.TASKS:
-    case SIDEBAR_PLACE.AUTOMATIONS:
-      return SIDEBAR_STEP.LIST;
-    case SIDEBAR_PLACE.INBOX:
-      return SIDEBAR_STEP.LIST_ASIDE;
-    default:
-      return SIDEBAR_STEP.PAGE;
-  }
+const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: Href }> = new Map([
+  [SIDEBAR_PLACE.SEARCH, { tab: IOS_TAB.SEARCH, route: "/search" }],
+  [SIDEBAR_PLACE.INBOX, { tab: IOS_TAB.INBOX, route: "/inbox" }],
+  [SIDEBAR_PLACE.DMS, { tab: IOS_TAB.DMS, route: "/dms" }],
+  [SIDEBAR_PLACE.TASKS, { tab: IOS_TAB.TASKS, route: SPLIT_TAB.TASKS }],
+  [
+    SIDEBAR_PLACE.AUTOMATIONS,
+    { tab: IOS_TAB.AUTOMATIONS, route: iosRouteOnTab(AUTOMATIONS_ROUTE, undefined) },
+  ],
+]);
+
+function sidebarStep(opensIn: IosTab | undefined, ownRow: boolean): SidebarStep {
+  if (listStandsAside(opensIn)) return SIDEBAR_STEP.LIST_ASIDE;
+
+  return ownRow ? SIDEBAR_STEP.LIST : SIDEBAR_STEP.PAGE;
 }
 
 const PLACE_WORDS = {
@@ -131,6 +135,16 @@ function useSidebarHere(): string | undefined {
   return here ?? kept;
 }
 
+function useOpenedEcho(): readonly [string | undefined, (id: string) => void] {
+  const [opened, setOpened] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (opened !== undefined) setOpened(undefined);
+  }, [opened]);
+
+  return [opened, setOpened];
+}
+
 export function AppSidebarPane() {
   const router = useRouter();
   const switcher = useWorkspaceSwitcher();
@@ -141,32 +155,43 @@ export function AppSidebarPane() {
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
+  const standing = iosTabOfGroup(tabGroupOf(useSegments()));
+  const [opened, echoOpened] = useOpenedEcho();
 
   const go = (id: string) => {
-    stepSidebarAside(sidebarStep(id));
+    const place = PLACE_ROUTES.get(id);
 
-    switch (id) {
-      case SIDEBAR_PLACE.CALL:
-        return call?.open();
-      case SIDEBAR_PLACE.SEARCH:
-        return router.navigate("/search");
-      case SIDEBAR_PLACE.INBOX:
-        return router.navigate("/inbox");
-      case SIDEBAR_PLACE.DMS:
-        return router.navigate("/dms");
-      case SIDEBAR_PLACE.TASKS:
-        return router.navigate(SPLIT_TAB.TASKS);
-      case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate(iosRouteOnTab(AUTOMATIONS_ROUTE, undefined));
+    const stepAside = (opensIn: IosTab | undefined) =>
+      stepSidebarAside(sidebarStep(opensIn, place !== undefined));
+
+    if (id === SIDEBAR_PLACE.CALL) {
+      stepAside(standing);
+      echoOpened(id);
+
+      return call?.open();
     }
 
+    if (place !== undefined) {
+      stepAside(place.tab);
+
+      if (id === SIDEBAR_PLACE.TASKS) echoOpened(id);
+
+      return place.tab === standing ? router.dismissTo(place.route) : router.navigate(place.route);
+    }
+
+    stepAside(IOS_TAB.TASKS);
     pickTask(id);
   };
 
   return (
     <SidebarColumn
       view={
-        <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go}>
+        <RowList
+          look={LIST_LOOK.SIDEBAR}
+          selected={opened ?? here}
+          onSelect={go}
+          newAbove={tasks?.newAbove}
+        >
           {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>
             {call === undefined ? null : (

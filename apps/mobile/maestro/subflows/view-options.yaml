@@ -1,0 +1,26 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "View options"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: tree-row.yaml
+          env:
+            ROW: "My tasks"
+            ROW_ID: none
+            DIRECTION: UP
+      - waitForAnimationToEnd
+      - longPressOn: "My tasks"
+      - extendedWaitUntil:
+          visible: "View options"
+          timeout: 10000
+      - tapOn: "View options"
+- waitForAnimationToEnd

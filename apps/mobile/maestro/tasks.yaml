@@ -16,6 +16,14 @@ env:
 - assertVisible: "Weekly digest email"
 - runFlow:
     when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/to-row.yaml
+    env:
+      ROW: "New task in Ideas"
+      ROW_ID: none
+      SIDEBAR: "true"
+- runFlow:
+    when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
@@ -50,6 +58,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "Launch checklist"
+      SIDEBAR: "true"
 - tapOn:
     text: "Launch"
     childOf: "Launch, [0-9]+"
@@ -68,6 +77,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Launch checklist
+      SIDEBAR: "true"
       ITEM: Rename
 - takeScreenshot: tasks-menu
 - tapOn:
@@ -79,6 +89,7 @@ env:
 - assertNotVisible: "Launch checklist"
 - runFlow:
     when:
+      true: ${FLOATING_TABS != 'true'}
       notVisible: "No task selected"
     commands:
       - runFlow:
@@ -96,6 +107,21 @@ env:
       - tapOn: "Mark done"
 - runFlow:
     when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: Usage alerts
+            SIDEBAR: "true"
+            ITEM: Rename
+      - tapOn:
+          text: "Status"
+          below: "Mark as (un)?read"
+      - tapOn: "Done"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
       visible: "No task selected"
     commands:
       - runFlow:
@@ -124,12 +150,15 @@ env:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - scrollUntilVisible:
-          element: "Weekly digest email"
-          direction: UP
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Weekly digest email"
+            DIRECTION: UP
       - waitForAnimationToEnd
 - runFlow:
     when:
+      true: ${FLOATING_TABS != 'true'}
       notVisible: "No task selected"
     commands:
       - swipe:
@@ -144,6 +173,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: Open
 - assertVisible: "Rename"
 - assertVisible: "Mark as unread"
@@ -171,6 +201,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: Permanently delete
 - scrollUntilVisible:
     element: "Permanently delete"
@@ -191,6 +222,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: More
 - tapOn: "More"
 - tapOn: "Copy link"
@@ -201,6 +233,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: Mark as unread
 - tapOn: "Mark as unread"
 - waitForAnimationToEnd
@@ -209,6 +242,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: Mark as read
 - tapOn:
     text: "Status"
@@ -236,6 +270,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 - assertVisible: "Agents"
 - waitForAnimationToEnd
@@ -441,22 +476,31 @@ env:
 - waitForAnimationToEnd
 - runFlow:
     when:
-      notVisible: "Search tasks"
       true: ${FLOATING_TABS != 'true'}
     commands:
       - runFlow:
-          file: subflows/list-search.yaml
+          when:
+            notVisible: "Search tasks"
+          commands:
+            - runFlow:
+                file: subflows/list-search.yaml
+      - tapOn: "Search tasks"
+      - inputText: "rounding"
+      - assertVisible: "Ledger rounding"
+      - assertNotVisible: "Weekly digest email"
 - runFlow:
     when:
-      notVisible: "Search tasks"
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn: "Show Sidebar"
-      - waitForAnimationToEnd
-- tapOn: "Search tasks"
-- inputText: "rounding"
-- assertVisible: "Ledger rounding"
-- assertNotVisible: "Weekly digest email"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
+      - tapOn: "Search Vespin"
+      - inputText: "rounding"
+      - extendedWaitUntil:
+          visible: "Ledger rounding"
+          timeout: 10000
 - takeScreenshot: tasks-search
 - tapOn: "Ledger rounding"
 - extendedWaitUntil:

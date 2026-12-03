@@ -17,6 +17,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
       ITEM: Unpin
 - tapOn: "Unpin"
 - extendedWaitUntil:
@@ -31,6 +32,7 @@ env:
 - assertVisible: "Pinned"
 - runFlow:
     when:
+      true: ${FLOATING_TABS != 'true'}
       notVisible: "Select a task"
     commands:
       - swipe:
@@ -39,6 +41,14 @@ env:
           direction: UP
 - runFlow:
     when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 10%"
+          end: "50%, 1%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
       visible: "Select a task"
     commands:
       - swipe:
@@ -51,6 +61,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: Weekly digest email
+      SIDEBAR: "true"
 - tapOn:
     text: "Status"
     id: "task-row"
@@ -70,6 +81,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: Billing export
+      SIDEBAR: "true"
 - tapOn:
     id: "following-chip"
 - runFlow:

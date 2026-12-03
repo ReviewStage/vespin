@@ -21,20 +21,10 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible: "Rounding is settled: every total now rounds half-cents to even.*"
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/task-open.yaml
     env:
-      TAB: Home
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- eraseText
-- inputText: "digest"
-- assertVisible: "Weekly digest email"
-- tapOn: "Weekly digest email"
+      WORDS: digest
+      TASK: Weekly digest email
 - extendedWaitUntil:
     visible: "Created by .*"
     timeout: 20000
@@ -50,20 +40,10 @@ env:
     timeout: 10000
 - takeScreenshot: transcript-switch-other
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/task-open.yaml
     env:
-      TAB: Home
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- eraseText
-- inputText: "rounding"
-- assertVisible: "Ledger rounding"
-- tapOn: "Ledger rounding"
+      WORDS: rounding
+      TASK: Ledger rounding
 - extendedWaitUntil:
     visible: "Created by .*"
     timeout: 20000

@@ -64,6 +64,7 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 - takeScreenshot: task
 - runFlow:
