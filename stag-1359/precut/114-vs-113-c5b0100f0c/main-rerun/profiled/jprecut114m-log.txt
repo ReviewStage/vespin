@@ -1,0 +1,28 @@
+-- jprecut114m: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to fc3998a004
+== bundle PJjprecut114m base fc3998a0047
+  built fc3998a0047 base app Vprof-main.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== bundle PJprecutB base fc3998a0047
+  built fc3998a0047 base app Vprof-main.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+== precutB bundle fc3998a004 built ()
+main-1x-3 (1x, fc3998a004776ae4a411ea74ae6e9c18072ab867): script rc 0, trace ok, Tasks at 60 s: FAILED Tap on id: tasks-tab... FAILED tap->paint not read (tap None, paint None)
+  main-1x-3 holds 0-60 s: JS thread: 5067 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 16, total 3503 ms, longest 866 ms holds over 50 ms (start s after first JS sample, ms): 1.54s 866, 0.47s 758, 0.15s 239, 51.56s 221, 34.29s 218, 28.57s 194, 11.57s 186, 17.27s 180, 45.71s 148, 1.35s 131, 0.03s 79, 1.23s 61 
+  main-1x-3 holds 60-180 s: JS thread: 6116 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 23, total 3361 ms, longest 244 ms holds over 50 ms (start s after first JS sample, ms): 171.76s 244, 85.99s 239, 131.64s 223, 148.75s 215, 120.30s 211, 114.55s 205, 137.42s 204, 68.81s 199, 62.95s 199, 103.20s 195, 165.99s 191, 80.22s 186 
+  main-1x-3 holds per minute 60-180 s:   60-120 s: 11 holds, median 186 ms, p95 239 ms, total 1579 ms;  120-180 s: 12 holds, median 191 ms, p95 223 ms, total 1782 ms;
+  main-1x-3 launch:load: {"long_tasks":30,"long_task_ms":5000,"cold_reads":0,"cold_read_ms":0,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":1002.175207644701,"process_ms":3249.201330691576,"local_ms":673.9289166331291,"started_ms":338.86920765042305,"screens_ms":1054.040791630745,"inbox_ms":353.1267916560173,"active_ms":194.9516246318817,"first_rows":"kept"}
+  main-1x-3 coldReads: missing from launch-load.json
+main-3x-3 (3x, fc3998a004776ae4a411ea74ae6e9c18072ab867): script rc 0, trace ok, Tasks at 60 s: FAILED Tap on id: tasks-tab... FAILED tap->paint not read (tap None, paint None)
+  main-3x-3 holds 0-60 s: JS thread: 12289 running samples from 0 to 60 s (after its first sample); holds over 50 ms: 23, total 10108 ms, longest 4635 ms holds over 50 ms (start s after first JS sample, ms): 2.15s 4635, 7.28s 1750, 1.39s 556, 9.13s 285, 31.71s 255, 37.51s 254, 9.67s 245, 14.49s 241, 54.83s 236, 20.29s 232, 6.85s 225, 48.91s 225 
+  main-3x-3 holds 60-180 s: JS thread: 7501 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 24, total 4554 ms, longest 343 ms holds over 50 ms (start s after first JS sample, ms): 152.58s 343, 175.70s 289, 89.35s 281, 169.89s 278, 141.16s 265, 72.14s 262, 135.35s 258, 106.58s 256, 158.46s 254, 117.99s 252, 83.56s 251, 100.79s 239 
+  main-3x-3 holds per minute 60-180 s:   60-120 s: 13 holds, median 222 ms, p95 262 ms, total 2275 ms;  120-180 s: 11 holds, median 254 ms, p95 343 ms, total 2279 ms;
+  main-3x-3 launch:load: {"long_tasks":30,"long_task_ms":10000,"cold_reads":0,"cold_read_ms":2000,"load_window":"whole","app_build":"1"} | app:ready: {"launch_ms":1347.8692909479141,"process_ms":3488.923001885414,"local_ms":759.7575409710407,"started_ms":432.5866249501705,"screens_ms":1409.7959579527378,"inbox_ms":447.1621249616146,"active_ms":268.94533294439316,"first_rows":"kept"}
+  main-3x-3 coldReads: missing from launch-load.json
+profiled runs skipped: Vprof-main.app not kept
