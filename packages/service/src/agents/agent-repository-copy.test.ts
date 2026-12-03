@@ -11,12 +11,14 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { createAgent } from "@repo/database/models/agent-store";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import { agentRepositoryCopy } from "@repo/database/schemas/agent-repository-copy";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -98,5 +100,58 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.ok(row.endedAt !== null);
         assert.equal(yield* readFirewallClones(firewall), undefined);
       }),
+  );
+
+  it.effect("a coding agent leaves its own repository to its open and copies the rest", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+
+      const installation: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [
+          { owner: "Acme", name: "Relay" },
+          { owner: "Acme", name: "Monolith" },
+        ],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, installation);
+
+      const started = yield* createAgent(owner, {
+        taskId: null,
+        workspaceId,
+        idempotencyKey: `copy-${id}`,
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: "Acme/Relay",
+        descriptionSnapshot: null,
+        prompt: null,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      });
+
+      const coder = Option.getOrThrow(started).agent;
+      // Note that the disk holds no repository under its owner's folder, as one opened on its own drive and cloned into its checkout.
+      const sandbox = memorySandbox({ run: () => undefined });
+      sandbox.stand({ name: agentSandboxName(SESSION) });
+
+      const copy = yield* agentCopyStarted(coder.id, owner, SESSION, "run-1").pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            sandbox.layer,
+            githubReaching([installation]).layer,
+            LOCAL_AGENT_ENVIRONMENT,
+          ),
+        ),
+      );
+
+      assert.ok(copy !== null);
+      assert.deepEqual(
+        copy.copies.map((each) => each.folder),
+        ["acme/monolith"],
+      );
+    }),
   );
 });
