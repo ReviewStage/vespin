@@ -502,7 +502,8 @@ export type AppRepositoryFiles = AppRepositoryHeld<
 >;
 
 export interface AppGitHubToken {
-  token: GitHubTokenSummary | null;
+  /** The account's token, sending while a save drawn at once is out, before GitHub names whose it is. */
+  token: AppSending<GitHubTokenSummary> | null;
 }
 
 export type AppGitHubTokens = Readonly<Record<string, AppHostRead<AppGitHubToken>>>;

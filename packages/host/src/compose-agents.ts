@@ -172,6 +172,11 @@ import {
 } from "./agent-followers-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
+  AGENT_TOOLS_KIND,
+  type DefaultMachinePick,
+  defaultMachineSet,
+} from "./agent-tools-writes.js";
+import {
   type AppAccountPreferences,
   type AppInboxRead,
   type AppTranscript,
@@ -195,7 +200,7 @@ import {
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { besidePool } from "./fetch-beside.js";
+import { besidePool, besidePoolByKey } from "./fetch-beside.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import {
   type AccountHeld,
@@ -1142,7 +1147,11 @@ function fetchedReads(
         Effect.map(asked(client.workspaceTools(agentId)), (answer) =>
           "failure" in answer ? Option.none() : Option.some(answer),
         ),
-      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
+      tell: yield* besidePoolByKey(
+        dependencies.pool,
+        AGENT_TOOLS_KIND,
+        liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
+      ),
     });
 
     const modelsAsked = Effect.suspend(() =>
@@ -1246,6 +1255,12 @@ function composed(
   const gate = gateOf(dependencies);
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
   const asked = askedOf(dependencies, http);
+
+  // Note that the answer is laid on the agent's tools before the write stands down, so the read already tells the service's default.
+  const defaultMachine = ({ agentId, machineId }: DefaultMachinePick) =>
+    Effect.tap(asked(client.setDefaultMachine(agentId, machineId)), (answer) =>
+      "failure" in answer ? Effect.void : tools.answered(agentId, answer),
+    );
 
   /**
    * A follower write, drawn over its Manager's followers at once where a
@@ -2072,9 +2087,12 @@ function composed(
         dependencies.accountId,
       ),
     ),
-    AGENTS_SET_DEFAULT_MACHINE: ({ agentId, machineId }) =>
-      Effect.tap(asked(client.setDefaultMachine(agentId, machineId)), (answer) =>
-        "failure" in answer ? Effect.void : tools.answered(agentId, answer),
+    // Note that the agent's default is drawn at once where Instant surfaces is on in its task's workspace, and waits on the service where the list holds neither.
+    AGENTS_SET_DEFAULT_MACHINE: (pick) =>
+      Effect.suspend(() =>
+        transcriptInstant(dependencies, pick.agentId)
+          ? dependencies.pool.write(defaultMachineSet(defaultMachine), pick)
+          : defaultMachine(pick),
       ),
     AGENTS_LIST: ({ taskId, includeArchived }) => asked(client.list(taskId, includeArchived)),
     AGENTS_WORKSPACE_LIST: (listed) => asked(client.listWorkspace(listed)),

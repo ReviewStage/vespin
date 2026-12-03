@@ -5,6 +5,7 @@ import {
   SOUND_CLIP_SLOT,
   type Sound,
   type SoundClipSlot,
+  soundSaved,
 } from "@repo/features/sound-clip-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -236,20 +237,22 @@ function useSlot(
       section: sectionOf,
       own: {
         token,
-        // Note that each sound's ⋯ renames or removes it in place, beside its name, before the check of the one playing.
+        // Note that each sound's ⋯ renames or removes it in place, beside its name, before the check of the one playing; one still being added offers neither, since it has no id of the service's to name yet.
         options: (sounds?.list ?? []).map((sound) => ({
           value: sound.id,
           label: sound.name,
-          actions: {
-            thing: SOUND_WORDS.THING,
-            rows: SOUND_ACTS,
-            onPick: (act: string) => {
-              if (act === SOUND_ACT.RENAME) return manage.rename(sound);
+          actions: !soundSaved(sound)
+            ? undefined
+            : {
+                thing: SOUND_WORDS.THING,
+                rows: SOUND_ACTS,
+                onPick: (act: string) => {
+                  if (act === SOUND_ACT.RENAME) return manage.rename(sound);
 
-              if (act === SOUND_ACT.REMOVE) return manage.remove(sound);
-              throw new Error(`Unknown sound act: ${act}`);
-            },
-          },
+                  if (act === SOUND_ACT.REMOVE) return manage.remove(sound);
+                  throw new Error(`Unknown sound act: ${act}`);
+                },
+              },
         })),
         chosen,
         standing: choosing.isPending || write.busy,
@@ -378,6 +381,7 @@ function PlaySound({ sound }: { sound: Sound }): React.JSX.Element {
         label={label}
         busy={reading}
         busyLabel={SOUND_WORDS.READING}
+        disabled={!soundSaved(sound)}
         onClick={() => {
           setReading(true);
           soundBytes(sound.id)
@@ -406,15 +410,24 @@ function SoundList({
         <MenuRow
           key={sound.id}
           thing={sound.name}
-          actions={[
-            { label: SOUND_WORDS.RENAME, icon: <GLYPH.RENAME />, onSelect: () => onRename(sound) },
-            {
-              label: SOUND_WORDS.DELETE,
-              icon: <TrashIcon />,
-              danger: true,
-              onSelect: () => onRemove(sound),
-            },
-          ]}
+          // Note that a sound still being added stands under an id the host minted, so nothing that names it by its id is offered until the service has kept it.
+          actions={
+            soundSaved(sound)
+              ? [
+                  {
+                    label: SOUND_WORDS.RENAME,
+                    icon: <GLYPH.RENAME />,
+                    onSelect: () => onRename(sound),
+                  },
+                  {
+                    label: SOUND_WORDS.DELETE,
+                    icon: <TrashIcon />,
+                    danger: true,
+                    onSelect: () => onRemove(sound),
+                  },
+                ]
+              : []
+          }
           row={{
             leading: <PlaySound sound={sound} />,
             label: <ReplayMask>{sound.name}</ReplayMask>,

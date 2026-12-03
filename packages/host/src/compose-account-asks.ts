@@ -6,10 +6,13 @@ import {
   type ChatGptDevicePollAnswerView,
   type GeminiPlanPollAnswerView,
   type GitHubTokenAnswerView,
+  type GitHubTokenSaveParams,
   type MemorySaveParams,
   type ProviderKeyRemoveParams,
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
+  type SoundAddParams,
+  type SubscriptionLabelParams,
   type SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
@@ -46,7 +49,7 @@ import {
   gateClosed,
   gateOf,
 } from "./account-gate.js";
-import { soundChosen, soundRenamed } from "./account-preferences-follow.js";
+import { soundAdded, soundChosen, soundRenamed } from "./account-preferences-follow.js";
 import {
   type AppAllowedCommandList,
   type AppDevicePresence,
@@ -95,10 +98,14 @@ import {
 import {
   ALLOWED_COMMANDS_KIND,
   allowedCommandWritten,
+  GITHUB_TOKEN_KIND,
+  githubTokenRemoved,
+  githubTokenSaved,
   heldToAccount,
   PROVIDER_KEYS_KIND,
   providerKeyRemoved,
   providerKeySaved,
+  subscriptionRenamed,
   subscriptionsReordered,
 } from "./settings-writes.js";
 import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
@@ -461,7 +468,11 @@ function fetchedReads(
               "failure" in answer ? Option.none() : Option.some({ token: answer.token }),
             )
           : Effect.succeed(Option.none()),
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
+      tell: yield* besidePool(
+        dependencies.pool,
+        GITHUB_TOKEN_KIND,
+        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
+      ),
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
@@ -691,6 +702,24 @@ function actsOf(
   const reorder = (order: SubscriptionOrderParams) =>
     Effect.flatMap(asked(client.reorderSubscriptions(order)), keysWritten);
 
+  const rename = (label: SubscriptionLabelParams) =>
+    Effect.flatMap(asked(client.renameSubscription(label)), keysWritten);
+
+  const tokenSave = (save: GitHubTokenSaveParams) =>
+    Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten);
+
+  const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
+
+  // Note that a sound belongs to the account alone, so one added is drawn at once where any of its workspaces has Instant surfaces on, as the account's other Settings writes are, and held to the account that asked it, so one waiting its turn is never sent under another. A removal still waits on the service, since the row that played it is reset only once it is gone.
+  const soundAddNow = instantly(
+    soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
+    ({ add }) => asked(client.addSound(add)),
+    SIGNED_OUT_SINCE,
+  );
+
+  const soundAdd = (add: SoundAddParams) =>
+    Effect.suspend(() => soundAddNow({ add, drawnId: dependencies.kernel.createId() }));
+
   const commandWrite = (write: AllowedCommandWriteParams) =>
     Effect.suspend(() => {
       const sentFor = dependencies.accountId();
@@ -715,8 +744,7 @@ function actsOf(
       Effect.flatMap(asked(client.useResetCredit(spend)), keysWritten),
     PROVIDER_KEYS_REFRESH_USAGE: (refresh) =>
       Effect.flatMap(asked(client.refreshPlanUsage(refresh)), keysWritten),
-    SUBSCRIPTION_RENAME: (rename) =>
-      Effect.flatMap(asked(client.renameSubscription(rename)), keysWritten),
+    SUBSCRIPTION_RENAME: instantly(subscriptionRenamed(rename), rename, SIGNED_OUT_SINCE),
     SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), reorder, SIGNED_OUT_SINCE),
     CHATGPT_DEVICE_START: (start) => asked(client.startChatGptDeviceLogin(start)),
     CHATGPT_DEVICE_WAIT: ({ loginId, intervalSeconds }) => {
@@ -748,8 +776,12 @@ function actsOf(
       Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), deviceAnswered),
     GEMINI_PLAN_CANCEL: (login) =>
       Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), deviceAnswered),
-    GITHUB_TOKEN_SAVE: (save) => Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten),
-    GITHUB_TOKEN_REMOVE: () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten),
+    GITHUB_TOKEN_SAVE: instantly(
+      githubTokenSaved(tokenSave, dependencies.kernel),
+      tokenSave,
+      SIGNED_OUT_SINCE,
+    ),
+    GITHUB_TOKEN_REMOVE: instantly(githubTokenRemoved(tokenRemove), tokenRemove, SIGNED_OUT_SINCE),
     ALLOWED_COMMANDS_WRITE: instantly(
       allowedCommandWritten(commandWrite, dependencies.kernel),
       commandWrite,
@@ -766,7 +798,7 @@ function actsOf(
       { read: (save) => Effect.sync(() => memorySaved(dependencies, memoriesMade, save)) },
     ),
     SOUND_READ: (read) => asked(client.readSound(read)),
-    SOUND_ADD: (add) => asked(client.addSound(add)),
+    SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
       pool,
       soundRenamed((rename) => asked(client.renameSound(rename)), dependencies.accountId),
