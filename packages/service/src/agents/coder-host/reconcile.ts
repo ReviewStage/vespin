@@ -514,7 +514,7 @@ export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(
 });
 
 export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
-  function* (now: number) {
+  function* (now: number, late?: LateCatches) {
     const [running, held] = yield* Effect.all([
       runningTurnSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
       heldAgentSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES),
@@ -555,6 +555,8 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
         "the running turns' and held sandboxes were not all touched in time",
       );
     }
+
+    late?.add(missedByEvents);
 
     yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
       Effect.annotateLogs({ sandboxes: names.length, missedByEvents, unconfirmed }),
