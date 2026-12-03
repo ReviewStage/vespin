@@ -25,14 +25,16 @@ import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { AGENT_TOOL, storedToolName as journalNameOf } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_EVENT, RUN_STATUS, type RunEvent, TURN_FAILURE } from "@repo/features/turn-run";
-import { isStoredToolPart, type StoredUIMessage } from "@repo/wire/ui-messages";
+import { isStoredToolPart, type StoredUIMessage, storedToolName } from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
 import { Clock, Effect, Option } from "effect";
 import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { readNativeTurnHanded } from "./turn-message.js";
 
 /** What the record of a Manager's turn that ended without a word to the person who asked says. */
 const NO_REPLY_DETAIL = "The Manager ended without replying";
@@ -48,6 +50,11 @@ type TurnEnded = Extract<RunEvent, { readonly kind: typeof RUN_EVENT.TURN_ENDED 
 /** Whether a run's event is a turn's end that ended well, the one end a Manager may have left silent. */
 export function isEndedWell(event: RunEvent): event is TurnEnded {
   return event.kind === RUN_EVENT.TURN_ENDED && event.status === RUN_STATUS.SUCCEEDED;
+}
+
+/** Whether a part of the turn's journal is its `inbox_post` call, by the name the journal keeps it under. */
+function isInboxPost(part: StoredUIMessage["parts"][number]): boolean {
+  return isStoredToolPart(part) && storedToolName(part) === journalNameOf(AGENT_TOOL.POST_THREAD);
 }
 
 /** The words the turn's last step ended in: every text after its last call, joined; none where it ended on a call or said nothing. */
@@ -94,6 +101,9 @@ export function managerTurnEnd(
 
     if (taken.length === 0) return end;
 
+    // Note that a spoken turn's reply is its plain text, which the voice says and the chat keeps as the voice's line, so a typed line it also took is answered there.
+    if ((yield* readNativeTurnHanded(target)).spoken === true) return end;
+
     const sent = yield* queryManagerChat(userId, manager.id, {
       from: { manager: true },
       limit: MANAGER_MESSAGES,
@@ -122,6 +132,9 @@ export function managerTurnEnd(
     );
 
     const [newest] = journal.ok ? journal.value : [];
+
+    // Note that an `inbox_post` on a thread the Manager posted before it asked in its chat writes no chat row, but reaches the person all the same.
+    if (newest?.message.parts.some(isInboxPost) === true) return end;
     const words = newest === undefined ? undefined : finalWords(newest.message);
 
     if (words === undefined) return failed;
