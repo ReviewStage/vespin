@@ -1,6 +1,6 @@
 // menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
 
-import { agentAtWork, offersStop } from "@repo/features/agent-status";
+import { offersStop } from "@repo/features/agent-status";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
@@ -27,6 +27,7 @@ import {
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { READ_MARK } from "@repo/features/read-mark";
+import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
@@ -41,6 +42,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
+import { WINDOW_READ } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -65,7 +67,7 @@ import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
-import { useAgentRow, useAgentWindow, useTaskRow } from "../tasks/task-windows.js";
+import { useAgentRow, useAgentWindowRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -272,17 +274,19 @@ function useSubject(signedIn: boolean): Subject {
   };
 }
 
-/** How many agents of the task are starting or running, followed while Mark Done's question stands, so its words count them as they stop. */
-function useWorkingAgents(taskId: string | undefined): number {
+/** How many agents of `task` are starting or running, as the panel counts them (`taskAgentsWorking`): those its agents' window holds once it answered, so Mark Done's words count them as they stop, else the task row's count. */
+function useWorkingAgents(task: TaskSummary | undefined): number {
   // Note that the query's identity is the values it captures, as TanStack DB 1.0 derives it, so it is made again only for another task.
-  const onTask = useAgentWindow(
-    taskId === undefined
+  const onTask = useAgentWindowRead(
+    task === undefined
       ? undefined
-      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [taskId], archived: false },
+      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [task.id], archived: false },
   );
 
-  // Note that the rows are matched to the task again, since a read rebuilt for another task holds the last task's rows until it answers.
-  return onTask.filter((agent) => agent.taskId === taskId && agentAtWork(agent.status)).length;
+  // Note that rows held over a read rebuilt for another task are not counted, since they are the last task's until it answers.
+  const listed = onTask.status === WINDOW_READ.ROWS && onTask.settled ? onTask.rows : undefined;
+
+  return task === undefined ? 0 : taskAgentsWorking(listed, task);
 }
 
 /** The question a command asks before it acts. */
@@ -353,7 +357,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
   const [asking, setAsking] = useState<Ask>(ASK.NONE);
   // Note that Mark Done's question holds the task it was asked over, so its answer settles that task even where the subject moved while it stood, as a refresh bringing a task of the same number does.
-  const [askedTaskId, setAskedTaskId] = useState<string>();
+  const [askedTask, setAskedTask] = useState<TaskSummary>();
+  const askedTaskId = askedTask?.id;
 
   // Note that Mark Done asks first while the task list is the one the phone kept, as every status set does (`useStatusAsk`), since the task may have moved since.
   const { data: kept = false } = useQuery({
@@ -361,7 +366,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
   });
 
-  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTaskId : undefined);
+  // Note that the agents counted are the subject's, so Mark Done asks as the panel does, and the asked task's while its question stands.
+  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTask : subject.task);
   // Note that the menu is told only as what it shows changes, since each telling rebuilds it.
   const told = useRef<string>(undefined);
   useEffect(() => {
@@ -471,12 +477,11 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
         return;
       case MENU_COMMAND.MARK_DONE:
-        // Note that the task's own row counts its agents at work as the list holds them, so the press reads no agent.
-        if (task !== undefined && (task.agents?.working ?? 0) > 0) {
-          setAskedTaskId(task.id);
+        if (task !== undefined && working > 0) {
+          setAskedTask(task);
           setAsking(ASK.MARK_DONE);
         } else if (task !== undefined && kept) {
-          setAskedTaskId(task.id);
+          setAskedTask(task);
           setAsking(ASK.MARK_DONE_KEPT);
         } else markDone(task?.id);
 

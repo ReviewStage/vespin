@@ -151,6 +151,21 @@ export function agentsOfTask<Agent extends OrderedAgent>(
     .toSorted(workingFirst);
 }
 
+/**
+ * How many of a task's agents are at work, as Done or Canceled asks before
+ * it stops them: those of `listed`, the agents the client holds beside its
+ * list, where it holds them, so the count moves as each stops; else the
+ * count the task's own row carries, as before the agents are read.
+ */
+export function taskAgentsWorking(
+  listed: readonly OrderedAgent[] | undefined,
+  task: { readonly id: string; readonly agents?: Pick<TaskAgentsSummary, "working"> | undefined },
+): number {
+  if (listed === undefined) return task.agents?.working ?? 0;
+
+  return agentsOfTask(listed, task.id).filter((agent) => agentAtWork(agent.status)).length;
+}
+
 /** When an agent last moved, as a row naming it says: when its run began while it works, when its newest turn ended once it has; none where neither is known. */
 export function agentMovedAt(
   agent: Pick<ListedAgent, "status" | "runStartedAt" | "settledAt">,
