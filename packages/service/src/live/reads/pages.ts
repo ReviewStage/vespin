@@ -14,7 +14,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { agentVisibleTo, taskSeenBy } from "@repo/database/models/workspace-store";
+import { agentVisibleTo, taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
@@ -46,20 +46,14 @@ const NEWEST_COLUMNS = {
 /** Each page of the task by its newest version, as `listPages` reads it. */
 function taskPagesNewest(userId: string, taskId: string) {
   // Note that the newest version is picked by `distinct on`, as the held read picks it.
-  return (
-    queryBuilder
-      .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
-      .from(taskPageVersion)
-      .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-      // Note that membership is a join, as the record's live read reads it, rather than the held read's subquery.
-      .innerJoin(
-        member,
-        and(eq(member.organizationId, task.organizationId), eq(member.userId, userId)),
-      )
-      .where(and(eq(taskPageVersion.taskId, taskId), taskSeenBy(userId)))
-      .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
-      .as("newest")
-  );
+  return queryBuilder
+    .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
+    .from(taskPageVersion)
+    .innerJoin(task, eq(task.id, taskPageVersion.taskId))
+    .innerJoin(member, taskReachedByJoin(userId))
+    .where(eq(taskPageVersion.taskId, taskId))
+    .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
+    .as("newest");
 }
 
 /** Each page the coding agent showed on no task by its newest version, under the agent's rule of who may read it: none, since every page stands on a task, kept for a released desktop that asks. */
