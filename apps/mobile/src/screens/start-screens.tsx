@@ -718,6 +718,8 @@ export function NewAgentScreen({
   useLendModelChoices(startModelChoices(pick));
   const [modelsShown, setModelsShown] = useState(false);
   const [startAsk, setStartAsk] = useState(0);
+  // Whether Start was pressed and the field has not yet handed its words to `start`, while the Model page stays shut.
+  const [taking, setTaking] = useState(false);
   const startAgent = useStartAgent(taskId);
   const startFork = useStartFork(taskId, fork ?? NO_FORK);
   const sendSuggestion = useSuggestionSender();
@@ -774,6 +776,7 @@ export function NewAgentScreen({
   );
 
   const start = (typed: string): boolean => {
+    setTaking(false);
     const asked = typed.trim();
 
     if (fork === undefined && !hasWordsOrFiles(asked, pictures.files)) return false;
@@ -838,7 +841,13 @@ export function NewAgentScreen({
         title={WORDS.NEW_AGENT}
         kept={kept}
         talk={opened === undefined && fork === undefined ? talk : undefined}
-        start={{ ready, onPress: () => setStartAsk((asked) => asked + 1) }}
+        start={{
+          ready,
+          onPress: () => {
+            setTaking(true);
+            setStartAsk((asked) => asked + 1);
+          },
+        }}
       />
       <StartPage
         title={
@@ -887,8 +896,8 @@ export function NewAgentScreen({
               shown={modelsShown}
               onShown={setModelsShown}
               onOpenPage={() => {
-                // Note that the page doesn't open once Start is pressed, before the field hands its words over as much as after, because the start's one dismiss would pop the page and leave New agent standing.
-                if (startAsk === 0 && !starting) router.push(MODEL_PAGE_ROUTE);
+                // Note that the page doesn't open from Start's press until the start is over, while the field hands its words over as much as while the start is out, because the start's one dismiss would pop the page and leave New agent standing; a start refused opens it again.
+                if (!taking && !starting) router.push(MODEL_PAGE_ROUTE);
               }}
             />
           </>
