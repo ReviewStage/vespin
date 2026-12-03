@@ -21,7 +21,6 @@ import {
   agentSeenBy,
   agentVisibleTo,
   isWorkspaceMember,
-  reachableTask,
   taskReachableBy,
   workspaceReachableBy,
 } from "@repo/database/models/workspace-store";
@@ -42,6 +41,7 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  memberSync,
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
@@ -1955,18 +1955,32 @@ function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonl
 /**
  * The items of a task's inbox what moved could move: each that moved
  * itself, and each whose thread, files, or a reader's marks moved, by the
- * rows that moved; and every one where the task moved, whose assignee its
- * items wait on, or where a message or a file that moved stands no longer,
- * since a gone row names no item. Note that an agent moving moves none,
- * since an item reads nothing of its agent but whether the reader sees it,
- * which its GitHub access decides and which stands from the agent's start;
- * and that a name moving moves none, since a user's row names no task, so
- * a new name shows on the read's next whole answer.
+ * rows that moved; each that waits on a member who joined or left its
+ * workspace, as its addressee or its task's assignee, since who it waits on
+ * reads their membership; and every one where the task moved, whose
+ * assignee its items wait on, or where a message or a file that moved
+ * stands no longer, since a gone row names no item. Note that an agent
+ * moving moves none, since an item reads nothing of its agent but whether
+ * the reader sees it, which its GitHub access decides and which stands from
+ * the agent's start; and that a name moving moves none, since a user's row
+ * names no task, so a new name shows on the read's next whole answer.
  */
 function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
   const messages = moved.keys(inboxMessageSync, inboxMessage.id);
   const files = moved.keys(attachmentSync, attachment.id);
   const marks = moved.keys(inboxItemReadSync, inboxItemRead.id);
+  const members = moved.topics(memberSync, TOPIC.ACCOUNT);
+
+  const assigned =
+    members.length === 0
+      ? undefined
+      : inArray(
+          inboxItem.taskId,
+          queryBuilder
+            .select({ id: task.id })
+            .from(task)
+            .where(liveKeysIn(task.assigneeId, members)),
+        );
 
   const whole = or(
     moved.keys(taskSync, task.id).includes(taskId) ? sql`true` : undefined,
@@ -1993,6 +2007,8 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
       itemsOf(inboxMessage.itemId, inboxMessage, inboxMessage.id, messages),
       itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
       itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
+      liveKeysIn(inboxItem.addresseeId, members),
+      assigned,
       whole,
     ) ?? sql`false`
   );
@@ -2011,23 +2027,46 @@ export function taskInboxDeltaStatements(userId: string, taskId: string, moved: 
 
 /**
  * Of the items what moved names, those a task's inbox reader may never be
- * told are gone, each selected as `id`: every one, a deleted one among them,
- * where the reader no longer reaches the task, and otherwise each that stands
- * but that the reader does not see, such as an item of an agent on another
- * member's own GitHub token, so no key reaches a reader who never held it.
+ * told are gone, each selected as `id`: each that stands but that the
+ * reader does not see, as every item of a task it no longer reaches, or an
+ * item of an agent on another member's own GitHub token, so no key reaches
+ * a reader who never held it or lost it. One that no longer stands is never
+ * among them, since it answers the read whole (`taskInboxLost`).
  */
-export function taskInboxWithheld(userId: string, taskId: string, moved: SyncMoved) {
-  const keys = JSON.stringify(moved.keys(inboxItemSync, inboxItem.id));
+export function taskInboxWithheld(userId: string, moved: SyncMoved) {
+  return queryBuilder
+    .select({ id: inboxItem.id })
+    .from(inboxItem)
+    .where(
+      and(
+        liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
+        not(itemVisibleTo(userId)),
+      ),
+    );
+}
 
-  const reached = exists(
-    queryBuilder.select({ one: task.id }).from(task).where(reachableTask(userId, taskId)),
-  );
+/**
+ * Of the items what moved names, those that no longer stand, each selected
+ * as `id`, which answer a task's inbox whole: a deleted row says nothing of
+ * whether its reader could see it, as an item of a deleted agent on another
+ * member's token, so its key is never answered gone; none where no item moved.
+ */
+export function taskInboxLost(moved: SyncMoved) {
+  const keys = moved.keys(inboxItemSync, inboxItem.id);
+
+  if (keys.length === 0) return undefined;
 
   return queryBuilder
     .select({ id: sql<string>`moved.id`.as("id") })
-    .from(sql`jsonb_array_elements_text(${keys}::jsonb) as moved(id)`)
-    .leftJoin(inboxItem, sql`${inboxItem.id} = moved.id::uuid`)
-    .where(or(not(reached), and(isNotNull(inboxItem.id), not(itemVisibleTo(userId)))));
+    .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id)`)
+    .where(
+      notExists(
+        queryBuilder
+          .select({ one: inboxItem.id })
+          .from(inboxItem)
+          .where(sql`${inboxItem.id} = moved.id::uuid`),
+      ),
+    );
 }
 
 export function memberAgentInboxLiveStatements(userId: string, agentId: string) {

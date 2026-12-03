@@ -30,6 +30,7 @@ import {
   memberAgentInboxLiveStatements,
   taskInboxDeltaStatements,
   taskInboxLiveStatements,
+  taskInboxLost,
   taskInboxWithheld,
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
@@ -68,14 +69,16 @@ function found<A, R>(read: Effect.Effect<Option.Option<A>, StoreFailure, R>) {
  *
  * A reader past a sync id is answered the items that moved alone
  * (`taskInboxDeltaStatements`), each whole, and an item that moved and is
- * no longer carried, deleted, moved off the task, or settled past the read's
- * bound, gone. Its moved rows are only those naming the task, so no write
- * answers it whole by naming the reader's account (`whole`): one that moves
- * the reader's reach is checked on its next request, when one that shut it
- * out is refused, and meanwhile no key of what moved is answered to a
- * reader who no longer reaches the task, nor one of an item it does not see
- * (`withheld`). A reader that names no sync id, as a build from before the
- * read answered by one, is answered whole as a snapshot's reader is.
+ * no longer carried, moved off the task or settled past the read's bound,
+ * gone. Its moved rows are those naming the task, and a membership's
+ * wherever it is (`anyTopic`), since who an item waits on reads its
+ * workspace's members. An item that no longer stands answers it whole
+ * (`lost`), since a deleted row says nothing of whether its reader could
+ * see it; and no key of an item the reader does not see is answered gone
+ * (`withheld`), as none of a task it no longer reaches, which its next
+ * request is refused. A reader that names no sync id, as a build from
+ * before the read answered by one, is answered whole as a snapshot's
+ * reader is.
  */
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
@@ -84,11 +87,16 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   admit: ({ userId, id }) => found(readTaskHeader(userId, id)),
   delta: {
     whole: [],
-    anyTopic: [],
+    anyTopic: [memberSync],
     own: { items: inboxItemSync },
-    withheld: ({ userId, id }, moved) => ({
-      items: liveStatementOf(taskInboxWithheld(userId, id, moved)),
+    withheld: ({ userId }, moved) => ({
+      items: liveStatementOf(taskInboxWithheld(userId, moved)),
     }),
+    lost: (_params, moved) => {
+      const lost = taskInboxLost(moved);
+
+      return lost === undefined ? undefined : liveStatementOf(lost);
+    },
     statements: ({ userId, id }, moved) => taskInboxDeltaStatements(userId, id, moved),
   },
 });
