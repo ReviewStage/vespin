@@ -365,7 +365,7 @@ function AutomationDetail({
               <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
             )}
           </ListSection>
-          <RecentRuns automationId={automation.id} now={now} />
+          <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>
       </Screen>
       <ConfirmAsk
@@ -420,9 +420,11 @@ function AutomationRunRow({
 
 function RecentRuns({
   automationId,
+  workspaceId,
   now,
 }: {
   readonly automationId: string;
+  readonly workspaceId: string | undefined;
   readonly now: number;
 }) {
   const read = useAutomationRuns(automationId);
@@ -457,7 +459,7 @@ function RecentRuns({
               symbol={GLYPH.HISTORY}
               detail={String(runs.length)}
               goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(onOwnTab(automationRunsRoute(automationId)))}
+              onPress={() => router.push(onOwnTab(automationRunsRoute(automationId, workspaceId)))}
             />
           ) : null}
         </>
@@ -466,7 +468,14 @@ function RecentRuns({
   );
 }
 
-export function AutomationRunsScreen({ automationId }: { readonly automationId: string }) {
+export function AutomationRunsScreen({
+  automationId,
+  workspaceId,
+}: {
+  readonly automationId: string;
+  /** The workspace the automation stands in, as the route that pushed this page named it; none pages nothing. */
+  readonly workspaceId: string | undefined;
+}) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const listed = useWorkspaceAutomations(chosen?.id);
@@ -475,7 +484,7 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
-  const older = useOlderRuns(automationId, chosen?.id, runs?.at(-1)?.id);
+  const older = useOlderRuns(automationId, workspaceId, runs?.at(-1)?.id);
   const loadOlder = older.load;
   const atEnd = useCallback(
     (reached: boolean) => {
