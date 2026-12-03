@@ -29,7 +29,12 @@ import { AGENT_TOOL, storedToolName as journalNameOf } from "@repo/features/agen
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_EVENT, RUN_STATUS, type RunEvent, TURN_FAILURE } from "@repo/features/turn-run";
-import { isStoredToolPart, type StoredUIMessage, storedToolName } from "@repo/wire/ui-messages";
+import {
+  isStoredToolPart,
+  type StoredUIMessage,
+  storedToolName,
+  TOOL_PART_STATE,
+} from "@repo/wire/ui-messages";
 import { isTextUIPart } from "ai";
 import { Clock, Effect, Option } from "effect";
 import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
@@ -52,9 +57,13 @@ export function isEndedWell(event: RunEvent): event is TurnEnded {
   return event.kind === RUN_EVENT.TURN_ENDED && event.status === RUN_STATUS.SUCCEEDED;
 }
 
-/** Whether a part of the turn's journal is its `inbox_post` call, by the name the journal keeps it under. */
+/** Whether a part of the turn's journal is an `inbox_post` call that posted, by the name the journal keeps it under; a refused one settles as an error. */
 function isInboxPost(part: StoredUIMessage["parts"][number]): boolean {
-  return isStoredToolPart(part) && storedToolName(part) === journalNameOf(AGENT_TOOL.POST_THREAD);
+  return (
+    isStoredToolPart(part) &&
+    storedToolName(part) === journalNameOf(AGENT_TOOL.POST_THREAD) &&
+    part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE
+  );
 }
 
 /** The words the turn's last step ended in: every text after its last call, joined; none where it ended on a call or said nothing. */
