@@ -117,7 +117,6 @@ env:
       notVisible:
         text: "Should an owner be able to resend an expired invite from this page?"
         below: "Resolve"
-        rightOf: "Close"
     commands:
       - swipe:
           start: "50%, 72%"
@@ -130,17 +129,15 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-    rightOf: "Close"
 # Note that the sheet's comment is told from the page's Comments row behind
-# the sheet, which bears the same words: the bare words matched the page's
-# row, and the press landed on the sheet's picture over it, whose own menu
-# opened (run 46871980527, iPhone, both themes). On a phone the page's row,
-# at the window's edge, does not stand right of the sheet's Close; on an
-# iPad's centered sheet it does (run 46965723820), so each press takes the
-# last match too, since the sheet is drawn after the page.
+# the sheet, which bears the same words, by being the last match, since the
+# sheet is drawn after the page: the bare words matched the page's row, and
+# the press landed on the sheet's picture over it, whose own menu opened (run
+# 46871980527, iPhone, both themes). Its place beside the sheet's Close tells
+# nothing, since the Duo's Close stands at the sheet's right and an iPad's
+# centered sheet leaves the page's row right of it (run 46965723820).
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf: "Close"
     index: -1
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
@@ -155,7 +152,6 @@ env:
 - assertNotVisible: "Editing message"
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf: "Close"
     index: -1
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
@@ -174,7 +170,6 @@ env:
 - waitForAnimationToEnd
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
-    rightOf: "Close"
     index: -1
 - tapOn: "Resolve"
 - waitForAnimationToEnd

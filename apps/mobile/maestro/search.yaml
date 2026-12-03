@@ -104,7 +104,23 @@ env:
 # row there opens it, and on an iPad in Search's own detail column, beside
 # the results, which stay, as Mail and Notes open a search's result.
 # Note that the agent's row names its task too, so the task's own row is found
-# as the one above the agent.
+# as the one above the agent; and that the results list from their top again,
+# so a phone's are swiped high until the agent's row shows, as above, since on
+# the folded Duo it stood past the window and the scroll up found no row above
+# it (run 46965723820, light and dark).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible: "Fix ledger rounding"
+          commands:
+            - swipe:
+                start: "40%, 42%"
+                end: "40%, 12%"
+                duration: 1200
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
