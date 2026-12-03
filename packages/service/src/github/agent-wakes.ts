@@ -17,9 +17,9 @@ import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task
 import { storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
-import { type BootPhase, bootHolds } from "@repo/features/agent-boot";
-import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_BOUNDS, AGENT_STATUS } from "@repo/features/agent-wire";
+import type { BootPhase } from "@repo/features/agent-boot";
+import { agentAtWorkPastBoot } from "@repo/features/agent-status";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { isTaskSettled } from "@repo/features/task-wire";
@@ -1145,9 +1145,7 @@ function agentIsWoken(
 
   if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED) return true;
   const { turn, boot } = standing;
-  const status = statusOfStanding(agent, standing, now);
-  // A turn already running is watching whatever the boot's hand-off still says, as the queue reads it (`agent-queue.ts`).
-  const atWork = agentAtWork(status) && (status !== AGENT_STATUS.STARTING || !bootHolds(boot));
+  const atWork = agentAtWorkPastBoot(statusOfStanding(agent, standing, now), boot);
   const byApp = appLogin !== undefined && wake.by.toLowerCase() === appLogin.toLowerCase();
 
   if (wake.kind !== AGENT_WAKE.CHECK_FAILED && !byApp) return true;
