@@ -304,6 +304,7 @@ function storedClaudeCodeCall(
   if (workspaceTool !== undefined) return { name: storedToolName(workspaceTool), input };
 
   const mcp = parseMcpToolName(name);
+
   const integration =
     mcp === undefined ? undefined : storedServerCall(mcp.server, mcp.tool, input, callId);
 

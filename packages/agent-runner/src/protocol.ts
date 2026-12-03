@@ -119,6 +119,17 @@ export const CLAUDE_CODE_UNRECORDED_TOOL = {
   TOOL_SEARCH: "ToolSearch",
 } as const;
 
+/** Claude Code tools the runner denies, which the service never reads a call of. */
+const CLAUDE_CODE_DENIED_TOOL = {
+  LIST_AGENTS: "ListAgents",
+  CRON_CREATE: "CronCreate",
+  CRON_DELETE: "CronDelete",
+  CRON_LIST: "CronList",
+  REMOTE_TRIGGER: "RemoteTrigger",
+  PUSH_NOTIFICATION: "PushNotification",
+  ASK_USER_QUESTION: "AskUserQuestion",
+} as const;
+
 export const CLAUDE_CODE_TOOLS = {
   ADDED: [
     CLAUDE_CODE_TOOL.GLOB,
@@ -129,13 +140,13 @@ export const CLAUDE_CODE_TOOLS = {
     CLAUDE_CODE_TOOL.TASK_GET,
   ],
   DENIED: [
-    "ListAgents",
-    "CronCreate",
-    "CronDelete",
-    "CronList",
-    "RemoteTrigger",
-    "PushNotification",
-    "AskUserQuestion",
+    CLAUDE_CODE_DENIED_TOOL.LIST_AGENTS,
+    CLAUDE_CODE_DENIED_TOOL.CRON_CREATE,
+    CLAUDE_CODE_DENIED_TOOL.CRON_DELETE,
+    CLAUDE_CODE_DENIED_TOOL.CRON_LIST,
+    CLAUDE_CODE_DENIED_TOOL.REMOTE_TRIGGER,
+    CLAUDE_CODE_DENIED_TOOL.PUSH_NOTIFICATION,
+    CLAUDE_CODE_DENIED_TOOL.ASK_USER_QUESTION,
     CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
 } as const;

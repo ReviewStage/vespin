@@ -1313,6 +1313,7 @@ function nativeMcpCall(
 ): { readonly server: string; readonly connection: string; readonly name: string } | undefined {
   const codex = CODEX_MCP.exec(tool);
   const claude = parseMcpToolName(tool);
+
   const [connection, name] =
     claude === undefined ? [codex?.[1], codex?.[2]] : [claude.server, claude.tool];
 
