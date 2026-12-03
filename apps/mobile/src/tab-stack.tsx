@@ -1,4 +1,4 @@
-// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground, and the tab bar stepping aside for a conversation pushed in a compact window.
+// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground, the tab bar stepping aside for a conversation pushed in a compact window, and on an iPad its safe area measured in the page column it stands in.
 
 import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
 import {
@@ -8,12 +8,15 @@ import {
   StackSubtitle,
   useBarScheme,
   useColors,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
+import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -161,11 +164,12 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
+  const rail = useSideRail();
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const choosing = useInboxChoosingOn();
   const feedLead = useFeedPagesLead();
 
-  return (
+  const stack = (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
@@ -176,11 +180,13 @@ export function TabStack() {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(TAB_ROOTS.has(route.name) && {
-          headerLargeTitleEnabled: true,
-          headerLargeTitleStyle: { color: colors.TEXT },
-          headerLargeTitleShadowVisible: false,
-        }),
+        // Note that an iPad names every place inline on its bar's row, as its list columns do (`ListColumn`), so a tab root's large title is a compact window's and the unfolded Duo's alone (STAG-7984's T3).
+        ...(TAB_ROOTS.has(route.name) &&
+          !APP_SIDEBAR && {
+            headerLargeTitleEnabled: true,
+            headerLargeTitleStyle: { color: colors.TEXT },
+            headerLargeTitleShadowVisible: false,
+          }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name, choosing) && {
@@ -192,10 +198,18 @@ export function TabStack() {
             headerBackVisible: true,
             unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
           }),
+        // Note that a Search result standing as its detail's root is said last, so a lead given its page above keeps its own items but never brings its Back again.
+        ...(standsAsDetailRoot(route, APP_SIDEBAR && !compact) && {
+          headerBackVisible: false,
+          gestureEnabled: false,
+        }),
       })}
     >
       {agentRouteBar(agentBarReads)}
-      {threadRouteBar()}
+      {threadRouteBar(rail)}
     </Stack>
   );
+
+  // Note that on an iPad the stack measures its safe area in the page column it stands in, as expo-router measures the split view's other columns' and the thread panel the inspector's, rather than reading the window's, because the system stands the inspector over the page column's trailing side and tells the column so only through its safe area: read from the window, a Manager's chat kept its whole width under an open thread, its lines cut at the thread's edge.
+  return APP_SIDEBAR ? <SafeAreaProvider>{stack}</SafeAreaProvider> : stack;
 }

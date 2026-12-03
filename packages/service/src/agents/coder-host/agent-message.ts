@@ -22,6 +22,7 @@ import {
 } from "../../core.js";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
+import { handedAs, senderWrites } from "../agent-reach.js";
 import {
   type AgentCall,
   type AgentToolServices,
@@ -32,7 +33,7 @@ import {
   callerWorkspace,
   orStoreRefusal,
 } from "../agent-tools.js";
-import { workspaceAgent, workspaceAgentsByIdPrefix } from "../workspace-agents.js";
+import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
@@ -50,7 +51,9 @@ import { agentLineSender, steerAgent } from "./steer.js";
  * both written here rather than by the model, so the receiving agent reads
  * them as a colleague's word, never the developer's or the app's. The message
  * stands in the two transcripts and nowhere else. It reaches any agent of the sender's
- * workspace, on any task, held to what a steer into it is held to; one
+ * workspace, on any task, held to what a steer into it is held to, and
+ * another member's Chief of Staff by its whole id, though the sender reads
+ * nothing of it (`agentMessageableBy`); one
  * whose starter has left the workspace, one whose task stands done or
  * canceled (`settledTaskRefusal`), an archived one, which only
  * `unarchive_agent` brings back, or the sender itself, takes none.
@@ -250,7 +253,7 @@ function messageLine(sender: Agent, senderMention: string, text: string): string
  * starter, whose principal its turn runs under, under the sender's name and
  * mention link, keyed by the call's own id, so a call run again sends once.
  */
-export const steerAgentMessage = (
+const steerAgentMessage = (
   call: AgentCall,
   sender: Agent,
   target: Agent,
@@ -267,12 +270,19 @@ export const steerAgentMessage = (
       step,
     );
 
-    return yield* steerAgent(call.agentSessionsAs(target.userId), call.writer, userId, target, {
-      text: messageLine(sender, mention, text),
-      clientKey: call.clientKey,
-      sender: agentLineSender(sender),
-      metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-    }).pipe(Effect.result);
+    return yield* steerAgent(
+      call.agentSessionsAs(target.userId),
+      call.writer,
+      handedAs(userId, target),
+      target,
+      {
+        text: messageLine(sender, mention, text),
+        clientKey: call.clientKey,
+        sender: agentLineSender(sender),
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+        ...(handedAs(userId, target) === userId ? undefined : { handedFor: userId }),
+      },
+    ).pipe(Effect.result);
   });
 
 /**
@@ -289,7 +299,7 @@ const askedAgent = Effect.fnUntraced(function* (
   sender: Agent,
 ) {
   if (asked.kind === AGENT_ID_ASKED.WHOLE) {
-    const found = yield* workspaceAgent(userId, workspaceId, asked.id, sender.id);
+    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id);
 
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
@@ -382,6 +392,12 @@ export function runMessageAgent(
 
       // A tool never brings an archived agent back, so the caller unarchives it itself first; one archived meanwhile the steer refuses.
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
+
+      // Note that a line handed under the agent's member is held to what the sender may write, which the steer then asks of its member.
+      if (handedAs(userId, target) !== userId && !(yield* senderWrites(userId, target))) {
+        return agentToolRejected(MESSAGE_AGENT_REFUSAL.NOT_PERMITTED);
+      }
+
       const sent = yield* steerAgentMessage(call, sender, target, workspace.value, text);
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));

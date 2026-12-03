@@ -63,11 +63,6 @@ export const MENTIONED_HEADING =
 /** The data part the journal keeps a line's mentioned part as. */
 const MENTIONED_PART_TYPE = "data-ui-mentioned";
 
-/** Whether a text part the runtime was handed is a line's mentioned part rather than its words. */
-export function isMentionedText(text: string): boolean {
-  return text.startsWith(MENTIONED_HEADING);
-}
-
 /** The data part the journal keeps a line's mentioned part as. */
 function mentionedPart(text: string): DataUIPart<UIDataTypes> {
   return { type: MENTIONED_PART_TYPE, data: { text } };
@@ -91,9 +86,6 @@ export type KeptImage = { readonly id: string } | { readonly omitted: PictureOmi
 
 /** A file as the runtime is handed it and the journal keeps it: an image with what was kept of it, where it was kept or refused. */
 export type HandedFile = AgentAttachment & { readonly kept?: KeptImage | undefined };
-
-/** An attachment's id as the store mints it. */
-const ATTACHMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** Why an image was not kept, in the words the agent reads after its name. */
 const OMISSION_WORDS = {
@@ -125,23 +117,6 @@ export function keptImageLine(name: string, kept: KeptImage): string {
     : `Image ${name} is not kept as an attachment: ${OMISSION_WORDS[kept.omitted]}`;
 }
 
-/** What a line the runtime was handed after the image of the name says was kept of it; nothing for any other text. */
-export function keptImageOfLine(name: string, text: string): KeptImage | undefined {
-  const lead = keptImageLine(name, { id: "" });
-
-  if (text.startsWith(lead)) {
-    const id = text.slice(lead.length);
-
-    return ATTACHMENT_ID.test(id) ? { id } : undefined;
-  }
-
-  const omitted = Object.values(PICTURE_OMISSION).find(
-    (omission) => text === keptImageLine(name, { omitted: omission }),
-  );
-
-  return omitted === undefined ? undefined : { omitted };
-}
-
 /** What heads a text file inlined for the model, before its name. */
 const ATTACHED_FILE_HEADING = "Attached file: ";
 
@@ -161,7 +136,7 @@ function base64Of(url: string): string | undefined {
 }
 
 /** An image or a PDF as a line is matched by it: its name and its type, which a receipt lists it by whether the retired runtime staged it or not. */
-export function fileMark(filename: string | undefined, mediaType: string): string {
+function fileMark(filename: string | undefined, mediaType: string): string {
   return `[file: ${filename ?? ""} (${mediaType})]`;
 }
 

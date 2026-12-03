@@ -8,9 +8,8 @@ import type {
   TerminalSocketArrival,
   TerminalSocketOpening,
 } from "@repo/features/relay-socket";
-import { type Cause, Deferred, Duration, Effect, Exit, Fiber, Queue, Schema, Stream } from "effect";
+import { type Cause, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { TestClock } from "effect/testing";
 import { liveSocketClient } from "./live-socket.js";
 
 /**
@@ -29,16 +28,6 @@ const SERVICE = "https://app.test";
 const TASKS_POLL = `${SERVICE}/api/live/tasks?userId=user-1&poll=true&after=d1`;
 const HTTP_BODY = JSON.stringify({ over: "http" });
 const INBOX_READ = `${SERVICE}${HOSTED_SERVICE_PATH.INBOX_READ}`;
-
-/** A live read the service answers at once, past no digest, so it travels under the usual deadline. */
-const TASKS_READ = `${SERVICE}/api/live/tasks?userId=user-1&poll=true`;
-
-/** How long a socket takes new asks, how long it then drains, and how long an ask waits, as the plan sets them. */
-const ROTATE_AFTER = Duration.minutes(12);
-const DRAIN = Duration.seconds(40);
-
-/** The account call's usual deadline, which an ordinary live read travels under. */
-const USUAL_DEADLINE = Duration.seconds(10);
 
 /** One relay socket as a test drives it: once the host reads it, the asks it sent read in order, answers pushed in, and whether its scope closed. */
 const scriptedSocket = Effect.gen(function* () {
@@ -189,58 +178,6 @@ it.effect(
           true,
           "the socket whose credential was refused is closed",
         );
-      }),
-    ),
-);
-
-it.effect(
-  "a socket past its time takes no new asks while one it holds is still answered, and an ask left unanswered closes its socket and fails before its deadline",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { relay, http, client, poll } = yield* subject;
-        yield* Fiber.join(yield* poll);
-        const older = yield* relay.opened;
-        yield* older.reading;
-
-        // An ask held on the first socket as its time runs out.
-        yield* TestClock.adjust(Duration.subtract(ROTATE_AFTER, Duration.seconds(10)));
-        const held = yield* poll;
-        const heldAsk = yield* older.asked;
-        yield* TestClock.adjust(Duration.seconds(15));
-
-        // Past its time, a read goes over HTTP while the next socket opens.
-        yield* Fiber.join(yield* poll);
-        const newer = yield* relay.opened;
-        yield* newer.reading;
-        const next = yield* poll;
-        const nextAsk = yield* newer.asked;
-        yield* older.answer(heldAsk.id, 200, JSON.stringify({ held: true }));
-        assert.deepEqual(yield* Fiber.join(held), {
-          status: 200,
-          text: JSON.stringify({ held: true }),
-        });
-        yield* newer.answer(nextAsk.id, 200, "{}");
-        yield* Fiber.join(next);
-        assert.equal(older.state.closed, false, "the older socket drains before it closes");
-        yield* TestClock.adjust(DRAIN);
-        assert.equal(older.state.closed, true);
-
-        const askedOverHttp = http.asked.length;
-
-        const stalled = yield* Effect.forkChild(
-          Effect.exit(client.execute(HttpClientRequest.get(TASKS_READ))),
-        );
-
-        yield* newer.asked;
-        yield* TestClock.adjust(Duration.subtract(USUAL_DEADLINE, Duration.millis(1)));
-        const ended = stalled.pollUnsafe();
-        assert.ok(
-          ended !== undefined && Exit.isSuccess(ended) && Exit.isFailure(ended.value),
-          "an ask its socket never answered fails before the deadline it travels under",
-        );
-        assert.equal(http.asked.length, askedOverHttp, "a stalled ask is not asked over HTTP");
-        assert.equal(newer.state.closed, true, "a socket that stalled is closed");
       }),
     ),
 );

@@ -99,6 +99,13 @@ export const TOPIC = {
    */
   WORKSPACE_SKILLS: "workspace-skills",
   /**
+   * A workspace's environment variables, by organization id: narrower than
+   * the workspace's own topic, so a variable added, changed, or deleted wakes
+   * the open environment reads of that workspace and never its members' task
+   * lists.
+   */
+  WORKSPACE_ENVIRONMENT: "workspace-environment",
+  /**
    * A GitHub repository, by GitHub's own id for it, which a rename or a
    * transfer keeps: what GitHub's deliveries say moved of its pull requests,
    * which no account owns, so a Pull request tab follows them by the

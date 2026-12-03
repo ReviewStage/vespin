@@ -12,6 +12,7 @@ import {
   WORKSPACE_MEMORIES_READ,
   type WorkspaceMemoriesLiveAnswer,
 } from "@repo/features/memory-live";
+import { type MemorySummary, memorySummarySchema } from "@repo/features/memory-wire";
 import {
   type EntityPool,
   type FieldChange,
@@ -19,8 +20,9 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Data, Effect, type Scope } from "effect";
+import { Data, Effect, Schema, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -44,7 +46,9 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * words over the memory at once and takes the memory the service answered
  * in its place, since a keep answers no transaction; a new memory draws
  * once the read carries it. A read of a workspace the account is no member
- * of is told unanswered and ends.
+ * of is told unanswered and ends. Each workspace's own memories last read
+ * are kept on the account's disk (`held-kept.ts`), so Settings › Memory
+ * draws them at once on a launch while the read asks for what changed.
  */
 
 /** A memory as the pool holds it, by its id, every write to it a change of its fields or its deletion. */
@@ -72,6 +76,37 @@ export interface MemoriesFollowDependencies {
   /** The sync engine's pool, which each held workspace's memories stand in while it is followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppMemories) => void;
+  /** Where the account keeps each workspace's own memories last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** How many workspaces keep their memories across a launch, the oldest kept let go first. */
+const KEPT_MEMORIES = 10;
+
+/**
+ * Each workspace's own memories last read, kept in `store` by the workspace,
+ * whole where they fit the kept bound and not kept past it. Note that a
+ * Manager's own memories are not kept, since only Settings › Memory opens
+ * on the first frame of a launch, and its key would name two ids.
+ */
+function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly MemorySummary[]> {
+  const kept = keptHeld(store, {
+    read: "memories",
+    version: 1,
+    entries: KEPT_MEMORIES,
+    keyOf: (workspaceId: string) => workspaceId,
+    schema: Schema.Array(memorySummarySchema),
+    keptOf: (memories: readonly MemorySummary[]) => memories,
+    rowsOf: (memories): readonly MemorySummary[] => memories,
+  });
+
+  return {
+    loaded: (key) =>
+      key.managerId === undefined ? kept.loaded(key.workspaceId) : Effect.undefined,
+    keep: (key, memories) =>
+      key.managerId === undefined ? kept.keep(key.workspaceId, memories) : Effect.void,
+    forget: (key) => (key.managerId === undefined ? kept.forget(key.workspaceId) : Effect.void),
+  };
 }
 
 /**
@@ -110,6 +145,7 @@ export function heldMemories(
       );
     },
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? NOT_STORED : keptMemories(dependencies.held),
   });
 }
 

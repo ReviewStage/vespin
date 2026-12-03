@@ -99,7 +99,7 @@ export const launchNamed = (config: RunnerConfig) =>
   Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
 
 /** The lines a sandbox's launch is handed, as the line store hands them. */
-export const sandboxLines = (userId: string, command: FakeCommand) =>
+const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const { config } = stdinRead(command, readRunnerConfig);
     assert.ok(command.agentId !== undefined);
@@ -179,14 +179,21 @@ export const eventsRoute = (
       });
   });
 
-/** The developer's line, written awaiting the turn its open queues, as a Start's first line is. */
-export const writtenLine = (agent: Agent, text: string) =>
+/** The developer's line, written awaiting the turn its open queues, as a Start's first line is: the app's, or the member's named. */
+export const writtenLine = (agent: Agent, text: string, memberId?: string) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     yield* writer.writeAwaitingLine(
       { userId: agent.userId, conversationId: agent.conversationId },
-      { text, clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+      {
+        text,
+        clientKey,
+        sender:
+          memberId === undefined
+            ? { kind: MESSAGE_SENDER.APP }
+            : { kind: MESSAGE_SENDER.MEMBER, userId: memberId },
+      },
       Effect.succeed(true),
     );
 

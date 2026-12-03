@@ -142,7 +142,9 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { DiffView } from "./diff-view.js";
+export { type DiffLineTarget, DiffView } from "./diff-view.js";
+
+export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
@@ -167,6 +169,7 @@ export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
   FailureNoticeBars,
+  FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
   type FailureNotices,
@@ -370,6 +373,14 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
+
+export {
+  type FieldOffer,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  useOfferTrees,
+} from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
@@ -579,7 +590,6 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
-  useListColumnWidth,
 } from "./split-view.js";
 
 export {
@@ -722,6 +732,8 @@ export {
   rejectionWords,
   useAsyncAction,
 } from "./use-async-action.js";
+
+export { useSideRail } from "./use-side-rail.js";
 
 export { useWindowSizeClass } from "./use-window-size-class.js";
 

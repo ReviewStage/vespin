@@ -288,9 +288,8 @@ export function AdminShell({
 
   return (
     <div ref={stage.ref} className="relative h-dvh">
-      {/* The admin's title bar holds the sidebar's toggle alone, where the
-          app's holds New task beside it, so a folded sidebar's page starts
-          its toolbar past the one button. */}
+      {/* The admin's title bar holds the sidebar's toggle alone, so a folded
+          sidebar's page starts its toolbar past the one button. */}
       <div
         ref={shell}
         className="desktop-shell [--sidebar-toggle-clearance:calc(var(--title-bar-left)_+_var(--ui-control-height)_+_var(--ui-control-gap))]"

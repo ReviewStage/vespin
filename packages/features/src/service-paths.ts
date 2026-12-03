@@ -198,6 +198,13 @@ export const HOSTED_SERVICE_PATH = {
    * `inbox-live.ts` declares the answer.
    */
   LIVE_INBOX_OLDER: "/api/live/inbox-older",
+  /**
+   * One inbox thread's messages under `?id=`: the newest the items read
+   * carries of it, or, past `?before=`, the page of those older than that
+   * message, each with its files: none of an item the account may not
+   * read. `inbox-live.ts` declares the answer.
+   */
+  LIVE_INBOX_THREAD: "/api/live/inbox-thread",
   /** One task's pages and calls under `?id=`, each part's mark sealed for following over Neon Realtime (GET), or `not-found` or `unavailable`. */
   LIVE_TASK_RECORD: "/api/live/task-record",
   /** One task's pages under `?id=`, each at its newest version, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. */
@@ -218,6 +225,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
   /** One page of a Manager's chat under `?id=`, its newest messages or with `&before=` those older than a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. `manager-chat-live.ts` declares the answer. */
   LIVE_MANAGER_CHAT: "/api/live/manager-chat",
+  LIVE_MANAGER_CHAT_THREAD: "/api/live/manager-chat-thread",
   /** One page of the Manager chat threads the reader is in, across every Manager they reach, the latest active first, or with `?before=` those last active before a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline. `manager-threads-live.ts` declares the answer. */
   LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   /** One agent's transcript under `?id=`, or one of its workers' under `&call=`, sealed for following over Neon Realtime (GET): what its pages are read from, or `not-found` or `unavailable`. */
@@ -258,6 +266,10 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_WORKSPACE_MEMORIES: "/api/live/workspace-memories",
   /** One workspace's Sentry installations and Slack bot under `?workspaceId=`, sealed for following over Neon Realtime (GET), with whether this deployment holds each integration, or `not-found`, or their rows inline where polled. `workspace-integrations-live.ts` declares the answer. */
   LIVE_WORKSPACE_INTEGRATIONS: "/api/live/workspace-integrations",
+  /** When one workspace's sandbox setup or size last moved under `?workspaceId=`, sealed for following over Neon Realtime (GET), or `not-found`. `workspace-sandbox-moved-live.ts` declares the answer. */
+  LIVE_WORKSPACE_SANDBOX_MOVED: "/api/live/workspace-sandbox-moved",
+  /** One workspace's environment variables under `?workspaceId=`, sealed for following over Neon Realtime (GET), each with when and by whom it was added and last changed, a config's value beside them and never a secret's, or `not-found`, or their rows inline where polled. `workspace-environment-live.ts` declares the answer. */
+  LIVE_WORKSPACE_ENVIRONMENT: "/api/live/workspace-environment",
   /** The account's hosts, sealed for following over Neon Realtime (GET), with the install script's address on the service's own origin, or their rows inline where polled. `host-live.ts` declares the answer. */
   LIVE_HOSTS: "/api/live/hosts",
   /** The account's machines with their settings for agents' commands and apps, sealed for following over Neon Realtime (GET), or their rows inline where polled. `machine-live.ts` declares the answer. */
@@ -503,6 +515,13 @@ export const HOSTED_SERVICE_PATH = {
    * `github-repositories-wire.ts` declares the answer.
    */
   GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace (PUT), answered with the workspace's
+   * repositories as they then stand, as `GITHUB_REPOSITORIES` lists them.
+   * `github-repositories-wire.ts` declares the answer.
+   */
+  GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
   /** Whether the account has connected its GitHub (GET). `github-connection-wire.ts` declares the answer. */
   GITHUB_CONNECTION: "/api/github/connection",
   /**

@@ -40,13 +40,7 @@ import {
   type ComposerPills,
   DockedTools,
 } from "./composer.js";
-import {
-  type MentionCrumb,
-  type MentionSuggestionGroup,
-  MentionSuggestions,
-  type SkillSuggestion,
-  SkillSuggestions,
-} from "./composer-head.js";
+import { type SkillSuggestion, SkillSuggestions } from "./composer-head.js";
 import type { ComposerSend } from "./composer-press.js";
 import { font } from "./font.js";
 import {
@@ -372,14 +366,6 @@ type StartSkills = {
   readonly onPick: (name: string) => void;
 };
 
-/** What an `@` being typed offers, as the agent page's composer offers it; none while no `@` word ends the words. */
-type StartMentions = {
-  readonly groups: readonly MentionSuggestionGroup[];
-  readonly empty: string | undefined;
-  readonly crumb?: MentionCrumb | undefined;
-  readonly onPick: (group: string, id: string) => void;
-};
-
 /**
  * How a start page stands its capsules: `DOCKED` on the keyboard under a
  * page that fills its window or sheet, as on an iPhone and New agent's
@@ -400,7 +386,6 @@ type StartPageProps = {
   readonly head?: ReactNode;
   readonly words: StartWords;
   readonly skills?: StartSkills | undefined;
-  readonly mentions?: StartMentions | undefined;
   /** Called with the file addresses of pictures dropped on the page, on an iPad; it takes no drop where none is given. */
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
   /** What a start, the picker, or a read said, each its own line under the words. */
@@ -497,29 +482,15 @@ function StartSheetPage(props: StartPageProps) {
   );
 }
 
-/** What a `/` or an `@` being typed offers, the skills then the files and tasks; none while neither is being typed. */
-function startOffer({ skills, mentions }: StartPageProps): ReactNode {
-  if (skills === undefined && mentions === undefined) return undefined;
+/** What a `/` being typed offers, its skills; none while none is being typed. Note that what an `@` offers stands in the field's own native list over its words (`ComposerPills`' `offer`), so it stands nowhere here. */
+function startOffer({ skills }: StartPageProps): ReactNode {
+  if (skills === undefined) return undefined;
 
-  return (
-    <>
-      {skills === undefined ? null : (
-        <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />
-      )}
-      {mentions === undefined ? null : (
-        <MentionSuggestions
-          groups={mentions.groups}
-          empty={mentions.empty}
-          crumb={mentions.crumb}
-          onPick={mentions.onPick}
-        />
-      )}
-    </>
-  );
+  return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
 }
 
 /**
- * What stands under a start's words: what a `/` or an `@` being typed
+ * What stands under a start's words: what a `/` being typed
  * offers, in a glass of its own as a composer's head offers it, scrolling
  * past its share of the room over the keyboard (`BarHead`); and under it
  * the + and the capsules (`DockedTools`), in from the column's edges as the

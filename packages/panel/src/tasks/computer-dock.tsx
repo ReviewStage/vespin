@@ -14,43 +14,10 @@ import { useOnThatMac } from "./computer-permission-note.js";
 import { MacAppChipCard } from "./mac-app-card.js";
 import { MachineOwnerFace } from "./workspace-machines.js";
 
-/**
- * computer-dock.tsx -- the apps an agent is using on the developer's Mac, as a stack of their windows floating over its message box, or minimized to a pill.
- *
- * Once the agent has used an app this turn (`computer`), the apps float over
- * the end of what docks over its box as a stack (`AppWindowStack`): the app
- * it used last in front, by its newest window, the others behind it, each a
- * press that brings it forward, and the working mark on the app its newest
- * call is on. The front's name brings that app's own window forward on the
- * Mac the agent uses (`useOnThatMac`), and hangs the app's card
- * (`MacAppChipCard`): the machine it is on, whether that machine always
- * allows it, and that the agent is in it now; a press on its window opens
- * the viewer, which walks every app's newest window. As the agent moves on to
- * another app, that app comes forward. Where the agent's cursor last stood
- * over the window in front, as its calls this turn said, the agent's
- * pointer stands over the picture at that spot, gliding to each new one and
- * pressing where the agent pressed, until the turn ends; the enlarged
- * viewer draws none, since it is the window held still to be read.
- *
- * Minimize puts the stack down to its pill (`AppStackPill`), which brings it
- * back; put down while the agent works, it stays down for that agent this
- * window's session. Once the agent is done, the stack puts itself down, and
- * its pill stands until the next turn opens, a press bringing the turn's
- * windows back. What stops the turn is the box's own Stop.
- *
- * What floats takes room over the transcript's end, which the stack says to
- * its owner as it comes, changes, and goes (`onRoom`), so the transcript's
- * newest line stands clear of it and its way back to that line stands
- * above it (`Conversation`'s `overEnd`).
- */
-
-/** What the stack is named to a reader. */
 const LABEL = "Apps in use";
 
-/** The words between an app's name and its machine's in a title that names both. */
 const ON_MACHINE = " on ";
 
-/** What an app's title says: its name, and the machine it is on where another app in use shares its name on another machine ("Simulator on Mac mini"), so the two never read alike. */
 function titleOf(app: ComputerApp, apps: readonly ComputerApp[], thisMac: ThisMac): string {
   const machine = app.machine;
   const folded = app.name.toLowerCase();
@@ -65,21 +32,12 @@ function titleOf(app: ComputerApp, apps: readonly ComputerApp[], thisMac: ThisMa
   return `${app.name}${ON_MACHINE}${machineName({ deviceId: machine.id, name: machine.name }, [], thisMac)}`;
 }
 
-/** Every agent whose stack the reader put down while it worked, this window's session, so it stays down as the tab comes back. */
 const STACKS_DOWN = new Set<string>();
 
-/** The app a press names, by its id, from the apps in use. */
 function appOfId(apps: readonly ComputerApp[], id: string): ComputerApp | undefined {
   return apps.find((each) => each.id === id);
 }
 
-/**
- * The apps in use as a stack floating over the box, or its pill; nothing
- * where the agent's turn used no app. Note that the stack is drawn anew for
- * each turn the agent works (`turn`), so the viewer it opened, and the app
- * the reader brought forward, go with the turn rather than standing into
- * the next.
- */
 export function ComputerDock({
   agentId,
   messages,
@@ -89,12 +47,10 @@ export function ComputerDock({
   agentId: string;
   messages: readonly AgentTranscriptMessage[];
   working: boolean;
-  /** Hears the room, in pixels, what floats takes over the transcript's end; none once nothing does. */
   onRoom: (room: number) => void;
 }): ReactNode {
   const inUse = useMemo(() => appsInUse(messages, working), [messages, working]);
   const top = inUse?.apps[0];
-  // How many turns the agent has started working while the stack stood, which keys the stack.
   const [turn, setTurn] = useState(0);
   const [wasWorking, setWasWorking] = useState(working);
 
@@ -118,7 +74,6 @@ export function ComputerDock({
   );
 }
 
-/** Says to `onRoom` how much room the element takes over the transcript's end, its margin under it included, as it changes and once it goes. */
 function useRoomTaken(onRoom: (room: number) => void) {
   const float = useRef<HTMLDivElement>(null);
   const said = useRef(onRoom);
@@ -147,7 +102,6 @@ function useRoomTaken(onRoom: (room: number) => void) {
   return float;
 }
 
-/** The stack, or its pill, of the apps in use this turn, floating over the box. */
 function AppsFloat({
   agentId,
   inUse,
@@ -167,9 +121,7 @@ function AppsFloat({
   const thisMac = useThisMac();
   const { mutate: showApp } = useMutation(pressMutation(ACT_KIND.MAC_APP_SHOW));
   const [putDown, setPutDown] = useState(() => STACKS_DOWN.has(agentId));
-  // Note that the stack is drawn anew as the agent works again (`ComputerDock`), so one the reader brought back once it was done stands only until then.
   const [doneOpen, setDoneOpen] = useState(false);
-  // Note that an app the reader brought forward stays in front only until the agent moves to another app, even one it moves back from.
   const [picked, setPicked] = useState<string>();
   const [pickedOver, setPickedOver] = useState(top.id);
 
@@ -185,7 +137,6 @@ function AppsFloat({
   const using = inUse.using ? top.id : undefined;
   const cursor = inUse.cursor;
 
-  // Note that the pointer shows while the agent works and fades once its turn ends, as the Mac puts its cursor away.
   const pointer =
     cursor === undefined
       ? undefined
@@ -202,7 +153,6 @@ function AppsFloat({
     const iconSrc = icon?.kind === PICTURE_STATE.READY ? icon.url : undefined;
     const name = titleOf(each, inUse.apps, thisMac);
 
-    // Note that a title naming a teammate's machine wears their face right before the machine's name, as the machine's own chip does.
     const mark =
       name === each.name || each.machine === undefined
         ? undefined
@@ -268,7 +218,6 @@ function AppsFloat({
             onPick={setPicked}
             onMinimize={putAway}
             onOpen={() => {
-              // Note that an app in front whose window was never read opens the newest window another app's call kept.
               const first = front.window ?? windows[0]?.picture;
 
               if (first !== undefined) open(windows, first.id);

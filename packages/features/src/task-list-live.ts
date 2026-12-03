@@ -48,7 +48,7 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { LIVE_USER_QUERY } from "./live-wire.js";
+import { LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
@@ -530,7 +530,7 @@ export const PERSON_PAGE_AGENTS = 50;
  * with is counted as having none.
  */
 export const PERSON_PAGE_READ = liveRead({
-  name: "personPage",
+  name: LIVE_READ.PERSON_PAGE,
   path: HOSTED_SERVICE_PATH.LIVE_PERSON_PAGE,
   params: {
     workspaceId: LIVE_PARAM.TEXT,
@@ -645,7 +645,7 @@ function newestStarted(a: AgentLiveRow, b: AgentLiveRow): number {
 }
 
 /** Every pull request the agent's row carries, newest first, or its one `published` from a statement before they were carried. */
-function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
+export function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
   if (row.pullRequests !== undefined) return row.pullRequests;
 
   return row.published === null ? [] : [row.published];
@@ -1178,19 +1178,6 @@ export function taskPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly Tas
     const pullRequests = pullRequestLinesOf(agents);
 
     return pullRequests.length === 0 ? [] : [{ taskId, pullRequests }];
-  });
-}
-
-/**
- * The pull request of every agent whose row keeps one,
- * the archived among them, as the service last read it on GitHub: what a
- * plan's or an agent's tabs offer each agent's Changes by.
- */
-export function agentPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly ListedPullRequest[] {
-  return rows.agents.flatMap((row) => {
-    const pullRequest = agentPullRequestOf(row);
-
-    return pullRequest === undefined ? [] : [pullRequest];
   });
 }
 

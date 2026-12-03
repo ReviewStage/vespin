@@ -580,27 +580,6 @@ const replacePlanUsage = SqlSchema.void({
     ),
 });
 
-const updateFastAccess = SqlSchema.void({
-  Request: Schema.Struct({
-    ...KeySchema.fields,
-    sealedKey: Schema.String,
-    fastAccess: FastAccessSchema,
-  }),
-  execute: (write) =>
-    Database.use((db) =>
-      db
-        .update(accountProviderKey)
-        .set({ fastAccess: write.fastAccess })
-        .where(
-          and(
-            eq(accountProviderKey.userId, write.userId),
-            eq(accountProviderKey.provider, write.provider),
-            eq(accountProviderKey.sealedKey, write.sealedKey),
-          ),
-        ),
-    ),
-});
-
 const updateForAgents = SqlSchema.findAll({
   Request: Schema.Struct({ ...TargetSchema.fields, forAgents: Schema.Boolean }),
   Result: IdSchema,
@@ -1015,16 +994,6 @@ export function setPlanUsageWindows(
   resetCredits: StoredResetCredits | null = null,
 ): TaskStoreEffect<void> {
   return replacePlanUsage({ userId, subscriptionId, windows, resetCredits, askedAt });
-}
-
-/** Writes what a fast call on the key a step ran on showed of its organization, where the row still holds that key. */
-export function setProviderKeyFastAccess(
-  userId: string,
-  provider: ProviderKeyProvider,
-  sealedKey: string,
-  fastAccess: FastAccess,
-): TaskStoreEffect<void> {
-  return updateFastAccess({ userId, provider, sealedKey, fastAccess });
 }
 
 /** Every stored key of every account, sealed, for the rewrap alone. */

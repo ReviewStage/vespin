@@ -1,16 +1,3 @@
-// geist.mjs -- Geist's colors, every step of every scale, the one place a hex of theirs is written.
-//
-// Vercel's design system (https://vercel.com/geist/colors), copied from the
-// stylesheet that page itself loads, in its light theme and its dark. A
-// scale's steps keep Geist's own meaning: 100 to 300 a component's ground at
-// rest, hovered, and pressed; 400 to 600 its border at rest, hovered, and
-// pressed; 700 and 800 a solid fill and its hover; 900 secondary words and
-// icons; 1000 primary words. brand-palette.mjs names a step from here for
-// each of the product's roles, and generate-surface-shared.mjs writes every
-// step as a `--geist-*` custom property (@repo/ui's geist.css) that
-// palettes.css names the same way. A role never writes a hex of its own.
-
-/** A step: its color in the light theme and in the dark. */
 const step = (light, dark) => ({ LIGHT: light, DARK: dark });
 
 export const GEIST = {
@@ -30,8 +17,6 @@ export const GEIST = {
     900: step("#4d4d4d", "#a1a1a1"),
     1000: step("#171717", "#ededed"),
   },
-  // The grays as an alpha of black in the light theme and of white in the
-  // dark, for an edge or a fill the ground beneath should show through.
   GRAY_ALPHA: {
     100: step("#0000000d", "#ffffff0f"),
     200: step("#00000014", "#ffffff17"),
@@ -130,12 +115,9 @@ export const GEIST = {
   },
 };
 
-// Geist's black and white (`--ds-black`, `--ds-contrast-fg`), the same in
-// either theme.
 export const GEIST_BLACK = "#000000";
 export const GEIST_WHITE = "#ffffff";
 
-/** Every scale's steps as one theme's hex: `geistTheme("LIGHT").GRAY[900]`. */
 export function geistTheme(theme) {
   return Object.fromEntries(
     Object.entries(GEIST).map(([scale, steps]) => [

@@ -398,9 +398,14 @@ const letGo = (machine: MachineLifecycle, agent: ReconciledAgent, runner: Runner
       .pipe(Effect.catchCause(unmade("cleared from its place's record")));
   });
 
-/** The failed turns said in the log and reported as one issue, by why they failed and how their runner ended. */
-const reported = (
-  agent: ReconciledAgent,
+/**
+ * The failed turns said in the log and reported as one issue, by why they
+ * failed and how their runner ended. Note that a Mac's settle of a launch
+ * whose runner exited mid-turn reports its turns here too
+ * (`device-agent.ts`), since it settles them before the sweep could.
+ */
+export const reportedLostTurns = (
+  agent: Pick<ReconciledAgent, "id" | "conversationId">,
   failed: readonly { readonly id: string; readonly failure: string }[],
   exitCode: string,
 ) =>
@@ -467,7 +472,7 @@ const deviceRunTaken = (
       new Set(turnIds),
     );
 
-    yield* reported(
+    yield* reportedLostTurns(
       agent,
       failed.map((id) => ({ id, failure: TURN_FAILURE.MODEL })),
       "device",
@@ -534,7 +539,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
         : [],
     );
 
-    yield* reported(
+    yield* reportedLostTurns(
       agent,
       failed,
       runner.kind === RUNNER.EXITED ? String(runner.exit) : runner.kind,
@@ -550,7 +555,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
  * runner lease, which the next minute's sweep reaps past. Idempotent: a turn
  * already ended, or moved on since it was read, is left as it stands.
  */
-export const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
+const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
 ) {
   return yield* Effect.gen(function* () {

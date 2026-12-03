@@ -1,17 +1,3 @@
-/**
- * automation.ts -- `vespin automation list`, `view`, `create`, `update`, `run`, and `delete`: the workspace's automations, one read whole with its newest runs, one made or changed, one run now, and one deleted.
- *
- * Each goes through the procedures the app's automations page sends
- * (`automations.*`), so who may change, run, or delete which, whether a
- * schedule reads, and whether a repository is reached are the service's to
- * refuse. A trigger is named by `--cron`, `--at`, `--github`, or `--sentry`, or
- * whole as JSON with `--trigger`, decoded by the wire's own schema. A
- * webhook trigger is never made or set here, as the member MCP server
- * makes none: its secret is shown once, in the window that minted it
- * (`AGENTS.md`), and stdout is no such window. A change to the prompt or
- * the model keeps the rest of the action as it stands, read first.
- */
-
 import { randomUUID } from "node:crypto";
 import { readSchedule, SCHEDULE_REFUSAL } from "@repo/features/automation-schedule";
 import {
@@ -39,7 +25,6 @@ import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** Why a webhook trigger is refused here. */
 const WEBHOOK_REFUSAL =
   "A webhook trigger is made only on the automations page in the app, which shows its secret once.";
 
@@ -47,7 +32,6 @@ const automationArgument = Argument.String("automation").pipe(
   Argument.withDescription("The automation's id, as automation list prints it"),
 );
 
-/** The flags that name a trigger, one way at most. */
 const TRIGGER_FLAGS = {
   cron: Flag.String("cron").pipe(
     Flag.optional,
@@ -85,7 +69,6 @@ const TRIGGER_FLAGS = {
   ),
 };
 
-/** The flags that name what a run starts and where. */
 const ACTION_FLAGS = {
   prompt: Flag.String("prompt").pipe(
     Flag.optional,
@@ -110,7 +93,6 @@ const ACTION_FLAGS = {
   ),
 };
 
-/** What the trigger flags parsed to. */
 interface TriggerFlags {
   readonly cron: Option.Option<string>;
   readonly at: Option.Option<string>;
@@ -122,12 +104,10 @@ interface TriggerFlags {
   readonly trigger: Option.Option<string>;
 }
 
-/** A usage failure in the words given. */
 function usage(message: string): CommandFailed {
   return new CommandFailed({ exit: CLI_EXIT.USAGE, message });
 }
 
-/** The trigger the flags name, none where they name none, or why they do not read. */
 const triggerOf = Effect.fnUntraced(function* (flags: TriggerFlags) {
   const named = [flags.cron, flags.at, flags.github, flags.sentry, flags.trigger].filter(
     Option.isSome,
@@ -206,7 +186,6 @@ const triggerOf = Effect.fnUntraced(function* (flags: TriggerFlags) {
   return decoded;
 });
 
-/** The model and effort named, both or neither, or why not. */
 const choiceOf = Effect.fnUntraced(function* (
   model: Option.Option<string>,
   effort: Option.Option<string>,
@@ -220,7 +199,6 @@ const choiceOf = Effect.fnUntraced(function* (
     : Option.none();
 });
 
-/** A trigger in brief, as a list prints it. */
 function triggerWords(trigger: AutomationTrigger): string {
   switch (trigger.kind) {
     case AUTOMATION_TRIGGER.SCHEDULE:
@@ -240,7 +218,6 @@ function triggerWords(trigger: AutomationTrigger): string {
   }
 }
 
-/** An automation's summary line: its id, whether it is on, its trigger, and its name. */
 function automationRow(automation: AutomationSummary): string[] {
   return [
     automation.id,
@@ -250,7 +227,6 @@ function automationRow(automation: AutomationSummary): string[] {
   ];
 }
 
-/** A run's row: when it fired, where it stands and why, and the agent it started. */
 function runRow(run: AutomationRunSummary): string[] {
   return [
     new Date(run.firedAt).toISOString(),
@@ -259,7 +235,6 @@ function runRow(run: AutomationRunSummary): string[] {
   ];
 }
 
-/** An automation read whole, as a person reads it. */
 function automationLines(
   automation: AutomationSummary,
   runs: readonly AutomationRunSummary[],
@@ -285,7 +260,6 @@ function automationLines(
   ];
 }
 
-/** An automation a write left, as each reader takes it. */
 function written(automation: AutomationSummary, line: string) {
   return answer({ json: { automation }, lines: [line], ids: [automation.id] });
 }
@@ -432,7 +406,6 @@ const updateCommand = Command.make(
 
       const { hosted } = yield* session;
 
-      // Note that an action is changed whole, so the one standing is read for what is not named.
       const action =
         Option.isSome(words) || Option.isSome(choice)
           ? {

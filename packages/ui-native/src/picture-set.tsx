@@ -47,7 +47,7 @@ export function PictureSet({
   if (only === undefined) return null;
 
   if (pictures.length === 1) {
-    return <Picture source={only.source} alt={only.alt} onRetry={only.onRetry} />;
+    return <Picture key={only.key} source={only.source} alt={only.alt} onRetry={only.onRetry} />;
   }
 
   return (

@@ -4,7 +4,10 @@ import {
   type InstalledSkillsLiveAnswer,
   installedSkillsOfLiveRows,
 } from "@repo/features/installed-skill-live";
-import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
+import {
+  type InstalledSkillSummary,
+  installedSkillSummarySchema,
+} from "@repo/features/installed-skill-route-wire";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
   type InstalledSkillIdParams,
@@ -18,8 +21,9 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -69,6 +73,24 @@ export interface InstalledSkillsFollowDependencies {
   /** The sync engine's pool, which each held workspace's skills stand in while it is followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppInstalledSkills) => void;
+  /** Where the account keeps each workspace's skills last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** How many workspaces keep their skills across a launch, the oldest kept let go first. */
+const KEPT_SKILLS = 10;
+
+/** Each workspace's skills last read, kept in `store` by the workspace, so Settings › Skills draws them at once on a launch. */
+function keptSkills(store: HeldKeptStore): HeldKept<string, readonly InstalledSkillSummary[]> {
+  return keptHeld(store, {
+    read: "installedSkills",
+    version: 1,
+    entries: KEPT_SKILLS,
+    keyOf: (workspaceId: string) => workspaceId,
+    schema: Schema.Array(installedSkillSummarySchema),
+    keptOf: (skills: readonly InstalledSkillSummary[]) => skills,
+    rowsOf: (skills): readonly InstalledSkillSummary[] => skills,
+  });
 }
 
 /** A skill's row as a write's answer says it stands. */
@@ -122,6 +144,7 @@ export function heldInstalledSkills(
       );
     },
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? NOT_STORED : keptSkills(dependencies.held),
   });
 }
 

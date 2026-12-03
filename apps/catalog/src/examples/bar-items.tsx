@@ -79,6 +79,9 @@ function FloatingBar(): React.JSX.Element {
         <BarItem icon={<SearchIcon />} onPress={() => setAsked(asked + 1)}>
           Search
         </BarItem>
+        <BarItem icon={<EllipsisIcon />} label="More places" onPress={() => setAsked(asked + 1)}>
+          More
+        </BarItem>
       </BarItems>
       <BarAction icon={<PlusIcon />} label="New task" onPress={() => setAsked(asked + 1)} />
     </nav>
@@ -96,7 +99,7 @@ function BarItemsExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="bar-item-floating"
-        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, beside a round action"
+        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, one drawn short and named in full, beside a round action"
       >
         <FloatingBar />
       </CatalogSection>

@@ -41,7 +41,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { type EntityPool, ROW_GONE, type RowKind } from "@repo/sync";
+import { type EntityPool, ephemeral, NOT_KEPT, ROW_GONE, type RowKind } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import {
   type AppHostRead,
@@ -64,10 +64,14 @@ import {
 export interface OlderInboxItems {
   /** Stands the items beside the pool for the caller's scope, as the session's feed stands on the account's database open now, so each write standing over one is drawn over it while it stands. */
   readonly stand: Effect.Effect<void, never, Scope.Scope>;
-  /** Takes a page's items, each on its plan, in the place of any copy held, and tells them. */
-  readonly took: (items: readonly PlacedInboxItem[]) => void;
+  /** Takes a page's items, each on its plan, in the place of any copy held, and tells them, marked kept where `kept` says a launch before kept them and the service has not answered them since. */
+  readonly took: (items: readonly PlacedInboxItem[], kept?: boolean) => void;
   /** Lets go of the items `ids` names, which the feed carried, and tells the rest where any was held. */
   readonly carried: (ids: readonly string[]) => void;
+  /** Lets go of the older items `ids` names, which a page read again no longer answers, as one deleted or refused, and tells the rest where any was held. */
+  readonly gone: (ids: readonly string[]) => void;
+  /** The older item `id` names as it is held now, each write the service answered taken into it; none where none is held. */
+  readonly heldNow: (id: string) => PlacedInboxItem | undefined;
   /** Takes the items `place`'s search for `query` found, each on its plan, in the place of those it held, and tells them. */
   readonly found: (
     place: InboxSearchPlace,
@@ -179,8 +183,14 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
   /** The writes standing over the items beside the pool, while a session stands them. */
   let writes: { readonly standing: () => readonly InboxChange[] } | undefined;
 
-  const olderToldNow = (standing: readonly InboxChange[]) =>
-    dependencies.tell({ rows: itemsByHolder(drawnRows(held.values(), standing)) });
+  /** Whether the older items told stand as a launch before kept them, until the service answers them again. */
+  let keptTold = false;
+
+  const olderToldNow = (standing: readonly InboxChange[]) => {
+    const rows = itemsByHolder(drawnRows(held.values(), standing));
+
+    dependencies.tell(keptTold ? { rows, kept: true } : { rows });
+  };
 
   const foundToldNow = (standing: readonly InboxChange[]) => {
     const told: { [Place in InboxSearchPlace]?: AppInboxFoundPlaces[Place] } = {};
@@ -204,6 +214,7 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
   /** Stands the items beside `kind`, so each write declared on it is drawn over them while it stands. */
   const standBeside = <Row extends object>(kind: RowKind<Row, InboxChange>) =>
     dependencies.pool.stand(kind, {
+      kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(toldNow),
       // Note that the items follow nothing, so a write over one is taken into its copy once the service answers it.
       confirmation: () => undefined,
@@ -234,8 +245,9 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
 
   return {
     stand,
-    took: (items) => {
+    took: (items, kept = false) => {
       for (const item of items) held.set(item.id, item);
+      keptTold = kept;
       toldNow();
     },
     carried: (ids) => {
@@ -256,6 +268,14 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
 
       if (foundMoved) foundToldNow(standing);
     },
+    gone: (ids) => {
+      const before = held.size;
+
+      for (const id of ids) held.delete(id);
+
+      if (held.size !== before) olderToldNow(writes?.standing() ?? []);
+    },
+    heldNow: (id) => held.get(id),
     found: (place, query, items) => {
       places.set(place, { query, rows: new Map(items.map((item) => [item.id, item])) });
       foundToldNow(writes?.standing() ?? []);
@@ -265,6 +285,7 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
     },
     clear: () => {
       held = new Map();
+      keptTold = false;
       places = new Map();
       dependencies.tell(NONE_READ);
       dependencies.tellFound(NO_INBOX_FOUND);

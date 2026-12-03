@@ -1,19 +1,3 @@
-/**
- * call-controls.tsx -- a call's controls: Talk, which starts one from Send's place; its two mutes; the one red End call; the composer's row of them; and the bar that lays the mutes and End call out beside the call's status.
- *
- * Every place a call is steered from draws these, so a mute and the way to
- * hang up wear the same words, glyphs, and colors wherever they stand. Each
- * takes what it shows and the press it hands back, and decides nothing:
- * whether a call stands, what its status says, and what a press asks of the
- * voice are the owner's. End call is the one red control, on the danger fill
- * with the hang-up glyph (`GLYPH.END_CALL`), because ending a call cannot be
- * undone; a mute is quiet while off and lit in neutral gray while on, its
- * glyph struck through, since muting is no failure. No call control stops
- * the agent's turn: End call hangs up and leaves the agent working, and the
- * agent's own Stop stops it. No mute names a chord, since the app has no
- * chord for one.
- */
-
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { CALL_AGENT_WORD, CALL_CONTROL_LABEL, TALK_LABEL } from "@repo/features/voice-call-words";
 import { useEffect, useRef } from "react";
@@ -37,13 +21,10 @@ import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { VisuallyHidden } from "../visually-hidden/visually-hidden.js";
 
-/** What a reader is told while the agent works; the sighted read the mark and the line. */
 const AGENT_WORKING_LABEL = `${PRODUCT_NAME} is working on it`;
 
-/** What the group of a call's controls in a message box is named for a reader, since no line there names the call. */
 const CALL_CONTROLS_LABEL = `Call with ${PRODUCT_NAME}`;
 
-/** What a mute silences: the caller's microphone, or the voice on this device alone. */
 export const CALL_DEVICE = {
   MICROPHONE: "microphone",
   SPEAKER: "speaker",
@@ -51,7 +32,6 @@ export const CALL_DEVICE = {
 
 export type CallDevice = (typeof CALL_DEVICE)[keyof typeof CALL_DEVICE];
 
-/** Each device's mute: its names off and on, and its glyphs off and on. */
 const MUTE = {
   [CALL_DEVICE.MICROPHONE]: {
     mute: CALL_CONTROL_LABEL.MUTE_MICROPHONE,
@@ -67,43 +47,22 @@ const MUTE = {
   },
 } as const;
 
-/**
- * A call's line as its bar draws it: the stage's word while the call comes
- * up or goes down ("Connecting…", "Ending…"), and otherwise the agent's line
- * while it works, with the command it runs where it has one.
- */
 export interface CallStatus {
-  /** The stage's word while the call is not up; none while it is. */
   readonly stageWord: string | undefined;
   readonly agent: { readonly action: string | undefined } | undefined;
 }
 
-/** How loud each side of a call is, in the unit interval: the caller's microphone, and the agent's voice. */
 export interface CallLevel {
   readonly you: number;
   readonly voice: number;
 }
 
-/**
- * A call's levels as they change: `draw` is handed each frame's, and the
- * function returned stops them. The owner runs one loop for every mute that
- * draws them, and none while no mute does.
- */
 export type CallLevels = (draw: (level: CallLevel) => void) => () => void;
 
-/** The level a voice reads as speaking at, where reduced motion draws the ring whole or not at all. */
 const SPEAKING_LEVEL = 0.06;
 
-/** The custom property a mute's ring is as wide as (`call-controls.css`). */
 const LEVEL_PROPERTY = "--ui-call-level";
 
-/**
- * Draws a mute's voice on its ring, written straight to the ring's custom
- * property each frame rather than through a render: the agent's voice on the
- * speaker, and the caller's on the microphone while it is on, since a muted
- * microphone reaches nobody. Reduced motion holds the ring at its width while
- * the voice speaks rather than growing it.
- */
 function useCallRing(device: CallDevice, muted: boolean, levels: CallLevels | undefined) {
   const ring = useRef<HTMLSpanElement>(null);
   const held = useMotionHeld();
@@ -129,22 +88,11 @@ function useCallRing(device: CallDevice, muted: boolean, levels: CallLevels | un
   return ring;
 }
 
-/** A mute as its owner hands it: whether it is on, and its press. */
 export interface CallMuteState {
   readonly muted: boolean;
   readonly onPress: () => void;
 }
 
-/**
- * Talk, which opens a call into the agent: the waveform on the round disc in
- * the send's ink, since it stands in Send's place while an agent's box holds
- * nothing to send (`ComposerFoot`'s `talk`), as ChatGPT's composer offers
- * voice. With no OpenAI API key saved (`keyMissing`) it reads as unavailable
- * and says what a call needs, yet still takes a press, which is the owner's
- * to answer, as Dictate's own does: open the settings the key is saved in.
- * `disabled` takes every press away, as while a draft's agent is still
- * starting.
- */
 export function TalkButton({
   keyMissing = false,
   disabled = false,
@@ -174,12 +122,6 @@ export function TalkButton({
   );
 }
 
-/**
- * A mute the call offers, round in the call bar and square in an agent's
- * composer row: named for what the press will do, and its glyph struck
- * through, lit in neutral gray, while muted. Handed the call's `levels`, it
- * wears its voice's ring (`useCallRing`), which follows its corners.
- */
 export function CallMute({
   device,
   muted,
@@ -213,7 +155,6 @@ export function CallMute({
   );
 }
 
-/** End call: the one red control, round, wearing the hang-up glyph, wherever a call is steered from. */
 export function EndCallButton({ onPress }: { onPress: () => void }): React.JSX.Element {
   return (
     <Tooltip label={CALL_CONTROL_LABEL.END_CALL}>
@@ -228,13 +169,6 @@ export function EndCallButton({ onPress }: { onPress: () => void }): React.JSX.E
   );
 }
 
-/**
- * The call's place in an agent's composer row, beside Send, while a call
- * into the agent stands, with no status beside it, so the row stays
- * uncrowded: the speaker and the microphone, square, each struck through and lit while
- * muted, and End call apart from them on its red disc, so muting never
- * hangs up.
- */
 export function CallComposerControls({
   microphone,
   speaker,
@@ -243,7 +177,6 @@ export function CallComposerControls({
 }: {
   microphone: CallMuteState;
   speaker: CallMuteState;
-  /** The call's levels, which ring the mutes as each voice speaks; none draws them still. */
   levels?: CallLevels | undefined;
   onEnd: () => void;
 }): React.JSX.Element {
@@ -271,47 +204,19 @@ export function CallComposerControls({
   );
 }
 
-/**
- * The call bar's own row, laid out as a composer's controls are: the call's
- * line at its left and its controls at its right, which set its height, so
- * it never moves as the agent's line comes and goes. It answers its own
- * width, as the sidebar's card, the floating card, and the floating window
- * draw it, each at a width of its own.
- */
 const BAR =
   "ui-call-bar @container/ui-call-bar mx-auto my-0 flex max-w-page-measure flex-wrap items-center gap-x-block-gap gap-y-control-gap";
 
-/**
- * The call's line, in the caption's muted voice, cut short on one line, so a
- * long command never wraps the row or pushes the controls. Too narrow for it
- * beside the controls (the sidebar's card at its narrowest, an off-scale
- * 210px), it takes a row of its own, and the controls stand under it at the
- * right.
- */
 const STATUS =
   "ui-call-bar-status flex min-w-0 flex-1 items-center text-caption whitespace-nowrap text-muted-foreground @max-[210px]/ui-call-bar:basis-full";
 
 const AGENT_ACTION = "ui-call-bar-agent-action font-mono";
 
-/**
- * End call stands apart from the two mutes, so muting never hangs up; at a
- * call card's narrowest the controls close up to a card head's own step, so
- * its mutes and End call stand under its way back.
- */
 const CONTROLS =
   "ui-call-bar-controls ml-auto flex flex-none items-center gap-control-gap @max-[280px]/ui-call-bar:gap-tight-gap";
 
 const MUTES = "ui-call-bar-mutes flex flex-none items-center gap-tight-gap";
 
-/**
- * The call's line: "Connecting…" or "Ending…" while the call is not up, and
- * while it is, the agent's line while it works, "Thinking", or "Working" and
- * the command it runs, with nothing while the agent is idle. The agent's
- * tile, beside the call's name, wears the working mark, so the line draws
- * none of its own. Where `titled`, the command carries its whole words as
- * the system's own hint, for the floating window, which is too small to
- * hold a tooltip.
- */
 function CallStatusLine({
   status,
   titled,
@@ -353,13 +258,6 @@ function CallStatusLine({
   );
 }
 
-/**
- * The strip of a call's controls, laid out the way a composer's own are:
- * the call's line at the left, and at the right the speaker and
- * microphone mutes, round, each struck through and lit
- * while on, and End call beside them, apart from both so muting never hangs
- * up. A narrow bar stacks its line over its controls (`STATUS`).
- */
 export function CallBar({
   status,
   microphone,
@@ -368,14 +266,11 @@ export function CallBar({
   onEnd,
   titled = false,
 }: {
-  /** The call's line, absent while the call names none, which draws the controls alone. */
   status: CallStatus | undefined;
   microphone: CallMuteState;
   speaker: CallMuteState;
-  /** The call's levels, which ring the mutes as each voice speaks; none draws them still. */
   levels?: CallLevels | undefined;
   onEnd: () => void;
-  /** Whether the agent's command carries its whole words as the system's hint, where no tooltip fits. */
   titled?: boolean | undefined;
 }): React.JSX.Element {
   return (

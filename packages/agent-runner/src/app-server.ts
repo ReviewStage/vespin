@@ -1,17 +1,3 @@
-/**
- * app-server.ts -- one `codex app-server` process, spawned in the launch's scope and spoken to as newline-delimited JSON-RPC: requests answered by id, notifications handed on in the order Codex wrote them, and the process's end reported.
- *
- * The process is the operating system's, through Effect's `ChildProcessSpawner`
- * (Node's in production, a scripted one in the tests), so the door a test
- * stands at is the same one the sandbox's process crosses. Closing the scope
- * the process was spawned in ends it, its process group with it. A request
- * Codex makes of the client is answered by the listener where it serves it
- * (a sandbox's refresh of the plan's token, or an approval the member
- * answers, `codex.ts`), in a fiber of its own so the reader goes on
- * meanwhile, however long its answer takes, and refused at once otherwise,
- * so a turn cannot hang on it.
- */
-
 import {
   Data,
   Deferred,
@@ -28,41 +14,25 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { ClientRequest } from "./codex-protocol/index.js";
 import type { CodexNotification } from "./protocol.js";
 
-/** JSON-RPC's codes for a method the receiver does not serve, and for one it serves but could not answer. */
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
 
-/** How app-server is ended when its scope closes: asked first, then killed after the grace. */
 const APP_SERVER_KILL = {
   SIGNAL: "SIGTERM",
   GRACE: Duration.seconds(5),
 } as const;
 
-/**
- * How long a request waits on app-server's answer before it is failed, so a
- * hung app-server cannot hold the launch, a stop included: opening a thread
- * may start its MCP servers, and every other request is answered at once.
- */
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
   DEFAULT: Duration.seconds(30),
 } as const;
 
-/** The requests that open a thread, which wait the longer bound. */
 const OPENING_METHODS: ReadonlySet<string> = new Set(["thread/start", "thread/resume"]);
 
-/** How much of app-server's stderr is kept, for a failure's detail. */
 const STDERR_TAIL = 2000;
 
-/** How long an ended app-server's stderr is read on for its last words. */
 const STDERR_DRAIN = Duration.seconds(1);
 
-/**
- * A request app-server answered with an error, or could not answer because
- * it ended or did not answer in time. Where app-server answered, its
- * JSON-RPC `code` and `data` are kept, which say why in its own terms (a
- * steer refused for a turn that cannot be steered carries a `TurnError`).
- */
 export class AppServerError extends Data.TaggedError("AppServerError")<{
   readonly method: string;
   readonly detail: string;
@@ -70,22 +40,14 @@ export class AppServerError extends Data.TaggedError("AppServerError")<{
   readonly data?: Schema.Json | undefined;
 }> {}
 
-/** What the runner spawns: Codex's binary and argv, its directory, and its whole environment. */
 export interface AppServerCommand {
   readonly executable: string;
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
-  /**
-   * Whether app-server stays in the runner's own process group rather than
-   * leading one of its own: on a host, where stopping the agent signals the
-   * runner's group alone, and kills it once its grace has passed, which
-   * would otherwise leave app-server and its commands running.
-   */
   readonly inRunnerGroup?: boolean;
 }
 
-/** A request method the pinned protocol defines, and the params it takes. */
 export type RequestMethod = ClientRequest["method"];
 
 export type RequestParams<M extends RequestMethod> = Extract<
@@ -93,41 +55,32 @@ export type RequestParams<M extends RequestMethod> = Extract<
   { method: M }
 >["params"];
 
-/** A running app-server, as the launch speaks to it. */
 export interface AppServer {
-  /** Sends a request and waits for its answer, as JSON for the caller to decode. */
   readonly request: <M extends RequestMethod>(
     method: M,
     params: RequestParams<M>,
   ) => Effect.Effect<Schema.Json, AppServerError>;
-  /** Sends a notification, which app-server answers nothing. */
   readonly notify: (method: string) => Effect.Effect<void>;
 }
 
-/** Why the runner could not answer a request app-server made of it, in words with no secret in them. */
 export class AppServerRequestFailed extends Data.TaggedError("AppServerRequestFailed")<{
   readonly detail: string;
 }> {}
 
-/** A request app-server made of the client: its JSON-RPC id, which its `serverRequest/resolved` names, its method, and its params as it wrote them. */
 export interface AppServerRequest {
   readonly id: number | string;
   readonly method: string;
   readonly params: Schema.Json | undefined;
 }
 
-/** What the launch hears from app-server: each notification, as Codex wrote it, each request it made, and its end. */
 export interface AppServerListener {
   readonly onNotification: (notification: CodexNotification) => Effect.Effect<void>;
-  /** The answer to a request app-server made, where the launch serves its method; none where it does not. */
   readonly onRequest?: (
     request: AppServerRequest,
   ) => Effect.Effect<Schema.Json, AppServerRequestFailed> | undefined;
-  /** The process's stdout ended: it exited, with the tail of what it wrote to stderr. */
   readonly onExit: (stderrTail: string) => Effect.Effect<void>;
 }
 
-/** What the runner writes to app-server: a request, a notification, or an answer to its request or a refusal of it. */
 type Outgoing =
   | {
       readonly id: number;
@@ -141,7 +94,6 @@ type Outgoing =
       readonly error: { readonly code: number; readonly message: string };
     };
 
-/** The fields a line from app-server is routed by; the line itself is handed on whole. */
 const IncomingSchema = Schema.Struct({
   id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
   method: Schema.optionalKey(Schema.String),
@@ -161,10 +113,6 @@ const decodeIncoming = Schema.decodeUnknownOption(IncomingSchema);
 
 const encoder = new TextEncoder();
 
-/**
- * Spawns app-server in the caller's scope and reads it until it ends. Fails
- * only where the process could not be spawned at all.
- */
 export const spawnAppServer = Effect.fn("agent-runner/spawnAppServer")(function* (
   command: AppServerCommand,
   listener: AppServerListener,
@@ -186,8 +134,6 @@ export const spawnAppServer = Effect.fn("agent-runner/spawnAppServer")(function*
       }),
     )
     .pipe(
-      // Note that the platform's error is not kept, because the command it
-      // describes carries the environment, the token in it.
       Effect.mapError(
         () => new AppServerError({ method: "spawn", detail: "app-server could not be started" }),
       ),
@@ -196,8 +142,6 @@ export const spawnAppServer = Effect.fn("agent-runner/spawnAppServer")(function*
   const pending = new Map<number, Deferred.Deferred<Schema.Json, AppServerError>>();
   let nextId = 1;
   let stderrTail = "";
-  // Note that a request is refused once stdout has ended, because no reader
-  // is left to answer it; the check and the registration are one step.
   let closed = false;
 
   const write = (message: Outgoing) =>
@@ -261,8 +205,6 @@ export const spawnAppServer = Effect.fn("agent-runner/spawnAppServer")(function*
         ).pipe(Effect.asVoid);
   };
 
-  // Note that stderr is read to its end, or for a moment at most, before the
-  // exit is reported, because its last words are why the process ended.
   const ended = Effect.suspend(() => {
     closed = true;
     const unanswered = [...pending.values()];
@@ -310,7 +252,6 @@ export const spawnAppServer = Effect.fn("agent-runner/spawnAppServer")(function*
       yield* write({ id, method, params });
       const bound = OPENING_METHODS.has(method) ? REQUEST_TIMEOUT.OPEN : REQUEST_TIMEOUT.DEFAULT;
 
-      // Note that an unanswered request is forgotten, so an answer that comes late is dropped.
       return yield* Deferred.await(answer).pipe(
         Effect.timeoutOrElse({
           duration: bound,

@@ -1,5 +1,3 @@
-// manager-sheets.tsx -- New Manager and a Manager's Settings, each a sheet of the desktop's one Manager card: its name, its face, its repositories, where it runs, and its model.
-
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
@@ -33,6 +31,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
+import { useHandedAgent } from "../agents/handed-agent.js";
 import {
   useAgentRepositories,
   useAgentTranscript,
@@ -46,7 +45,6 @@ import { useCloseSheet, useCloseSheetThen } from "../close-sheet.js";
 import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
-/** The sheets' words, as the desktop's Manager card says them (`new-manager-dialog.tsx`). */
 const WORDS = {
   NEW_MANAGER: "New Manager",
   SETTINGS: "Manager settings",
@@ -69,20 +67,15 @@ const WORDS = {
   CLOUD: "Cloud",
 } as const;
 
-/** The repository row New Manager lets every pick go by, standing under the list. */
 const NO_REPOSITORY_ID = "no-repository";
 const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
 
-/** The page a Manager's repositories are listed on, pushed in its Settings sheet. */
 const REPOSITORIES_ROUTE = "/manager-settings/repositories";
 
-/** What a flow finds the Repositories row by once it names several, which only then takes a press. */
 const REPOSITORIES_ROW_ID = "manager-repositories";
 
-/** What a flow finds the name field by. */
 const NAME_FIELD_ID = "manager-name";
 
-/** The sheet's bar: its title, Cancel at its leading edge, and its act at its trailing one. */
 function SheetBar({
   title,
   act,
@@ -100,7 +93,6 @@ function SheetBar({
 
   return (
     <>
-      {/* Note that the bar has no ground of its own, so the system draws its buttons in glass over the sheet's. */}
       <Stack.Screen
         options={{
           headerShown: true,
@@ -134,7 +126,6 @@ function SheetBar({
   );
 }
 
-/** The bar of a page pushed in the sheet: its title, the system's back chevron leading it, on the sheet's ground. */
 function PushedBar({ title }: { readonly title: string }) {
   const colors = useColors();
 
@@ -152,12 +143,6 @@ function PushedBar({ title }: { readonly title: string }) {
   );
 }
 
-/**
- * The Settings sheet's Repositories row, as the desktop's chip names them: the
- * one it works in, or "—" for none; or, for several, its checkout with the
- * rest counted after it ("acme/relay +2"), a press pushing the page that
- * lists them all (`ManagerRepositoriesScreen`).
- */
 function RepositoriesRow({
   agentId,
   repositories,
@@ -181,16 +166,16 @@ function RepositoriesRow({
   );
 }
 
-/** What a flow finds the Face row by. */
 const FACE_ROW_ID = "manager-face";
 
-/** The sheet's Face row, the panel's face well: the face standing, or that one is picked for you while none is, its press opening the face picker. */
 function FaceRow({
   face,
   onPress,
+  disabled = false,
 }: {
   readonly face: ManagerFace | undefined;
   readonly onPress: () => void;
+  readonly disabled?: boolean | undefined;
 }) {
   return (
     <ManagerFaceRow
@@ -199,23 +184,11 @@ function FaceRow({
       unpicked={WORDS.FACE_UNPICKED}
       onPress={onPress}
       testId={FACE_ROW_ID}
+      disabled={disabled}
     />
   );
 }
 
-/**
- * New Manager, as a sheet over the tabs, as the desktop's card makes one:
- * its name, kept as typed; the repositories it works in, none or more, the
- * first picked its checkout, starting on New task's own repository until a
- * pick, all let go for a Manager in none, as a task may start in none; where it runs, the cloud until a device is picked; its model and
- * effort, on the account's default until a pick; and its face, none until a
- * pick, so the service picks one no other Manager of the workspace wears,
- * as the desktop's card leaves it. Create, lit once a name and a repository or No repository stand,
- * makes it in the workspace the phone works in (`useCreateManager`) and,
- * once made, closes the sheet and opens the Manager's chat; a refusal says
- * why under the name and keeps the sheet, with what was picked kept for
- * another try.
- */
 export function NewManagerScreen() {
   const router = useRouter();
   const leave = useCloseSheet();
@@ -236,11 +209,9 @@ export function NewManagerScreen() {
   const choice = model.shown;
   const trimmed = name.trim();
 
-  // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, as the desktop's card makes it.
   const ready =
     trimmed !== "" && (picks !== undefined || chosen.length > 0) && choice !== undefined;
 
-  // A change lets the last refusal go, since it spoke of what was picked before.
   const changed = () => making.clear();
 
   const toggle = (repository: string) => {
@@ -261,7 +232,6 @@ export function NewManagerScreen() {
       create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
         if ("refused" in made) return made.refused;
 
-        // Note that the Manager's chat opens once the sheet has gone, on DMs' stack, where Managers are listed, in every window, as a press on its row there opens it; on an iPad its list then stands beside it.
         leaveThen(() => router.push(iosRouteOnTab(iosAgentRoute(made.agentId), IOS_TAB.DMS)));
 
         return undefined;
@@ -301,7 +271,7 @@ export function NewManagerScreen() {
             title={WORDS.REPOSITORIES}
             footer={
               repositories.failed ??
-              (repositories.read && repositories.options.length === 0
+              (repositories.live && repositories.options.length === 0
                 ? WORDS.NO_REPOSITORIES
                 : WORDS.REPOSITORIES_HINT)
             }
@@ -317,7 +287,6 @@ export function NewManagerScreen() {
                 onPress={repositories.retry}
               />
             )}
-            {/* Note that No repository stands under the list however its read went, so a workspace with no GitHub, or one whose read failed, still makes a Manager. */}
             <PickRows
               options={[...repositories.options, NO_REPOSITORY_OPTION]}
               picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
@@ -376,29 +345,16 @@ export function NewManagerScreen() {
   );
 }
 
-/**
- * A Manager's Settings, named by the route's `agent`, as a sheet over its
- * chat, as the desktop's Settings… opens the same card in its edit look:
- * its name, saved on Done where it changed (the agent's Rename); its model
- * and effort, each changed at once as picked, as the agent's model sheet
- * changes them, a refusal saying why under them; and its repositories and
- * where it runs, standing as it was made and saying so, since neither
- * changes after, several repositories named by the checkout and a count
- * whose press lists them all. Its face, picked from the same faces the desktop's card offers,
- * changes at once as picked (`AGENTS_FACE`), as its model does, the ring
- * moving once the change lands and a refusal saying why under it. The
- * Manager is read as its chat reads it (`useShownAgentRead`): from the list,
- * or by its own id where the list holds no row of it, so it reads only while
- * a read of it runs, and says it could not be read, with Try again, once
- * every read ended without it.
- */
 export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
-  const { agent, standing, retry } = useShownAgentRead(agentId);
+  const read = useShownAgentRead(agentId);
+  const { standing, retry } = read;
+  const handed = useHandedAgent(agentId);
+  const agent = read.agent ?? (read.settled ? undefined : handed);
+  const settled = read.agent !== undefined;
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
-  // Note that the transcript is followed while Settings stands, so the model's choices move as the Manager's goal does.
   useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId, agent);
   const [name, setName] = useState<string | undefined>(undefined);
@@ -406,8 +362,10 @@ export function ManagerSettingsScreen() {
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
 
+  // Note that the note is let go before the rename is sent, because closing waits on the focused field and a refusal landing meanwhile would go to a sheet about to close.
   const done = () => {
-    // Note that the name is sent only where it changed and still holds words, as the desktop's Save sends only what changed.
+    actions.leaving();
+
     if (typed !== "" && typed !== named) actions.rename(typed);
     leave();
   };
@@ -416,7 +374,7 @@ export function ManagerSettingsScreen() {
     <>
       <SheetBar
         title={WORDS.SETTINGS}
-        act={{ words: WORDS.DONE, disabled: agent === undefined, onPress: done }}
+        act={{ words: WORDS.DONE, disabled: !settled, onPress: done }}
         onCancel={leave}
       />
       <Screen>
@@ -445,7 +403,11 @@ export function ManagerSettingsScreen() {
                 />
               </ListSection>
               <ListSection footer={actions.note} footerTone={FOOTER_TONE.FAILURE}>
-                <FaceRow face={agent.face} onPress={() => setFacePicking(true)} />
+                <FaceRow
+                  face={agent.face}
+                  onPress={() => setFacePicking(true)}
+                  disabled={!settled}
+                />
               </ListSection>
               <ListSection title={WORDS.MODEL} footer={model.note} footerTone={FOOTER_TONE.FAILURE}>
                 <MenuPickRow
@@ -453,12 +415,14 @@ export function ManagerSettingsScreen() {
                   options={model.models}
                   picked={model.model}
                   onPick={model.pickModel}
+                  disabled={!settled}
                 />
                 <MenuPickRow
                   label={WORDS.EFFORT}
                   options={model.efforts}
                   picked={model.effort}
                   onPick={model.pickEffort}
+                  disabled={!settled}
                 />
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
@@ -479,12 +443,6 @@ export function ManagerSettingsScreen() {
   );
 }
 
-/**
- * Every repository a Manager works in, named by the route's `agent`, on a page
- * pushed in its Settings sheet, its checkout first, one to a row led by its
- * owner's picture, as the desktop's chip lists them on its card; the page scrolls as a form does, and
- * says under them that they stand as the Manager was made.
- */
 export function ManagerRepositoriesScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const agent = useFollowedAgent(agentId);

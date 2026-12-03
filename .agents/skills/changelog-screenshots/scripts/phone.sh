@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# phone.sh <out.png> <profile> -- serves the staged web app from the shots
-# worktree, opens /app.html?fixture=<profile> in Safari on an iPhone
-# simulator, and writes the device screen (rounded, alpha-masked) to <out.png>.
-#
-# The worktree is $SHOTS_WORKTREE (default ~/Developer/changelog-shots),
-# checked out at the release with its staging applied and installed (build.sh,
-# APP_SHOT_PATCH_DIST=0); the web app's fixture switch exists from 0.21.0 on.
-# The simulator is $APP_SHOT_PHONE (default "iPhone 17"), dark, at 9:41. Its
-# first load transforms every module of the panel, so the page is opened twice
-# and given over a minute; frame the screen with frame-phone.py.
-
 out=${1:?usage: phone.sh <out.png> <profile>}
 profile=${2:?usage: phone.sh <out.png> <profile>}
 worktree=${SHOTS_WORKTREE:-$HOME/Developer/changelog-shots}
@@ -22,7 +11,6 @@ device=$(xcrun simctl list devices available | awk -F'[()]' -v name="$name" 'ind
 mkdir -p "$(dirname -- "$out")"
 (cd "$worktree/apps/web" && exec ./node_modules/.bin/vite --host 127.0.0.1 --port 5199 --strictPort >/tmp/release-phone-vite.log 2>&1) &
 vite=$!
-# Note that we stop the server on every exit, because a failed capture must not leave it holding the port.
 trap 'kill $vite 2>/dev/null || true' EXIT
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" -b >/dev/null 2>&1

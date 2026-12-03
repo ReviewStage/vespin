@@ -1,7 +1,4 @@
 import {
-  AVATAR_OUTLINE,
-  AVATAR_SIZE,
-  AvatarSkeleton,
   GAP,
   Inline,
   PdfPagesSkeleton,
@@ -38,8 +35,6 @@ function KindsSkeleton(): React.JSX.Element {
         <Skeleton kind={SKELETON_KIND.CONTROL} />
       </span>
       <Skeleton kind={SKELETON_KIND.CIRCLE} />
-      <AvatarSkeleton size={AVATAR_SIZE.ROW} />
-      <AvatarSkeleton size={AVATAR_SIZE.ROW} outline={AVATAR_OUTLINE.TILE} />
       <span className="catalog-skeleton-block">
         <Skeleton kind={SKELETON_KIND.BLOCK} />
       </span>

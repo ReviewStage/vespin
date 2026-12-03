@@ -2,39 +2,6 @@ import { literalsReadingUnknown, WireValueSchema } from "@repo/wire";
 import { verbatimJsonSchema } from "@repo/wire/effect";
 import { Schema as EffectSchema } from "effect";
 
-/**
- * integration-wire.ts -- the account's integrations, as the desktop reads and changes them.
- *
- * An integration is a service an account connects so our agents can use
- * it on the account's behalf, each through its own hosted MCP server and a
- * grant Vercel Connect holds. A user account may connect more than one
- * account at a provider (two Notion workspaces), each its own grant under
- * its own connection name. `GET /api/account/integrations` answers where
- * every provider's first account stands, one word each, and every account
- * the account holds with its name, label, and standing.
- * `POST /api/account/integrations/{provider}/connect` begins a browser
- * sign-in through Vercel Connect, for the account a `connection` query names
- * or for a new one with `add=true`, and answers the address the browser
- * opens, which the desktop opens and never draws.
- * `POST /api/account/integrations/{provider}/disconnect` ends one account's
- * connection and answers its word; `…/rename` names one. The browser
- * returns from a sign-in to the
- * service's own callback, which settles it and sends the browser on to the
- * landing page below with the provider and one word of its own. No answer
- * carries a token. An account's label is its name at the provider (a
- * workspace's, an organization's), or the developer's own for it: it is an
- * identity at the provider, never a credential, and it is answered to the
- * desktop alone, never to a log line, a span, a counted event, or a fixture;
- * but that the name of an account an agent's call ran on, among its
- * provider's others, is kept on that call (`integrationRemoteCallSchema`'s
- * `account`), which every member who can open the task reads.
- */
-
-/**
- * The services an account may connect. A provider's value is also the name
- * its MCP server is handed to an agent under, and the path segment its
- * routes are addressed by.
- */
 export const INTEGRATION_PROVIDER = {
   EXECUTOR: "executor",
   GITHUB: "github",
@@ -58,11 +25,9 @@ export const INTEGRATION_PROVIDER = {
 
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDER)[keyof typeof INTEGRATION_PROVIDER];
 
-/** Every provider, in the order a list of them is drawn. */
 export const INTEGRATION_PROVIDER_LIST: readonly IntegrationProvider[] =
   Object.values(INTEGRATION_PROVIDER);
 
-/** What each provider is called wherever the app names it, to the developer and to a model alike. */
 export const INTEGRATION_NAME = {
   [INTEGRATION_PROVIDER.EXECUTOR]: "Executor",
   [INTEGRATION_PROVIDER.GITHUB]: "GitHub",
@@ -84,11 +49,6 @@ export const INTEGRATION_NAME = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Y Combinator",
 } as const satisfies Record<IntegrationProvider, string>;
 
-/**
- * What each provider gives agents, as a row that is not connected says it
- * under the provider's name, so a developer knows what a Connect grants
- * before pressing it.
- */
 export const INTEGRATION_PURPOSE = {
   [INTEGRATION_PROVIDER.EXECUTOR]: "The apps, APIs, and skills you set up in Executor",
   [INTEGRATION_PROVIDER.GITHUB]: "Issues, pull requests, and code, as you",
@@ -110,21 +70,13 @@ export const INTEGRATION_PURPOSE = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "Bookface companies, founders, and investors",
 } as const satisfies Record<IntegrationProvider, string>;
 
-/** How an account grants our agents a provider. */
 export const INTEGRATION_GRANT = {
-  /** A sign-in to the provider through Vercel Connect, begun from Settings › Integrations and ended there. */
   CONNECT: "connect",
-  /**
-   * The account's own sign-in to the app with GitHub, whose GitHub App user
-   * token the provider's server takes: the provider stands connected
-   * whenever that sign-in does, and is connected by signing in with GitHub.
-   */
   GITHUB_SIGN_IN: "github-sign-in",
 } as const;
 
 export type IntegrationGrant = (typeof INTEGRATION_GRANT)[keyof typeof INTEGRATION_GRANT];
 
-/** How each provider is granted. */
 export const INTEGRATION_GRANT_OF = {
   [INTEGRATION_PROVIDER.EXECUTOR]: INTEGRATION_GRANT.CONNECT,
   [INTEGRATION_PROVIDER.GITHUB]: INTEGRATION_GRANT.GITHUB_SIGN_IN,
@@ -146,12 +98,6 @@ export const INTEGRATION_GRANT_OF = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: INTEGRATION_GRANT.CONNECT,
 } as const satisfies Record<IntegrationProvider, IntegrationGrant>;
 
-/**
- * Whether each provider answers whose account a token is, so an account
- * whose grant named nothing is still called by its name there; the
- * service's table gives a provider its read (`integrations.ts`'s
- * `ACCOUNT_NAME`) exactly where this says so.
- */
 export const INTEGRATION_NAMES_ACCOUNT = {
   [INTEGRATION_PROVIDER.EXECUTOR]: false,
   [INTEGRATION_PROVIDER.GITHUB]: false,
@@ -173,12 +119,6 @@ export const INTEGRATION_NAMES_ACCOUNT = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: true,
 } as const satisfies Record<IntegrationProvider, boolean>;
 
-/**
- * The web hosts each provider's own pages stand on, which a link is known to
- * be the provider's by: the host itself or any host under it
- * (`acme.slack.com`, `us.posthog.com`). A provider whose pages have no host
- * of their own has none.
- */
 const INTEGRATION_HOSTS = {
   [INTEGRATION_PROVIDER.EXECUTOR]: [],
   [INTEGRATION_PROVIDER.GITHUB]: ["github.com"],
@@ -200,7 +140,6 @@ const INTEGRATION_HOSTS = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: ["ycombinator.com"],
 } as const satisfies Record<IntegrationProvider, readonly string[]>;
 
-/** The provider whose pages the host stands among; nothing for a host no provider's. */
 export function integrationOfHost(host: string): IntegrationProvider | undefined {
   const asked = host.toLowerCase();
 
@@ -211,23 +150,12 @@ export function integrationOfHost(host: string): IntegrationProvider | undefined
 
 const isIntegrationProvider = EffectSchema.is(EffectSchema.Literals(INTEGRATION_PROVIDER_LIST));
 
-/** A provider as an address or a query spells it; anything else is no provider. */
 export function integrationProviderFromWire(value: string | null): IntegrationProvider | undefined {
   return isIntegrationProvider(value) ? value : undefined;
 }
 
 export const integrationProviderSchema = EffectSchema.Literals(INTEGRATION_PROVIDER_LIST);
 
-/**
- * The name one account at a provider goes by everywhere: the MCP server
- * an agent reaches it through, a coding agent's switch and mention, and the
- * routes' `connection` query. The first account at a provider is named after
- * the provider (`notion`), so every name stored before a second account was
- * possible keeps naming it; another is the provider and its place, `notion-2`.
- * A connection's name is lowercase letters, digits, and dashes, from a
- * letter, up to 64 characters, and a tool's name was qualified with two
- * underscores, which this grammar never spells.
- */
 const CONNECTION_NAME_PATTERN = new RegExp(
   `^(${INTEGRATION_PROVIDER_LIST.join("|")})(?:-([2-9]|[1-9][0-9]{1,2}))?$`,
   "u",
@@ -237,7 +165,6 @@ export const integrationConnectionNameSchema = EffectSchema.String.check(
   EffectSchema.isPattern(CONNECTION_NAME_PATTERN),
 );
 
-/** The provider a connection name is an account at, and its place there (1 for the first); nothing for any other string. */
 export function integrationConnectionOf(
   name: string,
 ): { readonly provider: IntegrationProvider; readonly place: number } | undefined {
@@ -249,17 +176,10 @@ export function integrationConnectionOf(
   return { provider, place: match[2] === undefined ? 1 : Number(match[2]) };
 }
 
-/**
- * The name a new account at the provider takes: the provider's own while no
- * account holds it, else the lowest free place. Note that this is the one
- * place a name is spelled from its parts, because an agent is handed a
- * connection by one flat name; everywhere else reads it back from the row it was minted on.
- */
 export function mintIntegrationConnectionName(
   provider: IntegrationProvider,
   taken: readonly string[],
 ): string {
-  // Note that the grammar caps a place at three digits, far past any account count the routes allow.
   if (!taken.includes(provider)) return provider;
   let place = 2;
 
@@ -268,13 +188,6 @@ export function mintIntegrationConnectionName(
   return `${provider}-${place}`;
 }
 
-/**
- * The fixed name a nested call of each provider's own MCP tools is stored
- * under in an agent's transcript, whatever the provider's server names the
- * tool itself: the service records the call under it
- * (`packages/service/src/integrations/connection-tools.ts`), and the desktop
- * draws the provider's mark on its row.
- */
 export const INTEGRATION_REMOTE_TOOL = {
   [INTEGRATION_PROVIDER.EXECUTOR]: "executor_remote",
   [INTEGRATION_PROVIDER.GITHUB]: "github_remote",
@@ -296,85 +209,51 @@ export const INTEGRATION_REMOTE_TOOL = {
   [INTEGRATION_PROVIDER.YCOMBINATOR]: "ycombinator_remote",
 } as const satisfies Record<IntegrationProvider, string>;
 
-/** The provider a stored call's tool name is the remote name of; nothing for any other tool. */
 export function integrationOfRemoteTool(tool: string): IntegrationProvider | undefined {
   return INTEGRATION_PROVIDER_LIST.find((provider) => INTEGRATION_REMOTE_TOOL[provider] === tool);
 }
 
-/**
- * A remote tool's own name as a stored call keeps it: the characters MCP
- * allows a tool's name, dots among them (Y Combinator's `hiring.list_jobs`),
- * and nothing shaped like a sentence.
- */
 const REMOTE_TOOL_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/u;
 
-/**
- * A nested call of an integration's tool as a transcript stores it, under
- * its provider's `INTEGRATION_REMOTE_TOOL`: the service holds the call it
- * records to this schema, and the desktop reads the stored part back
- * through it, so the two read one envelope.
- */
 export const integrationRemoteCallSchema = EffectSchema.Struct({
-  /** The provider's own name for the tool, without the connection's. */
   remoteTool: EffectSchema.String.check(EffectSchema.isPattern(REMOTE_TOOL_PATTERN)),
-  /** The `connection_execute` call it ran under. */
   parentCallId: EffectSchema.String,
-  /** The input the call sent the tool; empty where it sent none. */
   input: verbatimJsonSchema(WireValueSchema, { type: "object", additionalProperties: true }),
-  /** The account it ran against, by connection name, where it was not the provider's first. */
   connection: EffectSchema.optionalKey(integrationConnectionNameSchema),
-  /** The account's name as its owner called it when the call ran, where they held more than one at the provider (`callAccountNames`); absent for the rest, and on a call kept from before it was recorded. */
   account: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type IntegrationRemoteCall = typeof integrationRemoteCallSchema.Type;
 
-/** Where an account's connection to one provider stands. */
 export const INTEGRATION_STATUS = {
-  /** Our agents may use the account's grant. */
   CONNECTED: "connected",
-  /** A sign-in was begun and has not completed. */
   PENDING: "pending",
-  /** The account was connected, and the provider's grant has since stopped working; connect again. */
   EXPIRED: "expired",
-  /** The account has no connection. */
   DISCONNECTED: "disconnected",
-  /** This deployment of the service offers no connection to the provider at all. */
   UNAVAILABLE: "unavailable",
 } as const;
 
 export type IntegrationStatus = (typeof INTEGRATION_STATUS)[keyof typeof INTEGRATION_STATUS];
 
-/** A status as an answer reads it; one this build does not know reads as disconnected, which offers to connect again and claims no grant. */
 const integrationStatusSchema = literalsReadingUnknown(
   Object.values(INTEGRATION_STATUS),
   INTEGRATION_STATUS.DISCONNECTED,
 );
 
-/**
- * The queries a provider's routes read beside the provider the rewrite
- * moves into its own: the account a call is about, by its connection name
- * (the provider's first account where none is named), and, on a Connect, a
- * new account to sign in rather than one that stands.
- */
 export const INTEGRATION_QUERY = {
   CONNECTION: "connection",
   ADD: "add",
 } as const;
 
-/** The value of `INTEGRATION_QUERY.ADD` that asks for a new account. */
 export const INTEGRATION_ADD_ACCOUNT = "true";
 
-/** The most accounts a user account may hold at one provider. */
 export const INTEGRATION_ACCOUNTS_MAX = 5;
 
-/** Which account a call is about, and on a Connect whether it signs in a new one: none named is the provider's first. */
 export interface IntegrationAccountTarget {
   readonly connection?: string | undefined;
   readonly add?: boolean | undefined;
 }
 
-/** The query a provider's procedure names the account in; nothing for the provider's first account. */
 function accountQuery(target: IntegrationAccountTarget = {}) {
   return {
     ...(target.connection !== undefined
@@ -384,7 +263,6 @@ function accountQuery(target: IntegrationAccountTarget = {}) {
   };
 }
 
-/** A provider's input in parts: the path's provider, and the query only where it names something; the window's and the command line's alike. */
 export function integrationAccountInput(
   provider: IntegrationProvider,
   target?: IntegrationAccountTarget,
@@ -394,17 +272,8 @@ export function integrationAccountInput(
   return { params: { provider }, ...(Object.keys(query).length > 0 ? { query } : undefined) };
 }
 
-/** The longest label an account may carry, in characters. */
 export const INTEGRATION_LABEL_MAX = 64;
 
-/**
- * Whether an account's label is still to be read from its grant or its
- * provider: one never read, or one a grant that named nothing left empty at
- * a provider that answers whose account a token is
- * (`INTEGRATION_NAMES_ACCOUNT`). The service reads such a label on every
- * read that settles (`integrations-procedures.ts`'s `labeledRow`), and the
- * host asks for one.
- */
 export function integrationLabelUnread(
   provider: IntegrationProvider,
   label: string | null | undefined,
@@ -414,21 +283,15 @@ export function integrationLabelUnread(
   );
 }
 
-/** One account the user account holds at a provider, as the statuses read answers it. */
 export const integrationAccountSchema = EffectSchema.Struct({
   provider: integrationProviderSchema,
   connection: integrationConnectionNameSchema,
-  /** Its name at the provider, or the developer's own for it, where either is known. */
   label: EffectSchema.optionalKey(EffectSchema.String),
   status: integrationStatusSchema,
 });
 
 export type IntegrationAccount = typeof integrationAccountSchema.Type;
 
-/**
- * What an account is called where the app names it among its provider's
- * others: its label, or "Account 2" by its place while it has none.
- */
 export function integrationAccountLabel(account: {
   readonly connection: string;
   readonly label?: string | undefined;
@@ -438,7 +301,6 @@ export function integrationAccountLabel(account: {
   return `Account ${integrationConnectionOf(account.connection)?.place ?? 1}`;
 }
 
-/** The names more than one account would be called. */
 function sharedNames(called: readonly (readonly [string, string])[]): ReadonlySet<string> {
   const seen = new Set<string>();
   const shared = new Set<string>();
@@ -448,14 +310,6 @@ function sharedNames(called: readonly (readonly [string, string])[]): ReadonlySe
   return shared;
 }
 
-/**
- * What each of a provider's accounts is called among the others, by its
- * connection name: its label, or "Account 2" by its place, and where two
- * would be called alike, each of those with its place after ("Work (2)"),
- * so no two accounts at a provider ever read the same. Note that the places
- * are added until no name is shared, because a label may itself read like a
- * name told apart ("Work (1)").
- */
 export function integrationAccountNames(
   accounts: readonly { readonly connection: string; readonly label?: string | undefined }[],
 ): ReadonlyMap<string, string> {
@@ -476,14 +330,6 @@ export function integrationAccountNames(
   return new Map(called);
 }
 
-/**
- * The names a turn's calls of an integration's tool are stamped with, by
- * connection: each account's name among its provider's others, kept only
- * where the provider holds more than one, since a lone account is named by
- * its provider's mark alone. Note that Linear's first place is the bare
- * `linear` connection a workspace's own grant runs under too
- * (`turnServers`), so it names no account.
- */
 export function callAccountNames(
   accounts: readonly {
     readonly provider: IntegrationProvider;
@@ -506,7 +352,6 @@ export function callAccountNames(
   );
 }
 
-/** A label as the developer names an account (POST): trimmed, never blank, and bounded. */
 export const integrationRenameRequestSchema = EffectSchema.Struct({
   label: EffectSchema.Trim.check(
     EffectSchema.isMinLength(1),
@@ -514,31 +359,20 @@ export const integrationRenameRequestSchema = EffectSchema.Struct({
   ),
 });
 
-/**
- * The transaction a write committed in, where it wrote, which the account's
- * live read of its integrations says it carries (`integration-live.ts`); a
- * desktop that follows no such read ignores it.
- */
 const writtenTxid = EffectSchema.optionalKey(EffectSchema.String);
 
-/** One account as a rename leaves it (POST), and the transaction it was named in. */
 export const integrationAccountAnswerSchema = EffectSchema.Struct({
   account: integrationAccountSchema,
   txid: writtenTxid,
 });
 
-/** How a sign-in the browser never brought back to the app ended, as Vercel Connect tells it. */
 export const INTEGRATION_SIGN_IN_FAILURE = {
-  /** The developer canceled it on Connect's own page. */
   CANCELED: "canceled",
-  /** Connect or the provider refused it; Connect's own line says why where it is safe to keep. */
   ERROR: "error",
 } as const;
 
-/** One provider's sign-in that ended without a grant, and why, with Connect's own line where it carried no credential. */
 const integrationSignInFailureSchema = EffectSchema.Struct({
   provider: integrationProviderSchema,
-  /** The account whose sign-in it was, where the service names one. */
   connection: EffectSchema.optionalKey(integrationConnectionNameSchema),
   reason: EffectSchema.Literals(Object.values(INTEGRATION_SIGN_IN_FAILURE)),
   message: EffectSchema.optionalKey(EffectSchema.String),
@@ -546,13 +380,6 @@ const integrationSignInFailureSchema = EffectSchema.Struct({
 
 export type IntegrationSignInFailure = typeof integrationSignInFailureSchema.Type;
 
-/**
- * Where every provider's connection stands (GET): its first account's word,
- * which a desktop that predates more than one account reads alone; every
- * account the user account holds; the providers it may add another account
- * at; and each sign-in this read found ended without a grant, which a read
- * says so once, as it ends it.
- */
 export const integrationStatusesAnswerSchema = EffectSchema.Struct({
   integrations: EffectSchema.Record(integrationProviderSchema, integrationStatusSchema),
   accounts: EffectSchema.optionalKey(EffectSchema.Array(integrationAccountSchema)),
@@ -560,33 +387,21 @@ export const integrationStatusesAnswerSchema = EffectSchema.Struct({
   signInFailures: EffectSchema.optionalKey(EffectSchema.Array(integrationSignInFailureSchema)),
 });
 
-/** What a Disconnect or a Cancel leaves of the one account it ended (POST), and the transaction it ended it in where it wrote. */
 export const integrationStatusAnswerSchema = EffectSchema.Struct({
   status: integrationStatusSchema,
   txid: writtenTxid,
 });
 
-/** Why a connected provider's server listed no tools when the service asked it. */
 export const INTEGRATION_TOOLS_PROBLEM = {
-  /** The server refused the account's sign-in. */
   REFUSED: "refused",
-  /** The server answered with an error of its own, whose message is kept where it sent one. */
   REJECTED: "rejected",
-  /** The server never answered, or answered with an error status and no message. */
   UNREACHABLE: "unreachable",
-  /** The server answered what no MCP client reads. */
   UNREADABLE: "unreadable",
 } as const;
 
 export type IntegrationToolsProblemReason =
   (typeof INTEGRATION_TOOLS_PROBLEM)[keyof typeof INTEGRATION_TOOLS_PROBLEM];
 
-/**
- * The tools one provider's server offers the account's agents (GET): each
- * one's name, which a mention of it carries, and what it does as its server
- * wrote it, which a released desktop still requires; or why the server
- * listed none, with the server's own one-line message where it sent one.
- */
 export const integrationToolsAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     tools: EffectSchema.Array(
@@ -598,7 +413,6 @@ export const integrationToolsAnswerSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     problem: EffectSchema.Struct({
-      /** A reason this build does not know reads as the server's own error, which shows the message it sent. */
       reason: literalsReadingUnknown(
         Object.values(INTEGRATION_TOOLS_PROBLEM),
         INTEGRATION_TOOLS_PROBLEM.REJECTED,
@@ -610,33 +424,24 @@ export const integrationToolsAnswerSchema = EffectSchema.Union([
 
 export type IntegrationToolsAnswer = typeof integrationToolsAnswerSchema.Type;
 
-/** The address a sign-in opens in the browser (POST): https, and nothing else; the account it signs in, where the service names one; and the transaction it was begun in. */
 export const integrationConnectAnswerSchema = EffectSchema.Struct({
   url: EffectSchema.String.check(EffectSchema.isPattern(/^https:\/\/\S+$/)),
   connection: EffectSchema.optionalKey(integrationConnectionNameSchema),
   txid: writtenTxid,
 });
 
-/** The page the browser lands on once a sign-in settled, and what its address carries. */
 export const INTEGRATION_LANDING = {
   PATH: "/integration-connected",
   PROVIDER_PARAM: "provider",
   STATUS_PARAM: "status",
 } as const;
 
-/** How a browser sign-in settled, as the landing page says it. */
 export const INTEGRATION_LANDING_STATUS = {
-  /** The account is connected. */
   CONNECTED: "connected",
-  /** The sign-in did not give us a grant: declined, canceled, or abandoned. */
   NOT_COMPLETED: "not-completed",
-  /** The sign-in's link was not one we issued, or it is too old to finish. */
   EXPIRED: "expired",
-  /** We could not reach Vercel Connect to settle the sign-in. */
   UNAVAILABLE: "unavailable",
-  /** The provider's account is already installed for another workspace, which keeps it. */
   ALREADY_CONNECTED: "already-connected",
-  /** The person who approved the install at the provider is not the owner or admin who started it. */
   NOT_PERMITTED: "not-permitted",
 } as const;
 
@@ -647,18 +452,12 @@ const isIntegrationLandingStatus = EffectSchema.is(
   EffectSchema.Literals(Object.values(INTEGRATION_LANDING_STATUS)),
 );
 
-/** The landing's status as the address spells it; anything else is no status. */
 export function integrationLandingStatusFromWire(
   value: string | null,
 ): IntegrationLandingStatus | undefined {
   return isIntegrationLandingStatus(value) ? value : undefined;
 }
 
-/**
- * The landing page's path for one settled sign-in, relative so it lands on
- * whichever host the browser is on. A sign-in whose state named no row has
- * no provider to say, and the page then names none.
- */
 export function integrationLandingPath(
   provider: IntegrationProvider | undefined,
   status: IntegrationLandingStatus,

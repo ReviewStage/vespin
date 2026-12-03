@@ -39,6 +39,8 @@ import {
   workspaceOfSlug,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppPersonPage } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -88,7 +90,13 @@ import { land } from "@repo/ui/landed";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Duration } from "effect";
 import { ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -100,6 +108,13 @@ import { LinkWorkspaceProvider, linkItems, useLinkItems, useOpenInTab } from "..
 import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
+import {
+  personMachinesQuery,
+  personMachinesRetryMutation,
+  personPageQuery,
+  personPageRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
@@ -107,6 +122,7 @@ import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
+import { useInstantWorkspaceWrites } from "../settings/instant-writes.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyList } from "../steady-door.js";
@@ -805,23 +821,45 @@ interface PersonMachines {
   readonly onRetry: () => void;
 }
 
-/** Their machines in the workspace the page stands in, read as it opens and every half minute while it stands; none outside a workspace. */
+/**
+ * Their machines in the workspace the page stands in, read as it opens and
+ * every half minute while it stands; none outside a workspace. Under Instant
+ * surfaces the host holds them (`LIVE_READ.PERSON_MACHINES`) and keeps them
+ * across a launch, so the page draws them at once while they are read
+ * again, and says a failure only where they were never read.
+ */
 function usePersonMachines(workspaceId: string | undefined, userId: string): PersonMachines {
+  const instant = useInstantWorkspaceWrites(workspaceId);
+
   const read = useQuery({
     queryKey: [QUERY_ROOT.MEMBER_MACHINES, workspaceId, userId],
     queryFn: () =>
       workspaceId === undefined
         ? Promise.reject(new Error("No workspace is listed."))
         : askAct(ACT_KIND.WORKSPACE_MACHINES_READ, { workspaceId, userId }),
-    enabled: workspaceId !== undefined,
+    enabled: workspaceId !== undefined && !instant,
     refetchOnMount: "always",
     refetchInterval: Duration.toMillis(MACHINES_READ_EVERY),
     retry: false,
   });
 
+  const held = useHeld(personMachinesQuery(instant ? workspaceId : undefined, userId));
+  const { mutate: retryHeld } = useMutation(personMachinesRetryMutation());
+
   const none = { machines: [], reading: false, failed: false, onRetry: () => void read.refetch() };
 
   if (workspaceId === undefined) return none;
+
+  if (instant) {
+    const machines = heldValue(held);
+    const onRetry = () => retryHeld({ workspaceId, userId });
+
+    if (machines !== undefined) return { ...none, machines, onRetry };
+
+    return held.standing === HELD_STANDING.NEVER_FAILED
+      ? { ...none, failed: true, onRetry }
+      : { ...none, reading: true, onRetry };
+  }
 
   // Note that a poll that failed keeps its last answer drawn and still says it failed, so a stale dot never passes for a fresh one.
   if (read.data !== undefined) {
@@ -1085,13 +1123,14 @@ function PersonTaskRows({
  * those, so a change to what the list holds of theirs asks again, and the
  * last answer for the same person stands meanwhile. One the service did not
  * answer counts nothing past what the list holds, and none is asked until
- * the list has been read, since the host answers none before.
+ * the list has been read, since the host answers none before, nor where
+ * the host holds the page instead (`asks`).
  */
 function personPageQueryOptions(
   workspaceId: string | undefined,
   personId: string,
   held: PersonCounts,
-  listRead: boolean,
+  asks: boolean,
 ) {
   return queryOptions({
     queryKey: [
@@ -1103,7 +1142,7 @@ function personPageQueryOptions(
       held.agents,
     ],
     queryFn:
-      workspaceId === undefined || !listRead
+      workspaceId === undefined || !asks
         ? skipToken
         : async (): Promise<PersonCounted | null> => {
             const answer = await askAct(ACT_KIND.TASKS_PERSON_PAGE, { workspaceId, personId });
@@ -1119,6 +1158,64 @@ function personPageQueryOptions(
         : undefined,
     retry: false,
   });
+}
+
+/** Whether two of a page's counts are the same. */
+function sameCounts(one: PersonCounts, other: PersonCounts): boolean {
+  return (
+    one.assigned === other.assigned && one.created === other.created && one.agents === other.agents
+  );
+}
+
+/**
+ * Asks the page the host holds again each time what the list holds of the
+ * person moves, as a task of theirs reassigned or one they started, so its
+ * counts never stand on what the list held before, as the page's own read
+ * is asked again by what it holds (`personPageQueryOptions`); nothing as it
+ * first opens, which the host's hold already asks, nor outside a workspace.
+ */
+function usePersonPageAskedAgain(
+  workspaceId: string | undefined,
+  personId: string,
+  held: PersonCounts,
+): void {
+  const { mutate: askAgain } = useMutation(personPageRetryMutation());
+
+  const seen = useRef<{ workspaceId: string; personId: string; held: PersonCounts } | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    if (workspaceId === undefined) {
+      seen.current = undefined;
+
+      return;
+    }
+
+    const before = seen.current;
+    seen.current = { workspaceId, personId, held };
+
+    const moved =
+      before !== undefined &&
+      before.workspaceId === workspaceId &&
+      before.personId === personId &&
+      !sameCounts(before.held, held);
+
+    if (moved) askAgain({ workspaceId, personId });
+  }, [workspaceId, personId, held, askAgain]);
+}
+
+/**
+ * The counts of a page the host holds, beside what the list holds now: so
+ * each section counts as many as the service did, or as the list holds
+ * where that is more, since the tasks it answered are laid into the list as
+ * it answers; none while it holds none.
+ */
+function heldCounted(
+  page: AppPersonPage | undefined,
+  held: PersonCounts,
+): PersonCounted | undefined {
+  return page === undefined ? undefined : { counts: page.counts, held };
 }
 
 /** What a phone's bar over the page is named by. */
@@ -1151,6 +1248,10 @@ function PersonColumn({
     userId,
     taskIds: theirTaskIds,
   });
+
+  // Under Instant surfaces the host holds their page's counts, kept across a launch, and lays its newest tasks into the list as it reads them.
+  const instant = useInstantWorkspaceWrites(tasks.workspace?.id);
+  const heldPage = useHeld(personPageQuery(instant ? tasks.workspace?.id : undefined, userId));
 
   // Named as the list names them, else as the members read does, else by the name the page was opened with, else as the former members read does; nobody's name where none does.
   const { members, readerId, former, refused, retry } = useMemberDirectory();
@@ -1189,9 +1290,16 @@ function PersonColumn({
   // Each section counts what the list holds and what the service counted past it.
   const held = personHeld(page);
 
-  const counted = useQuery(personPageQueryOptions(workspaceId, userId, held, tasks.listRead));
+  const counted = useQuery(
+    personPageQueryOptions(workspaceId, userId, held, tasks.listRead && !instant),
+  );
 
-  const counts = personCounts(page, counted.data ?? undefined);
+  const counts = personCounts(
+    page,
+    instant ? heldCounted(heldValue(heldPage), held) : (counted.data ?? undefined),
+  );
+
+  usePersonPageAskedAgain(instant ? workspaceId : undefined, userId, held);
 
   // The pull request each agent the list follows opened, as a task's agents' rows chip it.
   const pullRequests = useMemo(

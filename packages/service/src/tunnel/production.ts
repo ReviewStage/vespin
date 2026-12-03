@@ -1,10 +1,3 @@
-/**
- * production.ts -- the tunnel's dependencies as the deployment stands them: the agent read by the one rule, its sandbox's PTY minted through `Sandbox` and reached by WebSocket (`sandbox-pty.ts`).
- *
- * Each dependency answers over the services the function's runtime holds,
- * captured once as the service stands, so the relay itself requires none.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
@@ -15,10 +8,8 @@ import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbo
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import type { TunnelDependencies } from "./relay.js";
 
-/** What the tunnel's dependencies answer over: the agents' image among it, which a sandbox is made again from. */
 export type TunnelServices = DatabaseServices | HttpClient.HttpClient | AgentImage | Sandbox;
 
-/** The tunnel's dependencies over the services the runtime holds now. */
 export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, TunnelServices> =
   Effect.gen(function* () {
     const context = yield* Effect.context<TunnelServices>();
@@ -35,7 +26,6 @@ export const tunnelDependencies: Effect.Effect<TunnelDependencies, never, Tunnel
     );
 
     return {
-      // Note that a tunnel reaches an agent by its Terminal's rule.
       reach: (userId, agentId) =>
         run(
           Effect.map(

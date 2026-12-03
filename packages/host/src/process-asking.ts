@@ -14,13 +14,13 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { type Cause, Effect, Option, Queue, Schema, Scope } from "effect";
 
 /** A process as the asking side holds it: a message sent to it, and its end. */
-export interface AskedProcess<Request> {
+interface AskedProcess<Request> {
   readonly send: (message: Request) => void;
   readonly kill: () => void;
 }
 
 /** What the process's spawner hands what it hears: each message, and the process's exit. */
-export interface AskedProcessListeners {
+interface AskedProcessListeners {
   readonly onMessage: (message: WireBoundaryInput) => void;
   readonly onExit: () => void;
 }

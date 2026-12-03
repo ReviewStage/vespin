@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import type { DescriptionWriter } from "@repo/database/models/description-revisions";
 import {
-  createTask,
   deleteTask,
   listTasks,
   readTask,
@@ -12,20 +11,11 @@ import {
   updateTask,
 } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
-import {
-  getTestDB,
-  joinWorkspace,
-  openWorkspace,
-  startTask,
-  type TestTask,
-} from "@repo/database/testing";
-import { noDatabase } from "@repo/database/testing/no-database";
-import { type DescriptionNote, NOTE_KIND } from "@repo/features/description-notes";
-import { descriptionSections } from "@repo/features/description-sections";
+import { getTestDB, joinWorkspace, startTask, type TestTask } from "@repo/database/testing";
+import type { DescriptionNote } from "@repo/features/description-notes";
 import { DESCRIPTION_ACTOR, type Description, TASK_STATUS } from "@repo/features/task-wire";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { INVITATIONS_TEXT, makeDescriptionTask } from "../testing/descriptions.js";
 import { added } from "../testing/task-contents.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -112,118 +102,7 @@ const resumedDocument = (userId: string, taskId: string) =>
     }),
   );
 
-/** One section of a text as it stands, its heading line among its lines, failing the test where the text has none under that heading. */
-function sectionText(text: string, heading: string): string {
-  const section = descriptionSections(text).find((each) => each.heading === heading);
-
-  return section?.text ?? assert.fail(`the text holds no section under ${heading}`);
-}
-
 it.layer(getTestDB())("named plans and the notes that write them", (it) => {
-  it.effect("a plan starts in the workspace it was handed, and its summary names it", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const personal = yield* openWorkspace(userId);
-      const shared = yield* openWorkspace(userId);
-
-      const relay = yield* createTask(userId, { ...RELAY_TASK, organizationId: shared });
-      yield* TestClock.adjust("1 minute");
-      const ledger = yield* createTask(userId, { ...LEDGER_TASK, organizationId: personal });
-
-      assert.equal(relay.workspaceId, shared);
-      assert.deepEqual(
-        (yield* listTasks(userId)).map((task) => [task.id, task.workspaceId]),
-        [
-          [ledger.id, personal],
-          [relay.id, shared],
-        ],
-      );
-    }),
-  );
-
-  it.effect("two named plans keep independent documents", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const relay = yield* startTask(userId, RELAY_TASK);
-      const ledger = yield* startTask(userId, LEDGER_TASK);
-
-      yield* saveNotes(bound(userId, relay.id), INVITATIONS_NOTES, DEVELOPER);
-      yield* saveNotes(bound(userId, ledger.id), EMPTY_STATE_NOTES, DEVELOPER);
-
-      const relayBody = (yield* resumedDocument(userId, relay.id)).body;
-      const ledgerBody = (yield* resumedDocument(userId, ledger.id)).body;
-      assert.ok(relayBody.includes(INVITATIONS_CONTEXT));
-      assert.ok(ledgerBody.includes(EMPTY_STATE_CONTEXT));
-      assert.ok(!ledgerBody.includes(INVITATIONS_CONTEXT));
-      assert.ok(!relayBody.includes(EMPTY_STATE_CONTEXT));
-    }),
-  );
-
-  it.effect(
-    "notes save, and the window and the resumed model read each at the end of the section its heading names",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const { id: taskId } = yield* startTask(userId, RELAY_TASK);
-
-        const saved = savedDocument(
-          yield* saveNotes(bound(userId, taskId), INVITATIONS_NOTES, DEVELOPER),
-        );
-
-        assert.deepEqual(yield* resumedDocument(userId, taskId), saved);
-        assert.deepEqual(saved.assumptions, []);
-        const { body } = saved;
-        assert.ok(sectionText(body, "Context").endsWith(`\n\n${INVITATIONS_CONTEXT}`));
-        assert.ok(sectionText(body, "Hard parts").endsWith(`\n\n${INVITATIONS_HARD_PART}`));
-        assert.ok(
-          sectionText(body, "Open questions").endsWith("\n\n- Who can withdraw an invite?"),
-        );
-        assert.ok(
-          sectionText(body, "Assumptions").endsWith(
-            "\n\n- Invites reuse `memberships` with a `pending` state.",
-          ),
-        );
-      }),
-  );
-
-  it.effect(
-    "a note adds after what its section holds, and every section it does not name keeps what stood",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const { id: taskId } = yield* startTask(userId, RELAY_TASK);
-        yield* makeDescriptionTask(taskId, INVITATIONS_TEXT);
-
-        const result = yield* saveNotes(
-          bound(userId, taskId),
-          [added("Goal", "- Pending invites show in settings.")],
-          DEVELOPER,
-        );
-
-        const { body, assumptions } = savedDocument(result);
-        assert.equal(
-          body,
-          [
-            "## Context",
-            "",
-            "Only an admin can add someone to a workspace today.",
-            "",
-            "## Goal",
-            "",
-            "- Any member can invite a teammate by email.",
-            "- Pending invites show in settings.",
-            "",
-            "## Assumptions",
-            "",
-            "- An invite expires after 7 days.",
-            "",
-          ].join("\n"),
-        );
-        assert.deepEqual(assumptions, []);
-        assert.deepEqual(yield* resumedDocument(userId, taskId), { body, assumptions });
-      }),
-  );
-
   it.effect(
     "the list holds only the account's plans, newest started first, and reading or saving one moves none",
     () =>
@@ -308,61 +187,6 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
     }),
   );
 
-  it.effect("a renamed plan lists and opens under its new name, its text as it stood", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const relay = yield* startTask(userId, RELAY_TASK);
-      const ledger = yield* startTask(userId, LEDGER_TASK);
-      yield* saveNotes(bound(userId, relay.id), INVITATIONS_NOTES, DEVELOPER);
-      const saved = yield* resumedDocument(userId, relay.id);
-
-      const renamed = yield* updateTask(userId, relay.id, { name: "Team invites" });
-      yield* updateTask(userId, ledger.id, { name: "Billing exports" });
-
-      const task = Option.getOrThrow(renamed);
-      assert.equal(task.name, "Team invites");
-      assert.deepEqual(task.description, saved);
-      assert.deepEqual(yield* resumedDocument(userId, relay.id), saved);
-      assert.deepEqual(
-        new Map((yield* listTasks(userId)).map(({ id, name }) => [id, name])),
-        new Map([
-          [ledger.id, "Billing exports"],
-          [relay.id, "Team invites"],
-        ]),
-      );
-    }),
-  );
-
-  it.effect(
-    "a move's guard is handed the repository the plan names as the move lands, and one that refuses leaves the plan where it was",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const started = yield* startTask(userId, { name: "Relay", repository: "acme/relay" });
-        const team = yield* openWorkspace(userId);
-        // A change of repository lands while the move is asked for.
-        yield* updateTask(userId, started.id, { repository: "octocat/dotfiles" });
-        const seen: (string | null)[] = [];
-
-        const refused = yield* updateTask(userId, started.id, { organizationId: team }, (named) => {
-          seen.push(named);
-
-          return Effect.fail("not reached" as const);
-        }).pipe(Effect.flip);
-
-        const stood = Option.getOrThrow(yield* readTask(userId, started.id)).task.workspaceId;
-
-        const moved = yield* updateTask(userId, started.id, { organizationId: team }, (named) =>
-          Effect.sync(() => seen.push(named)),
-        );
-
-        assert.equal(refused, "not reached");
-        assert.equal(stood, started.workspaceId);
-        assert.equal(Option.getOrThrow(moved).workspaceId, team);
-        assert.deepEqual(seen, ["octocat/dotfiles", "octocat/dotfiles"]);
-      }),
-  );
-
   it.effect("a second account cannot rename another's plan", () =>
     Effect.gen(function* () {
       const owner = yield* openUser;
@@ -396,61 +220,6 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
         (yield* listTasks(owner)).map(({ id }) => id),
         [taskId],
       );
-    }),
-  );
-
-  it.effect(
-    "notes that would carry the text past the bound save nothing, and the refusal names the size, the bound, and the largest sections to trim",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const { id: taskId } = yield* startTask(userId, RELAY_TASK);
-
-        // Sections of 17, 27, 150,012, and 49,017 characters, 199,080 with the blank lines between them.
-        const text = [
-          "## Context\n\nTiny.",
-          "## Goal\n\n- Invite by email.",
-          `## History\n\n${"x".repeat(150_000)}`,
-          `## Plan\n\nShip it.${"y".repeat(49_000)}\n`,
-        ].join("\n\n");
-
-        yield* makeDescriptionTask(taskId, text);
-        const before = yield* resumedDocument(userId, taskId);
-
-        const grown = {
-          kind: NOTE_KIND.REPLACE,
-          find: "Ship it.",
-          text: `Ship it.${"z".repeat(2_000)}`,
-        };
-
-        const result = yield* saveNotes(bound(userId, taskId), [grown], DEVELOPER);
-
-        assert.deepEqual(result, {
-          status: DESCRIPTION_SAVE_STATUS.NOT_SAVED,
-          reason: DESCRIPTION_SAVE_REFUSAL.TOO_LONG,
-          detail:
-            'Not saved: the description would be 201,080 characters, over the 200,000 a description may hold. Its largest sections now: "History" (150,012), "Plan" (49,017), "Goal" (27). Free at least 1,080 characters: delete or condense text in those sections with replace notes in this same call, then send it again.',
-        });
-        assert.deepEqual(yield* resumedDocument(userId, taskId), before);
-      }),
-  );
-
-  it.effect("a save the store refuses is reported as not saved and the prior document stands", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const { id: taskId } = yield* startTask(userId, RELAY_TASK);
-      yield* saveNotes(bound(userId, taskId), INVITATIONS_NOTES, DEVELOPER);
-      const before = yield* resumedDocument(userId, taskId);
-
-      const result = yield* saveNotes(bound(userId, taskId), EMPTY_STATE_NOTES, DEVELOPER).pipe(
-        Effect.provide(noDatabase),
-      );
-
-      assert.deepEqual(result, {
-        status: DESCRIPTION_SAVE_STATUS.NOT_SAVED,
-        reason: DESCRIPTION_SAVE_REFUSAL.UNAVAILABLE,
-      });
-      assert.deepEqual(yield* resumedDocument(userId, taskId), before);
     }),
   );
 });

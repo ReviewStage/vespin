@@ -39,6 +39,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { PortActPayload } from "@repo/host/contract";
 import { EXPERIMENT } from "@repo/settings";
@@ -124,6 +125,7 @@ import {
 } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
+import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 
 /**
@@ -470,6 +472,8 @@ function usePastedSecret({
 
   const [pasted, setPasted] = useState("");
   const saving = useAsyncAction(() => failed);
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
 
   const save = (value = pasted) => {
     const key = value.trim();
@@ -478,6 +482,22 @@ function usePastedSecret({
 
     if (!pastedKeyFits(key)) {
       saving.refuse(refused(PROVIDER_KEY_REJECTION.INVALID));
+
+      return;
+    }
+
+    // Note that the host draws the key by its hint as it is asked, so the paste leaves the field at once and a refusal, the row taken back, says why in a toast in our own words, never the key's.
+    if (instant) {
+      setPasted("");
+      onKept();
+      void sendProviderKeysSave(payload(key)).then(
+        (answer) => {
+          if ("failure" in answer) refusalToast(rejectedWith(failed));
+          else if (answer.rejected !== undefined)
+            refusalToast(rejectedWith(refused(answer.rejected)));
+        },
+        () => refusalToast(rejectedWith(failed)),
+      );
 
       return;
     }
@@ -649,19 +669,39 @@ function usePlanRemoval(
   );
 
   const refused = PLAN_DISCONNECT_REFUSED[provider];
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
+  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
 
-  const disconnect = useCallback(
-    (): Promise<ActionResult> =>
-      sendProviderKeysRemove({ provider, kind: plan.kind, subscriptionId: plan.id })
-        .catch(() => undefined)
-        .then((removed): ActionResult => {
-          if (removed === undefined || "failure" in removed) return refused;
-          onUnconfirmed(removed.revocationUnconfirmed === true);
+  const disconnect = useCallback((): Promise<ActionResult> => {
+    const removal = { provider, kind: plan.kind, subscriptionId: plan.id };
 
-          return ACCEPTED_KEY;
-        }),
-    [sendProviderKeysRemove, onUnconfirmed, provider, plan.kind, plan.id, refused],
-  );
+    // Note that a removal drawn at once is sent apart from the question's mutation, so the question never stands busy on it.
+    const removed = (instant ? removeAtOnce(removal) : sendProviderKeysRemove(removal))
+      .catch(() => undefined)
+      .then((answer): ActionResult => {
+        if (answer === undefined || "failure" in answer) return refused;
+        onUnconfirmed(answer.revocationUnconfirmed === true);
+
+        return ACCEPTED_KEY;
+      });
+
+    // Note that the host takes the plan's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast.
+    if (!instant) return removed;
+    void removed.then(refusalToast);
+
+    return Promise.resolve(ACCEPTED_KEY);
+  }, [
+    sendProviderKeysRemove,
+    onUnconfirmed,
+    provider,
+    plan.kind,
+    plan.id,
+    refused,
+    instant,
+    refusalToast,
+    removeAtOnce,
+  ]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: disconnect,
@@ -683,21 +723,31 @@ function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): Dia
   );
 
   const keyId = key.id;
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
+  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
 
-  const remove = useCallback(
-    (): Promise<ActionResult> =>
-      sendProviderKeysRemove({
-        provider,
-        ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
-      })
-        .catch(() => undefined)
-        .then((answer): ActionResult => {
-          if (answer === undefined || "failure" in answer) return KEY_REMOVE_REFUSED;
+  const remove = useCallback((): Promise<ActionResult> => {
+    const removal = {
+      provider,
+      ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
+    };
 
-          return ACCEPTED_KEY;
-        }),
-    [sendProviderKeysRemove, provider, keyId],
-  );
+    // Note that a removal drawn at once is sent apart from the question's mutation, so the question never stands busy on it.
+    const removed = (instant ? removeAtOnce(removal) : sendProviderKeysRemove(removal))
+      .catch(() => undefined)
+      .then((answer): ActionResult => {
+        if (answer === undefined || "failure" in answer) return KEY_REMOVE_REFUSED;
+
+        return ACCEPTED_KEY;
+      });
+
+    // Note that the host takes the key's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast.
+    if (!instant) return removed;
+    void removed.then(refusalToast);
+
+    return Promise.resolve(ACCEPTED_KEY);
+  }, [sendProviderKeysRemove, provider, keyId, instant, refusalToast, removeAtOnce]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: remove,
@@ -1053,7 +1103,7 @@ function PlanRow({
   alignWith,
 }: {
   provider: PlanProvider;
-  plan: SubscriptionKeySummary;
+  plan: AppSending<SubscriptionKeySummary>;
   name: string;
   /** Every plan's meter rows on the page, which its meters line up with. */
   alignWith: readonly UsageMeterRow[];
@@ -1108,7 +1158,9 @@ function PlanRow({
             value={rename.asked ?? name}
             label={WORDS.PLAN_NAME}
             editing={rename.editing}
-            onBegin={acts.renamed ? () => renameIn(rename, onClose) : undefined}
+            onBegin={
+              acts.renamed && plan.sending !== true ? () => renameIn(rename, onClose) : undefined
+            }
             maxLength={SUBSCRIPTION_LABEL_MAX_CHARS}
             onEnd={({ value }) => rename.end(value === name ? undefined : value)}
           />
@@ -1144,16 +1196,21 @@ function PlanRow({
           </>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        end={() => (
-          <CredentialMenu
-            thing={name}
-            door={door}
-            groups={[
-              ...(own.length === 0 ? [] : [own]),
-              [{ label: WORDS.DISCONNECT, danger: true, onSelect: removal.ask }],
-            ]}
-          />
-        )}
+        // Note that a plan drawn at once offers no act until the service has made it, since it holds no id of the service's yet.
+        end={
+          plan.sending === true
+            ? undefined
+            : () => (
+                <CredentialMenu
+                  thing={name}
+                  door={door}
+                  groups={[
+                    ...(own.length === 0 ? [] : [own]),
+                    [{ label: WORDS.DISCONNECT, danger: true, onSelect: removal.ask }],
+                  ]}
+                />
+              )
+        }
         below={
           open === STEPS.REPLACE
             ? () => (
@@ -1197,7 +1254,7 @@ function KeyRow({
   renames,
 }: {
   provider: SettingsProvider;
-  apiKey: ProviderKeySummary;
+  apiKey: AppSending<ProviderKeySummary>;
   open: typeof STEPS.REPLACE | undefined;
   onOpen: (steps: typeof STEPS.REPLACE) => void;
   onClose: () => void;
@@ -1210,7 +1267,7 @@ function KeyRow({
   const name = apiKeyName(apiKey);
   const words = keyLineWords(provider, apiKey);
   // Note that a key from a service that names no id has nothing to rename it or replace it by.
-  const named = apiKey.id !== undefined;
+  const named = apiKey.id !== undefined && apiKey.sending !== true;
   const rename = useInlineRename(apiKey.id, renames);
   const wasOpen = useRef(open);
   // The focus goes back to the ⋯ as its replace's steps go, wherever their going left it on nothing.
@@ -1242,28 +1299,33 @@ function KeyRow({
           words === undefined ? undefined : <State ok={keyStanding(apiKey.status)}>{words}</State>
         }
         controls={SETTINGS_ROW_CONTROLS.BESIDE_UNTIL_NARROW}
-        end={() => (
-          <CredentialMenu
-            thing={name}
-            door={door}
-            groups={[
-              [
-                ...(named
-                  ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }]
-                  : []),
-                { label: WORDS.REPLACE_KEY, onSelect: () => onOpen(STEPS.REPLACE) },
-              ],
-              [
-                {
-                  label: WORDS.DELETE_KEY,
-                  icon: <GLYPH.DELETE />,
-                  danger: true,
-                  onSelect: removal.ask,
-                },
-              ],
-            ]}
-          />
-        )}
+        // Note that a key drawn at once offers no act until the service has made it, since it holds no id of the service's yet.
+        end={
+          apiKey.sending === true
+            ? undefined
+            : () => (
+                <CredentialMenu
+                  thing={name}
+                  door={door}
+                  groups={[
+                    [
+                      ...(named
+                        ? [{ label: WORDS.RENAME, onSelect: () => renameIn(rename, onClose) }]
+                        : []),
+                      { label: WORDS.REPLACE_KEY, onSelect: () => onOpen(STEPS.REPLACE) },
+                    ],
+                    [
+                      {
+                        label: WORDS.DELETE_KEY,
+                        icon: <GLYPH.DELETE />,
+                        danger: true,
+                        onSelect: removal.ask,
+                      },
+                    ],
+                  ]}
+                />
+              )
+        }
         below={
           open === STEPS.REPLACE
             ? () => (
@@ -1308,7 +1370,7 @@ function HarnessCredentials({
   aligned,
 }: {
   provider: SettingsProvider;
-  answer: ProviderKeysAnswer;
+  answer: AppProviderKeyList;
   /** What every harness's card lines up with: whether one draws grips, and every plan's meters on the page. */
   aligned: PageAlignment;
   /** Which of this harness's steps stand open, if any. */
@@ -1322,7 +1384,9 @@ function HarnessCredentials({
   const credentials = credentialsOf(plans, keys);
   const order = useCredentialOrder(provider, credentials);
   const renames = useCredentialRename(provider, credentials);
-  const drag = useRowDrag(order.move, { handle: SETTINGS_ORDER_HANDLE });
+  // Note that the order stands still while a credential drawn at once is sending, since a reorder would name its minted id, which the service passes over.
+  const sending = [...plans, ...keys].some((each) => each.sending === true);
+  const drag = useRowDrag(sending ? undefined : order.move, { handle: SETTINGS_ORDER_HANDLE });
   const [unconfirmed, setUnconfirmed] = useState(false);
   const addPress = useRef<HTMLButtonElement | null>(null);
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);

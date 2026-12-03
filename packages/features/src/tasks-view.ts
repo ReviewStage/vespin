@@ -69,8 +69,7 @@ import {
   taskCreateRequestSchema,
   taskFileRefusalSchema,
   taskFileRequestSchema,
-  taskFileTextSchema,
-  taskFileWindowSchema,
+  type taskFileTextSchema,
   taskManagerRefSchema,
   taskNumberSchema,
   taskPrioritySchema,
@@ -92,6 +91,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -149,8 +149,6 @@ export const HOST_LIVE = {
   LIVE: "live",
   CATCHING_UP: "catching-up",
 } as const;
-
-export type HostLive = (typeof HOST_LIVE)[keyof typeof HOST_LIVE];
 
 /**
  * One task's description as the host holds it for the windows that opened it
@@ -214,6 +212,14 @@ export const tasksViewSchema = EffectSchema.Struct({
    * ends.
    */
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
+   * Whether the device holds a kept list it is still drawing, its tasks and
+   * agents together, so a surface draws neither a reading line nor a
+   * skeleton for the moment it takes: the list stands at once with the rows
+   * the device kept. Only while the list is not yet `READY`, and only where
+   * Instant surfaces is on in one of the account's workspaces.
+   */
+  listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
@@ -739,27 +745,53 @@ const repositoryPlaceFields = {
   repository: githubRepositoryFullNameSchema,
 };
 
+/** The task whose repository's files a window holds, and the repository it names now, none where it names none, which keeps a read of one repository apart from the next the task names. */
+const taskReadPlaceFields = {
+  taskId: EffectSchema.NonEmptyString,
+  repository: EffectSchema.optionalKey(repositoryPlaceFields.repository),
+};
+
+/** Every path of a repository, held by a window while it lists them (`LIVE_READ.REPOSITORY_PATHS`), and read again at once on its Try again: the task whose repository it is, or the workspace and the repository where no task names it. */
+export const repositoryPathsFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct(taskReadPlaceFields),
+  EffectSchema.Struct(repositoryPlaceFields),
+]);
+
+export type RepositoryPathsFollow = typeof repositoryPathsFollowSchema.Type;
+
+/** A folder's path from the root, the root's empty. */
+const folderPathFields = { path: taskTreeRequestSchema.fields.path };
+
+/** One folder of a repository, held by a window while its tree lists it (`LIVE_READ.REPOSITORY_FOLDER`), and read again at once on its Try again. */
+export const repositoryFolderFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...taskReadPlaceFields, ...folderPathFields }),
+  EffectSchema.Struct({ ...repositoryPlaceFields, ...folderPathFields }),
+]);
+
+export type RepositoryFolderFollow = typeof repositoryFolderFollowSchema.Type;
+
+/** A file's path, and the commit it is read at, or none for the head of the default branch. */
+const filePathFields = {
+  path: taskFileRequestSchema.fields.path,
+  ref: taskFileRequestSchema.fields.ref,
+};
+
+/** One file of a repository whole, held by a window while it draws it (`LIVE_READ.REPOSITORY_FILE`), and read again at once on its Try again. */
+export const repositoryFileFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...taskReadPlaceFields, ...filePathFields }),
+  EffectSchema.Struct({ ...repositoryPlaceFields, ...filePathFields }),
+]);
+
+export type RepositoryFileFollow = typeof repositoryFileFollowSchema.Type;
+
 /**
- * A window of a file of a repository, as the File tab asks the host for it:
- * the task whose repository it is, or the workspace and the repository
- * where no task names it, the path, and the window's first and last line.
+ * One file of a repository as a window holds it whole: its text, and the
+ * commit it was read at where GitHub named one, so lines picked from it are
+ * pinned to the text drawn; or why it is not shown.
  */
-export const tasksFileParamsSchema = EffectSchema.Union([
-  EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString, ...taskFileRequestSchema.fields }),
-  EffectSchema.Struct({ ...repositoryPlaceFields, ...taskFileRequestSchema.fields }),
-]);
-
-export type TasksFileParams = typeof tasksFileParamsSchema.Type;
-
-/** The File tab's read, as the window hears it: the window as the service read it, the whole text read raw, why the file is not shown, or that the service did not answer. */
-export const tasksFileAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ file: taskFileWindowSchema }),
-  EffectSchema.Struct({ text: taskFileTextSchema }),
-  taskFileRefusalSchema,
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
-]);
-
-export type TasksFileAnswer = typeof tasksFileAnswerSchema.Type;
+export type RepositoryFileAnswer =
+  | { readonly text: typeof taskFileTextSchema.Type; readonly commit?: string }
+  | typeof taskFileRefusalSchema.Type;
 
 /**
  * One folder of a repository, as the File tab's tree or an `@` list asks
@@ -948,6 +980,18 @@ export const taskHistoryFollowSchema = EffectSchema.Struct({ taskId: EffectSchem
 export const tasksRevisionParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   seq: descriptionRevisionSeqSchema,
+});
+
+/**
+ * A restore of one revision, as the window hears it: whether it went, and
+ * the revision it took the place of where it wrote one and the history held
+ * names it, which an Undo puts back; none where it changed nothing, as a
+ * restore of the text already standing does, or the history held does not
+ * reach it.
+ */
+export const tasksRestoreAnswerSchema = EffectSchema.Struct({
+  restored: EffectSchema.Boolean,
+  replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
 });
 
 /** The version history's read of one revision, as the window hears it: the revision beside the one before it, or that the service did not answer. */
@@ -1156,6 +1200,12 @@ export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenReposi
 export type TasksWorkspaceTokenRepositorySetParams =
   typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
 
+/** A repository the workspace's GitHub App installation reaches, checked or unchecked for the workspace, as setup's Connect GitHub asks it. */
+export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
+
+export type TasksWorkspaceAppRepositorySetParams =
+  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
+
 /** A workspace's token repositories, as the window hears them after a read, an add, or a removal: as they then stand, or why there are none. */
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([
   workspaceTokenRepositoriesAnswerSchema,
@@ -1173,6 +1223,8 @@ export const tasksWorkspaceDeleteParamsSchema = workspaceDeleteRequestSchema;
 
 /** An invitation, as the window asks for it: the workspace, the address, and the role. */
 export const tasksWorkspaceInviteParamsSchema = workspaceInviteRequestSchema;
+
+export type TasksWorkspaceInviteParams = typeof tasksWorkspaceInviteParamsSchema.Type;
 
 /** A pending invitation canceled, as the window asks it: the workspace and the invitation. */
 export const tasksWorkspaceInvitationCancelParamsSchema = workspaceInvitationCancelSchema;

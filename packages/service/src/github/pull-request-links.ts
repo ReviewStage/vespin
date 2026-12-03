@@ -51,7 +51,7 @@ import { pullRequestQueued } from "./pull-request-merging.js";
 import { pullRequestByNumber } from "./pull-requests.js";
 
 /** How many links an instance keeps, and for how long an answer and a refusal are kept. */
-export const KEPT_LINK = {
+const KEPT_LINK = {
   CAPACITY: 2_048,
   ANSWER_TTL: Duration.minutes(1),
   REFUSAL_HOLD: Duration.minutes(3),

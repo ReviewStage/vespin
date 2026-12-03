@@ -1,13 +1,3 @@
-/**
- * completion-sound.ts -- the ids of the sounds an agent's finish or an ask can chime, their groups, and the words each is shown under.
- *
- * The ids live in the wire package because three sides name the same set:
- * `@repo/ui` synthesizes each one, the account stores the one chosen for a
- * finish and the one chosen for an ask, and Settings lists them. A stored id is never renamed, since an account
- * remembers it by this spelling.
- */
-
-/** The sounds, in the order Settings and the catalog list them. */
 export const COMPLETION_SOUND = {
   CHIME: "chime",
   DONE: "done",
@@ -26,28 +16,22 @@ export const COMPLETION_SOUND = {
   TRAIN_HORN: "train-horn",
   QUACK: "quack",
   TYPEWRITER: "typewriter",
-  /** The clip the account uploaded for an agent's finish (`@repo/features/sound-clip-wire`), which plays the chime where none is loaded. */
   CUSTOM: "custom",
-  /** The clip the account uploaded for something that needs it, which plays the chime where none is loaded. */
   CUSTOM_ASK: "custom-ask",
 } as const;
 
 export type CompletionSound = (typeof COMPLETION_SOUND)[keyof typeof COMPLETION_SOUND];
 
-/** The sounds that are the account's own clips, one for each of its two sounds, rather than a recipe. */
 const CUSTOM_COMPLETION_SOUNDS = [COMPLETION_SOUND.CUSTOM, COMPLETION_SOUND.CUSTOM_ASK] as const;
 
 export type CustomCompletionSound = (typeof CUSTOM_COMPLETION_SOUNDS)[number];
 
-/** Whether a sound is one of the account's own clips. */
 export function isCustomCompletionSound(sound: CompletionSound): sound is CustomCompletionSound {
   return CUSTOM_COMPLETION_SOUNDS.some((custom) => custom === sound);
 }
 
-/** Every sound, in listing order. */
 export const COMPLETION_SOUNDS: readonly CompletionSound[] = Object.values(COMPLETION_SOUND);
 
-/** The groups the sounds are listed under, quiet ones first and the account's own clip last. */
 export const COMPLETION_SOUND_GROUP = {
   SIMPLE: "simple",
   PLAYFUL: "playful",
@@ -57,14 +41,12 @@ export const COMPLETION_SOUND_GROUP = {
 export type CompletionSoundGroup =
   (typeof COMPLETION_SOUND_GROUP)[keyof typeof COMPLETION_SOUND_GROUP];
 
-/** The group's heading. */
 export const COMPLETION_SOUND_GROUP_LABEL = {
   [COMPLETION_SOUND_GROUP.SIMPLE]: "Simple",
   [COMPLETION_SOUND_GROUP.PLAYFUL]: "Playful",
   [COMPLETION_SOUND_GROUP.CUSTOM]: "Yours",
 } as const satisfies Record<CompletionSoundGroup, string>;
 
-/** The group each sound is listed under. */
 export const COMPLETION_SOUND_GROUP_OF = {
   [COMPLETION_SOUND.CHIME]: COMPLETION_SOUND_GROUP.SIMPLE,
   [COMPLETION_SOUND.DONE]: COMPLETION_SOUND_GROUP.SIMPLE,
@@ -87,7 +69,6 @@ export const COMPLETION_SOUND_GROUP_OF = {
   [COMPLETION_SOUND.CUSTOM_ASK]: COMPLETION_SOUND_GROUP.CUSTOM,
 } as const satisfies Record<CompletionSound, CompletionSoundGroup>;
 
-/** The name a sound is shown under. */
 export const COMPLETION_SOUND_LABEL = {
   [COMPLETION_SOUND.CHIME]: "Chime",
   [COMPLETION_SOUND.DONE]: "Done",

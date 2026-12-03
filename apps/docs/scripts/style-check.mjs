@@ -1,13 +1,3 @@
-// style-check.mjs -- fails on the "Never write" words and phrases of the docs' style guide.
-//
-//   node apps/docs/scripts/style-check.mjs [file.mdx ...]
-//
-// With no files it reads every .mdx page under apps/docs. It holds only the
-// mechanical half of README.md's "Style" section: the words a reader never
-// needs. Fenced code, inline code, and link targets are left out, since a
-// command or an address is quoted, not written. Each finding prints as
-// path:line:column, and any finding exits 1.
-
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { argv, cwd, exit } from "node:process";
@@ -46,8 +36,6 @@ const NEVER_WRITE = [
   },
 ];
 
-// Note that we blank a span rather than delete it, so a column still points
-// at the character the reader sees in their editor.
 function blank(text, pattern) {
   return text.replace(pattern, (span) => " ".repeat(span.length));
 }

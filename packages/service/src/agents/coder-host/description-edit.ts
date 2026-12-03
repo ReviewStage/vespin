@@ -185,7 +185,7 @@ export const DESCRIPTION_EDIT_REFUSAL = {
 const MISSED_FIND_CHARS = 200;
 
 /** Why a picture's file was not read (`inbox-image.ts`), in the words the model reads; each is followed by the path. */
-export const TASK_PICTURE_FILE_REFUSAL = {
+const TASK_PICTURE_FILE_REFUSAL = {
   NO_FILE: "Not saved: a picture names no file in your sandbox:",
   NOT_IMAGE:
     "Not saved: a picture names a file that is not a PNG, JPEG, or WebP image, a WebM or H.264 MP4 video that states its size, a WAV, MP3, M4A, AAC, or Ogg sound clip, or a PDF:",

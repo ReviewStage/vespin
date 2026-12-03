@@ -30,7 +30,7 @@ type WayIn = (typeof WAYS_IN)[number]["provider"];
 /** What the pending button says, per size: the web's opening, the gate's wait. */
 const PENDING_LABEL = {
   [PROVIDER_BUTTON_SIZE.CONTROL]: (name: string) => `Opening ${name}`,
-  [PROVIDER_BUTTON_SIZE.GATE]: () => "Waiting for browser…",
+  [PROVIDER_BUTTON_SIZE.GATE]: () => "Waiting for browser",
 } as const;
 
 /** Both choices in `size`, GitHub used last, pending on `initial` until another is pressed. */

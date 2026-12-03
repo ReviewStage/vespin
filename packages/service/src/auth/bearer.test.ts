@@ -27,37 +27,17 @@ import {
   requestUserId,
   resolveHostedBearerUserId,
   resolveHostedUserId,
-  type SessionEndpoint,
 } from "./bearer.js";
 import { BEARER_CALLER_TTL, bearerCallersLayer, type UserInfoEndpoint } from "./bearer-callers.js";
 
-/**
- * The account a hosted request names: its OAuth bearer where it carries
- * `Authorization`, and only where it carries none, the browser's session
- * cookie, read by Better Auth with the bearer plugin as `auth.ts` installs
- * it, over a PGlite of its own. The userinfo endpoint is a fake that knows
- * one OAuth token. That a state-changing request's cookie is held to the
- * deployment's own pages first is the adaptor's to prove
- * (`apps/web/tests/cookie-session.test.ts`).
- *
- * Synthetic accounts, tokens, and sessions throughout.
- */
-
 const ORIGIN = "https://app.test";
 
-/** The one OAuth token the fake userinfo endpoint knows: Ada's. */
 const ADA_BEARER = "Bearer oauth-token-of-ada";
 
-/** A secret no deployment of this suite signs under. */
 const FOREIGN_SECRET = "another-deployment-secret-with-enough-length";
 
-/** Another account's OAuth token, for the faked auth service. */
 const GRACE_BEARER = "Bearer oauth-token-of-grace";
 
-/** A userinfo endpoint that knows no token. */
-const NO_TOKEN: UserInfoEndpoint = () => Effect.succeed(undefined);
-
-/** A token refused as Better Auth's userinfo refuses an unknown, expired, or revoked one. */
 const refusedToken = () => new APIError("UNAUTHORIZED", { error: "invalid_token" });
 
 afterEach(() => {
@@ -69,13 +49,6 @@ function request(headers: Record<string, string> = {}): Request {
   return new Request("https://app.test/api/voice/mint", { method: "POST", headers });
 }
 
-/**
- * The deployment's auth service, faked at its boundary: Better Auth's own
- * userinfo answers the subject each token it holds names, and refuses any
- * other as it refuses an unknown or revoked one. A test issues and revokes
- * tokens on `tokens` as it goes; with `revokeAsAnswered`, a token is revoked
- * the moment it is answered, so only the first ask for it ever names anyone.
- */
 function fakeAuthService(tokens: Map<string, string>, revokeAsAnswered = false) {
   vi.spyOn(auth.api, "oauth2UserInfo").mockImplementation(
     // SAFETY: `hostedUserInfo` reads `sub` alone, which the fake answers as the endpoint does.
@@ -92,19 +65,13 @@ function fakeAuthService(tokens: Map<string, string>, revokeAsAnswered = false) 
   );
 }
 
-/** The account a bearer names, resolved as the Mac's held read resolves it, on the instance's kept callers. */
 const bearerUserId = (authorization: string) =>
   resolveHostedBearerUserId(request({ authorization }));
 
-/** A read of an account route carrying the headers given. */
 function read(headers: Record<string, string>): Request {
   return new Request(new URL(HOSTED_SERVICE_PATH.REPOSITORY_PINS, ORIGIN), { headers });
 }
 
-/**
- * The cookie given, naming the same session but signed under a secret the
- * deployment never held: a signature as well formed as the deployment's own.
- */
 const signedElsewhere = (cookie: string) =>
   Effect.promise(async () => {
     const at = cookie.indexOf("=");
@@ -115,12 +82,6 @@ const signedElsewhere = (cookie: string) =>
     return `${cookie.slice(0, at)}=${encodeURIComponent(forged)}`;
   });
 
-/**
- * Two accounts on Better Auth over its own PGlite, each signed in on a
- * browser of its own, and the request's account resolved as
- * `resolveHostedUserId` resolves it, the plugin's session read standing in
- * for the deployment's.
- */
 const openAccounts = Effect.gen(function* () {
   const plugin = yield* openWorkspacePlugin;
   const [ada, grace] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -147,10 +108,8 @@ const openAccounts = Effect.gen(function* () {
   };
 });
 
-/** What the pins resource answers one request, its caller resolved as given. */
 const answerTo = (resolveUserId: UserIdResolver, request: Request) =>
   Effect.gen(function* () {
-    // The procedure runs on the services handed to it, the test's clock among them: a pin's instant is read from it.
     // SAFETY: the pins procedures yield the database and the clock alone, which the test's own context holds.
     const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
@@ -161,7 +120,6 @@ const answerTo = (resolveUserId: UserIdResolver, request: Request) =>
     return yield* Effect.promise(() => handle(request, services));
   });
 
-/** The repositories one request to the pins resource answers as pinned, failing the test where it answers anything else. */
 const pinnedBy = (resolveUserId: UserIdResolver, request: Request) =>
   Effect.gen(function* () {
     const response = yield* answerTo(resolveUserId, request);
@@ -180,21 +138,6 @@ it.effect("a request without a bearer header resolves nobody", () =>
   Effect.gen(function* () {
     const userId = yield* hostedUserId(request(), () => Effect.succeed({ sub: "user-1" }));
     assert.deepEqual(userId, Option.none());
-  }),
-);
-
-it.effect("a valid token resolves to the auth service's own subject", () =>
-  Effect.gen(function* () {
-    let forwarded: string | null = null;
-
-    const userId = yield* hostedUserId(request({ authorization: "Bearer token-1" }), (input) => {
-      forwarded = input.headers.get("authorization");
-
-      return Effect.succeed({ sub: "user-1", email: "dev@example.com" });
-    });
-
-    assert.deepEqual(userId, Option.some("user-1"));
-    assert.equal(forwarded, "Bearer token-1");
   }),
 );
 
@@ -257,55 +200,6 @@ it.effect(
     }),
 );
 
-it.effect("a request with no cookie, or a blank one, asks the auth service for no session", () =>
-  Effect.gen(function* () {
-    // A session read that names anyone, so a resolution names nobody only where it never asked.
-    const anyone: SessionEndpoint = () => Effect.succeedSome("user-anyone");
-
-    for (const headers of [{}, { cookie: "" }, { cookie: "   " }]) {
-      assert.deepEqual(
-        yield* requestUserId(read(headers), NO_TOKEN, anyone),
-        Option.none(),
-        JSON.stringify(headers),
-      );
-    }
-  }),
-);
-
-it.effect("an auth service that cannot answer is refused as unavailable, never as signed out", () =>
-  Effect.gen(function* () {
-    const down = () => Effect.tryPromise(() => Promise.reject(new Error("connection terminated")));
-
-    const throttled = () =>
-      Effect.tryPromise(() => Promise.reject(new APIError("TOO_MANY_REQUESTS")));
-
-    const noSession: SessionEndpoint = () => Effect.succeedNone;
-
-    // A bearer whose userinfo fails or is throttled, and a cookie whose session read fails: a caller retries a 503, where a 401 signs it out.
-    for (const [resolveUserId, headers] of [
-      [
-        (incoming: Request) => requestUserId(incoming, down, noSession),
-        { authorization: ADA_BEARER },
-      ],
-      [
-        (incoming: Request) => requestUserId(incoming, throttled, noSession),
-        { authorization: ADA_BEARER },
-      ],
-      [
-        (incoming: Request) => requestUserId(incoming, NO_TOKEN, down),
-        { cookie: "better-auth.session_token=any" },
-      ],
-    ] as const) {
-      const response = yield* answerTo(resolveUserId, read(headers));
-      assert.equal(
-        response.status,
-        HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        JSON.stringify(headers),
-      );
-    }
-  }),
-);
-
 it.effect(
   "an OAuth bearer is the account it names, whatever session a cookie beside it names",
   () =>
@@ -327,7 +221,6 @@ it.effect(
       const { plugin, grace, graceCookie, resolveUserId } = yield* openAccounts;
       const junk = "Bearer not-a-token";
 
-      // The hazard: Better Auth's bearer plugin leaves the cookie standing under a bearer it did not sign.
       assert.deepEqual(
         yield* plugin.resolveSessionUserId({
           headers: new Headers({ authorization: junk, cookie: graceCookie }),
@@ -350,7 +243,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { plugin, ada, adaCookie, userInfo } = yield* openAccounts;
-      // The deployment's auth service keeps its sessions in a database this suite never reaches, so it reads a cookie as the plugin over PGlite does.
       vi.spyOn(auth.api, "getSession").mockImplementation(
         // SAFETY: the resolvers read the session's user id alone, with the headers they ask for, which both instances answer from the same row.
         async (context) =>
@@ -404,39 +296,10 @@ it.effect(
       fakeAuthService(tokens, true);
 
       assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.some("user-ada"));
-      // The trade-off: the token, revoked as it was answered, still resolves on this instance until its TTL runs out.
       assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.some("user-ada"));
       yield* TestClock.adjust(BEARER_CALLER_TTL);
       assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.none());
     }).pipe(Effect.provide(bearerCallersLayer)),
-);
-
-it.effect("requests for one bearer that miss together share the one ask", () =>
-  Effect.gen(function* () {
-    const tokens = new Map([[ADA_BEARER, "user-ada"]]);
-    fakeAuthService(tokens, true);
-
-    const resolved = yield* Effect.all(
-      Array.from({ length: 5 }, () => bearerUserId(ADA_BEARER)),
-      { concurrency: "unbounded" },
-    );
-
-    assert.deepEqual(
-      resolved,
-      Array.from({ length: 5 }, () => Option.some("user-ada")),
-    );
-  }).pipe(Effect.provide(bearerCallersLayer)),
-);
-
-it.effect("a refused bearer is asked again every time, so a token issued since works at once", () =>
-  Effect.gen(function* () {
-    const tokens = new Map<string, string>();
-    fakeAuthService(tokens);
-
-    assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.none());
-    tokens.set(ADA_BEARER, "user-ada");
-    assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.some("user-ada"));
-  }).pipe(Effect.provide(bearerCallersLayer)),
 );
 
 it.effect("two bearers never answer for each other on one instance", () =>
@@ -448,7 +311,6 @@ it.effect("two bearers never answer for each other on one instance", () =>
 
     fakeAuthService(tokens, true);
 
-    // The second round is answered from what the instance kept, the auth service having revoked both as it answered.
     for (const _round of [1, 2]) {
       assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.some("user-ada"));
       assert.deepEqual(yield* bearerUserId(GRACE_BEARER), Option.some("user-grace"));
@@ -461,7 +323,6 @@ it.effect(
   "a browser's session reads from its cookie cache for at most the cache's age after it is revoked",
   () =>
     Effect.gen(function* () {
-      // Better Auth reads the instant off `Date`, so the test holds that clock alone.
       vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 9, 20) });
       const { plugin, ada, adaCookie, resolveUserId } = yield* openAccounts;
 

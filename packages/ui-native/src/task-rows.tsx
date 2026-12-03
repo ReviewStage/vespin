@@ -19,6 +19,7 @@ import {
   disabled,
   foregroundStyle,
   frame,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -49,9 +50,15 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import {
+  type GestureResponderEvent,
+  type HostInstance,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
 import { font } from "./font.js";
@@ -59,6 +66,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { useRowInset } from "./layout-margin.js";
+import { LineCounts, lineCountsHeard } from "./line-counts.js";
 import {
   FoldChevron,
   type FoldWords,
@@ -81,6 +89,7 @@ import {
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
+import { useAgeWhile } from "./minute.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
@@ -329,6 +338,9 @@ type AgentRowProps = {
         readonly state: PullRequestState;
         /** Whether GitHub's merge queue holds it, which its glyph says as the panel's does. */
         readonly queued?: true | undefined;
+        /** The lines it adds and removes, as GitHub last answered the service, which its mark ends with in the complete green and danger's red, as the desktop's task card ends its line. */
+        readonly additions: number;
+        readonly deletions: number;
         readonly onPress: () => void;
       }
     | undefined;
@@ -379,14 +391,14 @@ function agentHeard(props: AgentRowProps) {
       (started?.working ?? 0) > 0 && startedHeard(started?.working ?? 0, STARTED_STANDING.WORKING),
       (started?.failed ?? 0) > 0 && startedHeard(started?.failed ?? 0, STARTED_STANDING.FAILED),
       pullRequest !== undefined &&
-        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}`,
+        `Pull request #${pullRequest.number}, ${pullRequestMarkLabel(pullRequest)}, ${lineCountsHeard(pullRequest.additions, pullRequest.deletions)}`,
       waiting > 0 && needsYouWords(waiting),
       fold !== undefined && (fold.open ? STARTED_SHOWN : STARTED_HIDDEN),
     ],
   };
 }
 
-/** An agent's pull request in its line: its state's glyph and its number, which the row's long-press menu opens. */
+/** An agent's pull request in its line: its state's glyph, its number, and the lines it adds and removes, which the row's long-press menu opens. */
 function PullRequestMark({
   pullRequest,
 }: {
@@ -395,8 +407,9 @@ function PullRequestMark({
   const colors = useColors();
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
+  // Note that the mark keeps its whole width ahead of the state's words, so a narrow line, such as the folded Duo's, cuts "Working" beside its mark rather than a count of lines.
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
+    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[layoutPriority(1)]}>
       <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       <Text
         modifiers={[
@@ -408,6 +421,11 @@ function PullRequestMark({
       >
         {`#${pullRequest.number}`}
       </Text>
+      <LineCounts
+        additions={pullRequest.additions}
+        deletions={pullRequest.deletions}
+        textStyle={TYPE_ROLE.ROW_LINE}
+      />
     </HStack>
   );
 }
@@ -436,6 +454,7 @@ function AgentStateWords({
   readonly words: string;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -445,6 +464,8 @@ function AgentStateWords({
           font({ textStyle: TYPE_ROLE.ROW_LINE }),
           // Note that Failed stands muted beside the failed mark, which already carries the red, as the panel marks a failed agent by its glyph alone.
           foregroundStyle(colors.TEXT_MUTED),
+          // Note that the words keep to one line, so where a narrow line, such as the folded Duo's, gives a pull request's mark the room first, they are cut ("Work…") rather than wrapped; at the accessibility sizes each fact stands on a line of its own (`RowLine`), where they wrap rather than cut.
+          ...(stacked ? [] : [lineLimit(1)]),
         ]}
       >
         {words}
@@ -562,6 +583,7 @@ export function AgentRow(props: AgentRowProps) {
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
                 foregroundStyle(colors.ACCENT_TEXT),
+                layoutPriority(1),
               ]}
             >
               {`${told && !stacked ? LINE_PART : ""}${needsYouWords(waiting)}`}
@@ -836,7 +858,6 @@ type VersionRowProps = {
   readonly summary: string;
   /** When it was last saved. */
   readonly at: number;
-  readonly now: number;
   /** Whether it is the description as it stands, which its line says first. */
   readonly current: boolean;
   /** Whether it heads its list, which then draws no hairline over it, as a plain list in Mail or Files begins. */
@@ -858,7 +879,6 @@ export function VersionRow({
   name,
   summary,
   at,
-  now,
   current,
   first,
   onPress,
@@ -867,6 +887,8 @@ export function VersionRow({
   const colors = useColors();
   const inset = useRowInset();
   const said = current ? `${VERSION_HISTORY_WORDS.CURRENT} · ${summary}` : summary;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns.
+  const now = useAgeWhile(at, useVoiceOver());
 
   const placed = [
     ...rowPlacement(colors, inset),
@@ -892,7 +914,7 @@ export function VersionRow({
           lead={<VersionMark writer={writer} />}
           title={name}
           ink={colors.TEXT}
-          end={<RowTime at={at} now={now} />}
+          end={<RowTime at={at} />}
         />
         <RowLine>
           <Text
@@ -1105,6 +1127,37 @@ const STRUCK_OPACITY = 0.62;
 /** How wide a changed section's bar stands, in points. */
 const CHANGE_BAR_WIDTH = 3;
 
+/** Whether a box was never laid out, as a run of words nested in a paragraph is not, its words measured from the paragraph. */
+function unlaid(box: DOMRect): boolean {
+  return box.width === 0 && box.height === 0;
+}
+
+/**
+ * Where a press landed in `frame`, the view whose press it fired, in points
+ * from its top left. Note that React Native measures a press's place from
+ * the native view under the finger, such as a list item's own words, never
+ * from the view that took the press, so a press on a list's second item
+ * read as one on its first. So the view under the finger is found as laid
+ * out, the nearest box from the press's target up (a nested run of words
+ * standing in its paragraph's), and its offset in `frame` is added, both
+ * read from the one layout, which stands true inside hosted views wherever
+ * SwiftUI scrolled them.
+ */
+function pressWithin(event: GestureResponderEvent, frame: HostInstance | null) {
+  const { locationX, locationY } = event.nativeEvent;
+  // Note that the new architecture hands a press's target as its element, where the old handed its tag.
+  let under: HostInstance["parentElement"] = event.target instanceof Object ? event.target : null;
+
+  while (under !== null && unlaid(under.getBoundingClientRect())) under = under.parentElement;
+
+  if (frame === null || under === null) return { x: locationX, y: locationY };
+
+  const from = frame.getBoundingClientRect();
+  const at = under.getBoundingClientRect();
+
+  return { x: at.left - from.left + locationX, y: at.top - from.top + locationY };
+}
+
 /**
  * A changed section: its words in the page's own column, set in by the
  * bar's room, and the bar standing in that room the words' whole height.
@@ -1229,6 +1282,7 @@ export function WordsRow({
   const colors = useColors();
   const inset = useRowInset();
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
+  const pressed = useRef<HostInstance>(null);
 
   // Note that blank words stand their placeholder, muted as a field's, which VoiceOver hears as the button it is.
   const blank = placeholder !== undefined && words.trim() === "";
@@ -1237,11 +1291,15 @@ export function WordsRow({
   const host = (
     <HostedViews matchContents={{ vertical: true }}>
       <Pressable
+        ref={pressed}
         accessible={blank}
         accessibilityRole={blank ? "button" : undefined}
         accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
-        onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
+        onPress={(event) => {
+          const { x, y } = pressWithin(event, pressed.current);
+          onPressAt?.(x, y);
+        }}
         // Note that the row stands its words with its insets above and below them, and never under the list's least row height.
         onLayout={
           onRoom === undefined

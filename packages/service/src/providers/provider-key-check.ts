@@ -4,6 +4,7 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   type ProviderKeyProvider,
+  pastedKeyHint,
 } from "@repo/features/provider-key-wire";
 import { Duration, Effect, Option, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -78,10 +79,6 @@ const ANTHROPIC_KEY_PREFIX = "sk-ant-";
 const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "crsr_";
 
-/** The prefix a hint keeps: `sk-` and the one lowercase word after it that names the key's kind, as `sk-ant-` or `sk-proj-`, or Cursor's `crsr_`. */
-const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|crsr_)/u;
-const HINT_TAIL_CHARS = 4;
-
 /** What a check answers: the key accepted, or why it is not kept. */
 export const PROVIDER_KEY_CHECK = {
   ACCEPTED: "accepted",
@@ -155,10 +152,7 @@ function checkRequest(
 
 /** The hint an account is shown of a key: its prefix and its last four characters, as `sk-ant-…abcd`. */
 export function providerKeyHint(key: Redacted.Redacted<string>): string {
-  const revealed = Redacted.value(key);
-  const prefix = HINT_PREFIX.exec(revealed)?.[0] ?? "";
-
-  return `${prefix}…${revealed.slice(-HINT_TAIL_CHARS)}`;
+  return pastedKeyHint(Redacted.value(key));
 }
 
 /** Asks the provider whether it accepts the key, over the ambient client; never fails, since every outcome is an answer. */

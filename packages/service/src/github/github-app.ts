@@ -49,6 +49,12 @@
  * read afresh at every use rather than kept. An automation asks as no
  * member, so it reaches through the installation alone.
  *
+ * A member may uncheck one of the installation's repositories for the
+ * workspace (`workspace-unchecked-app-repository-store.ts`), and the
+ * installation then no longer reaches it for that workspace, a member's own
+ * token still may: every reach reads the unchecked afresh, and so does every
+ * use of a kept one, so an uncheck stops the App's next mint at once.
+ *
  * A connect is confirmed once on the installer's own say: GitHub's guidance
  * for the Setup URL is that its `installation_id` is not to be trusted
  * alone, and that the installation is to be checked against the user who
@@ -105,6 +111,7 @@ import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
+import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account } from "@repo/database/schemas/auth";
 import {
   GITHUB_ACCESS,
@@ -281,6 +288,13 @@ const TOKEN_LIFE = {
 
 /** GitHub's answer to a mint naming a repository its installation was not given (https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app). */
 const MINT_UNREACHED_STATUS = 422;
+
+/**
+ * The most repositories one installation token may name, as GitHub caps a
+ * mint's `repositories`
+ * (https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app).
+ */
+const TOKEN_REPOSITORIES_MAX = 500;
 
 /** The mint as GitHub takes it: the repositories by name, none for every one, and the permissions the token is cut to. */
 interface InstallationTokenRequest {
@@ -599,9 +613,10 @@ export interface GitHubAppService {
   /**
    * The repositories of every installation connected to the workspace that
    * GitHub still runs, read whole, as one list most recently updated first,
-   * each repository once however GitHub spells it; none where it has no
-   * running installation. One installation's listing GitHub does not answer
-   * fails the whole read rather than answering the others alone.
+   * each repository once however GitHub spells it, leaving out those a
+   * member unchecked in the workspace; none where it has no running
+   * installation. One installation's listing GitHub does not answer fails
+   * the whole read rather than answering the others alone.
    */
   readonly workspaceRepositories: (
     organizationId: string,
@@ -611,9 +626,9 @@ export interface GitHubAppService {
     HttpClient.HttpClient | DatabaseServices
   >;
   /**
-   * The same read as `workspaceRepositories`, with each installation it
-   * listed and whether that installation was given all its account's
-   * repositories or a selection, which the read already holds.
+   * The same read as `workspaceRepositories`, the unchecked among it, with
+   * each installation it listed and whether that installation was given all
+   * its account's repositories or a selection, which the read already holds.
    */
   readonly workspaceListing: (
     organizationId: string,
@@ -659,8 +674,9 @@ export interface GitHubAppService {
    * repository is read on its own, never paged to. The installation's why:
    * none connected, one GitHub no longer runs or that was suspended, one on
    * another account than the owner, one on the owner never given the
-   * repository, or one given all of the owner's that still does not list
-   * it, which a rename, a transfer, or a delete leaves. Where the member
+   * repository, one given all of the owner's that still does not list
+   * it, which a rename, a transfer, or a delete leaves, or one that reaches
+   * it where a member unchecked it in the workspace. Where the member
    * keeps a token, the token's why stands in its place.
    */
   readonly repositoryReach: (
@@ -786,6 +802,27 @@ export interface GitHubAppService {
     fullNames: readonly string[],
   ) => Effect.Effect<
     readonly GitHubRepositoriesToken[],
+    GitHubWorkspaceReadFailure,
+    HttpClient.HttpClient | DatabaseServices
+  >;
+  /**
+   * One write token for every repository of the workspace's first linked
+   * installation that GitHub still runs, minted afresh as the App for the
+   * whole installation with the permissions `repositoryWriteToken` cuts one
+   * repository's to, beside that installation's account: what a Manager in
+   * no repository of its own reaches its workspace's repositories with.
+   * Never a member's own token, so a repository added on one is not
+   * reached; where a member unchecked one of that installation's
+   * repositories in the workspace, the token is cut to the rest, read from
+   * its listing, the most recently updated 500 of them where more stand,
+   * since GitHub names no more in one token, and none where nothing is left;
+   * none where the workspace has no running installation.
+   */
+  readonly workspaceWriteToken: (organizationId: string) => Effect.Effect<
+    Option.Option<{
+      readonly bearer: GitHubBearer;
+      readonly account: string | undefined;
+    }>,
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
@@ -1926,6 +1963,38 @@ function githubAppServiceOver(
       );
     });
 
+  /** The repositories a member unchecked in the workspace, each by its name lowercased, as GitHub's names ignore case. */
+  const uncheckedIn = (organizationId: string) =>
+    Effect.map(
+      uncheckedAppRepositoryNames(organizationId),
+      (names) => new Set(names.map((name) => name.toLowerCase())),
+    );
+
+  /**
+   * The installation's reach of the repository, refused as unchecked where a
+   * member unchecked it in the workspace, under the name asked or the one
+   * GitHub answered, so a member's own token may still reach it.
+   */
+  const checkedInstallationReach = (organizationId: string, fullName: string) =>
+    Effect.gen(function* () {
+      const reached = yield* installationReach(organizationId, fullName);
+
+      if (Result.isFailure(reached)) return reached;
+      const unchecked = yield* uncheckedIn(organizationId);
+      const named = reached.success.repository.fullName;
+
+      if (!unchecked.has(fullName.toLowerCase()) && !unchecked.has(named.toLowerCase())) {
+        return reached;
+      }
+
+      const refused: ReachResult = Result.fail({
+        reason: REPOSITORY_UNREACHED.UNCHECKED,
+        repository: fullName,
+      });
+
+      return refused;
+    });
+
   /** Why the member's own token does not reach the repository, as the wire spells it. */
   const unreachedOnToken = (fullName: string, unreached: MemberTokenUnreached): ReachResult => {
     if (unreached.reason === MEMBER_TOKEN_UNREACHED.TOKEN_SSO) {
@@ -1946,7 +2015,7 @@ function githubAppServiceOver(
   const reach = (organizationId: string, fullName: string, member: string | undefined) =>
     Effect.gen(function* () {
       const reached = yield* onMemberTokens(
-        reachRepository(fullName, member, installationReach(organizationId, fullName)),
+        reachRepository(fullName, member, checkedInstallationReach(organizationId, fullName)),
       );
 
       if (reached.by === REACHED_BY.INSTALLATION) return reached.answer;
@@ -2026,6 +2095,14 @@ function githubAppServiceOver(
       },
     );
 
+    // Note that an installation is kept as a reach is, so a Manager's renewal on every message asks GitHub nothing.
+    const installations = yield* Cache.makeWith(installation, {
+      capacity: KEPT.CAPACITY,
+      requireServicesAt: "lookup",
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value) ? KEPT.REACH_TTL : Duration.zero,
+    });
+
     /**
      * The kept reach of the repository, where the store still links its
      * installation to the workspace and running; a reach afresh otherwise.
@@ -2047,11 +2124,18 @@ function githubAppServiceOver(
         const running = linked.filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
         const [owner = ""] = key.fullName.split("/");
         const reached = kept.success;
+        // Note that the unchecked are read on every ask too, so an uncheck stops the App's mint at once and a token's reach stands beside it.
+        const unchecked = yield* uncheckedIn(key.organizationId);
+
+        const uncheckedHere =
+          unchecked.has(key.fullName.toLowerCase()) ||
+          unchecked.has(reached.repository.fullName.toLowerCase());
 
         const stands =
           reached.access === GITHUB_ACCESS.TOKEN
-            ? !running.some((one) => sameName(one.accountLogin, owner))
-            : running.some((one) => one.installationId === reached.installation.id);
+            ? uncheckedHere || !running.some((one) => sameName(one.accountLogin, owner))
+            : !uncheckedHere &&
+              running.some((one) => one.installationId === reached.installation.id);
 
         if (stands) return kept;
         yield* Cache.invalidate(reaches, key);
@@ -2224,10 +2308,16 @@ function githubAppServiceOver(
           return Option.some(installations);
         }),
       workspaceRepositories: (organizationId) =>
-        Effect.map(
-          workspaceListing(organizationId),
-          Option.map((listing) => listing.repositories),
-        ),
+        Effect.gen(function* () {
+          const listed = yield* workspaceListing(organizationId);
+
+          if (Option.isNone(listed)) return Option.none<readonly GitHubRepository[]>();
+          const unchecked = yield* uncheckedIn(organizationId);
+
+          return Option.some(
+            listed.value.repositories.filter((one) => !unchecked.has(one.fullName.toLowerCase())),
+          );
+        }),
       workspaceListing,
       memberRepositories: (member) =>
         Effect.map(
@@ -2311,6 +2401,57 @@ function githubAppServiceOver(
           };
 
           return Result.succeed(token);
+        }),
+      workspaceWriteToken: (organizationId) =>
+        Effect.gen(function* () {
+          // Note that the links are read on every ask, so a disconnect stops the mint at once, and
+          // that the first is taken rather than the widest, since the widest would list every
+          // installation's repositories on every renewal.
+          const linked = yield* installationsOfWorkspace(organizationId);
+          const first = linked.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+
+          if (first === undefined) return Option.none();
+          const kept = yield* Cache.get(installations, first.installationId);
+
+          if (Option.isNone(kept) || kept.value.suspended) return Option.none();
+          const on = kept.value;
+          const unchecked = yield* uncheckedIn(organizationId);
+
+          // Note that only an uncheck on the installation's account lists it, so a workspace with none mints for the whole installation as it always did.
+          const narrowed = [...unchecked].some(
+            (name) =>
+              on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
+          );
+
+          const checked = narrowed
+            ? (yield* repositoriesOf(on))
+                .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
+                .toSorted((left, right) => right.updatedAt - left.updatedAt)
+            : undefined;
+
+          if (checked !== undefined && checked.length === 0) return Option.none();
+
+          // Note that GitHub mints a token for at most `TOKEN_REPOSITORIES_MAX` named repositories, so past it the most recently updated are named.
+          if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
+            yield* Effect.logWarning(
+              `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
+            );
+          }
+
+          const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
+
+          const bearer = yield* mint(
+            on.id,
+            {
+              ...(repositories === undefined ? undefined : { repositories }),
+              permissions: on.ciReadable
+                ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
+                : INSTALLATION_TOKEN_PERMISSIONS.WRITE,
+            },
+            TOKEN_LIFE.SANDBOX,
+          );
+
+          return Option.some({ bearer, account: on.accountLogin });
         }),
       repositoriesPullRequestTokens: (organizationId, fullNames) =>
         Effect.gen(function* () {

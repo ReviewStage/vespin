@@ -17,8 +17,9 @@ import { ScrollArea as ShadcnScrollArea } from "../../shadcn/scroll-area.js";
  *   end, or up and down over a box that scrolls only sideways, moves what
  *   is around it as it would if the box were not there;
  * - how it fills the room its parent gives it (`size`): the rest of a flex
- *   column, or as tall as what it holds, shrinking to the room where that
- *   runs short; and
+ *   column; as tall as what it holds, shrinking to the room where that
+ *   runs short; or as tall as what it holds up to about six one-line rows
+ *   of a list, the next one cut by the edge so it reads as more; and
  * - its gutter (`gutter`): where the system draws a scroll bar that takes
  *   room, a stable gutter keeps that room while nothing scrolls yet, so what
  *   the area holds does not shift sideways the moment it first overflows.
@@ -48,12 +49,16 @@ export type ScrollAxis = (typeof SCROLL_AXIS)[keyof typeof SCROLL_AXIS];
 
 /**
  * How an area fills the room its parent gives it: all of it, the rest of a
- * flex column or row, or the whole of a box; or as tall as what it holds,
- * shrinking to the room where that runs short.
+ * flex column or row, or the whole of a box; as tall as what it holds,
+ * shrinking to the room where that runs short; or as tall as what it holds
+ * up to six and a half one-line rows (a compact `ChoiceList`'s, a menu's),
+ * for a list inside a surface that hugs its content rather than filling a
+ * pane.
  */
 export const SCROLL_SIZE = {
   FILL: "fill",
   CONTENT: "content",
+  ROWS: "rows",
 } as const;
 
 export type ScrollSize = (typeof SCROLL_SIZE)[keyof typeof SCROLL_SIZE];
@@ -105,6 +110,7 @@ export type ScrollAreaProps = {
 const SIZE_CLASS = {
   [SCROLL_SIZE.FILL]: "flex-1 block-full",
   [SCROLL_SIZE.CONTENT]: "flex-initial max-block-full",
+  [SCROLL_SIZE.ROWS]: "flex-initial max-h-scroll-rows",
 } as const satisfies Record<ScrollSize, string>;
 
 /**

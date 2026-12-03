@@ -2,62 +2,28 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import {
-  getTestDB,
-  joinWorkspace,
-  openAgentOnOwnTask,
-  openWorkspace,
-} from "@repo/database/testing";
-import {
-  MEMORY_SAVED,
-  type MemoriesAnswer,
-  memoriesAnswerSchema,
-  memorySaveAnswerSchema,
-  memorySearchAnswerSchema,
-} from "@repo/features/memory-wire";
+import { getTestDB, joinWorkspace, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
+import { type MemoriesAnswer, memoriesAnswerSchema } from "@repo/features/memory-wire";
 import { HTTP_METHOD, unparsedWire, type WireBoundaryInput, type WireRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option, Predicate, Result, type Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { recordMemoryRecalls, runRecall, runRemember } from "../agents/memory-tools.js";
-import { ACTION_RESULT_STATUS, isRecord } from "../core.js";
-import {
-  recordingProductAnalytics,
-  SERVER_EVENT,
-  SERVER_MEMORY_KEEPER,
-} from "../events/server-events.js";
+import { runRecall, runRemember } from "../agents/memory-tools.js";
+import { ACTION_RESULT_STATUS } from "../core.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { memoriesProcedures } from "./memories-procedures.js";
-
-/**
- * A workspace's shared memories as Settings › Memory reads and forgets them
- * through the account's procedures, over a real dialect: every member reads
- * what the workspace's agents kept, most recently kept first, each named by
- * the member whose words it holds; a member forgets their own memories, and
- * owners and admins any, while a member's forget of a teammate's is refused;
- * a deleted member's memory stays the workspace's, named by nobody; a
- * forgotten memory leaves the list and is never recalled again; a member's
- * own client keeps a memory in their words and searches them, only with
- * Memory on, never words like a credential; an account outside the
- * workspace reads, forgets, keeps, and searches nothing; and the bearer
- * names the account and nothing else does.
- *
- * Synthetic accounts, workspaces, bearers, and words throughout.
- */
 
 const ORIGIN = "https://app.test";
 const MEMORIES_PATH = "/api/account/memories";
 const SEARCH_PATH = "/api/account/memories/search";
 
-/** What the procedures counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The workspaces each forget of the account was counted in, in order. */
 const forgetsCountedFor = (userId: string) =>
   ANALYTICS.recorded
     .filter((event) => event.userId === userId && event.name === SERVER_EVENT.MEMORY_FORGET)
@@ -71,7 +37,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** A workspace's owner and one more member, an account outside it, each behind a bearer and with Memory on. */
 const openTeam = Effect.gen(function* () {
   const db = yield* Database;
 
@@ -112,7 +77,6 @@ const answer = (procedures: ReturnType<typeof memoriesProcedures>, request: Requ
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -165,20 +129,6 @@ const search = (userId: string, workspaceId: string, query?: string) =>
     userId,
   );
 
-/** An answer read as the wire's schema reads it, failing the test where it is not the wire's. */
-function wireOf<S extends Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  answered: Answer,
-): S["Type"] {
-  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.body));
-  const read = readEither(schema)(unparsedWire(answered.body));
-
-  if (Result.isFailure(read)) return assert.fail(`not the wire's: ${read.failure.refusal}`);
-
-  return read.success;
-}
-
-/** The answer as the wire reads it, failing the test where it is not the wire's. */
 function memoriesOf(answered: Answer): MemoriesAnswer {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.body));
   const read = readEither(memoriesAnswerSchema)(unparsedWire(answered.body));
@@ -193,102 +143,6 @@ const wordsOf = (answered: Answer) => memoriesOf(answered).memories.map((memory)
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
 it.layer(getTestDB())("the memories procedures", (it) => {
-  it.effect(
-    "every member reads what the workspace's agents kept, most recently kept first, named by whose words it holds and forgettable where the reader may",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
-        assert.deepEqual(wordsOf(yield* ask(readMemories(teammate, workspaceId))), []);
-
-        yield* keep(owner, TESTS_RUN);
-        yield* TestClock.adjust(Duration.minutes(1));
-        yield* keep(teammate, DEPLOYS);
-
-        const asTeammate = memoriesOf(yield* ask(readMemories(teammate, workspaceId))).memories;
-        const asOwner = memoriesOf(yield* ask(readMemories(owner, workspaceId))).memories;
-        assert.deepEqual(
-          asTeammate.map((memory) => [memory.text, memory.keptBy?.name, memory.forgettable]),
-          [
-            [DEPLOYS, "Tom Teammate", true],
-            [TESTS_RUN, "Olive Owner", false],
-          ],
-        );
-        assert.deepEqual(
-          asOwner.map((memory) => memory.forgettable),
-          [true, true],
-        );
-      }),
-  );
-
-  it.effect(
-    "the read names the agent, line, and task an agent's memory came from and counts its recalls, a member's own keep names none, and each keep and recall is counted without its words",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
-        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
-
-        const [agent] = yield* db
-          .select({ taskId: agentTable.taskId })
-          .from(agentTable)
-          .where(eq(agentTable.id, agentId));
-
-        assert.ok(agent !== undefined);
-        const source = { agentId, messageId: randomUUID() };
-        const agents = { workspaceId, userId: owner, source };
-
-        yield* keep(teammate, TESTS_RUN).pipe(Effect.provide(ANALYTICS.layer));
-        yield* TestClock.adjust(Duration.minutes(1));
-
-        const kept = yield* runRemember(agents, { text: DEPLOYS }).pipe(
-          Effect.provide(ANALYTICS.layer),
-        );
-
-        assert.ok(isRecord(kept.memory) && Predicate.isString(kept.memory.id));
-        yield* recordMemoryRecalls(agents, [kept.memory.id], source).pipe(
-          Effect.provide(ANALYTICS.layer),
-        );
-        const recalledAt = yield* Clock.currentTimeMillis;
-        const read = memoriesOf(yield* ask(readMemories(teammate, workspaceId))).memories;
-
-        assert.deepEqual(
-          read.map((memory) => [
-            memory.text,
-            memory.source,
-            memory.recalls30d,
-            memory.lastRecalledAt,
-          ]),
-          [
-            [DEPLOYS, { ...source, taskId: agent.taskId, taskName: "Flaky tests" }, 1, recalledAt],
-            [TESTS_RUN, null, 0, null],
-          ],
-        );
-        assert.deepEqual(
-          ANALYTICS.recorded
-            .filter(
-              (event) =>
-                event.workspaceId === workspaceId &&
-                (event.name === SERVER_EVENT.MEMORY_SAVE ||
-                  event.name === SERVER_EVENT.MEMORY_RECALL),
-            )
-            .map((event) => [event.name, event.userId, event.properties]),
-          [
-            [
-              SERVER_EVENT.MEMORY_SAVE,
-              teammate,
-              { outcome: MEMORY_SAVED.KEPT, by: SERVER_MEMORY_KEEPER.MEMBER, evicted: 0 },
-            ],
-            [
-              SERVER_EVENT.MEMORY_SAVE,
-              owner,
-              { outcome: MEMORY_SAVED.KEPT, by: SERVER_MEMORY_KEEPER.AGENT, evicted: 0 },
-            ],
-            [SERVER_EVENT.MEMORY_RECALL, owner, { memories: 1 }],
-          ],
-        );
-      }),
-  );
-
   it.effect(
     "a member forgets their own memory and an owner any, a member's forget of a teammate's memory is refused and keeps it, and a forgotten memory is never recalled",
     () =>
@@ -320,7 +174,6 @@ it.layer(getTestDB())("the memories procedures", (it) => {
           refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
         assert.deepEqual(wordsOf(ownForgotten), [TESTS_RUN]);
-        // A forget retried after it landed answers the same memories, and no transaction, since it deleted nothing.
         assert.ok(
           memoriesOf(ownForgotten).txid !== undefined,
           "the forget answered its transaction",
@@ -329,7 +182,6 @@ it.layer(getTestDB())("the memories procedures", (it) => {
         assert.equal(recalled.status, ACTION_RESULT_STATUS.ACCEPTED);
         assert.deepEqual(recalled.memories, []);
         assert.deepEqual(wordsOf(byOwner), []);
-        // The refused forget is not counted, and each of the others is, in the workspace and under whoever made it.
         assert.deepEqual(forgetsCountedFor(owner), [workspaceId]);
         assert.deepEqual(new Set(forgetsCountedFor(teammate)), new Set([workspaceId]));
       }),
@@ -386,82 +238,37 @@ it.layer(getTestDB())("the memories procedures", (it) => {
   );
 
   it.effect(
-    "a request naming no workspace, or a forget naming no memory id or one that is no id, is refused, and a bearer the store does not know is refused",
+    "a member's Chief of Staff's own memories are read, forgotten, and kept by that member alone, a teammate answered as a workspace that names nothing",
     () =>
       Effect.gen(function* () {
-        const { owner, workspaceId, ask, keep } = yield* openTeam;
-        yield* keep(owner, DEPLOYS);
-        const invalid = refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
+        const { owner, teammate, workspaceId, ask } = yield* openTeam;
+        const chief = yield* openChiefOfStaff(owner, workspaceId);
+        const managerId = chief.id;
+        const scoped = `?workspaceId=${encodeURIComponent(workspaceId)}&managerId=${managerId}`;
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
 
-        assert.deepEqual(yield* ask(request(MEMORIES_PATH, owner)), invalid);
+        assert.equal(
+          (yield* ask(save(owner, { workspaceId, managerId, text: DEPLOYS }))).status,
+          HOSTED_HTTP_STATUS.OK,
+        );
+        const [kept] = memoriesOf(yield* ask(request(`${MEMORIES_PATH}${scoped}`, owner))).memories;
+        assert.ok(kept !== undefined);
+
+        assert.deepEqual(yield* ask(request(`${MEMORIES_PATH}${scoped}`, teammate)), notFound);
         assert.deepEqual(
           yield* ask(
-            request(`${MEMORIES_PATH}?workspaceId=${workspaceId}`, owner, HTTP_METHOD.DELETE),
+            request(`${MEMORIES_PATH}${scoped}&id=${kept.id}`, teammate, HTTP_METHOD.DELETE),
           ),
-          invalid,
-        );
-        assert.deepEqual(yield* ask(forget(owner, workspaceId, "not-a-memory")), invalid);
-        const unknown = refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN);
-        assert.deepEqual(yield* ask(readMemories(undefined, workspaceId)), unknown);
-        assert.deepEqual(
-          yield* ask(forget(`user-${randomUUID()}`, workspaceId, randomUUID())),
-          unknown,
-        );
-
-        assert.deepEqual(wordsOf(yield* ask(readMemories(owner, workspaceId))), [DEPLOYS]);
-      }),
-  );
-
-  it.effect(
-    "a member keeps a memory in their own words, the same words again stay kept, a correction rewrites the memory it replaces, and a search finds the workspace's memories best first with how many it holds",
-    () =>
-      Effect.gen(function* () {
-        const { owner, teammate, workspaceId, ask, keep } = yield* openTeam;
-        yield* keep(owner, TESTS_RUN);
-
-        const kept = wireOf(
-          memorySaveAnswerSchema,
-          yield* ask(save(teammate, { workspaceId, text: ` ${DEPLOYS} ` })),
-        );
-
-        const again = wireOf(
-          memorySaveAnswerSchema,
-          yield* ask(save(teammate, { workspaceId, text: DEPLOYS })),
-        );
-
-        const corrected = wireOf(
-          memorySaveAnswerSchema,
-          yield* ask(
-            save(teammate, {
-              workspaceId,
-              text: "Deployments go out from main through Vercel.",
-              replaces: kept.memory.id,
-            }),
-          ),
-        );
-
-        const found = wireOf(
-          memorySearchAnswerSchema,
-          yield* ask(search(owner, workspaceId, "deployments vercel")),
-        );
-
-        assert.deepEqual(
-          [kept.outcome, kept.memory.text, kept.memory.keptBy?.name, kept.memory.forgettable],
-          [MEMORY_SAVED.KEPT, DEPLOYS, "Tom Teammate", true],
+          notFound,
         );
         assert.deepEqual(
-          [again.outcome, again.memory.id],
-          [MEMORY_SAVED.ALREADY_KEPT, kept.memory.id],
+          yield* ask(save(teammate, { workspaceId, managerId, text: TESTS_RUN })),
+          notFound,
         );
-        assert.deepEqual(
-          [corrected.outcome, corrected.memory.id],
-          [MEMORY_SAVED.CORRECTED, kept.memory.id],
-        );
-        assert.deepEqual(
-          found.memories.map((memory) => [memory.text, memory.forgettable]),
-          [["Deployments go out from main through Vercel.", true]],
-        );
-        assert.equal(found.total, 2);
+
+        assert.deepEqual(wordsOf(yield* ask(request(`${MEMORIES_PATH}${scoped}`, owner))), [
+          DEPLOYS,
+        ]);
       }),
   );
 

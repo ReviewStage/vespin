@@ -16,7 +16,16 @@
 
 import type { WorkspaceTokenRepository } from "@repo/features/github-repositories-wire";
 import type { TasksWorkspaceTokenRepositorySetParams } from "@repo/features/tasks-view";
-import type { EntityPool, HeldRows, Refused, RowKind, WriteDeclaration, Written } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  type HeldRows,
+  NOT_KEPT,
+  type Refused,
+  type RowKind,
+  type WriteDeclaration,
+  type Written,
+} from "@repo/sync";
 import { Effect, Equal, type Scope } from "effect";
 import type { AppTokenRepositories } from "./app-state.js";
 
@@ -119,6 +128,7 @@ export function tokenRepositoryWrites(
 
     const beside: HeldRows<TokenRepositoriesRow, TokenRepositoriesChange> =
       yield* dependencies.pool.stand(TOKEN_REPOSITORIES, {
+        kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => dependencies.tell,
         confirmation: () => undefined,
         beside: {

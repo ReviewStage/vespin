@@ -94,7 +94,7 @@ export interface Terminals {
 }
 
 /** A window's terminals, its lists read from what it kept before a reload. */
-export function createTerminals(): Terminals {
+function createTerminals(): Terminals {
   return { held: new TerminalsHeld(), sessions: new TerminalSessions() };
 }
 

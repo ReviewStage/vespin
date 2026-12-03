@@ -60,18 +60,23 @@ env:
 # since the web view hands the paragraph to accessibility as one run of
 # words, and its center can fall between its lines, far from the word a
 # press there selects. Maestro takes a point's percentages as whole numbers.
+# An iPad's points stand at the paragraph's first line (16%) and second (19%),
+# since the page opens on its words with no heading over them (STAG-7984's T5);
+# a phone's at the paragraph's own first line, as its later presses are, since
+# the window's point there fell on the table's Step (run 46986605573).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - longPressOn:
-          point: "10%,28%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,25%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - longPressOn:
-          point: "57%,32%"
+          point: "58%,16%"
 - extendedWaitUntil:
     visible: "Comment"
     timeout: 5000
@@ -110,24 +115,28 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "57%,35%"
+          point: "58%,19%"
 - waitForAnimationToEnd
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere
 # A tap on the words commented on, "Invites", opens their thread in the
-# sheet again.
+# sheet again. Note that a phone presses them at the paragraph's own point,
+# its first line's start, as it does its second line above, because the
+# window's point fell 6 pt above the paragraph on the folded Duo (run
+# 46871980527, light and dark).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn:
-          point: "10%,28%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,25%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
-          point: "57%,32%"
+          point: "58%,16%"
 - assertVisible: "Is seven days the right window?"
 - assertVisible: "Resolve"
 - waitForAnimationToEnd

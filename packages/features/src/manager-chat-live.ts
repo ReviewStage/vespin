@@ -1,39 +1,9 @@
-/**
- * manager-chat-live.ts -- a Manager's chat, one page of it, followed over the service's held poll: who may write a message, the rows its statement delivers, and the page as a reader draws it.
- *
- * A read follows one page of one Manager's chat (`manager_chat_message`),
- * newest first: the newest messages where its query names no `before`, or
- * the newest older than the `seq` it names, so a reader holding the newest
- * page asks the next older one by the oldest `seq` it holds. A page is
- * every message in its span, replies among them, each carrying its
- * thread's root, so the reader groups them. Its statement reads one row
- * more than a page holds, which says an older page stands, and the reader
- * draws a page without it (`managerChatPageOf`). Each row carries its
- * `seq`, since Realtime keeps no order. The service answers `not-found`
- * for an agent the account does not reach, or one that is no Manager.
- *
- * Each message carries its reactions, one per kind given, with how many
- * gave it and whether the reader did, the Manager among the givers. A kind
- * is Slack's name for its emoji (`thumbsup`, `tada`), any name at all, so
- * a build reads every kind a later service gives, and the row carries each
- * kind's emoji beside it, so a build draws a kind it has never heard of.
- * Each kind names who gave it, the reader left out, since its mark says
- * the reader: a member by their name and the Manager by its own, the first
- * `MANAGER_CHAT_REACTION_NAMES` of them in the order they gave it.
- * Note that its row carries them as lists of one length, a kind, its
- * count, the reader's mark, and its emoji at each place, which the reader
- * zips (`managerChatPageOf`), because the statement builds no JSON:
- * Postgres marks its builders only stable, and a live statement calls
- * immutable functions alone. The lists are optional, so a build from
- * before reactions reads the row as it did, and one after reads none on a
- * row from a service before them, or no emoji from a service before any
- * kind but 👍 and 👎.
- */
-
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
+import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
+import { type InboxItem, inboxItemSchema } from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -49,7 +19,6 @@ import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
 import { trimmedText } from "./text-schema.js";
 
-/** Who wrote a message of a Manager's chat: a person, or the Manager itself. */
 export const MANAGER_CHAT_AUTHOR = {
   PERSON: "person",
   AGENT: "agent",
@@ -57,7 +26,6 @@ export const MANAGER_CHAT_AUTHOR = {
 
 export type ManagerChatAuthor = (typeof MANAGER_CHAT_AUTHOR)[keyof typeof MANAGER_CHAT_AUTHOR];
 
-/** The reactions offered first, by Slack's name for each emoji: 👍 and 👎, which a message's reactions stand first in, in this order. */
 export const MANAGER_CHAT_REACTION = {
   THUMBS_UP: "thumbsup",
   THUMBS_DOWN: "thumbsdown",
@@ -66,23 +34,18 @@ export const MANAGER_CHAT_REACTION = {
 export type ManagerChatReaction =
   (typeof MANAGER_CHAT_REACTION)[keyof typeof MANAGER_CHAT_REACTION];
 
-/** The longest name of a reaction's kind the wire carries. */
 const MAX_REACTION_KIND_LENGTH = 100;
 
-/** A reaction's kind as the wire carries it: Slack's name for its emoji, of any emoji, so a build reads a kind a later service takes. */
 export const managerChatReactionKindSchema = EffectSchema.NonEmptyString.check(
   EffectSchema.isMaxLength(MAX_REACTION_KIND_LENGTH),
 );
 
-/** Whether a reaction's kind is one of the reactions offered first, 👍 or 👎. */
 export const isOfferedReaction = EffectSchema.is(
   EffectSchema.Literals(Object.values(MANAGER_CHAT_REACTION)),
 );
 
-/** The most givers of one kind a message's row names, the rest counted. */
 export const MANAGER_CHAT_REACTION_NAMES = 10;
 
-/** One kind of reaction a message was given: how many gave it, the Manager among them, whether the reader did, its emoji, where the service sent it, and who gave it beside the reader, by name, where the service named them. */
 export const managerChatReactionCountSchema = EffectSchema.Struct({
   kind: managerChatReactionKindSchema,
   count: countedNumber,
@@ -93,7 +56,6 @@ export const managerChatReactionCountSchema = EffectSchema.Struct({
 
 export type ManagerChatReactionCount = typeof managerChatReactionCountSchema.Type;
 
-/** A member's reaction given a message of a Manager's chat, or taken off it (`POST /api/agents/{id}/chat-messages/{message}/reactions`): its kind, and whether it stands after, so one sent again lands as the first did. */
 export const managerChatReactRequestSchema = EffectSchema.Struct({
   kind: managerChatReactionKindSchema,
   reacted: EffectSchema.Boolean,
@@ -101,17 +63,10 @@ export const managerChatReactRequestSchema = EffectSchema.Struct({
 
 export type ManagerChatReactRequest = typeof managerChatReactRequestSchema.Type;
 
-/** A member's reaction taken: whether it changed what stood, which one given twice, or taken off one never given, does not. */
 export const managerChatReactAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
-/**
- * A member's edit of their own message of a Manager's chat
- * (`PATCH /api/agents/{id}/chat-messages/{message}`): its words as they now
- * stand, never empty, and the key the line telling the Manager of it goes
- * under, so an edit sent again tells it once. Its files stand as they were.
- */
 export const managerChatEditRequestSchema = EffectSchema.Struct({
   text: trimmedText(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
@@ -119,27 +74,22 @@ export const managerChatEditRequestSchema = EffectSchema.Struct({
 
 export type ManagerChatEditRequest = typeof managerChatEditRequestSchema.Type;
 
-/** A member's edit taken: whether it changed the words, which words as they already stand do not, and the Manager told of it where it did. */
 export const managerChatEditAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
-/** The reactions offered first, in the order they stand first in a message's reactions. */
 const REACTION_ORDER: readonly string[] = Object.values(MANAGER_CHAT_REACTION);
 
-/** Where a kind stands among a message's reactions: an offered one at its place in `REACTION_ORDER`, every other after them. */
 function reactionRank(kind: string): number {
   const at = REACTION_ORDER.indexOf(kind);
 
   return at === -1 ? REACTION_ORDER.length : at;
 }
 
-/** One kind of reaction as it is built, its emoji and givers added where they stand. */
 type ReactionCountBuilt = {
   -readonly [Key in keyof ManagerChatReactionCount]: ManagerChatReactionCount[Key];
 };
 
-/** One kind of reaction, its emoji where it has one and its givers where they were named. */
 function reactionCount(
   kind: string,
   count: number,
@@ -156,18 +106,7 @@ function reactionCount(
   return counted;
 }
 
-/**
- * A message's reactions with the reader's own of `kind` given or taken off,
- * as `reacted` says: counted one more where the reader gives one they had
- * not, one fewer where they take theirs off, gone where nobody else gave
- * it, and left as they stand where the reader's stands so already, so the
- * same press drawn twice counts once. A message's reactions stand as the
- * statement reads them: 👍 and 👎 first, in `MANAGER_CHAT_REACTION`'s
- * order, then every other kind in the order it was first given, so a kind
- * new to the message stands last of those, and one already given keeps its
- * place. `emoji` is the kind's, kept where the kind stands with one.
- */
-export function withReaction(
+function withReaction(
   reactions: readonly ManagerChatReactionCount[],
   kind: string,
   reacted: boolean,
@@ -180,23 +119,15 @@ export function withReaction(
 
   if (count <= 0) return reactions.filter((reaction) => reaction.kind !== kind);
   const shown = held?.emoji ?? emoji;
-  // Note that the reader is never among a kind's givers by name, so the names stand as they were.
   const by = held?.by;
 
   const next = reactionCount(kind, count, reacted, shown, by);
 
   if (held !== undefined) return reactions.map((reaction) => (reaction === held ? next : reaction));
 
-  // Note that the sort is stable, so the kinds past the offered ones keep the order they were first given in.
   return [...reactions, next].sort((a, b) => reactionRank(a.kind) - reactionRank(b.kind));
 }
 
-/**
- * The reaction an emoji Slack names is given and kept as: its kind, Slack's
- * first name for it, or the name an offered reaction shipped with where it
- * is one (👍 is `thumbsup`, never `+1`), so one emoji given by any of its
- * names is one reaction; none where Slack names no such emoji.
- */
 function reactionOf(index: SlackEmojiIndex, found: SlackEmoji | undefined): SlackEmoji | undefined {
   if (found === undefined) return undefined;
   const offered = REACTION_ORDER.find((kind) => index.byName(kind)?.emoji === found.emoji);
@@ -204,28 +135,41 @@ function reactionOf(index: SlackEmojiIndex, found: SlackEmoji | undefined): Slac
   return { emoji: found.emoji, name: offered ?? found.name };
 }
 
-/** The reaction a name Slack gives an emoji is kept as (`reactionOf`): `+1` as `thumbsup`, `tada` as itself. */
 export function reactionOfName(index: SlackEmojiIndex, name: string): SlackEmoji | undefined {
   return reactionOf(index, index.byName(name));
 }
 
-/** The reaction an emoji is kept as (`reactionOf`), however its variation selector is spelled. */
 export function reactionOfEmoji(index: SlackEmojiIndex, emoji: string): SlackEmoji | undefined {
   return reactionOf(index, index.byEmoji(emoji));
 }
 
-/** How many messages one page of a Manager's chat holds. */
 export const MANAGER_CHAT_PAGE = 50;
 
 /**
- * A file a message carries, by the reference its line keeps it under, and
- * named as it was sent: a picture by the id it was kept under, a person's
- * under its file's name or one of a set the Manager showed under its
- * caption, with its size where it was kept with one, as a set the Manager
- * showed is, so a reader draws it at its shape before its bytes land; and
- * any other file a person sent (a text file, a PDF, a picture not kept) by
- * its bytes as a `data:` URL, as their line carries it.
+ * How a reader asks the chat paged (`MANAGER_CHAT_READ`'s `paging`): by the
+ * chat's own messages (`TOP`), each page `MANAGER_CHAT_TOP_PAGE` of them and
+ * none of the replies in their threads, each carrying its thread's summary
+ * (`ManagerChatThreadSummary`), as a channel opens on its own messages and
+ * reads a thread's replies as the thread opens (`MANAGER_CHAT_THREAD_READ`).
+ * A reader that names none, as a released one, is answered
+ * `MANAGER_CHAT_PAGE` messages a page, replies among them.
  */
+export const MANAGER_CHAT_PAGING = {
+  QUERY: "paging",
+  TOP: "top",
+} as const;
+
+export type ManagerChatPaging = typeof MANAGER_CHAT_PAGING.TOP;
+
+/** How many of the chat's own messages a page paged by them holds, enough to fill a tall window. */
+export const MANAGER_CHAT_TOP_PAGE = 30;
+
+/** How many messages of a thread a page of its read holds, newest first, its root among them on the oldest page. */
+export const MANAGER_CHAT_THREAD_PAGE = 100;
+
+/** How many of a thread's repliers its summary names, in the order they first replied. */
+export const MANAGER_CHAT_THREAD_REPLIERS = 8;
+
 export const managerChatAttachmentSchema = EffectSchema.Union([
   EffectSchema.Struct({
     id: EffectSchema.String,
@@ -245,14 +189,12 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
 
 export type ManagerChatAttachment = typeof managerChatAttachmentSchema.Type;
 
-/** A file a person's line carries on its way to the chat, by its bytes in base64, as the send hands it. */
 interface SendingChatFile {
   readonly name: string;
   readonly mediaType: string;
   readonly data: string;
 }
 
-/** The files of a person's line on its way to the chat as its row will carry them once it lands, each by its bytes, so a reader draws its pictures before the row is read back. */
 export function sendingChatAttachments(
   files: readonly SendingChatFile[] | undefined,
 ): readonly ManagerChatAttachment[] {
@@ -263,22 +205,10 @@ export function sendingChatAttachments(
   }));
 }
 
-/**
- * One message as its row delivers it: the key it was written under, its
- * author, its words and files, the root of the thread it replies in, the
- * turn and line it stands with, its instants in epoch milliseconds, and its
- * reactions as lists of one length, in the order `withReaction` draws them,
- * and who gave each by name as two more lists of one length of their own,
- * each giver's kind and name, absent from a service before them. The key is the one a person's send went
- * under, which their message on its way is held by, so a reader lets that
- * message go in the draw its row lands in, whether or not the send has
- * answered.
- */
 export const managerChatMessageRowFields = {
   id: EffectSchema.String,
   seq: countedNumber,
   clientKey: EffectSchema.String,
-  /** Who wrote it; an author this build does not know reads as a person, drawn under the name the row carries and never as the Manager's own words. */
   authorKind: literalsReadingUnknown(
     Object.values(MANAGER_CHAT_AUTHOR),
     MANAGER_CHAT_AUTHOR.PERSON,
@@ -291,12 +221,6 @@ export const managerChatMessageRowFields = {
   broadcast: EffectSchema.Boolean,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
-  /**
-   * The Inbox message whose words it carries: a person's reply on the thread
-   * of an ask that stands on a message of the chat, written to the chat too,
-   * so a reader drawing that Inbox thread beside the chat skips its copy.
-   * Null on every other message, and absent from a service before it.
-   */
   inboxMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
   editedAt: EffectSchema.NullOr(countedNumber),
@@ -308,69 +232,231 @@ export const managerChatMessageRowFields = {
   reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 };
 
+/**
+ * A message's thread summary as the chat's own messages paged by them carry
+ * it, its repliers as lists of one length, as the reactions come; null on
+ * every other page, of the chat or of a thread, and left out by a service
+ * before it.
+ */
+const managerChatThreadSummaryFields = {
+  replyCount: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  lastReplyAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  replierKinds: EffectSchema.optionalKey(
+    EffectSchema.NullOr(
+      EffectSchema.Array(
+        literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.PERSON),
+      ),
+    ),
+  ),
+  replierUserIds: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.NullOr(EffectSchema.String))),
+  ),
+  replierNames: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
+  ),
+  replierFirstAts: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Array(countedNumber))),
+  askedReplyIds: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
+  ),
+};
+
 const MESSAGES = liveRows({
-  row: EffectSchema.Struct(managerChatMessageRowFields),
+  row: EffectSchema.Struct({ ...managerChatMessageRowFields, ...managerChatThreadSummaryFields }),
   key: "id",
   order: [["seq", ORDER.DESC]],
 });
 
-/**
- * One page of a Manager's chat, by the agent its query names under `?id=`
- * and the `seq` the page stands before under `&before=`, the newest where it
- * names none: its messages, one statement. A `before` that spells no whole
- * number reads no messages.
- */
 export const MANAGER_CHAT_READ = liveRead({
   name: "managerChat",
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT,
   params: {
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    [MANAGER_CHAT_PAGING.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
+  query: {
+    [MANAGER_CHAT_PAGING.QUERY]: EffectSchema.optionalKey(
+      EffectSchema.Literal(MANAGER_CHAT_PAGING.TOP),
+    ),
+  },
   mode: LIVE_MODE.SNAPSHOT,
-  parts: { messages: MESSAGES },
+  parts: {
+    messages: MESSAGES,
+    // Note that the Inbox items standing on the page's messages ride on the chat's own read, their threads and files with them, so a message and the ask on it arrive and are drawn together; a service before them answers none.
+    askItems: { ...SCOPE_INBOX_PARTS.items, optional: true },
+    askMessages: { ...SCOPE_INBOX_PARTS.messages, optional: true },
+    askFiles: { ...SCOPE_INBOX_PARTS.files, optional: true },
+  },
+  // Note that a reader from before the asks keeps the messages alone and sends their digest as `after`, so its poll is held as one keeping every part is.
+  olderParts: ["messages"],
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-/** A message's row as the statement delivers it, its reactions in lists of one length. */
+/**
+ * One thread of a Manager's chat, read as it opens: its replies, newest
+ * first, `MANAGER_CHAT_THREAD_PAGE` a page before the `seq` the read names,
+ * and its root on every page apart from them (`root`), with the asks
+ * standing on them, as the chat's own read carries its messages'
+ * (`MANAGER_CHAT_READ`).
+ * Note that `root` may name any message of the thread, a reply among them,
+ * as a link to a reply names it alone, and the thread read is the one it
+ * stands in, each reply naming its root.
+ */
+export const MANAGER_CHAT_THREAD_READ = liveRead({
+  name: "managerChatThread",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_THREAD,
+  params: {
+    id: LIVE_PARAM.ID,
+    root: LIVE_PARAM.TEXT,
+    before: LIVE_PARAM.OPTIONAL_TEXT,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.SNAPSHOT,
+  parts: {
+    messages: MESSAGES,
+    // Note that the root rides on every page apart from its replies, so a thread opens drawing its root over its newest replies, the replies between read as the reader reaches them.
+    root: { ...MESSAGES, optional: true },
+    askItems: SCOPE_INBOX_PARTS.items,
+    askMessages: SCOPE_INBOX_PARTS.messages,
+    askFiles: SCOPE_INBOX_PARTS.files,
+  },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
 type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 
-/** One message of a Manager's chat, as a reader draws it: its row, its reactions zipped into one list; none from a service before reactions. */
-export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists> & {
+/** A message's row as any read delivers it, its thread summary where the read carries one. */
+type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
+  Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
+
+/** One who replied in a thread, as its summary names them: the Manager, or a person by their account and the name they last wrote under, and when they first replied. */
+type ManagerChatReplier = (
+  | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
+  | {
+      readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
+      readonly userId: string | null;
+      readonly name: string;
+    }
+) & { readonly firstAt: number };
+
+/**
+ * A message's thread as the chat's page paged by its own messages carries
+ * it: how many replied in it in the chat, when last, and who, in the order
+ * they first replied, the first `MANAGER_CHAT_THREAD_REPLIERS` of them; and
+ * the replies an ask stands on (`asked`), whose asks ride on the page keyed
+ * by the reply, so a reader finds their thread. Note that an answer given in
+ * the Inbox is no chat row, so a reader adds those its asks carry.
+ */
+export interface ManagerChatThreadSummary {
+  readonly count: number;
+  readonly lastAt: number | null;
+  readonly repliers: readonly ManagerChatReplier[];
+  readonly asked: readonly string[];
+}
+
+export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists | ThreadLists> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
+  readonly thread?: ManagerChatThreadSummary;
 };
 
-/** One page of a Manager's chat as a reader draws it: its messages, newest first, and the `seq` to ask the next older page before, absent where the page reaches the chat's start. */
 export interface ManagerChatPageView {
   readonly messages: readonly ManagerChatLiveMessage[];
   readonly before?: number;
+  /** The Inbox items standing on the page's messages, each keyed by the message's id, read with them; none from a service before them. */
+  readonly asks?: readonly InboxItem[];
 }
 
-/**
- * A page of a Manager's chat as a reader draws it (`ManagerChatPageView`),
- * as the phone keeps its newest page across a launch (`held-kept.ts`): each
- * message with its reactions zipped into one list, and where the next
- * older page stands before.
- */
-export const managerChatPageViewSchema = EffectSchema.Struct({
-  messages: EffectSchema.Array(
-    EffectSchema.Struct(managerChatMessageRowFields).mapFields((fields) => ({
-      ...Struct.omit(fields, [
-        "reactionKinds",
-        "reactionCounts",
-        "reactionsReacted",
-        "reactionEmoji",
-        "reactorKinds",
-        "reactorNames",
-      ]),
-      reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
-    })),
-  ),
-  before: EffectSchema.optionalKey(countedNumber),
+const managerChatReplierSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.AGENT),
+    name: EffectSchema.String,
+    firstAt: countedNumber,
+  }),
+  EffectSchema.Struct({
+    kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.PERSON),
+    userId: EffectSchema.NullOr(EffectSchema.String),
+    name: EffectSchema.String,
+    firstAt: countedNumber,
+  }),
+]);
+
+const managerChatThreadSummarySchema = EffectSchema.Struct({
+  count: countedNumber,
+  lastAt: EffectSchema.NullOr(countedNumber),
+  repliers: EffectSchema.Array(managerChatReplierSchema),
+  asked: EffectSchema.Array(EffectSchema.String),
 });
 
-/** The lists a message's row carries its reactions in, which a reader zips into one (`managerChatMessageOf`). */
+export const managerChatLiveMessageSchema = EffectSchema.Struct(
+  managerChatMessageRowFields,
+).mapFields((fields) => ({
+  ...Struct.omit(fields, [
+    "reactionKinds",
+    "reactionCounts",
+    "reactionsReacted",
+    "reactionEmoji",
+    "reactorKinds",
+    "reactorNames",
+  ]),
+  reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
+  thread: EffectSchema.optionalKey(managerChatThreadSummarySchema),
+}));
+
+export const managerChatPageViewSchema = EffectSchema.Struct({
+  messages: EffectSchema.Array(managerChatLiveMessageSchema),
+  before: EffectSchema.optionalKey(countedNumber),
+  asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
+});
+
+/** A page of a thread of a Manager's chat: its replies as a chat's page holds messages, and the message it stands on apart from them (`MANAGER_CHAT_THREAD_READ`). */
+export interface ManagerChatThreadView extends ManagerChatPageView {
+  readonly root?: ManagerChatLiveMessage;
+}
+
+export const managerChatThreadViewSchema = EffectSchema.Struct({
+  ...managerChatPageViewSchema.fields,
+  root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
+});
+
+/** The page of a thread a delivery's rows stand for: its replies, one row past them naming where the next older page stands, and its root apart; none where the root is gone. */
+export function managerChatThreadPageOf(
+  rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
+): ManagerChatThreadView {
+  const ordered = orderedLiveRows(MESSAGES, rows.messages);
+  const messages = ordered.slice(0, MANAGER_CHAT_THREAD_PAGE).map(managerChatMessageOf);
+  const oldest = messages.at(-1);
+  const root = rows.root?.[0];
+
+  const asks =
+    rows.askItems === undefined
+      ? undefined
+      : inboxOfLiveRows({
+          items: rows.askItems,
+          messages: rows.askMessages ?? [],
+          files: rows.askFiles ?? [],
+        });
+
+  return {
+    messages,
+    ...(ordered.length > MANAGER_CHAT_THREAD_PAGE && oldest !== undefined
+      ? { before: oldest.seq }
+      : undefined),
+    ...(asks === undefined ? undefined : { asks }),
+    ...(root === undefined ? undefined : { root: managerChatMessageOf(root) }),
+  };
+}
+
+/** The fields a message's thread summary comes in, which `managerChatMessageOf` folds into `thread`. */
+type ThreadLists =
+  | "replyCount"
+  | "lastReplyAt"
+  | "replierKinds"
+  | "replierUserIds"
+  | "replierNames"
+  | "replierFirstAts"
+  | "askedReplyIds";
+
 type ReactionLists =
   | "reactionKinds"
   | "reactionCounts"
@@ -379,7 +465,6 @@ type ReactionLists =
   | "reactorKinds"
   | "reactorNames";
 
-/** Who gave each kind by name, from a row's givers' lists, in the order the row names them; none from a service before them. */
 function giversOf(
   kinds: readonly string[] | undefined,
   names: readonly string[] | undefined,
@@ -397,10 +482,36 @@ function giversOf(
   return givers;
 }
 
-/** A message from its row, any read's row that carries a message's fields: its reactions zipped from the row's lists, a kind with no count or mark beside it read as none given and not the reader's, one with no emoji beside it drawn by its name alone, and each named by who gave it where the row names them. */
-export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
+/** The thread summary a row's lists say, each replier at its place in all three; none where the row carries no count, as only a page paged by the chat's own messages does. */
+function threadSummaryOf({
+  replyCount,
+  lastReplyAt,
+  replierKinds,
+  replierUserIds,
+  replierNames,
+  replierFirstAts,
+  askedReplyIds,
+}: Partial<Pick<ManagerChatLiveRow, ThreadLists>>): ManagerChatThreadSummary | undefined {
+  if (replyCount === undefined || replyCount === null) return undefined;
+
+  const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
+    const name = replierNames?.[at] ?? "";
+    const firstAt = replierFirstAts?.[at] ?? 0;
+
+    return kind === MANAGER_CHAT_AUTHOR.AGENT
+      ? { kind, name, firstAt }
+      : { kind, userId: replierUserIds?.[at] ?? null, name, firstAt };
+  });
+
+  return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
+}
+
+export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists> & { readonly reactions?: readonly ManagerChatReactionCount[] } {
+): Omit<Row, ReactionLists | ThreadLists> & {
+  readonly reactions?: readonly ManagerChatReactionCount[];
+  readonly thread?: ManagerChatThreadSummary;
+} {
   const {
     reactionKinds,
     reactionCounts,
@@ -408,8 +519,27 @@ export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
     reactionEmoji,
     reactorKinds,
     reactorNames,
-    ...message
+    replyCount,
+    lastReplyAt,
+    replierKinds,
+    replierUserIds,
+    replierNames,
+    replierFirstAts,
+    askedReplyIds,
+    ...rest
   } = row;
+
+  const thread = threadSummaryOf({
+    ...(replyCount === undefined ? undefined : { replyCount }),
+    ...(lastReplyAt === undefined ? undefined : { lastReplyAt }),
+    ...(replierKinds === undefined ? undefined : { replierKinds }),
+    ...(replierUserIds === undefined ? undefined : { replierUserIds }),
+    ...(replierNames === undefined ? undefined : { replierNames }),
+    ...(replierFirstAts === undefined ? undefined : { replierFirstAts }),
+    ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
+  });
+
+  const message = thread === undefined ? rest : { ...rest, thread };
 
   if (reactionKinds === undefined) return message;
   const givers = giversOf(reactorKinds, reactorNames);
@@ -427,7 +557,6 @@ export function managerChatMessageOf<Row extends ManagerChatLiveRow>(
   return { ...message, reactions };
 }
 
-/** The reader's reaction given a message of the chat, or taken off it, as a reader draws it before the chat's read carries it: the message, the kind, whether it stands after, and the kind's emoji, where the press knows it. */
 export interface ManagerChatReactionPress {
   readonly messageId: string;
   readonly kind: string;
@@ -435,7 +564,6 @@ export interface ManagerChatReactionPress {
   readonly emoji?: string | undefined;
 }
 
-/** `messages` with `press` drawn on the message it names (`withReaction`): the very list where none is that message or its reaction stands so already. */
 export function withReactionPress<Message extends ManagerChatLiveMessage>(
   messages: readonly Message[],
   { messageId, kind, reacted, emoji }: ManagerChatReactionPress,
@@ -450,14 +578,12 @@ export function withReactionPress<Message extends ManagerChatLiveMessage>(
   return reactions === held ? messages : messages.with(at, { ...message, reactions });
 }
 
-/** The reader's edit of their own message of the chat, as a reader draws it before the chat's read carries it: the message, its words as they now stand, and when. */
 export interface ManagerChatEditPress {
   readonly messageId: string;
   readonly text: string;
   readonly editedAt: number;
 }
 
-/** `messages` with `press` drawn on the message it names, its words those given and marked edited: the very list where none is that message or its words stand so already. */
 export function withEditPress<Message extends ManagerChatLiveMessage>(
   messages: readonly Message[],
   { messageId, text, editedAt }: ManagerChatEditPress,
@@ -470,13 +596,28 @@ export function withEditPress<Message extends ManagerChatLiveMessage>(
   return messages.with(at, { ...message, text, editedAt });
 }
 
-/** A page of the chat from its rows: at most a page of them, newest first, and where the next older page stands before, where the statement read past the page. */
-export function managerChatPageOf(rows: typeof MANAGER_CHAT_READ.rows.Type): ManagerChatPageView {
+/** The page a delivery's rows stand for, as it was asked paged (`paging`): `MANAGER_CHAT_TOP_PAGE` of the chat's own messages where it was paged by them, else `MANAGER_CHAT_PAGE` messages, one row past it naming where the next older page stands. */
+export function managerChatPageOf(
+  rows: typeof MANAGER_CHAT_READ.rows.Type,
+  paging?: ManagerChatPaging,
+): ManagerChatPageView {
   const ordered = orderedLiveRows(MESSAGES, rows.messages);
-  const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(managerChatMessageOf);
+  const length = paging === MANAGER_CHAT_PAGING.TOP ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE;
+  const messages = ordered.slice(0, length).map(managerChatMessageOf);
   const oldest = messages.at(-1);
 
-  return ordered.length > MANAGER_CHAT_PAGE && oldest !== undefined
-    ? { messages, before: oldest.seq }
-    : { messages };
+  const asks =
+    rows.askItems === undefined
+      ? undefined
+      : inboxOfLiveRows({
+          items: rows.askItems,
+          messages: rows.askMessages ?? [],
+          files: rows.askFiles ?? [],
+        });
+
+  return {
+    messages,
+    ...(ordered.length > length && oldest !== undefined ? { before: oldest.seq } : undefined),
+    ...(asks === undefined ? undefined : { asks }),
+  };
 }

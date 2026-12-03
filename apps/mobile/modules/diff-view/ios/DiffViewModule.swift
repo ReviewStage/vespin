@@ -3,9 +3,17 @@
 // `@repo/ui-native`'s `DiffView` hands this view the diff as columns
 // (`diff-view-model.ts`): the rows' kinds as one letter each, their line
 // numbers on each side (0 where a row stands on none), and their words, a
-// row to a line, every tab already spelled as spaces. Columns cross the
+// row to a line, as the patch wrote them, each tab drawn as the spaces to its
+// next stop (`DiffRows.expandingTabs`). Columns cross the
 // bridge as four values whatever the diff's length, where an object per row
 // would cross as thousands.
+//
+// The code is colored by the language the file's path names, in tree-sitter
+// (`DiffHighlight/`, a plain Swift package its tests run as): the diff is
+// drawn plain at once, its two sides are colored on a queue of their own,
+// and the rows on screen are drawn again as the colors land, so coloring
+// never holds the first frame. A diff handed again before its colors land
+// drops them.
 //
 // Nothing here lays words out to measure them. The face is monospaced, so a
 // row's width is its count of characters times one advance, and with words
@@ -35,12 +43,22 @@ public final class DiffViewModule: Module {
     Name("DiffView")
 
     View(DiffView.self) {
+      Events("onThreadPress", "onLineComment")
+
       Prop("rows") { (view: DiffView, rows: RowsRecord) in
         view.take(DiffRows(rows))
       }
 
       Prop("look") { (view: DiffView, look: LookRecord) in
         view.look = DiffLook(look)
+      }
+
+      Prop("path") { (view: DiffView, path: String) in
+        view.language = DiffLanguage(path: path)
+      }
+
+      Prop("words") { (view: DiffView, words: WordsRecord) in
+        view.words = words
       }
     }
   }
@@ -66,6 +84,15 @@ struct LookRecord: Record {
   @Field var added: UIColor? = nil
   @Field var removed: UIColor? = nil
   @Field var hunk: UIColor? = nil
+  @Field var syntax: [UIColor] = []
+  @Field var card: UIColor? = nil
+  @Field var cardEdge: UIColor? = nil
+}
+
+/// What a code row's long press menu says, in the panel's words, which JavaScript hands: commenting on its line, which the line's number follows, and copying it.
+struct WordsRecord: Record {
+  @Field var comment: String = ""
+  @Field var copy: String = ""
 }
 
 // MARK: - The diff as the view holds it
@@ -77,13 +104,23 @@ enum RowKind: UInt8 {
   case added = 97  // "a"
   case removed = 114  // "r"
   case note = 110  // "n"
+  case thread = 116  // "t"
 }
 
-/// The diff's rows: each one's kind, its line numbers (0 for none), its words, and their count of columns.
+/// What stands between a thread row's title and its detail (`diff-view-model.ts`'s `THREAD_PARTS`).
+let threadParts: Character = "\u{1F}"
+
+/// The diff's rows: each one's kind, its line numbers (0 for none), its words as the patch wrote them and as they are drawn, and their count of columns.
 struct DiffRows {
+  /// How many columns apart a tab's stops stand, so every character the view draws stands one column wide in the monospaced face.
+  static let tabColumns = 4
+
   let kinds: [RowKind]
   let oldLines: [Int]
   let newLines: [Int]
+  /// Each row's words as the patch wrote them, which Copy line hands over, so a tab stays a tab.
+  let source: [Substring]
+  /// Each row's words as they are drawn, colored, and measured, a tab spelled as the spaces to its next stop.
   let lines: [Substring]
   let columns: [Int]
   /// The longest row, in columns, which an unwrapped diff is as wide as.
@@ -98,19 +135,43 @@ struct DiffRows {
     let kinds = record.kinds.utf8.map { RowKind(rawValue: $0) ?? .context }
     // Note that the columns are taken at their shortest, so a record whose columns disagree never reads past one.
     let count = min(kinds.count, lines.count, record.oldLines.count, record.newLines.count)
-    let columns = lines.prefix(count).map { $0.count }
+    let source = Array(lines.prefix(count))
+    let drawn = source.map(DiffRows.expandingTabs)
+    let columns = drawn.map { $0.count }
     let highest = max(record.oldLines.prefix(count).max() ?? 0, record.newLines.prefix(count).max() ?? 0)
 
     self.kinds = Array(kinds.prefix(count))
     self.oldLines = Array(record.oldLines.prefix(count))
     self.newLines = Array(record.newLines.prefix(count))
-    self.lines = Array(lines.prefix(count))
+    self.source = source
+    self.lines = drawn
     self.columns = columns
     self.widest = columns.max() ?? 0
     self.digits = max(String(highest).count, 1)
   }
 
   var count: Int { kinds.count }
+
+  /// A line's words with each tab spelled as the spaces that reach the next `tabColumns` stop, as an editor draws it, so the code after it stands in line with the rows around it.
+  static func expandingTabs(_ line: Substring) -> Substring {
+    guard line.contains("\t") else { return line }
+
+    var drawn = ""
+    var column = 0
+
+    for character in line {
+      if character == "\t" {
+        let spaces = tabColumns - column % tabColumns
+        drawn += String(repeating: " ", count: spaces)
+        column += spaces
+      } else {
+        drawn.append(character)
+        column += 1
+      }
+    }
+
+    return Substring(drawn)
+  }
 }
 
 /// How the diff is drawn, with the theme's inks, or the system's where none was handed.
@@ -123,6 +184,11 @@ struct DiffLook {
   let added: UIColor
   let removed: UIColor
   let hunk: UIColor
+  /// Each syntax style's color, by the style's raw value; a style past the end stays in the text's ink.
+  let syntax: [UIColor]
+  /// A review thread's card and its edge.
+  let card: UIColor
+  let cardEdge: UIColor
 
   static let standard = DiffLook(LookRecord())
 
@@ -135,6 +201,25 @@ struct DiffLook {
     added = record.added ?? .systemGreen
     removed = record.removed ?? .systemRed
     hunk = record.hunk ?? .systemBlue
+    syntax = record.syntax
+    card = record.card ?? .secondarySystemBackground
+    cardEdge = record.cardEdge ?? .separator
+  }
+
+  /// A row's words with its runs of color laid over the text's ink.
+  func colored(_ words: String, runs: [ColorRun]) -> NSAttributedString {
+    let text = NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: self.text])
+    let length = (words as NSString).length
+
+    for run in runs where Int(run.style.rawValue) < syntax.count && run.start + run.length <= length {
+      text.addAttribute(
+        .foregroundColor,
+        value: syntax[Int(run.style.rawValue)],
+        range: NSRange(location: run.start, length: run.length)
+      )
+    }
+
+    return text
   }
 
   /// The ground a row of `kind` stands on, an added or a removed line's tinted from its tone, as GitHub tints them.
@@ -143,7 +228,7 @@ struct DiffLook {
     case .added: return added.withAlphaComponent(0.14)
     case .removed: return removed.withAlphaComponent(0.14)
     case .hunk: return hunk.withAlphaComponent(0.10)
-    case .context, .note: return ground
+    case .context, .note, .thread: return ground
     }
   }
 
@@ -153,7 +238,7 @@ struct DiffLook {
     case .added: return added.withAlphaComponent(0.24)
     case .removed: return removed.withAlphaComponent(0.24)
     case .hunk: return hunk.withAlphaComponent(0.10)
-    case .context, .note: return ground
+    case .context, .note, .thread: return ground
     }
   }
 }
@@ -164,6 +249,8 @@ struct DiffLook {
 struct DiffGeometry {
   static let inset: CGFloat = 8
   static let gutterGap: CGFloat = 6
+  static let cardPadding: CGFloat = 6
+  static let cardGap: CGFloat = 4
 
   let advance: CGFloat
   let lineHeight: CGFloat
@@ -195,6 +282,13 @@ struct DiffGeometry {
 
     for row in 0..<rows.count {
       tops.append(top)
+
+      // Note that a thread's card stands two lines tall, its title and its detail each cut to one, with room around it.
+      if rows.kinds[row] == .thread {
+        top += lineHeight * 2 + DiffGeometry.cardPadding * 2 + DiffGeometry.cardGap * 2
+        continue
+      }
+
       let wrapped = look.wrap && rows.kinds[row] != .hunk ? (rows.columns[row] + perLine - 1) / perLine : 1
       top += CGFloat(max(wrapped, 1)) * lineHeight
     }
@@ -276,7 +370,11 @@ final class DiffLineCell: UICollectionViewCell {
 
   private let gutter = UILabel()
   private let words = UILabel()
+  private let card = UIView()
+  private let title = UILabel()
+  private let detail = UILabel()
   private var gutterWidth: CGFloat = 0
+  private var isThread = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -285,14 +383,33 @@ final class DiffLineCell: UICollectionViewCell {
     words.numberOfLines = 0
     words.lineBreakMode = .byCharWrapping
     contentView.clipsToBounds = true
+    card.layer.cornerRadius = 8
+    card.layer.borderWidth = 1 / UIScreen.main.scale
+    title.numberOfLines = 1
+    detail.numberOfLines = 1
     contentView.addSubview(gutter)
     contentView.addSubview(words)
+    contentView.addSubview(card)
+    card.addSubview(title)
+    card.addSubview(detail)
   }
 
   required init?(coder: NSCoder) { nil }
 
-  func show(row: Int, rows: DiffRows, look: DiffLook, geometry: DiffGeometry) {
+  func show(row: Int, rows: DiffRows, look: DiffLook, geometry: DiffGeometry, runs: [ColorRun]) {
     let kind = rows.kinds[row]
+    isThread = kind == .thread
+    gutterWidth = geometry.gutterWidth
+    gutter.isHidden = isThread
+    words.isHidden = isThread
+    card.isHidden = !isThread
+
+    if isThread {
+      showThread(String(rows.lines[row]), look: look)
+      return
+    }
+
+    accessibilityTraits = .staticText
     let old = rows.oldLines[row]
     let new = rows.newLines[row]
     // Each side's number right-aligned in a column as wide as the diff's longest, a side the row stands on none of left blank.
@@ -307,22 +424,60 @@ final class DiffLineCell: UICollectionViewCell {
     gutter.font = look.font
     gutter.textColor = look.muted
     gutter.text = numbers
+    let line = String(rows.lines[row])
     words.font = look.font
     words.textColor = kind == .hunk ? look.muted : look.text
     // Note that a hunk's header stands on one line, wrapped or not, since its row is one line tall.
     words.numberOfLines = kind == .hunk ? 1 : 0
     words.lineBreakMode = look.wrap && kind != .hunk ? .byCharWrapping : .byClipping
-    words.text = String(rows.lines[row])
+
+    if runs.isEmpty || kind == .hunk { words.text = line } else { words.attributedText = look.colored(line, runs: runs) }
     gutterWidth = geometry.gutterWidth
     // Note that a row is heard as its line numbers and its words, as a screen reader reads GitHub's.
     isAccessibilityElement = true
-    accessibilityLabel = kind == .hunk ? words.text : "\(numbers.trimmingCharacters(in: .whitespaces)) \(words.text ?? "")"
+    accessibilityLabel = kind == .hunk ? line : "\(numbers.trimmingCharacters(in: .whitespaces)) \(line)"
+    setNeedsLayout()
+  }
+
+  /// A review thread's card: who started it and their first line, then its replies and marks, muted, each cut to one line; heard as both, and as a button that opens the thread.
+  private func showThread(_ line: String, look: DiffLook) {
+    let parts = line.split(separator: threadParts, maxSplits: 1, omittingEmptySubsequences: false)
+    let font = UIFont.preferredFont(forTextStyle: .footnote)
+
+    contentView.backgroundColor = look.ground
+    card.backgroundColor = look.card
+    card.layer.borderColor = look.cardEdge.cgColor
+    title.font = UIFont(descriptor: font.fontDescriptor.withSymbolicTraits(.traitBold) ?? font.fontDescriptor, size: font.pointSize)
+    title.textColor = look.text
+    title.text = parts.first.map { String($0) }
+    detail.font = font
+    detail.textColor = look.muted
+    detail.text = parts.count > 1 ? String(parts[1]) : nil
+    isAccessibilityElement = true
+    accessibilityLabel = [title.text, detail.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    accessibilityTraits = .button
     setNeedsLayout()
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
     let bounds = contentView.bounds
+
+    if isThread {
+      let x = gutterWidth + DiffGeometry.inset
+      card.frame = CGRect(
+        x: x,
+        y: DiffGeometry.cardGap,
+        width: max(bounds.width - x - DiffGeometry.inset, 0),
+        height: bounds.height - DiffGeometry.cardGap * 2
+      )
+      let inner = card.bounds.insetBy(dx: DiffGeometry.cardPadding + 2, dy: DiffGeometry.cardPadding)
+      let half = inner.height / 2
+      title.frame = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: half)
+      detail.frame = CGRect(x: inner.minX, y: inner.minY + half, width: inner.width, height: half)
+      return
+    }
+
     gutter.frame = CGRect(x: 0, y: 1, width: gutterWidth - DiffGeometry.gutterGap, height: bounds.height - 2)
     gutter.frame.size.height = min(gutter.frame.height, gutter.font.lineHeight + 2)
     words.frame = CGRect(
@@ -337,12 +492,32 @@ final class DiffLineCell: UICollectionViewCell {
 // MARK: - The view
 
 /// The diff: a collection view of its rows over the layout, laid out again as its rows, its look, or its width change.
-final class DiffView: ExpoView, UICollectionViewDataSource {
+final class DiffView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate {
+  let onThreadPress = EventDispatcher()
+  let onLineComment = EventDispatcher()
+  var words = WordsRecord()
   private static let signposter = OSSignposter(subsystem: "dev.vespin.ios", category: "DiffView")
 
   private let layout = DiffLayout()
   private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: layout)
+  private static let highlighter = DiffHighlighter(queryText: DiffView.queryText)
+  private static let coloring = DispatchQueue(label: "dev.vespin.ios.diff-coloring", qos: .userInitiated)
+
+  /// A query file the pod carries in its resource bundle, by its name without `.scm`.
+  private static func queryText(_ name: String) -> String? {
+    let bundle = Bundle(for: DiffView.self)
+      .url(forResource: "VespinDiffViewQueries", withExtension: "bundle")
+      .flatMap(Bundle.init(url:))
+
+    return bundle?.url(forResource: name, withExtension: "scm")
+      .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+  }
+
   private var rows = DiffRows.empty
+  /// Each row's runs of color, by row, once they land; none before, or for a file of no language the highlighter knows.
+  private var runs: [[ColorRun]] = []
+  /// How many diffs have been handed, so colors worked out for an older one are dropped.
+  private var handed = 0
   private var laidWidth: CGFloat = -1
   /// A diff handed and not yet drawn: when it was handed, and its signpost interval.
   private var pending: (at: CFTimeInterval, interval: OSSignpostIntervalState)?
@@ -351,9 +526,16 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
     didSet { relayout() }
   }
 
+  var language: DiffLanguage? {
+    didSet {
+      if language != oldValue { color() }
+    }
+  }
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     list.dataSource = self
+    list.delegate = self
     list.register(DiffLineCell.self, forCellWithReuseIdentifier: DiffLineCell.reuse)
     list.isDirectionalLockEnabled = true
     list.alwaysBounceVertical = true
@@ -366,7 +548,94 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
     let interval = DiffView.signposter.beginInterval("FirstFrame", "\(next.count) rows")
     pending = (CACurrentMediaTime(), interval)
     rows = next
-    relayout()
+    // Note that the rows and the list's geometry change together, because a cell drawn between them would read a row the new diff lacks.
+    laidWidth = -1
+    lay()
+    setNeedsLayout()
+    color()
+  }
+
+  /// Colors the diff's rows on the coloring queue, drawing the rows on screen again once the colors land, where the diff is still the one handed.
+  private func color() {
+    handed += 1
+    runs = []
+    let turn = handed
+
+    guard let language, rows.count > 0 else { return }
+    let lines = (0..<rows.count).map { row in
+      DiffLine(text: String(rows.lines[row]), side: DiffView.side(of: rows.kinds[row]))
+    }
+
+    DiffView.coloring.async { [weak self] in
+      let started = CACurrentMediaTime()
+      let colored = DiffView.highlighter.runs(for: lines, in: language)
+      let took = (CACurrentMediaTime() - started) * 1000
+
+      DispatchQueue.main.async {
+        guard let self, self.handed == turn else { return }
+        self.runs = colored
+        NSLog("DiffView colored: %.1f ms, %ld rows, %@", took, colored.count, language.rawValue as NSString)
+        // Note that a layout still to come draws every row with these runs, so only a laid-out list redraws its rows now.
+        guard self.laidWidth == self.bounds.width else { return }
+        self.list.reloadItems(at: self.list.indexPathsForVisibleItems)
+      }
+    }
+  }
+
+  /// The sides a row of `kind` stands on: a removed row the old, an added row the new, context both, and a header or a note neither.
+  private static func side(of kind: RowKind) -> DiffLine.Side {
+    switch kind {
+    case .removed: return .old
+    case .added: return .new
+    case .context: return .both
+    case .hunk, .note, .thread: return .neither
+    }
+  }
+
+  /// Lays the rows out for the view's width, once a width is known and the rows were not yet laid out for it.
+  private func lay() {
+    guard bounds.width != laidWidth, bounds.width > 0 else { return }
+    laidWidth = bounds.width
+    layout.geometry = DiffGeometry(rows: rows, look: look, width: bounds.width)
+    layout.invalidateLayout()
+    list.reloadData()
+  }
+
+  /// A press on a thread's card tells JavaScript its row, which knows the thread; any other row takes no press.
+  func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+    indexPath.item < rows.count && rows.kinds[indexPath.item] == .thread
+  }
+
+  /// A long press on a line of code opens the system's menu over it: Comment on its line, which tells JavaScript the row to comment on, and Copy, as GitHub's mobile diff offers a line's acts; a header, a note, or a thread's card opens none.
+  func collectionView(
+    _ collectionView: UICollectionView,
+    contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+    point: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard let row = indexPaths.first?.item, row < rows.count else { return nil }
+    let kind = rows.kinds[row]
+
+    guard kind == .added || kind == .removed || kind == .context else { return nil }
+    let line = kind == .removed ? rows.oldLines[row] : rows.newLines[row]
+    let text = String(rows.source[row])
+    let comment = words.comment
+    let copy = words.copy
+
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      UIMenu(children: [
+        UIAction(title: "\(comment) \(line)", image: UIImage(named: "MessageSquare")) { _ in
+          self?.onLineComment(["row": row])
+        },
+        UIAction(title: copy, image: UIImage(named: "Copy")) { _ in
+          UIPasteboard.general.string = text
+        },
+      ])
+    }
+  }
+
+  func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+    collectionView.deselectItem(at: indexPath, animated: true)
+    onThreadPress(["row": indexPath.item])
   }
 
   private func relayout() {
@@ -378,13 +647,7 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
     super.layoutSubviews()
     list.frame = bounds
     list.backgroundColor = look.ground
-
-    if bounds.width != laidWidth, bounds.width > 0 {
-      laidWidth = bounds.width
-      layout.geometry = DiffGeometry(rows: rows, look: look, width: bounds.width)
-      layout.invalidateLayout()
-      list.reloadData()
-    }
+    lay()
 
     guard let held = pending, bounds.width > 0 else { return }
     pending = nil
@@ -401,7 +664,8 @@ final class DiffView: ExpoView, UICollectionViewDataSource {
 
   func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
     let cell = collectionView.dequeueReusableCell(withReuseIdentifier: DiffLineCell.reuse, for: indexPath)
-    (cell as? DiffLineCell)?.show(row: indexPath.item, rows: rows, look: look, geometry: layout.geometry)
+    let colored = indexPath.item < runs.count ? runs[indexPath.item] : []
+    (cell as? DiffLineCell)?.show(row: indexPath.item, rows: rows, look: look, geometry: layout.geometry, runs: colored)
 
     return cell
   }
