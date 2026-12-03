@@ -38,6 +38,7 @@ test.each<[string, AgentQueueReach, string, boolean]>([
 
 test("Done counts the task's agents at work off the agents held, and off its row's count before they are read", () => {
   const task = { id: "task-1", agents: { working: 3 } };
+
   const agent = (
     id: string,
     taskId: string,
