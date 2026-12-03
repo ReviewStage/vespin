@@ -29,6 +29,8 @@ const DRIFT = 0.5;
 
 const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
+const SEEK_MS = 1000;
+
 function newWords(count: number): string {
   return `${count} new`;
 }
@@ -137,6 +139,7 @@ export function useNewAbove({
   const before = useRef({ keys, narrowing });
   const stood = useRef<KeptPlace | undefined>(undefined);
   const seeking = useRef(false);
+  const seekEnd = useRef<number | undefined>(undefined);
   const onKeep = useRef(keeping?.onKeep);
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
   const from = keeping?.from;
@@ -172,12 +175,24 @@ export function useNewAbove({
 
   const keeps = keeping !== undefined;
 
+  // Note that a place is sought only a moment, so a scroll no press made, such as a screen reader's, is the reader's own again soon after.
+  const seek = useCallback((on: boolean) => {
+    seeking.current = on;
+    window.clearTimeout(seekEnd.current);
+
+    if (on) {
+      seekEnd.current = window.setTimeout(() => {
+        seeking.current = false;
+      }, SEEK_MS);
+    }
+  }, []);
+
   // Note that a list keeping its place seeks it again as it is shown after it was hidden, because its cards may have drawn other heights meanwhile.
   useLayoutEffect(() => {
     if (!keeps) return;
-    seeking.current = held.current !== undefined;
+    seek(held.current !== undefined);
     keepPlace();
-  }, [keeps, keepPlace]);
+  }, [keeps, keepPlace, seek]);
 
   useEffect(() => {
     const box = scroller.current;
@@ -278,15 +293,17 @@ export function useNewAbove({
     const place = from.held;
 
     if (place === undefined || !placesIn(box).some((each) => placeKeyOf(each) === place.key)) {
+      seek(false);
+      held.current = undefined;
       box.scrollTop = from.top;
 
       return;
     }
 
     held.current = place;
-    seeking.current = true;
+    seek(true);
     keepPlace();
-  }, [from, scroller, keepPlace]);
+  }, [from, scroller, keepPlace, seek]);
 
   const onShow = useCallback(() => {
     const box = scroller.current;

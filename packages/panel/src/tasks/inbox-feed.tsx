@@ -128,6 +128,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { absurd, Schema } from "effect";
 import {
   createContext,
+  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -2209,6 +2210,8 @@ export interface InboxFeedProps {
 
 type FeedPlaces = Map<FeedList, KeptPlace>;
 
+const FEED_TOP: KeptPlace = { held: undefined, top: 0 };
+
 // Note that the reader's places are the window's for as long as it stands, so the Inbox stands them where they left it however often it is drawn anew.
 const placesByHolder = new Map<string | undefined, FeedPlaces>();
 
@@ -2224,9 +2227,15 @@ function holderPlaces(holderId: string | undefined): FeedPlaces {
 
 export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const openings = useOpenings(props.shown);
-  const places = holderPlaces(props.managerId ?? props.workspaceId);
+  const holderId = props.managerId ?? props.workspaceId;
+  const places = holderPlaces(holderId);
 
-  return <OpenedFeed key={openings} {...props} places={places} />;
+  // Note that another holder's feed is another feed, never one opening of this one.
+  return (
+    <Fragment key={holderId}>
+      <OpenedFeed key={openings} {...props} places={places} />
+    </Fragment>
+  );
 }
 
 function OpenedFeed({
@@ -2326,7 +2335,7 @@ function OpenedFeed({
 
   const showList = (next: FeedList) => {
     heldListed.current = { list: next, keys: [] };
-    setOpened(places.get(next));
+    setOpened(places.get(next) ?? FEED_TOP);
     chooseList(next);
   };
 
