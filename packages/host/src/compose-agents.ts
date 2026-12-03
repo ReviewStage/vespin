@@ -41,6 +41,7 @@ import {
   type AgentServersParams,
   type AgentStartParams,
   type AgentTranscriptKey,
+  type AgentTurnChangesAnswerView,
   agentInboxAnswerParamsSchema,
   agentInboxCloseParamsSchema,
   agentInboxReadAllParamsSchema,
@@ -49,6 +50,7 @@ import {
   agentPinParamsSchema,
   agentRenameParamsSchema,
   agentStartParamsSchema,
+  agentTurnChangesAnswerViewSchema,
   type ManagerChatEditParams,
   type ManagerChatReactParams,
   type ReplyButtonPressParams,
@@ -1074,6 +1076,7 @@ interface FetchedReads {
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
   readonly replyButtons: HeldFetch<ReplyButtonKey, ReplyButtonView>;
+  readonly turnChanges: HeldFetch<TurnChangesKey, AgentTurnChangesAnswerView>;
 }
 
 const KEPT_SHOWN_AGENTS = 40;
@@ -1164,6 +1167,45 @@ function keptWorkspaceTools(store: HeldKeptStore): HeldKept<string, WorkspaceToo
   });
 }
 
+/** One turn's changed files as the windows hold them: the agent, and the line that opened the turn. */
+class TurnChangesKey extends Data.Class<{
+  readonly agentId: string;
+  readonly messageId: string;
+}> {}
+
+/**
+ * How many turns' changed files the device keeps, and the most one may come
+ * to in characters of JSON; a turn past it is read as before. Note that a
+ * turn's files carry their patches, so the bound is a file's
+ * (`repository-file-reads.ts`), and 40 at their fullest come to under a third
+ * of the store's whole room (`held-kept.ts`).
+ */
+const KEPT_TURN_CHANGES = { entries: 40, characters: 128 * 1024 } as const;
+
+/** Whether a turn's changes were refused for good: the agent or the checkout the turn started from is gone. */
+function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
+  return (
+    "failure" in answer &&
+    (answer.failure === AGENT_CALL_FAILURE.NOT_FOUND ||
+      answer.failure === AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING)
+  );
+}
+
+/** A turn's changed files kept on the device; a refusal is never kept (`denied`), and one that reached here would not encode, so it is left unkept. */
+function keptTurnChanges(
+  store: HeldKeptStore,
+): HeldKept<TurnChangesKey, AgentTurnChangesAnswerView> {
+  return keptHeld(store, {
+    read: "agentTurnChanges",
+    version: 1,
+    ...KEPT_TURN_CHANGES,
+    keyOf: ({ agentId, messageId }: TurnChangesKey) => JSON.stringify([agentId, messageId]),
+    schema: agentTurnChangesAnswerViewSchema,
+    keptOf: (answer: AgentTurnChangesAnswerView) => answer,
+    rowsOf: (answer): AgentTurnChangesAnswerView => answer,
+  });
+}
+
 function fetchedReads(
   dependencies: AgentsDependencies,
   asked: Asked,
@@ -1249,12 +1291,44 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
     });
 
+    // Note that files drawn stand through a failure that may pass, the agent's Mac away among them, since a finished turn's changes do not move; only the agent or its checkout gone replaces them.
+    const turnChanges = yield* heldFetch<typeof LIVE_READ.AGENT_TURN_CHANGES, TurnChangesKey>({
+      empty: NO_KEYS_HELD,
+      path: ({ agentId, messageId }) => [agentId, messageId],
+      gate,
+      focus,
+      fetch: ({ agentId, messageId }, held) =>
+        Effect.flatMap(
+          asked(client.turnChanges(agentId, messageId)),
+          (answer): Effect.Effect<Option.Option<AgentTurnChangesAnswerView>, FailureFacts> => {
+            if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
+
+            const drawn = held !== undefined && "files" in held;
+
+            return answer.failure === AGENT_CALL_FAILURE.UNANSWERED ||
+              (drawn && !turnChangesGone(answer))
+              ? unfetched(answer.cause)
+              : Effect.succeed(Option.some(answer));
+          },
+        ),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : gatedKept(keptTurnChanges(dependencies.held), (key) =>
+              transcriptInstant(dependencies, key.agentId),
+            ),
+      denied: (answer) => "failure" in answer,
+      keptFails: true,
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_TURN_CHANGES_FOLLOW),
+    });
+
     return {
       tools,
       models,
       modelsHold: yield* accountHeld(models, accountId),
       shownAgents,
       replyButtons,
+      turnChanges,
     };
   });
 }
@@ -1287,7 +1361,7 @@ function composed(
     managerThreads,
     managerThreadsHold,
   }: LiveFollows,
-  { tools, models, modelsHold, shownAgents, replyButtons }: FetchedReads,
+  { tools, models, modelsHold, shownAgents, replyButtons, turnChanges }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -2337,6 +2411,10 @@ function composed(
     AGENTS_REPLY_BUTTON_FOLLOW: {
       hold: ({ agentId, buttonId }) => replyButtons.hold(new ReplyButtonKey({ agentId, buttonId })),
     },
+    AGENTS_TURN_CHANGES_FOLLOW: {
+      hold: (key) => turnChanges.hold(new TurnChangesKey(key)),
+      retry: (key) => turnChanges.retry(new TurnChangesKey(key)),
+    },
     AGENTS_ORIGIN_FOLLOW: {
       hold: ({ agentId }) => origins.hold(agentId),
       retry: ({ agentId }) => origins.retry(agentId),
@@ -2549,6 +2627,7 @@ function composed(
     yield* shownAgents.end;
     yield* models.end;
     yield* replyButtons.end;
+    yield* turnChanges.end;
     yield* parts.end;
     yield* repositoryParts.end;
   });
@@ -2569,6 +2648,7 @@ function composed(
     yield* tools.open;
     yield* shownAgents.open;
     yield* replyButtons.open;
+    yield* turnChanges.open;
     yield* parts.open;
     yield* repositoryParts.open;
     yield* layKept;

@@ -176,6 +176,7 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     inbox: { waiting: [], tasks: [], failedRuns: [] },
     [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
     [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
+    [LIVE_READ.AGENT_TURN_CHANGES]: NO_KEYS_HELD,
     [LIVE_READ.AGENT_FOLLOWERS]: NO_KEYS_HELD,
     [LIVE_READ.PERSON_MACHINES]: NO_KEYS_HELD,
     [LIVE_READ.PERSON_PAGE]: NO_KEYS_HELD,

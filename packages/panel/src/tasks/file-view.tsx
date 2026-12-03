@@ -1,6 +1,7 @@
 import { shortCommit } from "@repo/features/code-ref-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
+import { EXPERIMENT } from "@repo/settings";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -49,6 +50,7 @@ import {
   repositoryReadPlace,
 } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
 import { useFileMenu } from "./file-menu.js";
@@ -62,6 +64,7 @@ import {
   wholeTextOf,
 } from "./file-tab-model.js";
 import { FileTreePane } from "./file-tree-pane.js";
+import { type FollowFolders, followFolders } from "./folder-follow.js";
 import { listingOf } from "./folder-listings.js";
 import { linkPressOf } from "./use-open-link.js";
 import {
@@ -541,6 +544,7 @@ const HEAD_READ = "head";
 
 export function FileView({
   place,
+  workspaceId: taskWorkspaceId,
   repository,
   file,
   openGitHub,
@@ -551,6 +555,8 @@ export function FileView({
   history,
 }: {
   place: FileReadPlace;
+  /** The workspace of the task the tab stands in, whose Instant surfaces keeps a task's folders; a workspace's place names its own. */
+  workspaceId: string | undefined;
   repository: string | null;
   file: OpenFile;
   openGitHub: (url: string) => void;
@@ -573,6 +579,22 @@ export function FileView({
         (): TasksTreeAnswer => UNLISTED,
       );
     },
+    [queryClient],
+  );
+
+  const instant = useWorkspaceExperiment(
+    "taskId" in place ? taskWorkspaceId : place.workspaceId,
+    EXPERIMENT.INSTANT_SURFACES,
+  );
+
+  const follow: FollowFolders = useCallback(
+    (onListing) =>
+      followFolders(
+        queryClient,
+        (path) => repositoryFolderQuery(latestPlace.current, path),
+        UNLISTED,
+        onListing,
+      ),
     [queryClient],
   );
 
@@ -699,6 +721,7 @@ export function FileView({
           <FileTreePane
             file={file.path}
             listFolder={readFolderListing}
+            followFolders={instant ? follow : undefined}
             readWhole={listWhole}
             onOpen={browse}
             over={tree.docked ? undefined : tree.over}

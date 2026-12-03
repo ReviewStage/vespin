@@ -11,6 +11,7 @@ import {
   type AgentCallFailure,
   type AgentPullRequestAnswerView,
   type AgentTranscriptPage,
+  type AgentTurnChangesAnswerView,
   INBOX_SCOPE_KIND,
   type InboxScopeKind,
   type ManagerChatSending,
@@ -558,6 +559,9 @@ export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
 
+/** Each turn's changed files the windows hold, by the agent and then the line that opened the turn. */
+export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnChangesAnswerView>>>;
+
 /** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
@@ -670,6 +674,7 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 export interface AppHostReads {
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
+  [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
   [LIVE_READ.AGENT_FOLLOWERS]: readonly AgentFollowerWire[];
   [LIVE_READ.PERSON_MACHINES]: readonly WorkspaceMachine[];
   [LIVE_READ.PERSON_PAGE]: AppPersonPage;
@@ -775,6 +780,7 @@ export interface AppState {
   /** The Inbox thread starts still on their way; none before the host first told them. */
   inboxStarts?: AppInboxStarts;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
+  [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;
   [LIVE_READ.AGENT_FOLLOWERS]: AppAgentFollowers;
   [LIVE_READ.PERSON_MACHINES]: AppPersonMachines;
   [LIVE_READ.PERSON_PAGE]: AppPersonPages;
@@ -904,6 +910,7 @@ interface HostReadSliceEntry {
 export const HOST_READ_SLICE = {
   [LIVE_READ.ACCOUNT_PREFERENCES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_ORIGINS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.AGENT_TURN_CHANGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.AGENT_FOLLOWERS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_MACHINES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PERSON_PAGE]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
