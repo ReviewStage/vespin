@@ -75,6 +75,13 @@ export const WORKSPACE_ROLE = {
 
 export type WorkspaceRole = (typeof WORKSPACE_ROLE)[keyof typeof WORKSPACE_ROLE];
 
+/** The order roles are listed in: owners, then admins, then members. */
+export const ROLE_ORDER: readonly WorkspaceRole[] = [
+  WORKSPACE_ROLE.OWNER,
+  WORKSPACE_ROLE.ADMIN,
+  WORKSPACE_ROLE.MEMBER,
+];
+
 const WORKSPACE_ROLES: readonly WorkspaceRole[] = Object.values(WORKSPACE_ROLE);
 
 /** The highest role the plugin's role text names, which may list several comma-separated, read as a member where it names none we know. */
