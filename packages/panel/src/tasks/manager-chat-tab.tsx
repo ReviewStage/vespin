@@ -133,6 +133,8 @@ import { useFindOpen } from "../find-in-tab.js";
 import {
   managerChatQuery,
   managerChatRetryMutation,
+  managerChatThreadQuery,
+  managerChatThreadRetryMutation,
   managerThreadsQuery,
   useHeld,
 } from "../live-reads.js";
@@ -311,6 +313,7 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
         agentId={doors.agentId}
         root={root}
         replies={thread.replies.get(root)}
+        summary={message.threadRoot === null ? message.thread : undefined}
         face={doors.manager.face}
         open={thread.open === root}
         onOpen={onOpen}
@@ -1024,6 +1027,29 @@ interface ManagerChatTabDoors {
   readonly threads?: AgentThreads | undefined;
 }
 
+/** No messages held, as a chat not read yet holds. */
+const NO_MESSAGES: readonly ManagerChatLiveMessage[] = [];
+
+/**
+ * The chat's messages with a thread's read beside them (`thread`), newest
+ * first, as the chat's view reads them: each of the thread's replies the
+ * chat does not hold laid among them by `seq`. Note that the root stays as
+ * the chat holds it, with its thread's summary, since the thread's read
+ * carries it without one.
+ */
+function withThreadReplies(
+  messages: readonly ManagerChatLiveMessage[] | undefined,
+  thread: readonly ManagerChatLiveMessage[] | undefined,
+): readonly ManagerChatLiveMessage[] {
+  if (thread === undefined || thread.length === 0) return messages ?? NO_MESSAGES;
+  const held = new Set((messages ?? []).map((message) => message.id));
+  const replies = thread.filter((message) => !held.has(message.id));
+
+  if (replies.length === 0) return messages ?? NO_MESSAGES;
+
+  return [...(messages ?? []), ...replies].toSorted((one, other) => other.seq - one.seq);
+}
+
 /**
  * The box writing to a Manager's chat, the chat's own or one of its
  * threads' (`thread`, by the message it stands on), and what both read: the
@@ -1055,6 +1081,9 @@ function useManagerChatBox({
   });
 
   const read = useHeld(managerChatQuery(agent.id));
+  // Note that a thread's box reads its thread on its own, which the chat's own page carries none of but its summary.
+  const threadRead = useHeld(managerChatThreadQuery(agent.id, thread));
+  const threadPage = heldValue(threadRead);
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
   const chat = heldValue(read);
@@ -1177,11 +1206,15 @@ function useManagerChatBox({
   // Note that the reader's messages on their way are placed with the rows, so each stands in the run its row will land in.
   const view = useMemo(
     () =>
-      managerChatView(chat?.messages ?? [], transcript.messages, {
-        running,
-        sending: chat?.sending ?? NONE_SENDING,
-      }),
-    [chat?.messages, chat?.sending, transcript.messages, running],
+      managerChatView(
+        withThreadReplies(chat?.messages, threadPage?.messages),
+        transcript.messages,
+        {
+          running,
+          sending: chat?.sending ?? NONE_SENDING,
+        },
+      ),
+    [chat?.messages, threadPage?.messages, chat?.sending, transcript.messages, running],
   );
 
   const delegation = useMemo(
@@ -1277,6 +1310,7 @@ function useManagerChatBox({
   return {
     transcript,
     read,
+    threadRead,
     chat,
     starter,
     approvals,
@@ -1406,12 +1440,27 @@ export function ManagerChatTab({
   // Note that a row of a Manager's ask asks for the thread its message stands in, root or reply, which opens beside the chat once the message is read.
   const asked = useMessageAsked(agent.id);
 
-  const askedLine =
-    asked?.thread === true
-      ? view.messages.find((line) => line.message.id === asked.messageId)?.message
-      : undefined;
+  // Note that a reply the chat's own page does not hold is found in its thread by the reader's threads, which hold each one's root and latest replies.
+  const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
 
-  const askedRoot = askedLine === undefined ? undefined : (askedLine.threadRoot ?? askedLine.id);
+  const rootOf = useCallback(
+    (messageId: string) =>
+      readerThreads?.find(
+        (each) => each.agentId === agent.id && each.replies.some((reply) => reply.id === messageId),
+      )?.rootId,
+    [readerThreads, agent.id],
+  );
+
+  const askedLanding =
+    asked?.thread === true ? chatMessageLanding(view, asked.messageId, rootOf) : undefined;
+
+  const askedRoot =
+    askedLanding?.kind === CHAT_LANDING.THREAD
+      ? askedLanding.root
+      : askedLanding?.kind === CHAT_LANDING.CHAT
+        ? asked?.messageId
+        : undefined;
+
   const openAsked = useSteadyDoor((thread: string) => opener?.onOpen(thread));
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
@@ -1433,14 +1482,14 @@ export function ManagerChatTab({
     // Note that the chat is followed as it is written, so a message read whole and not found is gone.
     settled: true,
     drawn: (messageId) => {
-      const landing = chatMessageLanding(view, messageId).kind;
+      const landing = chatMessageLanding(view, messageId, rootOf).kind;
 
       return (
         landing === CHAT_LANDING.CHAT || (landing === CHAT_LANDING.THREAD && opener !== undefined)
       );
     },
     bringIn: (messageId, then) => {
-      const landing = chatMessageLanding(view, messageId);
+      const landing = chatMessageLanding(view, messageId, rootOf);
       const key = rowKeys.get(messageId);
 
       if (landing.kind === CHAT_LANDING.CHAT && key !== undefined) {
@@ -1793,8 +1842,9 @@ export function ManagerThreadTab({
   takesFocus?: boolean | undefined;
 }): ReactNode {
   const chatBox = useManagerChatBox({ agent, control, shown, onOpenTarget, cards, thread: root });
-  const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
+  const { read, threadRead, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
+  const { mutate: retryThread } = useMutation(managerChatThreadRetryMutation());
 
   const {
     mutate: readOlder,
@@ -1958,6 +2008,14 @@ export function ManagerThreadTab({
         failedWith={read.cause}
         agentId={agent.id}
         onRetry={() => retryChat({ agentId: agent.id })}
+        centered
+      />
+    ) : threadRead.standing === HELD_STANDING.NEVER_FAILED ? (
+      // Note that a thread read apart from its chat that never answered says so with Retry, as the chat does.
+      <TranscriptReadFailed
+        failedWith={threadRead.cause}
+        agentId={agent.id}
+        onRetry={() => retryThread({ agentId: agent.id, root })}
         centered
       />
     ) : lacksRoot && olderFailed && onOlder !== undefined ? (

@@ -20,7 +20,10 @@
  */
 
 import type { ChatThreadReplier } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatThreadSummary,
+} from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
@@ -64,6 +67,7 @@ export function ThreadSummary({
   agentId,
   root,
   replies,
+  summary,
   face,
   open,
   onOpen,
@@ -73,16 +77,25 @@ export function ThreadSummary({
   /** The Manager whose chat the thread stands in. */
   agentId: string;
   replies: readonly ManagerChatLine[] | undefined;
+  /** The thread as the message it stands on summarizes it where the chat is read by its own messages, which stands for the replies where none are read. */
+  summary?: ManagerChatThreadSummary | undefined;
   /** The Manager's face, beside its replies. */
   face: ManagerFaceValue | undefined;
   open: boolean;
   onOpen: () => void;
 }): ReactNode {
   const answered = replies ?? NO_REPLIES;
-  const messages = [root, ...answered.map(({ message }) => message.id)];
+
+  // Note that where no reply is read, the replies an ask stands on are those the summary names, which mark the thread as its asks stand.
+  const ids =
+    answered.length === 0 && summary !== undefined
+      ? summary.asked
+      : answered.map(({ message }) => message.id);
+
+  const messages = [root, ...ids];
   const mark = useThreadMark(agentId, messages);
   // Note that an answer given in the Inbox stands among the thread's replies, so it counts as one, its writer's face stands among the repliers', and it may be the latest, as the thread's tab lays it.
-  const { count, lastAt, repliers } = useThreadReplies(root, answered);
+  const { count, lastAt, repliers } = useThreadReplies(root, answered, summary);
 
   if (count === 0 && mark === undefined) return null;
 

@@ -293,6 +293,16 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]: panel(
+    notYet(
+      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
+    ),
+  ),
+  [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]: panel(
+    notYet(
+      "iOS reads a Manager chat's threads from the chat's own pages until it pages it by its own messages",
+    ),
+  ),
   [PORT_ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,

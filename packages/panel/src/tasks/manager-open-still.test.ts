@@ -896,4 +896,83 @@ test("an agent's log with an older page out leaves the reader's wheel to the gap
     [top, gap.before],
     "the second turn reads the gap, not the page already out",
   );
+
+/**
+ * How many replied in each of the Chief of Staff's 30 newest threads, as his
+ * Mac kept them on Dec 3, newest first: counts alone, read from the kept
+ * Manager threads, never their words.
+ */
+const CHIEF_THREAD_REPLIES = [
+  1, 37, 9, 4, 1, 3, 2, 8, 5, 8, 0, 0, 5, 8, 16, 9, 41, 47, 2, 2, 12, 0, 1, 6, 30, 7, 11, 98, 23,
+  22,
+] as const;
+
+/** The words a thread's summary counts `count` replies in, as the chat says them. */
+function repliesSaid(count: number): string {
+  return count === 1 ? "1 reply" : `${String(count)} replies`;
+}
+
+test("a Chief of Staff's chat, read by its own messages, opens on a full screen of them from one page, each thread's summary on its row from the first frame, asking for no older page", async () => {
+  standLong();
+
+  // Note that his kept page of 50 messages held none of the chat's own; read by them, a page holds 30, each summarizing its thread.
+  const messages = CHIEF_THREAD_REPLIES.map((count, at): ManagerChatLiveMessage => {
+    const seq = 400 - at * 10;
+    const message = said(seq);
+
+    return count === 0
+      ? message
+      : {
+          ...message,
+          thread: {
+            count,
+            lastAt: seq * 1_000 + 500,
+            repliers: [
+              {
+                kind: MANAGER_CHAT_AUTHOR.PERSON,
+                userId: TEAMMATE.userId,
+                name: TEAMMATE.name,
+                firstAt: seq * 1_000 + 100,
+              },
+            ],
+            asked: [],
+          },
+        };
+  });
+
+  const { frames, older } = await openKept({ messages, before: 110 }, []);
+  const first = frames[0] ?? assert.fail("the chat draws");
+
+  // Note that jsdom lays nothing out, so the log draws as many rows as fill its 900 px at their estimate, the page holding every one.
+  assert.equal(
+    first.held.size,
+    CHIEF_THREAD_REPLIES.length,
+    "the first frame holds the whole page",
+  );
+  assert.ok(
+    first.rows.length >= 8,
+    `the first frame fills the view: ${String(first.rows.length)} rows`,
+  );
+
+  for (const row of first.rows) {
+    const at = messages.findIndex((message) => message.clientKey === row.key);
+    const count = CHIEF_THREAD_REPLIES[at] ?? 0;
+
+    if (count > 0) {
+      assert.ok(
+        row.words.includes(repliesSaid(count)),
+        `${row.key} says its thread's replies first`,
+      );
+    }
+  }
+
+  assert.deepEqual(older, [], "no page is read above the drawn rows as the chat opens");
+
+  // The Manager writes a new message in the chat: it lands under the rows drawn.
+  lay(() => ({
+    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: [said(401), ...messages], before: 110 }),
+  }));
+  await settleQueries();
+
+  assertStill(frames);
 });

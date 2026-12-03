@@ -38,8 +38,10 @@ import {
   chatAskOf,
   chatThreadAsk,
   chatThreadReplies,
+  chatThreadSummaryReplies,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { heldValue } from "@repo/host/held-read";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
@@ -129,21 +131,29 @@ export function useChatAsks(): ManagerAsks | undefined {
  * faces what the tab draws. Outside a Manager's page or card, its chat
  * replies alone.
  */
+/** No ids, as a thread whose replies are read names no reply apart. */
+const NO_IDS: readonly string[] = [];
+
 export function useThreadReplies(
   root: string,
   replies: readonly ManagerChatLine[],
+  summary?: ManagerChatThreadSummary | undefined,
 ): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
   const messages = replies.map(({ message }) => message);
+  // Note that where the replies are not read, the root's summary names those an ask stands on, whose asks ride on the chat's page.
+  const asked = messages.length === 0 && summary !== undefined ? summary.asked : NO_IDS;
 
   // The asks the thread's root and replies carry, each with its Inbox thread, whose answers stand among its replies.
-  const threadAsks = [root, ...messages.map(({ id }) => id)].flatMap((id) => {
+  const threadAsks = [root, ...messages.map(({ id }) => id), ...asked].flatMap((id) => {
     const item = asks?.byMessage.get(id);
 
     return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
   });
 
-  return chatThreadReplies(messages, threadAsks);
+  return messages.length === 0 && summary !== undefined
+    ? chatThreadSummaryReplies(summary, threadAsks)
+    : chatThreadReplies(messages, threadAsks);
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */

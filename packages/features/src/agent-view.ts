@@ -978,6 +978,12 @@ export const agentPageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
 });
 
+/** One thread of a Manager's chat, by the agent and the id of the message it stands on. */
+export const managerChatThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  root: EffectSchema.NonEmptyString,
+});
+
 export const agentPageAnswerViewSchema = answerView(agentsContract.read);
 
 export type AgentPageAnswerView = typeof agentPageAnswerViewSchema.Type;
