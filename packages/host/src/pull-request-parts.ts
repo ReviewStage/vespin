@@ -399,7 +399,7 @@ export interface PullRequestRefusals {
   readonly asked: (key: RepositoryPullRequestKey) => void;
   /** Lets go of every mark, as the session ends, so the next account signed in reads every pull request anew. */
   readonly ended: () => void;
-  /** Sets what a pull request first marked refused tells, as the parts ask every part a window holds again. */
+  /** Adds what a pull request first marked refused tells, as the parts and the chapters let go of the answers they hold of it. */
   readonly heard: (marked: (key: RepositoryPullRequestKey) => Effect.Effect<void>) => void;
 }
 
@@ -417,7 +417,8 @@ export interface PullRequestRefusals {
 export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals {
   /** The keys of the pull requests refused this session, as the store names them. */
   const refused = new Set<string>();
-  let marked: (key: RepositoryPullRequestKey) => Effect.Effect<void> = () => Effect.void;
+  /** What a pull request first marked refused tells, each read holding it adding its own. */
+  const marked: ((key: RepositoryPullRequestKey) => Effect.Effect<void>)[] = [];
 
   return {
     store:
@@ -443,15 +444,13 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
                 (read) => store.forgotten({ read, key: keyOf }),
                 { discard: true },
               ),
-          first ? marked(key) : Effect.void,
+          first ? Effect.forEach(marked, (told) => told(key), { discard: true }) : Effect.void,
         );
       }),
     refused: (key) => refused.has(keptKeyOf(key)),
     asked: (key) => void refused.delete(keptKeyOf(key)),
     ended: () => refused.clear(),
-    heard: (told) => {
-      marked = told;
-    },
+    heard: (told) => void marked.push(told),
   };
 }
 
@@ -718,10 +717,15 @@ export function repositoryPullRequestParts(
     const kept = refusals.store === undefined ? undefined : keptParts(refusals.store);
 
     // Note that a pull request first refused, whichever part, follow, or the chapters heard it, asks every part a window holds again, so what each draws stands as the refusal; `fetches` is read as one lands, once every part stands.
+    // Note that each part lets go of the service's last answer too, as its kept copy was let go, so an ask still out as a Try again lets go of the refusal, and a window let go before it lands, keeps nothing read before it.
     refusals.heard((key) =>
       Effect.forEach(
         Object.values(fetches),
-        (fetch) => fetch.wake((other) => Equal.equals(other, key)),
+        (fetch) =>
+          Effect.andThen(
+            Effect.sync(() => fetch.unserve(key)),
+            fetch.wake((other) => Equal.equals(other, key)),
+          ),
         { discard: true },
       ),
     );

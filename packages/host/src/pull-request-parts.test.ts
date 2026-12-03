@@ -825,6 +825,37 @@ it.effect(
 );
 
 it.effect(
+  "an answer read before its pull request was refused is never kept, though a Try again lets go of the refusal before the part asked again answers and the window lets it go",
+  () =>
+    Effect.gen(function* () {
+      const held = memoryHeldKept();
+      const refusing = new Set<PullRequestPart>([PULL_REQUEST_PART.CHECKS]);
+      const waiting = new Map<PullRequestPart, Deferred.Deferred<void>>();
+      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+      const open = yield* repositorySubject(new Set(), { held, refusing, waiting });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* open.parts.hold(conversation);
+          yield* settled;
+          // Note that the conversation asked again as the refusal is heard never answers, so it holds what it read before as the window lets it go.
+          waiting.set(PULL_REQUEST_PART.CONVERSATION, yield* Deferred.make<void>());
+          yield* open.parts.hold(checks);
+          yield* settled;
+          refusing.clear();
+          yield* open.parts.retry(checks);
+        }),
+      );
+
+      const after = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* after.parts.hold(conversation);
+      yield* settled;
+      assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), undefined);
+    }),
+);
+
+it.effect(
   "a refusal heard on one part stands every part a window holds of that pull request as the refusal, what it drew before among them, on a host that keeps nothing too",
   () =>
     Effect.gen(function* () {
