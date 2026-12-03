@@ -290,3 +290,26 @@ it.effect(
       assert.equal(yield* writer.held.loaded(chat), '{"messages":["again"]}');
     }),
 );
+
+it.effect(
+  "lets go of a key's kept answer another tab outdated, and keeps the writer's next answer of it",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 1, key: "agent-1" };
+      const writer = yield* tabOpened(on);
+      const reader = yield* tabOpened(on);
+      const bound = { entries: 4, characters: 1024 };
+
+      yield* writer.held.kept(chat, '{"messages":[]}', bound);
+      // As the host lets go of it, by `forgotten` where a store outdates nothing (`heldKeptDrawnWhen`).
+      yield* reader.held.outdated?.(chat) ?? reader.held.forgotten(chat);
+      const outdated = yield* writer.held.loaded(chat);
+      yield* writer.held.kept(chat, '{"messages":["newer"]}', bound);
+
+      assert.deepEqual(
+        { outdated, kept: yield* writer.held.loaded(chat) },
+        { outdated: undefined, kept: '{"messages":["newer"]}' },
+      );
+    }),
+);

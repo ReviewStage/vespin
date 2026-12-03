@@ -708,6 +708,16 @@ function heldReadDeleted(
   });
 }
 
+/** Deletes `read`'s answer kept under `key`, remembering nothing of it, so an answer any tab keeps later is kept. */
+function heldReadOutdated(
+  database: IDBDatabase,
+  { read, key }: { readonly read: string; readonly key: string },
+): Promise<void> {
+  return inTransaction(database, [HELD_READ_STORE], "readwrite", async (transaction) => {
+    transaction.objectStore(HELD_READ_STORE).delete([read, key]);
+  });
+}
+
 /** Runs `step` on the database, logging a failure rather than failing, since a held read runs on from the service without its kept answer. */
 function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
   return Effect.tryPromise(step).pipe(
@@ -779,6 +789,9 @@ function tabHeld(
 
         return heldTried(() => heldReadDeleted(standing.database, name, { at, tab }), undefined);
       }),
+    // Note that a newer answer passing a kept one by leaves no mark that the key went, unlike `forgotten`, so a later answer is kept by whichever tab writes.
+    outdated: (name) =>
+      open() ? heldTried(() => heldReadOutdated(standing.database, name), undefined) : Effect.void,
   };
 }
 

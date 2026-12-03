@@ -50,6 +50,8 @@ export interface HeldKeptStore {
   readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
   /** Lets go of what `name`'s read kept for its key, as a thing deleted or refused for good asks. */
   readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
+  /** Lets go of what `name`'s read kept for its key as a newer answer passes it by unkept, which a later answer may still keep, unlike `forgotten`; none lets go as `forgotten` does. */
+  readonly outdated?: ((name: Omit<HeldKeptName, "version">) => Effect.Effect<void>) | undefined;
   /** Each time Instant surfaces turns on; none where the host hears none. */
   readonly turnedOn?: TurnedOn | undefined;
   /** Whether every answer kept here is drawn only while Instant surfaces is on (`heldKeptDrawnWhen`). */
@@ -249,14 +251,17 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
  * does not answers none, so the read waits on the service as it did before
  * anything was kept, and an answer is written nowhere, as before. Note that
  * an answer handed while it does not hold lets go of the copy kept before
- * it, as what is let go goes on either way, so a copy kept while it held is
- * never drawn once it holds again over a read that moved since.
+ * it (`outdated`), which a later answer may still keep, as what is let go
+ * goes on either way, so a copy kept while it held is never drawn once it
+ * holds again over a read that moved since.
  */
 export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): HeldKeptStore {
   return {
     loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
     kept: (name, json, bounds) =>
-      Effect.suspend(() => (drawn() ? store.kept(name, json, bounds) : store.forgotten(name))),
+      Effect.suspend(() =>
+        drawn() ? store.kept(name, json, bounds) : (store.outdated ?? store.forgotten)(name),
+      ),
     forgotten: store.forgotten,
     turnedOn: store.turnedOn,
     behindExperiment: true,
