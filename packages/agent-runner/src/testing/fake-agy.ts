@@ -16,7 +16,7 @@ import { agyPath } from "../agy-install.js";
 
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
-export type FakePermissionOption = {
+type FakePermissionOption = {
   readonly optionId: string;
   readonly name: string;
   readonly kind: string;

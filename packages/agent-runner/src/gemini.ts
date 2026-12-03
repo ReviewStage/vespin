@@ -475,7 +475,7 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
 
 /**
  * Note that we fall back to the `*_always` kind where agy offers no `*_once` one, and fail
- * the request where it offers neither, because ACP keeps `cancelled` for a cancelled turn.
+ * the request where it offers neither, because ACP keeps its cancel outcome for a canceled turn.
  */
 function selected(
   options: readonly { readonly optionId: string; readonly kind: string }[],
@@ -1241,8 +1241,8 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   const { state } = launch;
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
-    // Note that we answer waiting asks before the cancel, because ACP has a cancelling
-    // client answer every pending permission request with `cancelled`.
+    // Note that we answer waiting asks before the cancel, because ACP has a client that
+    // cancels answer every pending permission request with its cancel outcome.
     yield* denyWaiting(launch.approvals, APPROVAL_BY.ENDED);
     yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
     yield* promptAnswered(launch, state.prompt).pipe(
