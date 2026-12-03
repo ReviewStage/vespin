@@ -62,6 +62,7 @@ import {
   type InboxFeed,
   inboxFeedHolds,
   inboxOlderItem,
+  selectExperimentInAnyWorkspace,
   selectInboxBeyondFeed,
   selectInboxFeed,
   selectInboxHeldBeyondFeed,
@@ -79,6 +80,7 @@ import {
   threadLookedFor,
   threadStanding,
 } from "@repo/host/inbox-thread-standing";
+import { EXPERIMENT } from "@repo/settings";
 import { BUZZ, heldValue, type PictureRef, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
@@ -193,6 +195,20 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
+// Note that All's older items belong to every workspace the account is in, so this asks whether Instant surfaces is on in any of them, as the panel does (`use-inbox-listing.ts`).
+const INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
+
+/** Whether the kept older items hold any, on a task or an agent, and Instant surfaces keeps them. */
+function keptOlderDraws(state: AppStateSnapshot): boolean {
+  if (!INSTANT_ANYWHERE(state)) return false;
+  const older = selectInboxOlder(state);
+
+  return (
+    Object.values(older[INBOX_SCOPE_KIND.TASK]).some((items) => items.length > 0) ||
+    Object.values(older.agents ?? {}).some((items) => items.length > 0)
+  );
+}
+
 export function useInboxListing(view: {
   readonly show: InboxShow;
   readonly search: string;
@@ -244,7 +260,8 @@ export function useInboxListing(view: {
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const listsOlder = view.show === INBOX_SHOW.ALL && view.readsOlder === true;
-  const olderPaging = useInboxOlderPages(readerId, listsOlder && read);
+  const { data: keptOlder = false } = useQuery({ ...appStateQuery, select: keptOlderDraws });
+  const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
   const olderPages = listsOlder ? olderPaging : undefined;
 
   const held = useInboxStanding(read);
