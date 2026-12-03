@@ -17,8 +17,10 @@ import {
   type AutomationDeletedView,
   type AutomationFollow,
   type AutomationIdParams,
+  type AutomationRunParams,
   type AutomationRunsOlderParams,
   type AutomationRunsOlderView,
+  type AutomationRunView,
   type AutomationView,
 } from "@repo/features/automation-view";
 import {
@@ -41,7 +43,7 @@ import {
 import { Data, Effect, Result, Schema, type Scope } from "effect";
 import { Base64Url, Hex } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
-import { type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
+import { type AppAutomationRun, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import {
   AUTOMATION,
   type AutomationListCollections,
@@ -50,6 +52,8 @@ import {
   askedRow,
   automationListCollections,
   changedFields,
+  ranFields,
+  startingRun,
   writtenFields,
 } from "./automation-collections.js";
 import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
@@ -118,6 +122,8 @@ interface Held {
   readonly refusedHere: Set<string>;
   readonly waits: Waits;
   readonly lists: Map<string, AutomationListCollections>;
+  /** Each automation's Run now presses still standing, by the press's key: the run drawn queued until the service answers, then the run it made until its runs' read carries it. */
+  readonly runsOut: Map<string, Map<string, AppAutomationRun>>;
 }
 
 interface AutomationFollows {
@@ -196,6 +202,18 @@ function runsPage(
     : { rows };
 }
 
+/** `runs` with each run a Run now still stands as atop them, newest pressed first, but where they carry it already, so a read that lands first never takes a pressed run away. */
+function withRunsOut(
+  runs: readonly AppAutomationRun[],
+  out: ReadonlyMap<string, AppAutomationRun> | undefined,
+): readonly AppAutomationRun[] {
+  if (out === undefined || out.size === 0) return runs;
+  const carried = new Set(runs.map((run) => run.id));
+  const standing = [...out.values()].filter((run) => !carried.has(run.id)).toReversed();
+
+  return standing.length === 0 ? runs : [...standing, ...runs];
+}
+
 /** Each run held that a page carries, kept as the run held where nothing in it changed, then the page's runs held nowhere. */
 const applyRuns: LogApply<AutomationRunSummary> = (held, page) => {
   const carried = new Map(page.map((run) => [run.id, run]));
@@ -223,6 +241,8 @@ const NEWEST_RUNS: NewestLay<AutomationRunSummary> = {
 };
 
 const NO_OLDER_RUNS = { more: false } as const;
+
+const NONE_DROPPED: ReadonlySet<string> = new Set();
 
 /**
  * The runs drawn newest first, each whose agent a newer run drawn above it
@@ -295,7 +315,7 @@ function automationFollows(
   waits: Waits,
   lists: Held["lists"],
   refusedHere: Set<string>,
-  { windows, paged }: Pick<Held, "windows" | "paged">,
+  { windows, paged, runsOut }: Pick<Held, "windows" | "paged" | "runsOut">,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
@@ -354,13 +374,19 @@ function automationFollows(
         if (pagedIn === undefined || !dependencies.instant(pagedIn)) {
           paged.delete(automationId);
           windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
+          const out = runsOut.get(automationId);
 
-          return answers.answered(runs);
+          return out === undefined
+            ? answers.answered(runs)
+            : answers.answered(withRunsOut(runs, out), () => runs);
         }
 
         const joined = withNewestPage(windows.get(automationId), page, NEWEST_RUNS);
         windows.set(automationId, joined);
-        answers.answered(handedOnAcross(joined.rows.toReversed()), () => runs);
+        answers.answered(
+          withRunsOut(handedOnAcross(joined.rows.toReversed()), runsOut.get(automationId)),
+          () => runs,
+        );
       };
 
       return Effect.scoped(
@@ -473,10 +499,12 @@ export function composeAutomations(
     const refusedHere = new Set<string>();
     const windows: Held["windows"] = new Map();
     const paged: Held["paged"] = new Map();
+    const runsOut: Held["runsOut"] = new Map();
 
     const follows = automationFollows(dependencies, asked, waits, lists, refusedHere, {
       windows,
       paged,
+      runsOut,
     });
 
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
@@ -524,6 +552,7 @@ export function composeAutomations(
       waits,
       lists,
       refusedHere,
+      runsOut,
     });
   });
 }
@@ -532,7 +561,7 @@ function composed(
   dependencies: AutomationsDependencies,
   gate: () => boolean,
   asked: Asked,
-  { slices, runRows, windows, paged, waits, lists, refusedHere }: Held,
+  { slices, runRows, windows, paged, waits, lists, refusedHere, runsOut }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
 
@@ -666,6 +695,93 @@ function composed(
       ),
   };
 
+  /**
+   * A Run now as the automation's row draws it: its last run queued under
+   * the press's key at once, then the run the service made until the list
+   * carries it, and taken back where the service refused it. Note that a
+   * row whose read carries a run fired since leaves it alone.
+   */
+  const ran: WriteDeclaration<
+    AutomationRow,
+    FieldChange<AutomationRow>,
+    AutomationRunParams & { readonly at: number },
+    AutomationRunView
+  > = {
+    kind: AUTOMATION,
+    keys: ({ automationId }) => [automationId],
+    change:
+      ({ idempotencyKey, at }) =>
+      () =>
+        ranFields(startingRun(idempotencyKey, at)),
+    send: ({ automationId, idempotencyKey }) =>
+      Effect.map(asked(client.runNow({ automationId, idempotencyKey })), (answer) => {
+        if (!("run" in answer)) return { refused: answer };
+        const { run } = answer;
+
+        const standsAs: FieldChange<AutomationRow> = (row) =>
+          row.runId === run.id || (row.runFiredAt ?? 0) > run.firedAt ? {} : ranFields(run);
+
+        return { answer, txid: answer.txid, standsAs };
+      }),
+  };
+
+  /** The runs drawn for `automationId` laid again with its presses standing atop them, those `dropping` names let go; nothing where its runs' read has not answered. */
+  const relaidRuns = (automationId: string, dropping: ReadonlySet<string>) => {
+    const drawn = runRows.rowsOf(automationId);
+
+    if (drawn === undefined) return;
+    const out = runsOut.get(automationId);
+    const kept = drawn.filter((run) => !dropping.has(run.id));
+    runRows.lay(automationId, withRunsOut(kept, out));
+  };
+
+  /** The press `key` standing on `automationId`'s runs as `run`, or let go where `run` is none, laid at once. */
+  const standRun = (
+    automationId: string,
+    key: string,
+    run: AppAutomationRun | undefined,
+    dropping: ReadonlySet<string>,
+  ) => {
+    const out = runsOut.get(automationId) ?? new Map<string, AppAutomationRun>();
+
+    if (run === undefined) out.delete(key);
+    else out.set(key, run);
+
+    if (out.size === 0) runsOut.delete(automationId);
+    else runsOut.set(automationId, out);
+    relaidRuns(automationId, dropping);
+  };
+
+  /**
+   * Run now with Instant surfaces on in the automation's workspace: drawn at
+   * once as a queued run on its row and atop its runs, under the press's key,
+   * the run the service made standing in its place until the runs' read
+   * carries it, and taken back on a refusal, which its caller says.
+   */
+  const instantRun = (run: AutomationRunParams) =>
+    Effect.gen(function* () {
+      const { automationId, idempotencyKey: key } = run;
+      const at = kernel.now();
+      standRun(automationId, key, { ...startingRun(key, at), pending: true }, NONE_DROPPED);
+      const answer = yield* dependencies.pool.write(ran, { ...run, at });
+
+      if (!("run" in answer)) {
+        standRun(automationId, key, undefined, new Set([key]));
+
+        return answer;
+      }
+
+      standRun(automationId, key, answer.run, new Set([key]));
+      yield* confirmed(answer.txid, waitsShowing(automationId, undefined, true));
+      standRun(automationId, key, undefined, NONE_DROPPED);
+
+      return answer;
+    });
+
+  const workspaceOf = (automationId: string) =>
+    dependencies.pool.row(AUTOMATION, automationId)?.organizationId ??
+    listShowing(automationId)?.workspaceId;
+
   const acts: AutomationsComposer["acts"] = {
     AUTOMATIONS_CREATE: declaredWrite(dependencies.pool, made, {
       read: (asked: AutomationCreateParams) =>
@@ -686,6 +802,16 @@ function composed(
     AUTOMATIONS_DELETE: declaredWrite(dependencies.pool, deleted),
     AUTOMATIONS_RUN: (run) =>
       Effect.gen(function* () {
+        const workspaceId = workspaceOf(run.automationId);
+
+        if (
+          workspaceId !== undefined &&
+          workspaceId !== null &&
+          dependencies.instant(workspaceId)
+        ) {
+          return yield* instantRun(run);
+        }
+
         const answer = yield* asked(client.runNow(run));
 
         if ("run" in answer) {
@@ -732,6 +858,7 @@ function composed(
       refusedHere.clear();
       windows.clear();
       paged.clear();
+      runsOut.clear();
     }),
   );
 

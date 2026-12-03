@@ -868,6 +868,9 @@ export function startedThreads(
         text: begun.text,
         ...(begun.attachments.length === 0 ? undefined : { attachments: begun.attachments }),
         clientKey: begun.clientKey,
+        ...(begun.instantIn === undefined
+          ? undefined
+          : { from: { itemId: item.id, ...begun.instantIn } }),
       })
         .catch(
           (): AgentInboxMessagedView => ({

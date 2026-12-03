@@ -6,8 +6,6 @@ import {
 } from "@repo/features/automation-view";
 import {
   AUTOMATION_BOUNDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_RUN_STATUS,
   type AutomationRunSummary,
   type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
@@ -49,22 +47,9 @@ const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_RUNS: readonly AutomationRunSummary[] = [];
 
-/** The run a Run now still out is drawn as, queued, under the press's own key until the service answers. */
-function startingRun(key: string, firedAt: number): AutomationRunSummary {
-  return {
-    id: key,
-    firing: { kind: AUTOMATION_FIRING.MANUAL },
-    status: AUTOMATION_RUN_STATUS.QUEUED,
-    reason: null,
-    agent: null,
-    firedAt,
-    settledAt: null,
-  };
-}
-
 /** `read` as its newest page of runs alone, the very read where it holds no more. */
-function withinPage(read: { readonly runs: readonly AutomationRunSummary[] }): {
-  readonly runs: readonly AutomationRunSummary[];
+function withinPage<Run>(read: { readonly runs: readonly Run[] }): {
+  readonly runs: readonly Run[];
 } {
   return read.runs.length > AUTOMATION_BOUNDS.RUNS_PAGE
     ? { runs: read.runs.slice(0, AUTOMATION_BOUNDS.RUNS_PAGE) }
@@ -106,14 +91,14 @@ function useRunsRead<Run>(
 
 /**
  * One automation's runs, none held before it exists, with its Run now.
- * With Instant surfaces on in `workspaceId`, a Run now is drawn at once as a
- * queued run atop the runs, until the service answers: the run it made then
- * stands in the read, and a refusal takes it back, its caller saying why.
+ * With Instant surfaces on in `workspaceId`, the host draws a Run now at
+ * once as a queued run atop the runs under the press's key, as it draws it
+ * on the automation's row, until the service answers: the run it made then
+ * stands in its place, and a refusal takes it back, its caller saying why.
  */
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
   const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const [starting, setStarting] = useState<readonly AutomationRunSummary[]>(NO_RUNS);
 
   const held = useRunsRead(
     AUTOMATION_FOLLOW.RUNS,
@@ -130,28 +115,23 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
     [instant, held.read],
   );
 
+  // Note that a Run now's run, whoever pressed it, names no run the service holds until it answers, so the host marks it pending and it links nowhere.
   const read = useMemo((): RunsRead => {
-    if (starting.length === 0) return heldRead;
-    const keys = new Set(starting.map((run) => run.id));
+    if (heldRead === undefined || !("runs" in heldRead)) return heldRead;
+    const keys = new Set(heldRead.runs.filter((run) => run.pending === true).map((run) => run.id));
 
-    return heldRead !== undefined && "runs" in heldRead
-      ? { runs: [...starting, ...heldRead.runs], starting: keys }
-      : { runs: starting, starting: keys };
-  }, [heldRead, starting]);
+    return keys.size === 0 ? heldRead : { runs: heldRead.runs, starting: keys };
+  }, [heldRead]);
 
   /** Runs it now under a key of the press's own; the run it made is laid on the held runs as it lands. */
   const runNow = useCallback((): Promise<AutomationRunView> => {
     if (automationId === undefined) return Promise.resolve(UNANSWERED);
     const idempotencyKey = crypto.randomUUID();
 
-    if (instant) setStarting((was) => [startingRun(idempotencyKey, Date.now()), ...was]);
-
-    return runAutomation({ automationId, idempotencyKey })
-      .catch((): AutomationRunView => UNANSWERED)
-      .finally(() => {
-        if (instant) setStarting((was) => was.filter((run) => run.id !== idempotencyKey));
-      });
-  }, [runAutomation, automationId, instant]);
+    return runAutomation({ automationId, idempotencyKey }).catch(
+      (): AutomationRunView => UNANSWERED,
+    );
+  }, [runAutomation, automationId]);
 
   const drawn = heldRead !== undefined && "runs" in heldRead ? heldRead.runs : NO_RUNS;
   const older = useOlderRuns(automationId, instant ? workspaceId : undefined, drawn.at(-1)?.id);

@@ -112,6 +112,7 @@ import {
   type AnswerNewThread,
   answerKeywords,
   InboxAnswerBox,
+  type InstantStartIn,
   type NewThreadStart,
 } from "./inbox-answer-box.js";
 import {
@@ -890,19 +891,15 @@ export interface InboxNewThread {
   ) => Promise<NewThreadRefused | undefined>;
 }
 
-// Note that with Instant surfaces on, the start stands at once at the thread's end as Sending, as a reply on its way does, until the service answers.
+// Note that with Instant surfaces on in `instantIn`, the host draws the start at once at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`pendingRepliesOn`).
 function startThread(
   offer: InboxNewThread,
-  control: Pick<TaskInboxControl, "onUndeliveredStart" | "onSendingStart" | "onStartAnswered">,
+  control: Pick<TaskInboxControl, "onUndeliveredStart">,
   item: InboxItem,
   start: NewThreadStart,
-  instant: boolean,
+  instantIn: InstantStartIn | undefined,
 ): Promise<string | undefined> {
-  if (instant) control.onSendingStart(item, start);
-
-  return offer.onStart(item, start).then((refused) => {
-    if (instant) control.onStartAnswered(item, start.clientKey);
-
+  return offer.onStart(item, { ...start, instantIn }).then((refused) => {
     if (refused === undefined) return undefined;
     control.onUndeliveredStart(item, start, refused.unheard ? UNHEARD_UNDELIVERED : refused.words);
 
@@ -912,10 +909,10 @@ function startThread(
 
 function answerNewThread(
   offer: InboxNewThread,
-  control: Pick<TaskInboxControl, "onUndeliveredStart" | "onSendingStart" | "onStartAnswered">,
+  control: Pick<TaskInboxControl, "onUndeliveredStart">,
   item: InboxItem,
   by: ItemAgent,
-  instant: boolean,
+  instantIn: InstantStartIn | undefined,
 ): AnswerNewThread {
   const { name, tile } = by.subject;
 
@@ -930,8 +927,8 @@ function answerNewThread(
         onPress={by.onOpen}
       />
     ),
-    instant,
-    onStart: (start) => startThread(offer, control, item, start, instant),
+    instant: instantIn !== undefined,
+    onStart: (start) => startThread(offer, control, item, start, instantIn),
   };
 }
 
@@ -1157,6 +1154,12 @@ export function InboxPane({
 
   const workspaceId = holderWorkspaceId(holder);
   const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+
+  const instantIn =
+    instant && workspaceId !== undefined
+      ? { workspaceId, taskId: holderTask(holder)?.id ?? null }
+      : undefined;
+
   const onDraft = (next: InboxDraft) => control.onPicks(item, next);
   const asking = openAskOf(thread);
   const openAsk = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;
@@ -1188,7 +1191,7 @@ export function InboxPane({
 
     return () => {
       control.onDropUndelivered(key);
-      void startThread(newThread, control, item, { text, attachments, clientKey: key }, instant);
+      void startThread(newThread, control, item, { text, attachments, clientKey: key }, instantIn);
     };
   };
 
@@ -1208,7 +1211,9 @@ export function InboxPane({
       onQuoted={onQuoted}
       onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       newThread={
-        newThread === undefined ? undefined : answerNewThread(newThread, control, item, by, instant)
+        newThread === undefined
+          ? undefined
+          : answerNewThread(newThread, control, item, by, instantIn)
       }
     />
   );

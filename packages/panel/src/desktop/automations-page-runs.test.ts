@@ -23,10 +23,6 @@ import {
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { appStateIn } from "../use-app-state.js";
 
-function runRows(page: HTMLElement): Element[] {
-  return [...(page.querySelector("aside[aria-label='Runs']")?.querySelectorAll("li") ?? [])];
-}
-
 function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
   let at: Element | null | undefined = [...page.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === `Copy ${what}`,
@@ -136,7 +132,8 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
 });
 
-test("with Instant surfaces on, a Run now stands at once as a run, and a refusal takes it back and says why", async () => {
+// Note that the queued run a Run now stands as is the host's to draw, and to take back on a refusal (`compose-automations.test.ts`); the window says why.
+test("with Instant surfaces on, a refused Run now says why", async () => {
   world.instant = true;
   world.runHeld = true;
   const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
@@ -144,20 +141,11 @@ test("with Instant surfaces on, a Run now stands at once as a run, and a refusal
 
   act(() => button("Run now").click());
   await settle();
-  const drawn = runRows(page).length;
   act(() => world.answerRun?.(AUTOMATION_CALL_FAILURE.NOT_PERMITTED));
   await settle();
 
-  assert.deepEqual(
-    {
-      drawn,
-      after: runRows(page).length,
-      said: page.querySelector("[role='alert']")?.textContent,
-    },
-    {
-      drawn: 1,
-      after: 0,
-      said: "Only its creator, or the workspace's owners and admins, can run it.",
-    },
+  assert.equal(
+    page.querySelector("[role='alert']")?.textContent,
+    "Only its creator, or the workspace's owners and admins, can run it.",
   );
 });

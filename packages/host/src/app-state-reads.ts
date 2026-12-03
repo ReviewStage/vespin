@@ -51,6 +51,7 @@ import {
   type AppHistories,
   type AppHostRead,
   type AppInboxItems,
+  type AppInboxStarts,
   type AppManagerChat,
   type AppManagerChatThread,
   type AppMemories,
@@ -60,6 +61,7 @@ import {
   type AppStateSnapshot,
   type AppTranscript,
   memoriesHolder,
+  NO_INBOX_STARTS,
   OWN_TRANSCRIPT,
   sharesUsageData,
   withAppStateDelivery,
@@ -188,6 +190,10 @@ export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
+
+/** The Inbox thread starts still on their way, none before the host told any. */
+export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
+  state.inboxStarts ?? NO_INBOX_STARTS;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 

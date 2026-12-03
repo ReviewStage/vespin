@@ -116,6 +116,7 @@ export const GATEWAY_EVENT = {
   INBOX_ITEMS_CHANGED: "inboxItems.changed",
   INBOX_OLDER_CHANGED: "inboxOlder.changed",
   INBOX_FOUND_CHANGED: "inboxFound.changed",
+  INBOX_STARTS_CHANGED: "inboxStarts.changed",
   ACCOUNT_PREFERENCES_CHANGED: "accountPreferences.changed",
   THIS_MAC_HOST_CHANGED: "thisMacHost.changed",
   PORT_FORWARDS_CHANGED: "portForwards.changed",
