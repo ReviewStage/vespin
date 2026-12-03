@@ -284,5 +284,11 @@ export const SIGN_IN_FAILURE_WORDS = {
   [SIGN_IN_FAILURE.UNFINISHED]: "Sign-in didn't finish. Try again.",
 } as const satisfies Record<SignInFailure, string>;
 
+/** Where work starts now that a member makes no task themselves: their Chief of Staff, which ⌘N and the iOS app's compose open, and who an empty task list says starts work. */
+export const CHIEF_OF_STAFF_WORDS = {
+  MESSAGE: "Message Chief of Staff",
+  ASK_TO_START: "Ask your Chief of Staff to start work.",
+} as const;
+
 /** What a page's path opens, as the panel's crumbs open a thread's or an agent's task, and a thread's agent. */
 export const PATH_OPENS = { TASK: "Open task", AGENT: "Open agent" } as const;

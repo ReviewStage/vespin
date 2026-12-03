@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
@@ -14,8 +15,13 @@ import {
   paneNewLineOf,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
-import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import {
+  chiefOfStaffOf,
+  sortedManagers,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
@@ -30,7 +36,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
-import { useAgentWindowRead } from "../tasks/task-windows.js";
+import { useAgentWindow, useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
@@ -70,6 +76,32 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   );
 
   return { managers, read: window.status !== WINDOW_READ.READING };
+}
+
+function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
+
+/**
+ * The reader's own Chief of Staff in `workspaceId`, as the desktop finds the
+ * one ⌘N opens (`chiefOfStaffOf`): the Managers window carries it beside
+ * the Managers the workspace shares. None while that window reads, where
+ * none serves the reader, or while `workspaceId` is none, which reads nothing.
+ */
+export function useChiefOfStaff(workspaceId: string | undefined): ListedAgent | undefined {
+  const held = useAgentWindow(
+    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
+  );
+
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  return useMemo(
+    () =>
+      workspaceId === undefined || readerId === undefined
+        ? undefined
+        : chiefOfStaffOf(held, workspaceId, readerId),
+    [held, workspaceId, readerId],
+  );
 }
 
 export function useMarkManagerRead(): (agentId: string) => void {

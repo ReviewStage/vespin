@@ -93,7 +93,12 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import {
+  EXPERIMENT,
+  SETUP_AUDIENCE,
+  setupPlaceStored,
+  type WorkspaceExperiment,
+} from "@repo/settings";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
@@ -340,6 +345,26 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 
 const SUGGESTION_ON = new WeakSet<object>();
 
+const UNIFIED_SURFACES_ON = new WeakSet<object>();
+
+const EMPTY_TASKS = new WeakSet<object>();
+
+/** `held` with each workspace's `experiment` on, as its admins would turn it on in Settings › Experimental. */
+function withWorkspaceExperiment(
+  held: AppStateSnapshot,
+  experiment: WorkspaceExperiment,
+): AppStateSnapshot {
+  const workspaces = held.tasks.workspaces.map((workspace) => ({
+    ...workspace,
+    experiments: [
+      ...(workspace.experiments ?? []).filter((each) => each.experiment !== experiment),
+      { experiment, on: true, changedBy: null, changedAt: 0 },
+    ],
+  }));
+
+  return { ...held, tasks: { ...held.tasks, workspaces } };
+}
+
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
 const SUGGESTION = {
@@ -398,21 +423,10 @@ function withSuggestion(held: AppStateSnapshot, sentAt: number | undefined): App
     ? own.messages
     : [...own.messages, reply];
 
-  const workspaces = held.tasks.workspaces.map((workspace) => ({
-    ...workspace,
-    experiments: [
-      ...(workspace.experiments ?? []).filter(
-        (each) => each.experiment !== EXPERIMENT.REPLY_BUTTONS,
-      ),
-      { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: null, changedAt: 0 },
-    ],
-  }));
-
   const buttons = held[LIVE_READ.REPLY_BUTTONS];
 
   return {
-    ...held,
-    tasks: { ...held.tasks, workspaces },
+    ...withWorkspaceExperiment(held, EXPERIMENT.REPLY_BUTTONS),
     [LIVE_READ.TRANSCRIPT]: {
       ...transcripts,
       [SUGGESTION.AGENT.id]: {
@@ -746,8 +760,14 @@ export function stageFixture(
   longLists = false,
   descriptionDiagram = false,
   suggestion = false,
+  unifiedSurfaces = false,
+  emptyTasks = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
+
+  if (unifiedSurfaces) UNIFIED_SURFACES_ON.add(state);
+
+  if (emptyTasks) EMPTY_TASKS.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -849,9 +869,17 @@ export function stageFixture(
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
+  const suggested = SUGGESTION_ON.has(state)
+    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
+    : laid;
 
-  const lists = landedTasksList(listed.lists, landedRows);
+  const staged = UNIFIED_SURFACES_ON.has(state)
+    ? withWorkspaceExperiment(suggested, EXPERIMENT.UNIFIED_SURFACES)
+    : suggested;
+
+  // Note that an empty Tasks list keeps the agents the list carries, so the Chief of Staff and the Managers still stand.
+  const landed = landedTasksList(listed.lists, landedRows);
+  const lists = EMPTY_TASKS.has(state) ? { ...landed, tasks: [] } : landed;
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), lists);
 }

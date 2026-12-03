@@ -1,5 +1,15 @@
-import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import type { ListedAgent } from "@repo/features/agent-wire";
+import {
+  IOS_TAB,
+  type IosTab,
+  iosAgentRoute,
+  iosRouteOnTab,
+  iosTabOfGroup,
+} from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
+import { selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import {
   AccountBarItem,
   type BarAction,
@@ -16,11 +26,14 @@ import {
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter, useSegments } from "expo-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
+import { useChiefOfStaff } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
@@ -28,11 +41,14 @@ import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
 import { stepSidebarAside, useListStands } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
-import { tabGroupOf } from "../tab-route.js";
+import { tabGroupOf, useOnTab } from "../tab-route.js";
+import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 
 const NEW_TASK = { label: "New task", symbol: GLYPH.NEW_TASK } as const;
+
+const MESSAGE_CHIEF = { label: CHIEF_OF_STAFF_WORDS.MESSAGE, symbol: GLYPH.NEW_TASK } as const;
 
 const SIDEBAR_PLACE = {
   CALL: "place-call",
@@ -182,8 +198,33 @@ export function AppSidebarPane() {
   );
 }
 
+/**
+ * The reader's Chief of Staff where work starts through it, as it does on
+ * the desktop: in the chosen workspace under Unified surfaces
+ * (`EXPERIMENT.UNIFIED_SURFACES`), and only where one serves the reader;
+ * none otherwise, where New task still starts work.
+ */
+export function useChiefStartsWork(): ListedAgent | undefined {
+  const workspaceId = useTasksWorkspace()?.id;
+
+  const unifiedSelect = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.UNIFIED_SURFACES),
+    [workspaceId],
+  );
+
+  const { data: unified = false } = useQuery({ ...appStateQuery, select: unifiedSelect });
+
+  return useChiefOfStaff(unified ? workspaceId : undefined);
+}
+
+/** A bar's compose: Message Chief of Staff, opening its chat as the desktop's ⌘N does, where work starts through it (`useChiefStartsWork`), and New task otherwise. */
 export function useComposeAction(): BarAction {
   const router = useRouter();
+  const onTab = useOnTab();
+  const chief = useChiefStartsWork();
+
+  if (chief !== undefined)
+    return { ...MESSAGE_CHIEF, onPress: () => router.push(onTab(iosAgentRoute(chief.id))) };
 
   return { ...NEW_TASK, onPress: () => router.push("/start-task") };
 }

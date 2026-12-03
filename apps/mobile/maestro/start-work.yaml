@@ -1,0 +1,72 @@
+# start-work.yaml -- where work starts, with the workspace's Unified surfaces experiment off and on: off, the compose is New task, opening New task's sheet, and an empty Home says "No tasks" at its foot; on, as the desktop's ⌘N and Tasks page do, the compose is Message Chief of Staff, opening the reader's Chief of Staff's chat, and an empty Home stands "No tasks yet" over "Ask your Chief of Staff to start work."
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture with `-emptyTasks true`, which stands
+# its task list empty while the agents it carries, the reader's Chief of
+# Staff among them, still stand (`fixture-host.ts`'s `EMPTY_TASKS`), so
+# nothing reaches a server. Note that the value is quoted, as
+# `failure-notice.yaml` says why.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      emptyTasks: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+# With the experiment off, the compose is New task and the empty list says so
+# at its foot.
+- scrollUntilVisible:
+    element: "No tasks"
+    direction: DOWN
+- assertVisible: "New task"
+- assertNotVisible: "Message Chief of Staff"
+- assertNotVisible: "Ask your Chief of Staff to start work."
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-off
+- tapOn: "New task"
+- assertVisible: "Describe the task"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-off-new-task
+# The same fixture with `-unifiedSurfaces true`, which turns the workspace's
+# Unified surfaces experiment on, as its admins would in Settings ›
+# Experimental (`fixture-host.ts`'s `withWorkspaceExperiment`).
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      emptyTasks: "true"
+      unifiedSurfaces: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+# With it on, the empty list says who starts work, in the desktop's words, and
+# the compose is the desktop's ⌘N.
+- scrollUntilVisible:
+    element: "Ask your Chief of Staff to start work."
+    direction: DOWN
+- assertVisible: "No tasks yet"
+- assertVisible: "Message Chief of Staff"
+- assertNotVisible: "New task"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-on
+# The compose opens the reader's Chief of Staff's chat, its composer ready.
+- tapOn: "Message Chief of Staff"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 10000
+- assertVisible: "Chief of Staff"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-on-chief

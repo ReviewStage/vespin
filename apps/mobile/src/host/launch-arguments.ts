@@ -1,4 +1,3 @@
-
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
@@ -22,6 +21,8 @@ const LAUNCH_ARGUMENT = {
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
+  UNIFIED_SURFACES: "unifiedSurfaces",
+  EMPTY_TASKS: "emptyTasks",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
   HOLD_NOTICES: "holdNotices",
@@ -113,6 +114,14 @@ export function launchInboxOff(): boolean {
 
 export function launchSuggestion(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
+}
+
+export function launchUnifiedSurfaces(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.UNIFIED_SURFACES);
+}
+
+export function launchEmptyTasks(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.EMPTY_TASKS);
 }
 
 export function launchInboxFeed(): boolean {

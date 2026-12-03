@@ -40,6 +40,7 @@ import {
   launchBusyAccountOrigin,
   launchDescriptionDiagram,
   launchDueReminder,
+  launchEmptyTasks,
   launchFixtureProfile,
   launchInboxFeed,
   launchInboxOff,
@@ -55,6 +56,7 @@ import {
   launchStreamTurn,
   launchStubsAuthServer,
   launchSuggestion,
+  launchUnifiedSurfaces,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -289,6 +291,8 @@ function launchOptions(): MobileHostStartOptions {
     fixtureInboxOff: launchInboxOff(),
     fixtureInboxFeed: launchInboxFeed(),
     fixtureSuggestion: launchSuggestion(),
+    fixtureUnifiedSurfaces: launchUnifiedSurfaces(),
+    fixtureEmptyTasks: launchEmptyTasks(),
     fixtureDueReminder: launchDueReminder(),
     fixtureLandThreads: launchLandThreads(),
     fixtureLandManagerChat: launchLandManagerChat(),
