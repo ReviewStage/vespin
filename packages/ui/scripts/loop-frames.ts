@@ -15,9 +15,12 @@ import { crc32, deflateSync } from "node:zlib";
  * a core more than the still mark, and as this image 0.6%; each frame a
  * second costs about 0.1%, so the dots step five times a second and the
  * lap two and a half. Each image is an alpha mask: a component lays it over
- * `currentColor`, so it draws in its own ink in either theme. Note that the
- * lap plays on one working mark a window at most (`working-mark.tsx`),
- * never on every mark a list draws, which cost the renderer by the mark.
+ * `currentColor`, so it draws in its own ink in either theme. Note that
+ * every copy of an image steps in lockstep, that a copy scrolled out of
+ * view stops, and that each frame redraws every copy's box in the layer it
+ * is painted into, so each mark and each bubble plays on a layer of its
+ * own: a lap on every mark of one list's layer redrew the list's whole
+ * span, the Inbox feed's included, five times a second.
  */
 
 /** Where the frames are written: one stylesheet of custom properties, which the two components' own stylesheets mask with. */
@@ -33,7 +36,7 @@ const LAP = {
   PITCH: 5,
   /** Device pixels to a CSS pixel, so the mark stays crisp on a 2x screen and past. */
   SCALE: 4,
-  /** How long a pixel stands on a cell before it steps to the next, in milliseconds: two and a half steps a second, which still reads as moving at the lap's one mark a window. */
+  /** How long a pixel stands on a cell before it steps to the next, in milliseconds: two and a half steps a second, which still reads as moving and halves the frames every mark draws. */
   STEP_MS: 400,
   /** The track cell's ink, as `opacity-30` draws it. */
   TRACK_INK: 0.3,
