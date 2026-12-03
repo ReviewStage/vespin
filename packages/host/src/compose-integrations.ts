@@ -170,6 +170,7 @@ export function composeIntegrations(
     const tools = yield* heldFetch<typeof LIVE_READ.INTEGRATION_TOOLS, string>({
       kept: gatedKept(
         dependencies.held === undefined ? NOT_STORED : keptIntegrationTools(dependencies.held),
+        // Note that an integration's tools belong to the account, not to any one workspace, so they are kept behind Instant surfaces on in any of the account's workspaces.
         () => dependencies.instant(),
       ),
       empty: NO_KEYS_HELD,
@@ -337,6 +338,7 @@ function composed(
     }),
     MCP_CLIENTS_REVOKE: ({ clientId }) =>
       Effect.suspend(() =>
+        // Note that the account's MCP clients belong to the account, not to any one workspace, so they are revoked behind Instant surfaces on in any of the account's workspaces.
         dependencies.instant()
           ? pool.write(revoked, { input: clientId, accountId: accountId() })
           : revoke(clientId),

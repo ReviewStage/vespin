@@ -421,7 +421,10 @@ export interface AgentsDependencies extends AccountGateDependencies {
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
-  agentListed?: (agentId: string) => AgentSummary | undefined;
+  /** The agent the task list holds under `agentId`, with its workspace where the list names it. */
+  agentListed?: (
+    agentId: string,
+  ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
   openedOutside?: (agentId: string) => Effect.Effect<void>;
   inboxNamed?: (
     taskIds: readonly string[],
@@ -572,6 +575,13 @@ function isKeptImage(src: string): boolean {
 /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
 function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean {
   const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
+
+  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+}
+
+/** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, as the task list holds it, which its chat and its threads keep their older pages behind; off where the list holds it not. */
+function managerInstant(dependencies: AgentsDependencies, agentId: string): boolean {
+  const workspaceId = dependencies.agentListed?.(agentId)?.workspaceId;
 
   return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
 }
@@ -876,6 +886,7 @@ export function composeAgents(
               ),
             ),
           // Note that the threads are read paged only behind Instant surfaces, so with it off each moved item's thread comes whole as before.
+          // Note that one read answers the account's items across every workspace it is in, paged or whole alike, and an item of a workspace it is off in could be laid as before only by reading its thread again by itself, so the read pages behind Instant surfaces on in any of them.
           pagesThreads: () => dependencies.instantSurfaces?.() === true,
           thread: (account) => (itemId) =>
             asked(client.liveRead(INBOX_THREAD_READ, { userId: account, id: itemId }, {})),
@@ -1284,12 +1295,37 @@ function composed(
 
   const olderUnanswered = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-  /** The page of a thread's messages older than `before`, read behind Instant surfaces alone, as no window asks for one with it off. */
+  /**
+   * Whether Instant surfaces is on in the workspace of the inbox item `itemId`,
+   * as the task list holds its task, or else its agent. Note that an item
+   * whose task and agent the list holds not reads it as on in any of the
+   * account's workspaces, as before, since the window asks for its thread's
+   * older page only where it is on in the item's workspace
+   * (`useThreadOlder`).
+   */
+  const itemInstant = (itemId: string): boolean => {
+    const item =
+      dependencies.pool.row(INBOX_THREAD, itemId) ??
+      dependencies.pool.row(INBOX_ITEM, itemId) ??
+      older.heldNow(itemId);
+
+    const workspaceId =
+      (item?.taskId === null || item?.taskId === undefined
+        ? undefined
+        : dependencies.tasksListed?.([item.taskId])[0]?.workspaceId) ??
+      (item === undefined ? undefined : dependencies.agentListed?.(item.agentId)?.workspaceId);
+
+    return workspaceId === undefined
+      ? dependencies.instantSurfaces?.() === true
+      : dependencies.instantIn?.(workspaceId) === true;
+  };
+
+  /** The page of a thread's messages older than `before`, read behind Instant surfaces in the item's workspace alone, as no window asks for one with it off. */
   const threadOlder = (itemId: string, before: string) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
 
-      if (!gate() || userId === undefined || dependencies.instantSurfaces?.() !== true) {
+      if (!gate() || userId === undefined || !itemInstant(itemId)) {
         return olderUnanswered;
       }
 
@@ -1344,6 +1380,7 @@ function composed(
 
       if (!gate() || userId === undefined || drawHolders === undefined) return olderUnanswered;
 
+      // Note that All's older pages are the account's, across every workspace it is in, so they are read through the keep behind Instant surfaces on in any of them, and each item is kept and drawn back only where it is on in its own workspace (`inbox-older-kept.ts`).
       // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before All pages on past them (`inbox-older-kept.ts`).
       if (dependencies.instantSurfaces?.() === true) {
         const read = (at: string | undefined) => olderRead(userId, drawHolders, at);
@@ -2125,13 +2162,14 @@ function composed(
     }),
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
+    // Note that a mark or a reminder on a Manager's thread is written over the threads held behind Instant surfaces on in that Manager's workspace, and as before elsewhere.
     AGENTS_MARK_READ: declaredEither(
-      ({ thread }) => thread !== undefined && dependencies.instantSurfaces?.() === true,
+      ({ agentId, thread }) => thread !== undefined && managerInstant(dependencies, agentId),
       threadWritten.marked,
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: declaredEither(
-      () => dependencies.instantSurfaces?.() === true,
+      ({ agentId }) => managerInstant(dependencies, agentId),
       threadWritten.reminded,
       declaredWrite(dependencies.pool, remindedThread),
     ),

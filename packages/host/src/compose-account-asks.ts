@@ -267,6 +267,7 @@ function keptAccountRead<Rows, Kept>(
           keptOf,
           rowsOf,
         }),
+    // Note that the account's asks belong to the account, not to any one workspace, so they are held behind Instant surfaces on in any of the account's workspaces.
     () => dependencies.instant(),
   );
 }
@@ -587,6 +588,7 @@ function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant
 
     return (input: Input): Effect.Effect<Answer> =>
       Effect.suspend(() =>
+        // Note that the account's asks belong to the account, not to any one workspace, so they are written behind Instant surfaces on in any of the account's workspaces.
         dependencies.instant()
           ? dependencies.pool.write(held, { input, accountId: dependencies.accountId() })
           : waited(input),
