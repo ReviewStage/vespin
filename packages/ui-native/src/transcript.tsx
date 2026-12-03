@@ -2725,7 +2725,7 @@ function RowBody({
         </View>
       );
     case TRANSCRIPT_ITEM.GAP:
-      return <GapRow before={item.before} />;
+      return <GapRow item={item} />;
     case TRANSCRIPT_ITEM.NOTICE:
       // Note that a notice stands among the rows in place, between the stretches of work it parts, as the panel keeps it.
       return (
@@ -2887,7 +2887,9 @@ export interface GapReads {
 const GapReach = createContext<{
   readonly reads: GapReads | undefined;
   readonly reached: boolean;
-}>({ reads: undefined, reached: false });
+  /** Lets the list's end go and holds the row where it stands, as a row the reader opens is held (`letGo`). */
+  readonly hold: (item: TranscriptItem) => void;
+}>({ reads: undefined, reached: false, hold: () => undefined });
 
 /**
  * Where messages not read stand between those held, as the panel's "Earlier
@@ -2899,9 +2901,14 @@ const GapReach = createContext<{
  * that its read's standing is the caller's, by the gap's cursor, never the
  * row's own, so a cell the list hands another gap draws that gap's.
  */
-function GapRow({ before }: { readonly before: GapCursor }) {
+function GapRow({
+  item,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.GAP }>;
+}) {
+  const { before } = item;
   const colors = useColors();
-  const { reads, reached } = useContext(GapReach);
+  const { reads, reached, hold } = useContext(GapReach);
   const standing = reads?.standing(before) ?? GAP_STANDING.WAITING;
   // The reads as they stand now, which the row's reach reads without reading again as each read moves.
   const readsNow = useRef(reads);
@@ -2932,10 +2939,13 @@ function GapRow({ before }: { readonly before: GapCursor }) {
 
   const words = standing === GAP_STANDING.READING ? GAP_WORDS.READING : GAP_WORDS.WAITING;
 
-  // Note that a press on the gap reads it too, as any touch of the reader's in the panel's log does, so a gap standing on screen as the log opens, as an iPad's tall column stands it, never waits on a drag the reader has no need to make.
+  // Note that a press on the gap lets the list's end go, as a drag does, so the page landing inside it leaves the reader where they pressed rather than taking them to the newest row; and that it reads it too, as any touch of the reader's in the panel's log does, so a gap standing on screen as the log opens, as an iPad's tall column stands it, never waits on a drag the reader has no need to make.
   return (
     <Press
-      onPress={() => reads?.onRead(before)}
+      onPress={() => {
+        hold(item);
+        reads?.onRead(before);
+      }}
       disabled={standing === GAP_STANDING.READING}
       accessibilityRole="button"
       accessibilityLabel={words}
@@ -3219,7 +3229,6 @@ export function AgentTranscript({
   const [away, setAway] = useState(false);
   // Whether the reader has scrolled the list themselves, before which no gap among its rows is read.
   const [reached, setReached] = useState(false);
-  const gapReach = useMemo(() => ({ reads: gaps, reached }), [gaps, reached]);
   // The list's own width inside its view's safe area, so a wide window's rows stand centered within the reading width rather than across it.
   const [width, setWidth] = useState(0);
   const sides = Math.max(0, (width - READING_WIDTH) / 2);
@@ -3289,6 +3298,7 @@ export function AgentTranscript({
   );
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
+  const gapReach = useMemo(() => ({ reads: gaps, reached, hold: letGo }), [gaps, reached, letGo]);
 
   // Note that the list waits for its own width, so no row is ever laid out unbounded, and its first render, which starts from its newest row, has the rows to start from.
   // Note that it waits too for the room the dock's bar takes to be the bar's own rather than a guess, since its end stands that far over the screen's foot, and a room corrected after the list stood moved every row up under the reader as the page slid in.
