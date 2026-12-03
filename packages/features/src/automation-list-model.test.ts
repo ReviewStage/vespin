@@ -35,4 +35,8 @@ test("a schedule at a minute past every hour reads as hourly at that minute, as 
   } as const;
 
   assert.equal(automationTriggerText(trigger, [], "UTC"), "Every hour at :30");
+  assert.equal(
+    automationTriggerText({ ...trigger, timezone: "Asia/Kolkata" }, [], "UTC"),
+    "Every hour at :30 India Standard Time",
+  );
 });

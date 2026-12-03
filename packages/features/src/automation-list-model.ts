@@ -295,8 +295,10 @@ function zoneWords(timezone: string): string {
   );
 }
 
-function hourlyText(minute: number): string {
-  return minute === 0 ? "Every hour" : `Every hour at :${String(minute).padStart(2, "0")}`;
+function hourlyText(minute: number, zone: string): string {
+  return minute === 0
+    ? `Every hour${zone}`
+    : `Every hour at :${String(minute).padStart(2, "0")}${zone}`;
 }
 
 function onceText(at: string, schedule: ScheduleDraft, zone: string, now: Date): string {
@@ -324,7 +326,7 @@ function scheduleTriggerText(trigger: ScheduleTrigger, reader: string): string {
 
   switch (schedule.kind) {
     case SCHEDULE_KIND.HOURLY:
-      return hourlyText(schedule.minute);
+      return hourlyText(schedule.minute, zone);
     case SCHEDULE_KIND.DAILY:
       return `Every day at ${at}${zone}`;
     case SCHEDULE_KIND.WEEKDAYS:
