@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "prebuild": "expo prebuild --platform ios",
     "start": "expo start",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

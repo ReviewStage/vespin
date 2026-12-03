@@ -459,7 +459,7 @@
   "scripts": {
     "emoji:data": "tsx scripts/emoji-data.ts",
     "strict-read-sets": "tsx scripts/strict-read-sets.ts --write",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
