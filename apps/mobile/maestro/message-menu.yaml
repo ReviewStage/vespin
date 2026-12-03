@@ -1,4 +1,4 @@
-# message-menu.yaml -- each kind of message held, as its long press lifts it: on a thread's page, a long message of chips, pictures and paragraphs, and a line of plain words over a file; on an agent's page, the reader's own line and the agent's reply of paragraphs and a chip; and a Manager's reply a reminder came due on, on its tint. Each lifts as one card on its page's ground beside its menu, with nothing of the page read through its words (STAG-9163).
+# message-menu.yaml -- each kind of message held, as its long press lifts it: on a thread's page, a long message of chips, pictures and paragraphs, and a line of plain words over a recording; on an agent's page, the reader's own line and the agent's reply of paragraphs and a chip; and a Manager's reply a reminder came due on, on its tint. Each lifts as one card on its page's ground beside its menu, with nothing of the page read through its words (STAG-9163).
 #
 # Launched on the host's Inbox fixture, as `keep.yaml` is, so no server is
 # reached. Nothing here presses an act: each menu is shot, and the app is
@@ -29,9 +29,10 @@ env:
 - assertVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: message-menu-thread-long
-# The thread's last message, one line of plain words over its file. Note
-# that it is scrolled to above the reply box, since it stands at the
-# thread's end, which no scroll can center.
+# The thread's next message, one line of plain words over its recording.
+# Note that it is held rather than the thread's last, whose line the folded
+# iPhone Duo's short window left under the reply box after the scroll that
+# stands it above the box, where the hold landed on the box (run 46993709668).
 - launchApp:
     clearState: true
     arguments:
@@ -41,9 +42,8 @@ env:
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "The test plan I followed:"
-      ABOVE: composer-field
-- longPressOn: "The test plan I followed:"
+      ELEMENT: "And the whole flow, sent to accepted:"
+- longPressOn: "And the whole flow, sent to accepted:"
 - assertVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: message-menu-thread-line
