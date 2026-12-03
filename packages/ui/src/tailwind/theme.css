@@ -361,6 +361,8 @@
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
+  /* A scroll area as tall as six and a half one-line rows (`SCROLL_SIZE.ROWS`): each a line inset above and below, and a hairline. */
+  --spacing-scroll-rows: calc(6.5 * (var(--ui-type-body-leading) + 2 * var(--ui-row-inset) + 1px));
   --spacing-list-inset: var(--ui-list-inset);
   --spacing-control-gap: var(--ui-control-gap);
   /* A list row nested under another stands in by the glyph and its gap once for each
