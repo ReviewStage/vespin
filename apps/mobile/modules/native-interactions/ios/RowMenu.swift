@@ -595,7 +595,7 @@ private struct PreviewNodeData: Decodable {
   let kind: PreviewNodeKind
   let spacing: Double?
   let nodes: [PreviewNodeData]?
-  let words: String?
+  let words: PreviewWords?
   let style: String?
   let weight: String?
   let ink: String?
@@ -726,7 +726,8 @@ private struct PreviewNode: View {
 
   @ViewBuilder
   private var words: some View {
-    let text = Text(node.words ?? "")
+    // Note that a moment among the words is said from now, as the menu opens, since the row handed its tree over only as it last drew (`PreviewWords`).
+    let text = Text(node.words?.said(at: Date()) ?? "")
       .font(Font.system(previewTextStyle(node.style)).weight(previewWeight(node.weight)))
     let digits = node.digits == true ? text.monospacedDigit() : text
     let drawn = digits

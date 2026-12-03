@@ -2926,13 +2926,11 @@ function repliesWords(count: number): string | undefined {
 
 export function CommentRow({
   thread,
-  now,
   agents,
   pictureOf,
   onSettle,
 }: {
   readonly thread: DescriptionCommentThread;
-  readonly now: number;
   readonly agents: ReadonlyMap<string, CommentAgent>;
   readonly pictureOf: PictureOf;
   readonly onSettle: ((thread: DescriptionCommentThread) => void) | undefined;
@@ -2952,7 +2950,6 @@ export function CommentRow({
         .join(LINE_PART)}
       done={!open}
       at={thread.updatedAt}
-      now={now}
       trailingActions={
         onSettle === undefined
           ? []
@@ -2978,7 +2975,6 @@ function OverviewComments({
 }) {
   const taskId = overview.task.id;
   const threads = heldValue(comments) ?? NO_COMMENTS;
-  const now = useMinute();
   const pictureOf = useMemberPictures();
   const retry = useTaskCommentsRetry(taskId);
   const settle = useCommentSettle(taskId);
@@ -3018,7 +3014,6 @@ function OverviewComments({
         {(thread) => (
           <CommentRow
             thread={thread}
-            now={now}
             agents={agents}
             pictureOf={pictureOf}
             onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}

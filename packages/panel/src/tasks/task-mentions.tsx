@@ -193,7 +193,7 @@ export interface TasklessPlace {
  * no task's page does, else on GitHub. A place of no repository offers the
  * rest all the same.
  */
-export function tasklessMentions(
+function tasklessMentions(
   place: TasklessPlace,
   onOpenTask: MentionDoors["onOpenTask"],
   readAgents?: MentionAgentsReader,
@@ -716,7 +716,7 @@ export function useHolderMentions(
  * tab's name; a pull request two agents published is offered once, under
  * the first.
  */
-export function mentionablePullRequests(
+function mentionablePullRequests(
   agents: Pick<AgentsControl, "agents" | "archived" | "models" | "pullRequests">,
 ): readonly MentionablePullRequest[] {
   const held = [...(agents.agents ?? []), ...(agents.archived ?? [])];
@@ -766,7 +766,7 @@ export function mentionableAgent(
  * it read, and moves as the task list first carries the workspace's agents
  * or fails, so a list open before then reads them again.
  */
-export function useMentionAgentsReader(
+function useMentionAgentsReader(
   workspaceId: string | undefined,
   tasks: readonly { readonly id: string; readonly name: string }[],
   models: readonly CatalogModel[] | undefined,

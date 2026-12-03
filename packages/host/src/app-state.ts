@@ -64,6 +64,7 @@ import type {
   RepositoryPullRequestViewedAnswerView,
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
+import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import type { DescriptionRevisionsAnswer, TaskSummary } from "@repo/features/task-wire";
 import {
@@ -314,7 +315,7 @@ export const NO_HOLDER_INBOXES: AppHolderInboxes = {
 
 type PageOwnerKind = (typeof PAGE_OWNER)[keyof typeof PAGE_OWNER];
 
-export type AppHolderPages = AppHostRead<readonly PageLine[]>;
+type AppHolderPages = AppHostRead<readonly PageLine[]>;
 
 export type AppPages = {
   readonly [Kind in PageOwnerKind]: Readonly<Record<string, AppHolderPages>>;
@@ -337,7 +338,7 @@ export type AppRepositoryPullRequestHeld<Read> = Readonly<
   Record<string, Readonly<Record<string, Readonly<Record<string, AppHostRead<Read>>>>>>
 >;
 
-export const REPOSITORY_PULL_REQUEST_PART_READ = {
+const REPOSITORY_PULL_REQUEST_PART_READ = {
   [PULL_REQUEST_PART.PULL_REQUEST]: LIVE_READ.REPOSITORY_PULL_REQUEST,
   [PULL_REQUEST_PART.CHECKS]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS,
   [PULL_REQUEST_PART.CONVERSATION]: LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
@@ -425,6 +426,10 @@ export type AppLinkStanding = GitHubRepositoryPullRequestAnswer | GitHubReposito
 
 type AppLinkStandings = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppLinkStanding>>>>
+>;
+
+type AppReplyButtons = Readonly<
+  Record<string, Readonly<Record<string, AppHostRead<ReplyButtonView>>>>
 >;
 
 export type AppRepositoryLists = Readonly<Record<string, AppHostRead<GitHubRepositoriesAnswer>>>;
@@ -517,6 +522,7 @@ export interface AppHostReads {
   [LIVE_READ.INTEGRATIONS]: IntegrationStatusesAnswer;
   [LIVE_READ.INTEGRATION_TOOLS]: IntegrationToolsAnswer;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStanding;
+  [LIVE_READ.REPLY_BUTTONS]: ReplyButtonView;
   [LIVE_READ.MEMORIES]: readonly MemorySummary[];
   [LIVE_READ.MODELS]: ModelsAnswer;
   [LIVE_READ.PAGES]: readonly PageLine[];
@@ -606,6 +612,7 @@ export interface AppState {
   [LIVE_READ.INTEGRATIONS]: AppIntegrations;
   [LIVE_READ.INTEGRATION_TOOLS]: AppIntegrationTools;
   [LIVE_READ.LINK_STANDINGS]: AppLinkStandings;
+  [LIVE_READ.REPLY_BUTTONS]: AppReplyButtons;
   [LIVE_READ.MEMORIES]: AppMemories;
   [LIVE_READ.MODELS]: AppModels;
   [LIVE_READ.PAGES]: AppPages;
@@ -741,6 +748,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.PAGES]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.PROVIDER_KEYS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPLY_BUTTONS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.GITHUB_TOKEN]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.ALLOWED_COMMANDS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },

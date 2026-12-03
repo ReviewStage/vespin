@@ -499,7 +499,7 @@ function storedPartRead(part: WireValue): AgentPart {
 
 const partsRead = new WeakMap<AgentTranscriptMessage, readonly AgentPart[]>();
 
-export function startedAgentOf(part: AgentPart): string | undefined {
+function startedAgentOf(part: AgentPart): string | undefined {
   if (
     part.kind !== AGENT_PART.TOOL ||
     (part.tool !== AGENT_TOOL.START_AGENT && part.tool !== RETIRED_TOOL.START_CODING_AGENT)

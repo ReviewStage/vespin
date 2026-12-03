@@ -437,7 +437,11 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape"]
+      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape", "suggestion"]
+    },
+    {
+      "paths": ["apps/mobile/src/agents/use-suggestions.ts", "packages/ui-native/src/suggestion"],
+      "flows": ["suggestion"]
     },
     {
       "paths": [
@@ -637,6 +641,10 @@
         "parent-row-menu",
         "description-blank"
       ]
+    },
+    {
+      "paths": ["packages/ui-native/src/new-above.tsx"],
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus"]
     },
     {
       "paths": ["patches/@expo__ui@"],
