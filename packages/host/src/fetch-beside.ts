@@ -11,7 +11,13 @@
  * already tells what the service said, and nothing is taken in its place.
  */
 
-import type { EntityPool, RowKind, WriteDeclaration } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  NOT_KEPT,
+  type RowKind,
+  type WriteDeclaration,
+} from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import type { AppHostRead } from "./app-state.js";
 
@@ -80,6 +86,7 @@ export function besidePool<Rows>(
     };
 
     const writes = yield* pool.stand(kind, {
+      kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(toldNow),
       confirmation: () => undefined,
       // Note that the read's own answer is laid by the write before it answers, so nothing is taken in its place.

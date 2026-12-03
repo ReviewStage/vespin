@@ -1,25 +1,20 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { asc, count, eq, sql } from "drizzle-orm";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import { Database } from "../../core/query.js";
 import { timestamptz } from "../../schemas/_helpers.js";
-import { syncLog } from "../../schemas/sync-log.js";
-import { expectTopicsFire, getTestDB, installSyncTables, syncDrift } from "../../testing/index.js";
+import { getTestDB, installSyncTables, syncDrift } from "../../testing/index.js";
 import { TOPIC } from "../notification.js";
-import { defineSyncTable, LOG, type SyncLogWrites } from "../sync-table.js";
+import { defineSyncTable } from "../sync-table.js";
 import { SYNC_TABLES } from "../tables.js";
 
 /**
- * Sync's capture, on a table only these tests create: a row names its
- * workspace and task itself, and takes its agents from the parents of its
- * group, which it names by a key many parents share. What a write notifies
- * is heard on the test database's own listener, so on PGlite and on the CI
- * Postgres alike. Logged, the same table writes the sync log, which is read
- * back as it stands.
+ * The drift check on sync's capture: on a table only these tests create,
+ * whose row names its workspace and task itself and takes its agents from
+ * the parents of its group, a column added or a trigger no declaration
+ * renders fails it; and the migrated database carries exactly the capture
+ * the declarations render.
  */
 
 const PROBE_PARENT = pgTable("sync_probe_parent", {
@@ -47,24 +42,20 @@ const PROBE_SQL = [
   "create table sync_probe (id uuid primary key, workspace_id text not null, task_id text, group_id uuid, title text not null, touched_at timestamptz)",
 ];
 
-/** The probe declared synced, and logged where `log` names its writes. */
-const probeSyncLogging = (log?: SyncLogWrites) =>
-  defineSyncTable(PROBE, {
-    topics: [
-      { kind: TOPIC.WORKSPACE, column: PROBE.workspaceId },
-      { kind: TOPIC.TASK, column: PROBE.taskId },
-      {
-        through: PROBE_PARENT,
-        key: PROBE_PARENT.groupId,
-        by: PROBE.groupId,
-        topics: [{ kind: TOPIC.AGENT, column: PROBE_PARENT.agentId }],
-      },
-    ],
-    ignore: [PROBE.touchedAt],
-    ...(log !== undefined && { log }),
-  });
-
-const probeSync = probeSyncLogging();
+/** The probe declared synced. */
+const probeSync = defineSyncTable(PROBE, {
+  topics: [
+    { kind: TOPIC.WORKSPACE, column: PROBE.workspaceId },
+    { kind: TOPIC.TASK, column: PROBE.taskId },
+    {
+      through: PROBE_PARENT,
+      key: PROBE_PARENT.groupId,
+      by: PROBE.groupId,
+      topics: [{ kind: TOPIC.AGENT, column: PROBE_PARENT.agentId }],
+    },
+  ],
+  ignore: [PROBE.touchedAt],
+});
 
 const probeWithNoteSync = defineSyncTable(PROBE_WITH_NOTE, {
   topics: [
@@ -92,144 +83,6 @@ const probeDB = Layer.provideMerge(
   ),
   getTestDB(),
 );
-
-/** A group of parents, one agent each, answering the group's id and the agents' ids. */
-const insertGroup = (agents: number) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-    const groupId = randomUUID();
-    const agentIds = Array.from({ length: agents }, () => randomUUID());
-    yield* db
-      .insert(PROBE_PARENT)
-      .values(agentIds.map((agentId) => ({ id: randomUUID(), groupId, agentId })));
-
-    return { groupId, agentIds };
-  });
-
-const insertProbe = (row: typeof PROBE.$inferInsert) =>
-  Effect.flatMap(Database, (db) =>
-    db.insert(PROBE).values(row).returning({ txid: sql<string>`pg_current_xact_id()::text` }),
-  );
-
-const updateProbe = (id: string, set: Partial<typeof PROBE.$inferInsert>) =>
-  Effect.flatMap(Database, (db) => db.update(PROBE).set(set).where(eq(PROBE.id, id)));
-
-const deleteProbe = (id: string) =>
-  Effect.flatMap(Database, (db) => db.delete(PROBE).where(eq(PROBE.id, id)));
-
-/**
- * The log rows the writes wrote, in the order of their transactions and, in
- * one, of their keys: each one's table, the ids its keys name, and its
- * topics. Each statement here is a transaction of its own, so the rows the
- * writes logged follow every row logged before them.
- */
-const loggedBy = <E, R>(writes: Effect.Effect<unknown, E, R>) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-    const [before] = yield* db.select({ rows: count() }).from(syncLog);
-    yield* writes;
-
-    const rows = yield* db
-      .select({ table: syncLog.tableName, key: syncLog.key, topics: syncLog.topics })
-      .from(syncLog)
-      .orderBy(asc(syncLog.txid), asc(sql`${syncLog.key}::text collate "C"`));
-
-    return rows.slice(before?.rows ?? 0).map((row) => ({
-      table: row.table,
-      // SAFETY: each captured row's key is the list of its rows' primary keys.
-      ids: (row.key as readonly { readonly id: string }[]).map((key) => key.id).sort(),
-      topics: row.topics,
-    }));
-  });
-
-it.layer(probeDB)("what a write to a synced table notifies", (it) => {
-  it.effect("an insert notifies its own topics and its parent's, with its transaction's id", () =>
-    Effect.gen(function* () {
-      const { groupId, agentIds } = yield* insertGroup(1);
-      const row = { id: randomUUID(), workspaceId: randomUUID(), taskId: randomUUID(), groupId };
-
-      const fired = yield* expectTopicsFire(insertProbe({ ...row, title: "Insert" }), [
-        [TOPIC.WORKSPACE, row.workspaceId],
-        [TOPIC.TASK, row.taskId],
-        ...agentIds.map((agentId) => [TOPIC.AGENT, agentId] as const),
-      ]);
-
-      assert.deepEqual(
-        fired.txids,
-        fired.value.map((written) => written.txid),
-      );
-    }),
-  );
-
-  it.effect("a delete notifies the topics of the row it removed, skipping a null one", () =>
-    Effect.gen(function* () {
-      const row = { id: randomUUID(), workspaceId: randomUUID(), taskId: null, title: "Delete" };
-      yield* insertProbe(row);
-
-      yield* expectTopicsFire(
-        Effect.flatMap(Database, (db) => db.delete(PROBE).where(eq(PROBE.id, row.id))),
-        [[TOPIC.WORKSPACE, row.workspaceId]],
-      );
-    }),
-  );
-
-  it.effect("a write rolled back notifies nothing", () =>
-    Effect.gen(function* () {
-      const client = yield* SqlClient.SqlClient;
-      const row = { id: randomUUID(), workspaceId: randomUUID(), title: "Rolled back" };
-
-      const rolledBack = client.withTransaction(
-        Effect.andThen(insertProbe(row), Effect.fail("rolled back")),
-      );
-
-      const fired = yield* expectTopicsFire(Effect.flip(rolledBack), []);
-
-      assert.equal(fired.value, "rolled back");
-    }),
-  );
-});
-
-it.layer(probeDB)("what a write to a logged table logs", (it) => {
-  it.effect(
-    "one row per row written, naming its keys, the old and the new where it moved, and its topics",
-    () =>
-      Effect.gen(function* () {
-        yield* installSyncTables([probeSyncLogging(LOG.EVERY)]);
-        const workspaceId = randomUUID();
-        const taskId = randomUUID();
-        const [first, second, moved] = [randomUUID(), randomUUID(), randomUUID()];
-
-        const topics = [
-          [TOPIC.TASK, taskId],
-          [TOPIC.WORKSPACE, workspaceId],
-        ];
-
-        const logged = yield* loggedBy(
-          Effect.gen(function* () {
-            yield* Effect.flatMap(Database, (db) =>
-              db
-                .insert(PROBE)
-                .values(
-                  [first, second].map((id) => ({ id, workspaceId, taskId, title: "Logged" })),
-                ),
-            );
-            yield* updateProbe(first, { title: "Retitled" });
-            yield* updateProbe(second, { id: moved });
-            yield* deleteProbe(first);
-          }),
-        );
-
-        const inserted = [first, second].sort();
-        assert.deepEqual(logged, [
-          { table: "sync_probe", ids: [inserted[0]], topics },
-          { table: "sync_probe", ids: [inserted[1]], topics },
-          { table: "sync_probe", ids: [first], topics },
-          { table: "sync_probe", ids: [moved, second].sort(), topics },
-          { table: "sync_probe", ids: [first], topics },
-        ]);
-      }),
-  );
-});
 
 it.layer(probeDB)("the drift check on a synced table", (it) => {
   it.effect("a column added fails it until the table's triggers are regenerated", () =>

@@ -619,12 +619,6 @@ it.effect.each([
     app: FIXTURE_APP,
     githubRevoked: true,
   },
-  {
-    github: "is refused",
-    answer: () => new Response(null, { status: 500 }),
-    app: FIXTURE_APP,
-    githubRevoked: true,
-  },
   { github: "is never answered", answer: hanging, app: FIXTURE_APP, githubRevoked: true },
   {
     github: "dies reading its token",

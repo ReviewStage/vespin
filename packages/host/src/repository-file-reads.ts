@@ -35,6 +35,7 @@ import type {
   RepositoryFileFollow,
   RepositoryFolderFollow,
 } from "@repo/features/tasks-view";
+import { ephemeral, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, Option, type Scope } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -280,6 +281,7 @@ export function repositoryFileReads(
       });
 
     const files = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.ref, key.path],
       gate,
@@ -289,6 +291,7 @@ export function repositoryFileReads(
     });
 
     const folders = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FOLDER, RepositoryFolderKey>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.path],
       gate,
@@ -298,6 +301,7 @@ export function repositoryFileReads(
     });
 
     const paths = yield* heldFetch<typeof LIVE_READ.REPOSITORY_PATHS, RepositoryPathsKey>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository],
       gate,

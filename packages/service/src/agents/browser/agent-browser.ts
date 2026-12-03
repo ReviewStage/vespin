@@ -384,13 +384,6 @@ function ownScope<A, E>(
   });
 }
 
-export function browserSessionOf(session: {
-  readonly id: string;
-  readonly parent?: { readonly rootSessionId: string } | undefined;
-}): string {
-  return session.parent?.rootSessionId ?? session.id;
-}
-
 export function agentBrowserOver(
   api: SandboxService,
   pty: SandboxPtyService,

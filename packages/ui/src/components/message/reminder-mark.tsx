@@ -65,6 +65,17 @@ export function ReminderMark({
   );
 }
 
+export function ReminderGlyph(): React.JSX.Element {
+  return (
+    <span className="ui-reminder-glyph inline-flex items-center text-muted-foreground [&_svg]:size-ui-12">
+      <GLYPH.TIME aria-hidden="true" />
+      <VisuallyHidden>
+        <ReplayUnmask>{REMIND_WORDS.DUE}</ReplayUnmask>
+      </VisuallyHidden>
+    </span>
+  );
+}
+
 export function ReminderDue({
   at,
   now,

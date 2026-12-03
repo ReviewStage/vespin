@@ -22,7 +22,7 @@ import { HOSTED_API_ERROR } from "../service-wire.js";
 import { bodyCap, declaredProcedure, refuses } from "./base.js";
 
 /** Bigger than a full batch of allowlisted events can be, and refused before it is read. */
-export const EVENTS_MAXIMUM_BODY_BYTES = 16_384;
+const EVENTS_MAXIMUM_BODY_BYTES = 16_384;
 
 /** The status a batch the service took is answered with. */
 const ACCEPTED_STATUS = 202;

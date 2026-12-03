@@ -2374,7 +2374,7 @@ export function AutomationEditor({
   sentry: SentryOffer;
   slackBot: boolean | undefined;
 }): React.JSX.Element {
-  const runs = useAutomationRuns(automation?.id);
+  const runs = useAutomationRuns(automation?.id, workspace?.id);
   const linkedRun = linked?.runId;
 
   const [defaults] = useState<DraftDefaults>(() => ({

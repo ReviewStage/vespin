@@ -109,6 +109,15 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+
+/** The parts a Manager chat's read answers: its messages, and the Inbox items asked on them with their threads and files. */
+const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
+
+type ChatPart = (typeof CHAT_PARTS)[number];
+
+/** No asks on a chat page, as the service answers a page whose messages carry none. */
+const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
+
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 export const WORKSPACE_ID = "2a9c4e6f-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
 
@@ -285,10 +294,11 @@ function fakeService() {
       MEMORIES_PARTS,
     ),
     origin: polledLive(["origin"]),
-    managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
-      ["messages"],
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+      CHAT_PARTS,
+      noAsks,
     ),
-    managerChatOlder: polledLive(["messages"]),
+    managerChatOlder: polledLive(CHAT_PARTS, noAsks),
     managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
       "threads",
       "messages",
@@ -1454,7 +1464,7 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** Whether the account's Settings writes are drawn at once (Instant surfaces); none waits on the service. */
+    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
     instant?: boolean;
   } = {},
 ) {

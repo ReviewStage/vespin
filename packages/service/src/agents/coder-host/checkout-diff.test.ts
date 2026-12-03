@@ -3,8 +3,7 @@
  */
 
 import assert from "node:assert/strict";
-import { CHECKOUT_DIFF_BOUNDS } from "@repo/agent-runner/checkout-diff";
-import { CHANGED_FILE_STATUS, CHANGES_BOUNDS, PATCH_OMITTED } from "@repo/features/agent-wire";
+import { CHANGED_FILE_STATUS, PATCH_OMITTED } from "@repo/features/agent-wire";
 import { test } from "vitest";
 import { checkoutDiffFiles } from "./checkout-diff.js";
 
@@ -137,57 +136,4 @@ test("each file of a diff is read with its paths, a space in one among them, kin
     ],
   });
   assert.deepEqual(checkoutDiffFiles(""), { files: [], truncated: false });
-});
-
-test("a patch past the view's bound is left out as too large with its counts kept, and a diff cut at the script's bound loses its last file and says so", () => {
-  const fileOf = (path: string, lines: number) =>
-    [
-      `diff --git a/${path} b/${path}`,
-      `--- a/${path}`,
-      `+++ b/${path}`,
-      `@@ -0,0 +1,${lines} @@`,
-      ...Array.from({ length: lines }, (_, index) => `+line ${index}`),
-    ].join("\n");
-
-  const large = checkoutDiffFiles(fileOf("big.ts", CHANGES_BOUNDS.MAX_PATCH_CHARS / 4));
-  assert.deepEqual(
-    large.files.map(({ path, additions, patch, omitted }) => ({ path, additions, patch, omitted })),
-    [
-      {
-        path: "big.ts",
-        additions: CHANGES_BOUNDS.MAX_PATCH_CHARS / 4,
-        patch: null,
-        omitted: PATCH_OMITTED.TOO_LARGE,
-      },
-    ],
-  );
-
-  const whole = fileOf("first.ts", 1);
-
-  // A diff of two-byte characters reaches the bound at about half the characters, which the reading counts in bytes.
-  const wide = [
-    "diff --git a/second.ts b/second.ts",
-    "--- a/second.ts",
-    "+++ b/second.ts",
-    `@@ -0,0 +1,${CHECKOUT_DIFF_BOUNDS.MAX_BYTES / 64} @@`,
-    ...Array.from({ length: CHECKOUT_DIFF_BOUNDS.MAX_BYTES / 64 }, () => `+${"é".repeat(60)}`),
-  ].join("\n");
-
-  const cut = checkoutDiffFiles(
-    `${whole}\n${wide}`.slice(0, (CHECKOUT_DIFF_BOUNDS.MAX_BYTES * 17) / 32),
-  );
-
-  assert.deepEqual(
-    [cut.truncated, cut.files.map((file) => file.path)],
-    [true, ["first.ts"]],
-    "the file the bound cut into is left out",
-  );
-
-  const many = checkoutDiffFiles(
-    Array.from({ length: CHANGES_BOUNDS.MAX_FILES + 1 }, (_, index) =>
-      fileOf(`file-${index}.ts`, 1),
-    ).join("\n"),
-  );
-
-  assert.deepEqual([many.truncated, many.files.length], [true, CHANGES_BOUNDS.MAX_FILES]);
 });

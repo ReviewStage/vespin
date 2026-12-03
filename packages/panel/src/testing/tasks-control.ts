@@ -468,6 +468,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     listRead: true,
     // Note that the list stands as its read says, so a test that sets only whether it was read or failed draws the standing that read means.
     listStanding: standingOf(set.listRead ?? true, set.listFailed ?? false),
+    listKept: false,
     region: { kind: TASK_REGION.NONE },
     copy: { onPress: ignore },
     mainTabs: {

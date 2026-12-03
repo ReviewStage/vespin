@@ -141,6 +141,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { type Ephemeral, keptOf } from "./read-keeping.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -327,9 +328,10 @@ export interface PoolRead<Row, Change = unknown> {
   /**
    * That the read's answers are kept on disk, where the pool has a store:
    * only the service's rows, never a write drawn over them, and nothing as
-   * its scope closes, so quitting never empties the store.
+   * its scope closes, so quitting never empties the store; or that it keeps
+   * nothing, and why (`read-keeping.ts`), which every read declares.
    */
-  readonly kept?: KeptRead<Row>;
+  readonly kept: KeptRead<Row> | Ephemeral;
   /**
    * That the read answers every row of its kind the account reaches, so on
    * a kind kept on disk (`RowKind.stored`) its whole answer replaces what is
@@ -869,7 +871,7 @@ function unreported<Row extends object, Change>(
   if (keys.some((key) => standingOver(rows, key))) rows.heard();
 
   for (const holding of rows.reads) {
-    if (holding.read.kept === undefined || holding.reportsWhole) continue;
+    if (keptOf(holding.read.kept) === undefined || holding.reportsWhole) continue;
 
     for (const key of keys) holding.unreported.add(key);
   }
@@ -1158,7 +1160,7 @@ function loadedFrom<Row extends object, Change>(
   holding: Holding<Row, Change>,
   store: RowsStore,
 ): Effect.Effect<KeptLoad | undefined> {
-  const kept = holding.read.kept;
+  const kept = keptOf(holding.read.kept);
 
   if (kept === undefined) return Effect.undefined;
 
@@ -1337,10 +1339,12 @@ function stood<Row extends object, Change>(
       ),
     ),
     ({ holding, load }): HeldRows<Row, Change> => {
+      const keptRead = keptOf(read.kept);
+
       const marked =
-        read.kept === undefined
+        keptRead === undefined
           ? undefined
-          : keptCursors(rows.synced, read.kept)[read.kept.workspace ?? NO_WORKSPACE];
+          : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
       const stored = rows.synced.kept ? marked : load?.cursor;
 
@@ -1351,7 +1355,7 @@ function stood<Row extends object, Change>(
           // Note that each branch commits at once and answers the draws it owes, so a kept answer is read before any other read is drawn and another answer can land.
           const committed = (): Effect.Effect<readonly string[]> => {
             const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
-            const mark = cursorMark(rows.synced, read.kept, how);
+            const mark = cursorMark(rows.synced, keptRead, how);
 
             if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, mark);
 
@@ -1366,10 +1370,9 @@ function stood<Row extends object, Change>(
 
           return Effect.suspend(() => {
             const drawn = committed();
-            const { kept } = read;
 
-            if (rowsStore === undefined || kept === undefined || rows.synced.kept) return drawn;
-            const answer = reported(rows, holding, kept, how);
+            if (rowsStore === undefined || keptRead === undefined || rows.synced.kept) return drawn;
+            const answer = reported(rows, holding, keptRead, how);
 
             // Note that the store is told before any read is drawn, so it hears answers in the order they were taken, and uninterruptibly with the draws, so neither its baseline nor the reads fall behind the commit.
             return Effect.uninterruptible(Effect.andThen(rowsStore.answered(answer), drawn));

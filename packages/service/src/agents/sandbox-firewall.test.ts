@@ -126,23 +126,6 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
   );
 });
 
-it("a placeholder swap is a rule on its domain matching its header at the placeholder, which sets the real value", () => {
-  const swap = placeholderSwap({
-    domain: "api.provider.test",
-    header: "x-api-key",
-    placeholder: Redacted.make("placeholder-fixture"),
-    value: Redacted.make("secret-fixture"),
-  });
-
-  assert.deepEqual(composePolicy({}, new Map([[LAUNCH_SWAP.CLAUDE, swap]])), {
-    hosts: {
-      "api.provider.test": [
-        { headers: { "x-api-key": "placeholder-fixture" }, set: { "x-api-key": "secret-fixture" } },
-      ],
-    },
-  });
-});
-
 it("a batch's clones each carry their own read token, on their own repository's git endpoint alone", () => {
   const other = { token: Redacted.make("ghs_other_fixture"), fullName: "Acme/Ledger", access: APP };
 

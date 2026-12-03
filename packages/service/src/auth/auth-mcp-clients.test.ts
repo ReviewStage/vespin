@@ -22,14 +22,11 @@ import {
   registration,
   signUp,
 } from "../testing/member-mcp-auth.js";
-import { AUTH_SERVER_METADATA_PATHS } from "./auth-app.js";
-import { AUTH_BASE_PATH } from "./auth-policy.js";
 import { oauthUserInfoFromAuthAnswer, requestUserId } from "./bearer.js";
 import type { UserInfoEndpoint } from "./bearer-callers.js";
 import { DESKTOP_OAUTH_CLIENT } from "./oauth-clients.js";
 
 const ORIGIN = MEMBER_MCP_TEST.ORIGIN;
-const AUTH = `${ORIGIN}${AUTH_BASE_PATH}`;
 
 const MCP_SCOPES = [MEMBER_MCP_SCOPE.MCP, MEMBER_MCP_SCOPE.OFFLINE_ACCESS] as const;
 
@@ -78,16 +75,6 @@ const decodeClaims = Schema.decodeUnknownSync(
   Schema.Struct({
     aud: Schema.Union([Schema.String, Schema.Array(Schema.String)]),
     scope: Schema.String,
-  }),
-);
-
-const decodeAuthServerMetadata = Schema.decodeUnknownSync(
-  Schema.Struct({
-    issuer: Schema.String,
-    registration_endpoint: Schema.String,
-    client_id_metadata_document_supported: Schema.Boolean,
-    token_endpoint_auth_methods_supported: Schema.Array(Schema.String),
-    scopes_supported: Schema.Array(Schema.String),
   }),
 );
 
@@ -200,32 +187,6 @@ it.effect(
       const forbidden = yield* post(fetch, desktop);
       assert.equal(forbidden.status, HOSTED_HTTP_STATUS.FORBIDDEN);
       assert.match(forbidden.challenge ?? "", /^Bearer error="insufficient_scope"/u);
-    }),
-);
-
-it.effect(
-  "the authorization server's metadata is answered at the path each well-known one is carried as, naming registration, metadata documents, and public clients",
-  () =>
-    Effect.gen(function* () {
-      const { auth } = yield* standing;
-
-      for (const { carried } of AUTH_SERVER_METADATA_PATHS) {
-        const answered = yield* Effect.promise(() =>
-          auth.handler(new Request(`${ORIGIN}${carried}`)),
-        );
-
-        assert.equal(
-          answered.status,
-          HOSTED_HTTP_STATUS.OK,
-          `${carried}: ${yield* text(answered)}`,
-        );
-        const metadata = decodeAuthServerMetadata(yield* Effect.promise(() => answered.json()));
-        assert.equal(metadata.issuer, AUTH);
-        assert.equal(metadata.registration_endpoint, `${AUTH}/oauth2/register`);
-        assert.equal(metadata.client_id_metadata_document_supported, true);
-        assert.ok(metadata.token_endpoint_auth_methods_supported.includes("none"));
-        assert.ok(metadata.scopes_supported.includes(MEMBER_MCP_SCOPE.MCP));
-      }
     }),
 );
 

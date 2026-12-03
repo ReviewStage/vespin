@@ -4,7 +4,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import {
   type Chapter,
   type ChapterHunk,
-  chapterPatches,
+  chapterViewed,
   LINE_REF_SIDE,
   type LineRef,
   threadInChapter,
@@ -18,20 +18,6 @@ export function pickedRunsOn(
   picked: ModelProvider | undefined,
 ): ChaptersRunsOn | undefined {
   return choices?.find((choice) => choice.provider === picked) ?? runsOn;
-}
-
-export function chapterPaths(
-  chapter: Chapter,
-  files: readonly AgentChangedFile[],
-): readonly string[] {
-  return chapterPatches(chapter, files).map((file) => file.path);
-}
-
-export function chapterViewed(
-  paths: readonly string[],
-  viewed: (path: string) => boolean,
-): boolean {
-  return paths.length > 0 && paths.every(viewed);
 }
 
 export function chapterMarks(

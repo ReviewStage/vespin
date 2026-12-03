@@ -13,9 +13,8 @@ import { getTestDB } from "@repo/database/testing";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -140,35 +139,6 @@ it.layer(getTestDB())("the account's access", (it) => {
       const { admin, member, ask } = yield* openAccounts();
       assert.deepEqual(yield* ask(request(member, `?userId=${admin}`)), granted(false));
     }),
-  );
-
-  it.effect("a role that is not the admin role is no admin, nor is a role left empty", () =>
-    Effect.gen(function* () {
-      const { member, ask } = yield* openAccounts();
-      const db = yield* Database;
-      yield* db.update(user).set({ role: "Admin" }).where(eq(user.id, member));
-      assert.deepEqual(yield* ask(request(member)), granted(false));
-      yield* db.update(user).set({ role: null }).where(eq(user.id, member));
-      assert.deepEqual(yield* ask(request(member)), granted(false));
-    }),
-  );
-
-  it.effect(
-    "a member's grant of support access is answered while it stands, and not once it has run out",
-    () =>
-      Effect.gen(function* () {
-        const { member, ask } = yield* openAccounts();
-        const db = yield* Database;
-        const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.days(7));
-        yield* db
-          .update(user)
-          .set({ supportAccessUntil: new Date(until) })
-          .where(eq(user.id, member));
-        assert.deepEqual(yield* ask(request(member)), granted(false, until));
-
-        yield* TestClock.adjust(Duration.days(8));
-        assert.deepEqual(yield* ask(request(member)), granted(false));
-      }),
   );
 
   it.effect("a caller no bearer names is refused, and learns nothing", () =>

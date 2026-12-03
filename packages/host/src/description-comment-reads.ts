@@ -9,10 +9,10 @@ import {
   TASK_CALL_FAILURE,
   type TasksCommentsFollow,
 } from "@repo/features/tasks-view";
-import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
+import { type EntityPool, ephemeral, fieldKind, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -132,6 +132,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         );
 
         const threads: HeldRows<CommentThreadRow> = yield* dependencies.pool.stand(COMMENT_THREAD, {
+          kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.sync(() => drawn()),
           confirmation: () => (wait === undefined ? undefined : (txid) => confirmWrite(wait, txid)),
           adopts: (row) => row.taskId === subject.taskId && row.page?.id === subject.pageId,
@@ -199,7 +200,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
     tell: dependencies.tell,
     kept:
       dependencies.held === undefined
-        ? undefined
+        ? NOT_STORED
         : keptThreads(dependencies.held, (subject) =>
             Option.getOrUndefined(MutableHashMap.get(confirmed, subject)),
           ),

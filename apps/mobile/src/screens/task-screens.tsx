@@ -315,6 +315,7 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
+  useTasksListKept,
   useTasksReadStatus,
   useTasksWorkspace,
   useTaskWrites,
@@ -1319,6 +1320,7 @@ function GroupSection({
 function notRead(
   read: TasksView["listStatus"],
   onRefresh: () => Promise<void>,
+  kept = false,
 ): ReactElement | undefined {
   if (read === TASKS_READ.READY) return undefined;
 
@@ -1338,6 +1340,9 @@ function notRead(
       />
     );
   }
+
+  // Note that a list the phone kept is still being drawn, a moment at launch, so the list stands empty rather than saying it reads.
+  if (kept) return undefined;
 
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
@@ -1387,6 +1392,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const { tree } = listing;
   const status = useTasksReadStatus();
   const read = useWholeListRead() ? status : TASKS_READ.READING;
+  const kept = useTasksListKept();
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
   const found = listing.found;
 
@@ -1424,7 +1430,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  const unread = treeEmpty(tree) ? notRead(read, onRefresh) : undefined;
+  const unread = treeEmpty(tree) ? notRead(read, onRefresh, kept) : undefined;
 
   if (unread !== undefined) return unread;
 

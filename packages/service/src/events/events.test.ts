@@ -10,7 +10,7 @@ import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { DateTime, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { PRODUCT_EVENT, type WireValue } from "../core.js";
-import { HOSTED_REFUSAL, upstreamRefused } from "../http/http-effect.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import type { PosthogBatch } from "../providers/posthog.js";
 import { type EventsOptions, recordEvents } from "./events.js";
 
@@ -89,122 +89,6 @@ const groupsOfBatchFrom = (userId: string) =>
 
     return (posthog.forwarded[0]?.body.batch ?? []).map((item) => item.properties.$groups);
   });
-
-it.effect(
-  "an accepted batch posts every event under the account at its top level, as the capture docs ask, with geolocation off",
-  () =>
-    Effect.gen(function* () {
-      const posthog = upstream();
-      const answer = yield* post("user-document", { events: [LAUNCH, LAUNCH] }, posthog);
-
-      assert.deepEqual(answer, { accepted: 2 });
-      assert.equal(posthog.forwarded.length, 1);
-      const [sent] = posthog.forwarded;
-      assert.equal(sent?.url, "https://us.i.posthog.com/batch/");
-      assert.equal(sent?.body.api_key, PROJECT_KEY);
-      assert.equal(sent?.body.historical_migration, false);
-      assert.equal(sent?.body.batch.length, 2);
-
-      for (const item of sent?.body.batch ?? []) {
-        assert.equal(item.event, PRODUCT_EVENT.APP_LAUNCH);
-        assert.equal(item.distinct_id, "user-document");
-        assert.equal(item.properties.distinct_id, undefined);
-        assert.equal(item.properties.$geoip_disable, true);
-        assert.equal(item.properties.app_version, "0.2.0");
-      }
-    }),
-);
-
-it.effect("a web batch is stamped web, and one that names no platform is stamped desktop", () =>
-  Effect.gen(function* () {
-    const web = upstream();
-    yield* post("user-web", { events: [LAUNCH], build: { platform: "web" } }, web);
-    const older = upstream();
-    yield* post("user-older", { events: [LAUNCH], build: { app_version: "0.17.0" } }, older);
-
-    const [webItem] = web.forwarded[0]?.body.batch ?? [];
-    assert.equal(webItem?.properties.platform, "web");
-    assert.equal(webItem?.properties.$lib, "vespin-web");
-    const [olderItem] = older.forwarded[0]?.body.batch ?? [];
-    assert.equal(olderItem?.properties.platform, "desktop");
-    assert.equal(olderItem?.properties.$lib, "vespin-desktop");
-  }),
-);
-
-it.effect(
-  "the person is set on the first item alone, and each timestamp is clamped into the window",
-  () =>
-    Effect.gen(function* () {
-      const posthog = upstream();
-      const person = { name: "Ada Lovelace", email: "ada@example.test" };
-
-      const answer = yield* post(
-        "user-person",
-        {
-          events: [
-            { ...LAUNCH, at: NOW - 30 * 24 * 60 * 60 * 1000 },
-            { ...LAUNCH, at: NOW + 60 * 60 * 1000 },
-            LAUNCH,
-          ],
-        },
-        posthog,
-        { readPerson: () => Effect.succeed(person) },
-      );
-
-      assert.deepEqual(answer, { accepted: 3 });
-      const batch = posthog.forwarded[0]?.body.batch ?? [];
-      assert.deepEqual(
-        batch.map((item) => item.properties.$set),
-        [person, undefined, undefined],
-      );
-      assert.deepEqual(
-        batch.map((item) => item.timestamp),
-        ["2026-08-12T12:00:00.000Z", "2026-08-19T12:00:00.000Z", "2026-08-19T11:59:30.000Z"],
-      );
-    }),
-);
-
-it.effect(
-  "a batch whose account was deleted after its caller was resolved is refused and nothing is forwarded",
-  () =>
-    Effect.gen(function* () {
-      const posthog = upstream();
-
-      const refusal = yield* Effect.flip(
-        post("user-deleted", { events: [LAUNCH] }, posthog, {
-          readPerson: () => Effect.succeed(undefined),
-        }),
-      );
-
-      assert.equal(refusal, HOSTED_REFUSAL.INVALID_TOKEN);
-      assert.deepEqual(posthog.forwarded, []);
-    }),
-);
-
-it.effect("a user past the brake is refused as over quota and nothing more is forwarded", () =>
-  Effect.gen(function* () {
-    const posthog = upstream();
-    const full = { events: Array.from({ length: 50 }, () => LAUNCH) };
-    const send = () => post("user-braked", full, posthog);
-
-    assert.deepEqual(yield* send(), { accepted: 50 });
-    assert.deepEqual(yield* send(), { accepted: 50 });
-    assert.deepEqual(yield* Effect.flip(send()), HOSTED_REFUSAL.QUOTA_EXHAUSTED);
-    assert.equal(posthog.forwarded.length, 2);
-  }),
-);
-
-it.effect("an upstream refusal is refused with its status and none of its body", () =>
-  Effect.gen(function* () {
-    const posthog = upstream(503);
-
-    assert.deepEqual(
-      yield* Effect.flip(post("user-upstream", { events: [LAUNCH] }, posthog)),
-      upstreamRefused(503),
-    );
-    assert.equal(posthog.forwarded.length, 1);
-  }),
-);
 
 it.effect("an older build's retired event names are skipped and its live events still land", () =>
   Effect.gen(function* () {

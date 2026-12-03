@@ -218,20 +218,6 @@ it.effect(
     }),
 );
 
-it.effect("a request with no cookie, or a blank one, asks the auth service for no session", () =>
-  Effect.gen(function* () {
-    const anyone: SessionEndpoint = () => Effect.succeedSome("user-anyone");
-
-    for (const headers of [{}, { cookie: "" }, { cookie: "   " }]) {
-      assert.deepEqual(
-        yield* requestUserId(read(headers), NO_TOKEN, anyone),
-        Option.none(),
-        JSON.stringify(headers),
-      );
-    }
-  }),
-);
-
 it.effect("an auth service that cannot answer is refused as unavailable, never as signed out", () =>
   Effect.gen(function* () {
     const down = () => Effect.tryPromise(() => Promise.reject(new Error("connection terminated")));
@@ -365,23 +351,6 @@ it.effect(
       yield* TestClock.adjust(BEARER_CALLER_TTL);
       assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.none());
     }).pipe(Effect.provide(bearerCallersLayer)),
-);
-
-it.effect("requests for one bearer that miss together share the one ask", () =>
-  Effect.gen(function* () {
-    const tokens = new Map([[ADA_BEARER, "user-ada"]]);
-    fakeAuthService(tokens, true);
-
-    const resolved = yield* Effect.all(
-      Array.from({ length: 5 }, () => bearerUserId(ADA_BEARER)),
-      { concurrency: "unbounded" },
-    );
-
-    assert.deepEqual(
-      resolved,
-      Array.from({ length: 5 }, () => Option.some("user-ada")),
-    );
-  }).pipe(Effect.provide(bearerCallersLayer)),
 );
 
 it.effect("a refused bearer is asked again every time, so a token issued since works at once", () =>

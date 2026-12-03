@@ -32,7 +32,7 @@ import {
   Stream,
 } from "effect";
 import type { AppHostReads, AppState, HostReadKeyPath } from "./app-state.js";
-import type { HeldKept } from "./held-kept.js";
+import type { HeldKeeping } from "./held-kept.js";
 import {
   type HeldAnswers,
   type HeldRows,
@@ -110,8 +110,8 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   ) => Effect.Effect<Option.Option<AppHostReads[Slice]>, FailureFacts>;
   /** How often a key a window holds is asked again besides; never where it is not given. */
   readonly every?: Duration.Input;
-  /** What the read keeps of its answers across a launch (`heldSlice`'s `kept`); none keeps nothing past the session. */
-  readonly kept?: HeldKept<Key, AppHostReads[Slice]> | undefined;
+  /** What the read keeps of its answers across a launch, or that it keeps nothing past the session, and why (`heldSlice`'s `kept`). */
+  readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   /** Whether an answer says the read was refused for good, which lets go of the device's kept copy at once (`heldSlice`'s `denied`); none says none does. */
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
   /** Whether what failed beneath an ask says it was refused for good, a thing deleted or no longer reached, which lets go of what the key held, its kept copy among it, at once (`HeldAnswers.refused`); none says none does. */

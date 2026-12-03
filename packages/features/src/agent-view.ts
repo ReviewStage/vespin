@@ -993,6 +993,7 @@ export const PULL_REQUEST_PART = {
   PUBLISHED: "published",
   REVIEW_OPTIONS: "reviewOptions",
   VIEWED: "viewed",
+  CHANGES: "changes",
 } as const;
 
 export type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];
@@ -1227,7 +1228,11 @@ export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
 export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
 
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
-  accountInboxAnswerSchema,
+  EffectSchema.Struct({
+    ...accountInboxAnswerSchema.fields,
+    /** Whether the answer is the last one the device kept, laid before the service answers this follow (Instant surfaces), rather than the service's own. */
+    kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  }),
   failed,
 ]);
 

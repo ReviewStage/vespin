@@ -11,7 +11,7 @@ import {
 import { text } from "../core.js";
 import { CRON_ENVIRONMENT } from "../maintenance/maintenance-bounds.js";
 
-export const AGENT_PAGES_ENVIRONMENT = {
+const AGENT_PAGES_ENVIRONMENT = {
   SECRET: "AGENT_PAGES_SECRET",
   ORIGIN: "AGENT_PAGES_ORIGIN",
 } as const;

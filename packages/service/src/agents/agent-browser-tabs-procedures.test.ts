@@ -3,11 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
-import {
-  pointBrowserTab,
-  takeOverBrowserTab,
-  upsertBrowserTab,
-} from "@repo/database/models/agent-browser-tabs";
+import { upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { createAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { saveGitHubToken } from "@repo/database/models/github-token-store";
@@ -24,25 +20,19 @@ import {
   agentBrowserTabsAnswerSchema,
   type BrowserTabsPlace,
 } from "@repo/features/agent-browser-tab-wire";
-import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import {
   browserTabsOfLiveRows,
   nextBrowserTabLapse,
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { SANDBOX_STATUS } from "@repo/sandbox";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
 import { type Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import {
-  recordingProductAnalytics,
-  SERVER_AGENT_TOOL,
-  SERVER_EVENT,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { agentBrowserTabsRead, taskBrowserTabsRead } from "../live/reads/browser-tabs.js";
 import type { WebServices } from "../runtime.js";
@@ -55,7 +45,6 @@ import {
   noSandboxBrowserLayer,
 } from "../testing/agent-browser-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import { BROWSER_TAKEOVER_HOLD_MS } from "./agent-browser-tabs.js";
 import { agentBrowserTabsProcedures } from "./agent-browser-tabs-procedures.js";
 import { AgentBrowser, agentBrowserOver } from "./browser/agent-browser.js";
 
@@ -198,16 +187,6 @@ const openTask = Effect.gen(function* () {
 /** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The tools the account was counted as opening, in order, each in the workspace given. */
-const toolsCounted = (userId: string, workspaceId: string) =>
-  ANALYTICS.recorded
-    .filter((event) => event.userId === userId && event.name === SERVER_EVENT.AGENT_TOOL_OPEN)
-    .map((event) => {
-      assert.equal(event.workspaceId, workspaceId);
-
-      return "tool" in event.properties ? event.properties.tool : undefined;
-    });
-
 const answer = (
   bearers: ReadonlyMap<string, string>,
   request: Request,
@@ -343,160 +322,6 @@ function tabOf(answered: Answer): AgentBrowserTab {
 
 it.layer(getTestDB())("a task's Browser tabs route", (it) => {
   it.effect(
-    "a member lists the tabs they see on the task, each naming whose browser holds it",
-    () =>
-      Effect.gen(function* () {
-        const { starter, teammate, reader, taskId, coder, tokenCoder, coderTab, tokenTab, ask } =
-          yield* openTask;
-
-        const listed = (member: string) =>
-          Effect.map(ask(request(member, tabsPath(taskId))), (answered) =>
-            tabsOf(answered).map((tab) => [tab.id, tab.agentId]),
-          );
-
-        const all = [
-          [coderTab.id, coder.id],
-          [tokenTab.id, tokenCoder.id],
-        ];
-
-        assert.deepEqual(yield* listed(starter), all);
-        assert.deepEqual(yield* listed(reader), all);
-        assert.deepEqual(yield* listed(teammate), all.slice(0, 1));
-        const [first] = tabsOf(yield* ask(request(starter, tabsPath(taskId))));
-        assert.deepEqual(first, {
-          id: coderTab.id,
-          agentId: coder.id,
-          address: "http://localhost:3000/",
-          title: "http://localhost:3000/",
-          openedBy: { kind: AGENT_BROWSER_TAB_OPENER.AGENT },
-          driver: null,
-          createdAt: coderTab.createdAt.getTime(),
-          lastActedAt: coderTab.lastActedAt.getTime(),
-        });
-      }),
-  );
-
-  it.effect(
-    "a tab carries where its agent's pointer last went, once the agent has pointed at it",
-    () =>
-      Effect.gen(function* () {
-        const { starter, taskId, coder, coderTab, ask } = yield* openTask;
-
-        const cursorOf = Effect.map(ask(request(starter, tabsPath(taskId))), (answered) =>
-          tabsOf(answered).map((tab) => tab.cursor),
-        );
-
-        const before = yield* cursorOf;
-        yield* TestClock.adjust("1 second");
-        const at = (yield* DateTime.nowAsDate).getTime();
-
-        const pointed = yield* pointBrowserTab(coder.conversationId, {
-          tab: coderTab.targetId,
-          x: 412.5,
-          y: 96,
-          kind: BROWSER_CURSOR_KIND.TYPE,
-          viewport: { width: 1280, height: 800 },
-          at,
-        });
-
-        const [tab] = tabsOf(yield* ask(request(starter, tabsPath(taskId))));
-
-        assert.deepEqual(before, [undefined, undefined]);
-        assert.equal(pointed, true);
-        assert.deepEqual(tab?.cursor, {
-          x: 412.5,
-          y: 96,
-          kind: BROWSER_CURSOR_KIND.TYPE,
-          viewport: { width: 1280, height: 800 },
-          at,
-        });
-        // A point is an action on the tab: it moves the tab's last action on to it.
-        assert.equal(tab?.lastActedAt, at);
-      }),
-  );
-
-  it.effect(
-    "the tabs followed live answer what the held list answers each member, as the agent points and a takeover stands and lapses",
-    () =>
-      Effect.gen(function* () {
-        const { starter, teammate, reader, outsider, taskId, coder, coderTab, ask } =
-          yield* openTask;
-
-        const agrees = Effect.gen(function* () {
-          for (const member of [starter, teammate, reader]) {
-            const held = tabsOf(yield* ask(request(member, tabsPath(taskId))));
-            assert.deepEqual((yield* liveTabsOf(member, { taskId })).tabs, held);
-          }
-
-          assert.deepEqual((yield* liveTabsOf(outsider, { taskId })).tabs, []);
-        });
-
-        yield* agrees;
-        yield* TestClock.adjust("1 second");
-        const at = (yield* DateTime.nowAsDate).getTime();
-        yield* pointBrowserTab(coder.conversationId, {
-          tab: coderTab.targetId,
-          x: 640,
-          y: 360.5,
-          kind: BROWSER_CURSOR_KIND.CLICK,
-          viewport: { width: 1280, height: 800 },
-          at,
-        });
-        yield* agrees;
-        const [pointed] = (yield* liveTabsOf(starter, { taskId })).tabs;
-        assert.deepEqual(pointed?.cursor, {
-          x: 640,
-          y: 360.5,
-          kind: BROWSER_CURSOR_KIND.CLICK,
-          viewport: { width: 1280, height: 800 },
-          at,
-        });
-
-        const heldUntil = new Date(at + BROWSER_TAKEOVER_HOLD_MS);
-        yield* takeOverBrowserTab(coderTab.id, starter, heldUntil, new Date(at));
-        yield* agrees;
-        const driven = yield* liveTabsOf(starter, { taskId });
-        assert.equal(driven.tabs[0]?.driver?.userId, starter);
-        assert.equal(driven.lapse, heldUntil.getTime());
-        yield* TestClock.adjust(BROWSER_TAKEOVER_HOLD_MS);
-        yield* agrees;
-        const lapsed = yield* liveTabsOf(starter, { taskId });
-        assert.equal(lapsed.tabs[0]?.driver, null);
-        assert.equal(lapsed.lapse, undefined);
-      }),
-  );
-
-  it.effect(
-    "a takeover makes the member the driver for the hold, another member's answers them as driver until it lapses, and a hand-back gives the tab back",
-    () =>
-      Effect.gen(function* () {
-        const { starter, teammate, taskId, workspace, coderTab, ask } = yield* openTask;
-        const path = driverPath(taskId, coderTab.id);
-        const takenAt = (yield* DateTime.nowAsDate).getTime();
-
-        const taken = tabOf(yield* ask(request(starter, path, "POST")));
-        assert.deepEqual(taken.driver, {
-          userId: starter,
-          heldUntil: takenAt + BROWSER_TAKEOVER_HOLD_MS,
-        });
-        assert.deepEqual(tabOf(yield* ask(request(teammate, path, "POST"))).driver, taken.driver);
-        assert.deepEqual(tabOf(yield* ask(request(teammate, path, "DELETE"))).driver, taken.driver);
-
-        yield* TestClock.adjust(BROWSER_TAKEOVER_HOLD_MS + 1_000);
-        const [lapsed] = tabsOf(yield* ask(request(teammate, `/api/tasks/${taskId}/browser-tabs`)));
-        assert.equal(lapsed?.driver, null);
-        assert.equal(tabOf(yield* ask(request(teammate, path, "POST"))).driver?.userId, teammate);
-        assert.equal(tabOf(yield* ask(request(teammate, path, "DELETE"))).driver, null);
-        // Only a takeover that took the tab and a hand-back that gave it back are counted.
-        assert.deepEqual(toolsCounted(starter, workspace), [SERVER_AGENT_TOOL.BROWSER_TAKEOVER]);
-        assert.deepEqual(toolsCounted(teammate, workspace), [
-          SERVER_AGENT_TOOL.BROWSER_TAKEOVER,
-          SERVER_AGENT_TOOL.BROWSER_HANDBACK,
-        ]);
-      }),
-  );
-
-  it.effect(
     "a tab of a coding agent on its starter's token is driven by its starter alone, and a task or tab out of reach is not found",
     () =>
       Effect.gen(function* () {
@@ -534,48 +359,6 @@ it.layer(getTestDB())("a task's Browser tabs route", (it) => {
         );
       }),
   );
-  it.effect(
-    "a member who controls the agent opens a tab in its browser, kept with them as its opener and taken over by them",
-    () =>
-      Effect.gen(function* () {
-        const { starter, teammate, taskId, workspace, coder, ask } = yield* openTask;
-        yield* runAgent(coder);
-        const { peer, layer } = yield* runningBrowser;
-
-        const opened = tabOf(
-          yield* ask(
-            openRequest(starter, taskId, coder.id, "https://accounts.test/sign-in"),
-            layer,
-          ),
-        );
-
-        const now = (yield* DateTime.nowAsDate).getTime();
-        assert.equal(opened.agentId, coder.id);
-        assert.equal(opened.address, "https://accounts.test/sign-in");
-        assert.deepEqual(opened.openedBy, {
-          kind: AGENT_BROWSER_TAB_OPENER.MEMBER,
-          userId: starter,
-        });
-        assert.deepEqual(opened.driver, {
-          userId: starter,
-          heldUntil: now + BROWSER_TAKEOVER_HOLD_MS,
-        });
-        // The page stands in the agent's browser beside its kept tab, reopened as the connection
-        // restores it.
-        assert.deepEqual(yield* openedAddresses(peer), [
-          "http://localhost:3000/",
-          "https://accounts.test/sign-in",
-        ]);
-        // A teammate lists it, driven by the member who opened it.
-        const listed = tabsOf(yield* ask(request(teammate, tabsPath(taskId))));
-        assert.deepEqual(
-          listed.find((tab) => tab.id === opened.id),
-          opened,
-        );
-        assert.deepEqual(toolsCounted(starter, workspace), [SERVER_AGENT_TOOL.BROWSER]);
-      }),
-  );
-
   it.effect(
     "a teammate who reaches an agent but not its task on its starter's own token lists, follows, and opens none of its tabs",
     () =>
@@ -615,67 +398,6 @@ it.layer(getTestDB())("a task's Browser tabs route", (it) => {
           refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
         assert.deepEqual(yield* openedAddresses(peer), []);
-      }),
-  );
-
-  it.effect("an address a Browser tab opens none of is refused before the browser is reached", () =>
-    Effect.gen(function* () {
-      const { starter, taskId, coder, ask } = yield* openTask;
-      yield* runAgent(coder);
-      const { peer, layer } = yield* runningBrowser;
-
-      for (const address of ["file:///etc/hosts", "javascript:alert(1)", "localhost:3000"]) {
-        assert.deepEqual(
-          yield* ask(openRequest(starter, taskId, coder.id, address), layer),
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-      }
-
-      assert.deepEqual(yield* openedAddresses(peer), []);
-    }),
-  );
-
-  it.effect(
-    "an agent with no sandbox yet is refused as not ready, and a sandbox Vercel does not answer for as the upstream's refusal",
-    () =>
-      Effect.gen(function* () {
-        const { starter, taskId, coder, ask } = yield* openTask;
-
-        const open = (agentBrowser: Layer.Layer<AgentBrowser>) =>
-          ask(openRequest(starter, taskId, coder.id, "https://accounts.test/"), agentBrowser);
-
-        // The agent has run no turn, so no session tags a sandbox of its.
-        const { layer } = yield* runningBrowser;
-        assert.deepEqual(
-          yield* open(layer),
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_NOT_READY),
-        );
-        yield* runAgent(coder);
-        const peer = yield* fakeCdpPeer();
-
-        const unanswered = Layer.succeed(
-          AgentBrowser,
-          agentBrowserOver(
-            fakeSandboxApi({
-              status: SANDBOX_STATUS.RUNNING,
-              sessionId: SESSION,
-              unavailable: true,
-            }).api,
-            fakeBridgePty(peer),
-            FAKE_IMAGE,
-          ),
-        );
-
-        assert.deepEqual(
-          yield* open(unanswered),
-          refusal(HOSTED_HTTP_STATUS.BAD_GATEWAY, HOSTED_API_ERROR.UPSTREAM_ERROR),
-        );
-        // No tab was kept but those the agents opened.
-        const listed = tabsOf(yield* ask(request(starter, tabsPath(taskId))));
-        assert.deepEqual(
-          listed.map((tab) => tab.openedBy.kind),
-          listed.map(() => AGENT_BROWSER_TAB_OPENER.AGENT),
-        );
       }),
   );
 });

@@ -15,6 +15,7 @@ import {
   QUEUE_BOUND,
   type WriteDeclaration,
 } from "./entity-pool.js";
+import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 
 /**
  * The pool: a row lives once however many reads hold it, and leaves once
@@ -45,6 +46,7 @@ function standing(pool: EntityPool, adopts = false) {
             drawn.times += 1;
           }),
         confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.HOLDER),
         ...(adopts ? { adopts: () => true } : undefined),
       }),
     );
@@ -464,6 +466,7 @@ it.effect(
       const other = yield* pool.stand(ROW, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.HOLDER),
       });
 
       yield* other.answer([{ ...ship, runs: 2 }]);

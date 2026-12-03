@@ -44,7 +44,15 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { temporaryDirectoryScoped, testForegroundClock } from "@repo/runtime/testing";
-import { type EntityPool, entityPool, type FieldChange, fieldKind, type RowKind } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  type FieldChange,
+  fieldKind,
+  NOT_KEPT,
+  type RowKind,
+} from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -2482,6 +2490,7 @@ it.effect(
       yield* nextPoll;
       assert.deepEqual(managerChats().at(-1)?.[AGENT_ID]?.rows, {
         messages: [landed, ...chatRows(3, 1)],
+        asks: [],
       });
 
       yield* Deferred.succeed(answered, undefined);
@@ -4346,6 +4355,7 @@ it.effect(
           });
 
           const old = yield* pool.stand(RETIRED_ITEMS, {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             owns: true,
             redraw: () => Effect.void,
             confirmation: () => undefined,
@@ -4354,6 +4364,7 @@ it.effect(
           yield* old.answer([{ id: HELD_ITEM.id }]);
 
           const threads = yield* pool.stand(INBOX_THREAD, {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             owns: true,
             redraw: () => Effect.void,
             confirmation: () => undefined,
@@ -5768,5 +5779,39 @@ it.effect(
       yield* acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 62 });
       assert.deepEqual(held(), [...seqs(111, 61), ...seqs(40, 11)]);
       assert.equal(managerChats().at(-1)?.[AGENT_ID]?.rows?.gaps, undefined);
+    }),
+);
+
+it.effect(
+  "a Manager's chat carries the asks its read answers beside its messages, each on the message it stands on, and keeps one on a message held as a newer page lands without it",
+  () =>
+    Effect.gen(function* () {
+      const { acts, live, managerChats } = yield* subject();
+
+      const asked = () =>
+        managerChats()
+          .at(-1)
+          ?.[AGENT_ID]?.rows?.asks?.map((item) => item.key);
+
+      const ask = { ...ITEM_ROW, agentId: AGENT_ID, key: "m3" };
+
+      live.managerChat.set({
+        messages: chatRows(3, 1),
+        askItems: [ask],
+        askMessages: [],
+        askFiles: [],
+      });
+      yield* acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.deepEqual(asked(), ["m3"], "the ask arrives with its message");
+
+      live.managerChat.set({
+        messages: chatRows(4, 2),
+        askItems: [],
+        askMessages: [],
+        askFiles: [],
+      });
+      yield* nextPoll;
+      assert.deepEqual(asked(), ["m3"], "it stays on its message, still held");
     }),
 );
