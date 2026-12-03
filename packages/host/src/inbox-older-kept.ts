@@ -242,6 +242,8 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       // Note that an item a page answered is the service's again as it lands, so a workspace turned off lets go of none of them.
       const answered = new Set(landed.items.map((item) => item.id));
       held.unverified = held.unverified.filter((item) => !answered.has(item.id));
+      // Note that the fresh copies are drawn as they land too, so no item no longer unverified is drawn as a launch before kept it.
+      older.took(landed.items, held.unverified.length > 0);
 
       return landed;
     });
