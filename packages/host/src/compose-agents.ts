@@ -196,7 +196,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { gatedKept, type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -264,7 +264,9 @@ import { untaken } from "./queued-writes.js";
 import {
   holderInboxes,
   InboxScopeKey,
+  keptScopeInboxes,
   type ScopeInboxes,
+  scopeInboxCursors,
   scopeInboxes,
 } from "./scope-inbox-follow.js";
 import { heldToAccount } from "./settings-writes.js";
@@ -544,13 +546,19 @@ function isKeptImage(src: string): boolean {
  * (`keptTranscripts`); off where the list holds neither the agent nor its
  * task, as for an agent opened from outside it, which keeps as it did before.
  */
+/** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
+function taskInstant(dependencies: AgentsDependencies, taskId: string): boolean {
+  const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
+
+  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+}
+
 function transcriptInstant(dependencies: AgentsDependencies, agentId: string): boolean {
   const taskId = dependencies.agentListed?.(agentId)?.taskId;
 
   if (taskId === null || taskId === undefined) return false;
-  const workspaceId = dependencies.tasksListed?.([taskId])[0]?.workspaceId;
 
-  return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+  return taskInstant(dependencies, taskId);
 }
 
 export function composeAgents(
@@ -635,13 +643,22 @@ export function composeAgents(
 
     const accountWide = accountWideReads();
 
+    const inboxCursors = scopeInboxCursors();
+    const scopeInstant = (scope: InboxScopeKey) => taskInstant(dependencies, scope.id);
+
     const inboxes = yield* scopeInboxes({
-      seal: (scope, poll, userId, after) =>
+      seal: (scope, poll, userId, after, sync) =>
         asked(
-          client.liveRead(TASK_INBOX_READ, { id: scope.id, userId }, poll ? { after } : undefined),
+          client.liveRead(
+            TASK_INBOX_READ,
+            { id: scope.id, userId, ...(sync === undefined ? undefined : { sync }) },
+            poll ? { after } : undefined,
+          ),
         ),
       accountId: dependencies.accountId,
       pool: dependencies.pool,
+      bySync: scopeInstant,
+      cursors: inboxCursors,
     });
 
     const accounts = yield* accountInboxes({
@@ -688,6 +705,13 @@ export function composeAgents(
     const holders = yield* holderInboxes(inboxes, {
       gate,
       tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_INBOX_FOLLOW),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : gatedKept(
+              keptScopeInboxes(dependencies.held, inboxCursors, dependencies.accountId),
+              scopeInstant,
+            ),
     });
 
     const refusals = pullRequestRefusals(dependencies.keptPullRequests);

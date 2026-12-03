@@ -6,6 +6,7 @@
  * the SQL those share.
  */
 
+import { liveStatementOf } from "@repo/database/core/live-statement";
 import type { StoreFailure } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
@@ -27,7 +28,9 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   memberAgentInboxLiveStatements,
+  taskInboxDeltaStatements,
   taskInboxLiveStatements,
+  taskInboxWithheld,
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
 
@@ -62,12 +65,32 @@ function found<A, R>(read: Effect.Effect<Option.Option<A>, StoreFailure, R>) {
  * the account, and a window follows one of these for every task its Inbox
  * lists: what moves the reader's reach, or a name it shows, shows at the
  * hold's end, and the reader's reach is checked again on every request.
+ *
+ * A reader past a sync id is answered the items that moved alone
+ * (`taskInboxDeltaStatements`), each whole, and an item that moved and is
+ * no longer carried, deleted, moved off the task, or settled past the read's
+ * bound, gone. Its moved rows are only those naming the task, so no write
+ * answers it whole by naming the reader's account (`whole`): one that moves
+ * the reader's reach is checked on its next request, when one that shut it
+ * out is refused, and meanwhile no key of what moved is answered to a
+ * reader who no longer reaches the task, nor one of an item it does not see
+ * (`withheld`). A reader that names no sync id, as a build from before the
+ * read answered by one, is answered whole as a snapshot's reader is.
  */
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
   topics: ({ id }) => [[TOPIC.TASK, id]],
   statements: ({ userId, id }) => taskInboxLiveStatements(userId, id),
   admit: ({ userId, id }) => found(readTaskHeader(userId, id)),
+  delta: {
+    whole: [],
+    anyTopic: [],
+    own: { items: inboxItemSync },
+    withheld: ({ userId, id }, moved) => ({
+      items: liveStatementOf(taskInboxWithheld(userId, id, moved)),
+    }),
+    statements: ({ userId, id }, moved) => taskInboxDeltaStatements(userId, id, moved),
+  },
 });
 
 /** One agent's inbox, as any member of its workspace reads it, woken as a task's is, on the agent's topic, and admitted as a task's is, the agent read as the account. */
