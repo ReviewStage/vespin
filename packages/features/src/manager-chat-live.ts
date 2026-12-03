@@ -254,6 +254,10 @@ const managerChatThreadSummaryFields = {
   replierNames: EffectSchema.optionalKey(
     EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   ),
+  replierFirstAts: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Array(countedNumber))),
+  askedReplyIds: EffectSchema.optionalKey(
+    EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
+  ),
 };
 
 const MESSAGES = liveRows({
@@ -320,20 +324,29 @@ type ManagerChatLiveRow = LiveRowOf<typeof MESSAGES>;
 type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
   Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
 
-/** One who replied in a thread, as its summary names them: the Manager, or a person by their account and name. */
-export type ManagerChatReplier =
+/** One who replied in a thread, as its summary names them: the Manager, or a person by their account and the name they last wrote under, and when they first replied. */
+export type ManagerChatReplier = (
   | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
   | {
       readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
       readonly userId: string | null;
       readonly name: string;
-    };
+    }
+) & { readonly firstAt: number };
 
-/** A message's thread as the chat's page paged by its own messages carries it: how many replied in it, when last, and who, in the order they first replied, the first `MANAGER_CHAT_THREAD_REPLIERS` of them. */
+/**
+ * A message's thread as the chat's page paged by its own messages carries
+ * it: how many replied in it in the chat, when last, and who, in the order
+ * they first replied, the first `MANAGER_CHAT_THREAD_REPLIERS` of them; and
+ * the replies an ask stands on (`asked`), whose asks ride on the page keyed
+ * by the reply, so a reader finds their thread. Note that an answer given in
+ * the Inbox is no chat row, so a reader adds those its asks carry.
+ */
 export interface ManagerChatThreadSummary {
   readonly count: number;
   readonly lastAt: number | null;
   readonly repliers: readonly ManagerChatReplier[];
+  readonly asked: readonly string[];
 }
 
 export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists | ThreadLists> & {
@@ -352,11 +365,13 @@ const managerChatReplierSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.AGENT),
     name: EffectSchema.String,
+    firstAt: countedNumber,
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(MANAGER_CHAT_AUTHOR.PERSON),
     userId: EffectSchema.NullOr(EffectSchema.String),
     name: EffectSchema.String,
+    firstAt: countedNumber,
   }),
 ]);
 
@@ -364,6 +379,7 @@ const managerChatThreadSummarySchema = EffectSchema.Struct({
   count: countedNumber,
   lastAt: EffectSchema.NullOr(countedNumber),
   repliers: EffectSchema.Array(managerChatReplierSchema),
+  asked: EffectSchema.Array(EffectSchema.String),
 });
 
 export const managerChatLiveMessageSchema = EffectSchema.Struct(
@@ -393,7 +409,9 @@ type ThreadLists =
   | "lastReplyAt"
   | "replierKinds"
   | "replierUserIds"
-  | "replierNames";
+  | "replierNames"
+  | "replierFirstAts"
+  | "askedReplyIds";
 
 type ReactionLists =
   | "reactionKinds"
@@ -427,18 +445,21 @@ function threadSummaryOf({
   replierKinds,
   replierUserIds,
   replierNames,
+  replierFirstAts,
+  askedReplyIds,
 }: Partial<Pick<ManagerChatLiveRow, ThreadLists>>): ManagerChatThreadSummary | undefined {
   if (replyCount === undefined || replyCount === null) return undefined;
 
   const repliers = (replierKinds ?? []).map((kind, at): ManagerChatReplier => {
     const name = replierNames?.[at] ?? "";
+    const firstAt = replierFirstAts?.[at] ?? 0;
 
     return kind === MANAGER_CHAT_AUTHOR.AGENT
-      ? { kind, name }
-      : { kind, userId: replierUserIds?.[at] ?? null, name };
+      ? { kind, name, firstAt }
+      : { kind, userId: replierUserIds?.[at] ?? null, name, firstAt };
   });
 
-  return { count: replyCount, lastAt: lastReplyAt ?? null, repliers };
+  return { count: replyCount, lastAt: lastReplyAt ?? null, repliers, asked: askedReplyIds ?? [] };
 }
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
@@ -459,6 +480,8 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierKinds,
     replierUserIds,
     replierNames,
+    replierFirstAts,
+    askedReplyIds,
     ...rest
   } = row;
 
@@ -468,6 +491,8 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     ...(replierKinds === undefined ? undefined : { replierKinds }),
     ...(replierUserIds === undefined ? undefined : { replierUserIds }),
     ...(replierNames === undefined ? undefined : { replierNames }),
+    ...(replierFirstAts === undefined ? undefined : { replierFirstAts }),
+    ...(askedReplyIds === undefined ? undefined : { askedReplyIds }),
   });
 
   const message = thread === undefined ? rest : { ...rest, thread };

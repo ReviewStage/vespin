@@ -19,6 +19,7 @@
 
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import {
@@ -153,11 +154,13 @@ const REPLIER_LIST = {
   KINDS: "kind",
   USER_IDS: "user_id",
   NAMES: "name",
+  FIRST_ATS: "first_at",
 } as const;
 
 /**
  * One list of the repliers in the message's thread, a replier's `field` at
- * each place: the kind they wrote as, their account, or the name they last
+ * each place: the kind they wrote as, their account, when they first replied
+ * in epoch milliseconds, or the name they last
  * wrote under, the Manager once whatever it was titled and each person once, the
  * first `MANAGER_CHAT_THREAD_REPLIERS` in the order they first replied, so
  * the three lists line up. It reads the `(agent_id, thread_root)` index.
@@ -170,7 +173,8 @@ function replierListOf<Value>(field: (typeof REPLIER_LIST)[keyof typeof REPLIER_
         min(${reply.authorKind}) as kind,
         min(${reply.authorUserId}) as user_id,
         (array_agg(${reply.authorName} order by ${reply.seq} desc))[1] as name,
-        min(${reply.seq}) as first
+        min(${reply.seq}) as first,
+        floor(extract(epoch from (min(${reply.createdAt}) at time zone 'UTC')) * 1000)::float8 as first_at
       from ${REPLIES}
       where ${reply.agentId} = ${managerChatMessage.agentId}
         and ${reply.threadRoot} = ${managerChatMessage.id}
@@ -199,6 +203,8 @@ export function managerChatThreadColumns(summarized: boolean) {
         replierKinds: sql<ManagerChatAuthor[] | null>`null::text[]`,
         replierUserIds: sql<(string | null)[] | null>`null::text[]`,
         replierNames: sql<string[] | null>`null::text[]`,
+        replierFirstAts: sql<number[] | null>`null::float8[]`,
+        askedReplyIds: sql<string[] | null>`null::text[]`,
       },
       instants: { lastReplyAt: sql<Date | null>`null::timestamptz` },
     } as const;
@@ -214,6 +220,18 @@ export function managerChatThreadColumns(summarized: boolean) {
       replierKinds: replierListOf<ManagerChatAuthor>(REPLIER_LIST.KINDS),
       replierUserIds: replierListOf<string | null>(REPLIER_LIST.USER_IDS),
       replierNames: replierListOf<string>(REPLIER_LIST.NAMES),
+      replierFirstAts: replierListOf<number>(REPLIER_LIST.FIRST_ATS),
+      // Note that an ask on a reply is keyed by the reply, which this page does not carry, so the replies an ask stands on are named under their root.
+      askedReplyIds: sql<string[]>`array(
+        select ${reply.id} from ${REPLIES}
+        where ${reply.agentId} = ${managerChatMessage.agentId}
+          and ${reply.threadRoot} = ${managerChatMessage.id}
+          and exists (
+            select 1 from ${inboxItem}
+            where ${inboxItem.agentId} = ${reply.agentId} and ${inboxItem.key} = ${reply.id}
+          )
+        order by ${reply.seq}
+      )`,
     },
     instants: {
       lastReplyAt: sql<Date | null>`(

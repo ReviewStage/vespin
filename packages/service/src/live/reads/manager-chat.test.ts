@@ -10,10 +10,12 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
@@ -242,6 +244,26 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         }
 
         yield* say(teammate, agentId, "Late reply", oldest.id);
+
+        // The Manager asks the teammate on the second reply of the second's thread.
+        const db = yield* Database;
+
+        yield* db.insert(inboxItem).values({
+          userId: owner,
+          organizationId: workspace,
+          agentId,
+          addresseeId: teammate,
+          key: replies[1]?.id ?? "",
+          revision: 1,
+          version: INBOX_WIRE_VERSION,
+          title: "Ship it?",
+          needsReply: true,
+          status: INBOX_STATUS.OPEN,
+          answeredBy: null,
+          postedAt: SENT_AT,
+          updatedAt: SENT_AT,
+        });
+
         const newest = yield* livePageOf(teammate, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
         assert.deepEqual(
@@ -262,9 +284,20 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                 count: 3,
                 lastAt: at,
                 repliers: [
-                  { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: owner, name: "Dean Stratakos" },
-                  { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: teammate, name: "Dean Stratakos" },
+                  {
+                    kind: MANAGER_CHAT_AUTHOR.PERSON,
+                    userId: owner,
+                    name: "Dean Stratakos",
+                    firstAt: at,
+                  },
+                  {
+                    kind: MANAGER_CHAT_AUTHOR.PERSON,
+                    userId: teammate,
+                    name: "Dean Stratakos",
+                    firstAt: at,
+                  },
                 ],
+                asked: [replies[1]?.id],
               },
             },
             {
@@ -273,14 +306,25 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                 count: 1,
                 lastAt: at,
                 repliers: [
-                  { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: teammate, name: "Dean Stratakos" },
+                  {
+                    kind: MANAGER_CHAT_AUTHOR.PERSON,
+                    userId: teammate,
+                    name: "Dean Stratakos",
+                    firstAt: at,
+                  },
                 ],
+                asked: [],
               },
             },
           ],
           "each of the chat's own messages carries its thread's summary, its repliers in the order they first replied",
         );
         assert.equal(older.before, undefined);
+        assert.deepEqual(
+          older.asks?.map((item) => item.key),
+          [replies[1]?.id],
+          "an ask on a reply rides on the page that summarizes its thread",
+        );
 
         const thread = yield* liveThreadOf(teammate, agentId, second.id);
 
