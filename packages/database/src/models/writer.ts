@@ -128,6 +128,7 @@ import {
   endTurn,
   holdQueuedTurns,
   holdTurn,
+  pushQueuedPickup,
   queueTurn,
   recordTurnSnapshot,
   requeueUntaken,
@@ -743,6 +744,15 @@ export interface StoreWriter {
     target: ConversationTarget,
     until: Date,
   ): Write<Result.Result<readonly string[], typeof NO_CONVERSATION>>;
+  /**
+   * Pushes the conversation's queued turns' pickup deadline on to `withinMs`
+   * past now where it falls sooner, as a Mac reports a step of its launch of
+   * their runner (`turn-state.ts`'s `pushQueuedPickup`).
+   */
+  pushQueuedPickup(
+    target: ConversationTarget,
+    withinMs: number,
+  ): Write<Result.Result<void, typeof NO_CONVERSATION>>;
   /**
    * Writes the mark where a coding agent's harness was let go of its
    * session, the next message opening a fresh one (`/clear`): one finished
@@ -3753,6 +3763,13 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     holdQueuedTurns: (target, until) =>
       underConversation(target, (context) =>
         Effect.map(holdQueuedTurns(context.target, until), Result.succeed),
+      ),
+    pushQueuedPickup: (target, withinMs) =>
+      underConversation(target, (context) =>
+        Effect.map(
+          pushQueuedPickup(context.target, new Date(context.now.getTime() + withinMs)),
+          Result.succeed,
+        ),
       ),
     markSessionCleared: (target) =>
       underConversation(target, (context) => Effect.map(sessionCleared(context), Result.succeed)),
