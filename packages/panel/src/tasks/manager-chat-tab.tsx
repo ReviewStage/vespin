@@ -48,6 +48,7 @@ import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
+import { teammateStarter } from "@repo/features/agent-starter";
 import type {
   AgentChatSendParams,
   ManagerChatSending,
@@ -165,7 +166,6 @@ import {
   SENT_LINE_STATE,
   type SentLine,
   tabTurnOf,
-  teammateStarter,
   WORKING_PHASE,
   workingLineWords,
 } from "./agent-model.js";

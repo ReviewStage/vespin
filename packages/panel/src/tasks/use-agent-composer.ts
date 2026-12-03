@@ -1,4 +1,5 @@
 import { goalRefusalWords } from "@repo/features/agent-goal-model";
+import { messageRefusalNote } from "@repo/features/agent-refusal-words";
 import { newerTurn } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
@@ -38,12 +39,7 @@ import {
 import { keepPictureRead, pictureNow } from "../picture-query.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useToast } from "../toast.js";
-import {
-  closesComposer,
-  messageFailureNote,
-  SENT_LINE_STATE,
-  type SentLine,
-} from "./agent-model.js";
+import { closesComposer, SENT_LINE_STATE, type SentLine } from "./agent-model.js";
 import type { BoxWords } from "./box-words.js";
 import { sameNotes, sameSet, useKept } from "./kept-draws.js";
 import { type BoxHeld, type HeldUpdate, heldUpdateOver, putBackRefused } from "./refused-send.js";
@@ -467,7 +463,7 @@ export function useAgentComposer(input: {
         : undefined;
 
     return goalWords === undefined
-      ? { ...messageFailureNote(refused, at.taskId, at.payer, at.starter), cause: refused }
+      ? { ...messageRefusalNote(refused, at.taskId, at.payer, at.starter), cause: refused }
       : { reason: FAILURE_REASON.OTHER, text: goalWords, cause: refused };
   };
 
@@ -723,7 +719,7 @@ export function useAgentComposer(input: {
         }
 
         const note: ComposerNote = {
-          ...messageFailureNote(answer, latest.current.taskId, latest.current.payer),
+          ...messageRefusalNote(answer, latest.current.taskId, latest.current.payer),
           cause: answer,
         };
 

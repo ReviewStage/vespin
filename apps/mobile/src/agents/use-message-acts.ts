@@ -1,5 +1,5 @@
 import { FORK_WORDS, messageOpening } from "@repo/features/agent-fork-model";
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords, NOT_HEARD_BACK } from "@repo/features/agent-refusal-words";
 import {
   editsInPlace,
   REWIND_WORDS,
@@ -7,7 +7,6 @@ import {
   rewindPoints,
   sameRewindPoints,
 } from "@repo/features/agent-rewind-model";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
@@ -112,8 +111,9 @@ export function useMessageActs(input: {
 
   const revert = (line: string) => {
     write(() => acts[ACT_KIND.AGENTS_REWIND]({ agentId, messageId: line }), {
-      refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
-      unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+      refused: (answer) =>
+        "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+      unanswered: NOT_HEARD_BACK,
     });
   };
 

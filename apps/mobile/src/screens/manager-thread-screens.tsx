@@ -1,4 +1,4 @@
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { askSeededChat, threadAboveGaps, threadSeededChat } from "@repo/features/manager-chat-ask";
@@ -167,6 +167,7 @@ export function ChatThreadBox({
   readonly root: string;
 }) {
   const agent = useFollowedAgent(agentId);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
@@ -182,7 +183,7 @@ export function ChatThreadBox({
             key={sent.clientKey}
             words={sent.text}
             line={{
-              why: messageFailureWords(sent.refused.failure),
+              why: messageRefusalWords(sent.refused, agent, readerId),
               newThread: false,
               onRetry: () => composer.undelivered.retry(sent.clientKey),
               onEdit: () => composer.undelivered.edit(sent.clientKey),
@@ -460,14 +461,14 @@ export function ManagerThread({
       return sent?.refused === undefined
         ? undefined
         : {
-            why: messageFailureWords(sent.refused.failure),
+            why: messageRefusalWords(sent.refused, agent, readerId),
             newThread: false,
             onRetry: () => composer.undelivered.retry(lineId),
             onEdit: () => composer.undelivered.edit(lineId),
             onDelete: () => composer.undelivered.drop(lineId),
           };
     },
-    [sending, composer.undelivered],
+    [sending, composer.undelivered, agent, readerId],
   );
 
   const threadMessages = useMemo(() => {

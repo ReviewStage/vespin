@@ -1,18 +1,18 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
+import { startRefusalNote } from "@repo/features/agent-refusal-words";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
   automationAgentBrief,
   CREATE_WITH_AGENT_WORDS,
 } from "@repo/features/automation-agent-brief";
-import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { cardTitle } from "@repo/features/plain-words";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
-import { type SuggestionRefusal, sentOf, suggestedChoice } from "@repo/features/suggestion-model";
+import { sentOf, suggestedChoice } from "@repo/features/suggestion-model";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { REMOVE_RELATION, TASK_RELATION_MENU } from "@repo/features/task-relation-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
@@ -84,7 +84,6 @@ import {
   type RepositoryPick,
   runsOnOptions,
   type StartAnswer,
-  startRefusalWords,
   useModelPick,
   useRepositoryPick,
   useRunsOnPick,
@@ -142,11 +141,6 @@ const NO_FORK: AgentFork = { agentId: "", opening: "" };
 const AGENT_WORD = "agent";
 
 const JOINED = " · ";
-
-const START_REFUSAL: SuggestionRefusal = (refused) => ({
-  reason: FAILURE_REASON.OTHER,
-  text: startRefusalWords(refused),
-});
 
 const TEST_IDS = {
   NEW_AGENT: { WORDS: "new-agent-words", ATTACH: "new-agent-attach" },
@@ -731,7 +725,7 @@ export function NewAgentScreen({
 
     const result = await sendSuggestion(
       { agentId: suggestion.agentId, buttonId: suggestion.buttonId, sent },
-      START_REFUSAL,
+      (refused) => startRefusalNote(refused, startsOnId),
     );
 
     return "reached" in result

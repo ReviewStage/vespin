@@ -21,6 +21,7 @@
     "./usage-limit-words": "./src/usage-limit-words.js",
     "./agent-queue-words": "./src/agent-queue-words.js",
     "./agent-refusal-words": "./src/agent-refusal-words.js",
+    "./agent-starter": "./src/agent-starter.js",
     "./agent-todos": "./src/agent-todos.js",
     "./app-links": "./src/app-links.js",
     "./automation-live": "./src/automation-live.js",

@@ -6,7 +6,7 @@ import {
   type PortAct,
   type PortRow,
 } from "@repo/features/agent-ports-model";
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords } from "@repo/features/agent-refusal-words";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -1069,7 +1069,7 @@ const AgentConversation = memo(function AgentConversation({
         return sent?.refused === undefined
           ? undefined
           : {
-              why: messageFailureWords(sent.refused.failure),
+              why: messageRefusalWords(sent.refused, agent, readerId),
               newThread: false,
               onRetry: () => undeliveredActs.current?.retry(lineId),
               onEdit: () => undeliveredActs.current?.edit(lineId),
@@ -1083,14 +1083,14 @@ const AgentConversation = memo(function AgentConversation({
       const whole = undeliveredWhole(line);
 
       return {
-        why: whole ? messageFailureWords(line.refused.failure) : UNDELIVERED_FILES_LOST,
+        why: whole ? messageRefusalWords(line.refused, agent, readerId) : UNDELIVERED_FILES_LOST,
         newThread: false,
         onRetry: whole ? () => undeliveredActs.current?.retry(lineId) : undefined,
         onEdit: () => undeliveredActs.current?.edit(lineId),
         onDelete: () => undeliveredActs.current?.drop(lineId),
       };
     },
-    [chat, chatSending, sending],
+    [chat, chatSending, sending, agent, readerId],
   );
 
   const composer = useMemo(

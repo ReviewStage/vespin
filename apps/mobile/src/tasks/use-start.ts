@@ -1,11 +1,6 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
-import {
-  billingRequiredWords,
-  localAgentRefusalWords,
-  type RefusedCall,
-  startFailureWords,
-} from "@repo/features/agent-refusal-words";
+import { continueRefusalNote, startRefusalNote } from "@repo/features/agent-refusal-words";
 import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
@@ -75,18 +70,6 @@ export type StartAnswer =
   | { readonly agentId: string; readonly taskId: string }
   | { readonly taskId: string; readonly agentId?: undefined; readonly note?: string | undefined }
   | { readonly refused: string };
-
-export function startRefusalWords(refused: RefusedCall): string {
-  if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
-    return localAgentRefusalWords(refused.localAgentRefusal, refused.refusedDevice);
-  }
-
-  if (refused.failure === AGENT_CALL_FAILURE.BILLING_REQUIRED) {
-    return billingRequiredWords(refused.billingRefusal, refused.billingManager);
-  }
-
-  return startFailureWords(refused.failure);
-}
 
 export interface ModelPick {
   readonly models: readonly ModelOption[];
@@ -358,7 +341,7 @@ export function useStartAgent(taskId: string): (ask: StartAsk) => Promise<StartA
       ...(runsOn === CLOUD ? undefined : { runsOn: runsOnOf(runsOn) }),
     }).catch(unanswered("The agent's start"));
 
-    if ("failure" in answer) return { refused: startRefusalWords(answer) };
+    if ("failure" in answer) return { refused: startRefusalNote(answer, taskId).text };
 
     return { agentId: answer.agent.id, taskId };
   };
@@ -383,9 +366,11 @@ export function useStartFork(
       }),
     }).catch(unanswered("The fork's start"));
 
-    if ("failure" in answer) return { refused: startRefusalWords(answer) };
+    if (!("failure" in answer)) return { agentId: answer.agent.id, taskId };
+    // Note that a fork with no message to start at continues its source, refused in a continue's words.
+    const refusal = fork.messageId === undefined ? continueRefusalNote : startRefusalNote;
 
-    return { agentId: answer.agent.id, taskId };
+    return { refused: refusal(answer, taskId).text };
   };
 }
 
@@ -444,7 +429,7 @@ export function useStartTask(
     if (started === undefined) return { taskId: answer.taskId };
 
     if ("failure" in started) {
-      return { taskId: answer.taskId, note: startRefusalWords(started) };
+      return { taskId: answer.taskId, note: startRefusalNote(started, answer.taskId).text };
     }
 
     return { agentId: started.agent.id, taskId: answer.taskId };

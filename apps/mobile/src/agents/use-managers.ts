@@ -1,4 +1,9 @@
-import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
+import {
+  managerCreateRefusalWords,
+  messageFailureWords,
+  type RefusedCall,
+  startRefusalNote,
+} from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -31,7 +36,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentWindowRead } from "../tasks/task-windows.js";
-import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
+import { runsOnOf } from "../tasks/use-start.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
@@ -325,8 +330,8 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   );
 }
 
-function createRefusalWords(refused: Parameters<typeof startRefusalWords>[0]): string {
-  return managerCreateRefusalWords(refused.failure) ?? startRefusalWords(refused);
+function createRefusalWords(refused: RefusedCall): string {
+  return managerCreateRefusalWords(refused.failure) ?? startRefusalNote(refused, null).text;
 }
 
 /**
@@ -352,7 +357,7 @@ export function useCreateManager(
 
   return async (ask) => {
     if (workspaceId === undefined) {
-      return { refused: startRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }) };
+      return { refused: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }) };
     }
 
     const was = sent.current;

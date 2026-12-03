@@ -16,7 +16,7 @@ import {
   type UnheardRetry,
   unheardAfter,
 } from "@repo/features/agent-end-line";
-import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { messageRefusalWords, NOT_HEARD_BACK } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentStatus } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel } from "@repo/features/failure-remedy";
@@ -186,8 +186,9 @@ export function useAgentEndLine({
 
     void write(send, {
       went: BUZZ.SUCCESS,
-      refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
-      unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+      refused: (answer) =>
+        "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+      unanswered: NOT_HEARD_BACK,
     }).then((went) => {
       if (!went) setRetried(undefined);
     });
