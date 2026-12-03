@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { pinnedPictureUrl } from "./account-picture.js";
+import { pictureOf, pinnedPictureUrl } from "./account-picture.js";
 import { refuses } from "./contract/base.js";
 import {
   LIVE_MODE,
@@ -21,11 +21,10 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerSlugsOf,
+  ROLE_ORDER,
   roleOf,
-  WORKSPACE_ROLE,
   type Workspace,
   type WorkspaceMembersAnswer,
-  type WorkspaceRole,
 } from "./workspace-wire.js";
 
 /**
@@ -241,20 +240,6 @@ export const WORKSPACE_MEMBERS_READ = liveRead({
 });
 
 export type WorkspaceMembersLiveAnswer = LiveReadAnswer<typeof WORKSPACE_MEMBERS_READ>;
-
-/** The order roles are listed in: owners, then admins, then members. */
-const ROLE_ORDER: readonly WorkspaceRole[] = [
-  WORKSPACE_ROLE.OWNER,
-  WORKSPACE_ROLE.ADMIN,
-  WORKSPACE_ROLE.MEMBER,
-];
-
-/** A picture the renderer may draw, under the key the wire carries it by; nothing for any other. */
-function pictureOf(image: string | null): { readonly pictureUrl?: string } {
-  const pictureUrl = pinnedPictureUrl(image);
-
-  return pictureUrl === undefined ? {} : { pictureUrl };
-}
 
 /**
  * A workspace's people as the held read answers them: the members owners
