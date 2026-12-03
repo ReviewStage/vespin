@@ -73,6 +73,9 @@ const KEY_REFUSALS: ReadonlyArray<{ readonly said: RegExp; readonly status: Plan
 
 const MCP_TOOL_PREFIX = "mcp_";
 
+/** agy's tool that calls a lazily loaded MCP tool, by its server and name (`@repo/agent-runner`'s `agy-mcp.ts`). */
+const CALL_MCP_TOOL = "call_mcp_tool";
+
 const TOOL_SUMMARY = "toolSummary";
 
 const WORKSPACE_TOOLS: ReadonlySet<string> = new Set(Object.values(AGENT_TOOL));
@@ -157,6 +160,14 @@ const readCommandOutput = Schema.decodeUnknownOption(
 
 const readCommandInput = Schema.decodeUnknownOption(Schema.Struct({ CommandLine: Schema.String }));
 
+const readLazyMcpInput = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ServerName: Schema.String,
+    ToolName: Schema.String,
+    Arguments: Schema.optionalKey(WireValueSchema),
+  }),
+);
+
 const readPlan = Schema.decodeUnknownOption(
   Schema.Struct({
     entries: Schema.Array(Schema.Struct({ content: Schema.String, status: Schema.String })),
@@ -233,9 +244,31 @@ function diffsOf(call: ToolCall): readonly WireValue[] {
   );
 }
 
+/**
+ * A lazily loaded MCP tool's call, which agy makes through `call_mcp_tool`,
+ * read as the call its eager declaration would have made
+ * (`mcp_<server>_<tool>`), so a workspace tool's call reads as one however
+ * agy loaded it; none for any other call.
+ */
+function lazyMcpCall(call: ToolCall): StoredCall | undefined {
+  if ((call.name ?? call.title) !== CALL_MCP_TOOL) return undefined;
+  const read = readLazyMcpInput(call.rawInput);
+
+  if (Option.isNone(read)) return undefined;
+  const { ServerName, ToolName, Arguments } = read.value;
+
+  return storedMcpCall(
+    call.toolCallId,
+    `${MCP_TOOL_PREFIX}${ServerName}_${ToolName}`,
+    mcpArguments(Arguments),
+  );
+}
+
 function storedCall(call: ToolCall): StoredCall {
   const name = call.name ?? call.title ?? "";
-  const mcp = storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
+
+  const mcp =
+    lazyMcpCall(call) ?? storedMcpCall(call.toolCallId, name, mcpArguments(call.rawInput));
 
   if (mcp !== undefined) return mcp;
   const tool = KIND_TOOL.get(call.kind ?? "");

@@ -1,4 +1,4 @@
-import { GITHUB_REPOSITORY_PATTERN } from "./link-grammar.js";
+import { isGithubRepositoryName } from "./link-grammar.js";
 
 const GITHUB_HOSTS: ReadonlySet<string> = new Set(["github.com", "www.github.com"]);
 
@@ -17,7 +17,7 @@ function repositoryOfPath(path: string): string | undefined {
   while (end > start && path[end - 1] === PATH_SEPARATOR) end -= 1;
   const named = path.slice(start, end).replace(/\.git$/u, "");
 
-  return GITHUB_REPOSITORY_PATTERN.test(named) ? named : undefined;
+  return isGithubRepositoryName(named) ? named : undefined;
 }
 
 export function githubRepositoryOfRemote(remote: string): string | undefined {

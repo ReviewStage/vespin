@@ -23,6 +23,8 @@ export function makeFakeService(options: {
   readonly answers?: readonly Answer[] | undefined;
   readonly watchFor?: string | undefined;
   readonly picturesUrl?: string | undefined;
+  /** Our MCP server's address, whose `tools/list` answers `tools`. */
+  readonly mcp?: { readonly url: string; readonly tools: readonly unknown[] } | undefined;
 }) {
   const answers = options.answers ?? [];
   const applied: RunnerEvent[] = [];
@@ -39,6 +41,12 @@ export function makeFakeService(options: {
       const picture = { id: `picture-${pictures.length}`, byteCount: bytes.byteLength };
 
       return Response.json({ picture } satisfies RunnerPictureAnswer);
+    }
+
+    if (url === options.mcp?.url) {
+      const asked = JSON.parse(String(init.body));
+
+      return Response.json({ jsonrpc: "2.0", id: asked.id, result: { tools: options.mcp.tools } });
     }
 
     assert.equal(url, options.url);

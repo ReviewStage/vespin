@@ -85,8 +85,17 @@ function toolNameOf(call: AgyToolCall): string | undefined {
     : undefined;
 }
 
+/** agy's tool that calls a lazily loaded MCP tool, naming its server in `ServerName` (`agy-mcp.ts`). */
+const CALL_MCP_TOOL = "call_mcp_tool";
+
 function callsOurServer(call: AgyToolCall, servers: readonly string[]): boolean {
   const tool = toolNameOf(call);
+
+  if (tool === CALL_MCP_TOOL) {
+    const server = call.rawInput?.ServerName;
+
+    return Predicate.isString(server) && servers.includes(server);
+  }
 
   if (tool === undefined || !tool.startsWith(MCP_TOOL_PREFIX)) return false;
 
