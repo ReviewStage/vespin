@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { messageRefusalWords, startRefusalWords } from "./agent-refusal-words.js";
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
+
+describe("refusal words drawn with no Settings button beside them", () => {
+  it.each([
+    [
+      "a start refused for an unreadable key",
+      startRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE }, null),
+      "Your saved API key can't be read. Save it again in Settings to start an agent.",
+    ],
+    [
+      "a start refused for a signed-out plan",
+      startRefusalWords({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT }, null),
+      "Your plan is signed out. Connect it again in Settings to start an agent.",
+    ],
+    [
+      "a message refused for the reader's own unreadable key",
+      messageRefusalWords(
+        { failure: AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE },
+        { taskId: null },
+        "reader",
+      ),
+      "Your saved API key can't be read. Save it again in Settings to message this agent.",
+    ],
+  ])("%s says where to fix it", (_, words, expected) => {
+    expect(words).toBe(expected);
+  });
+});

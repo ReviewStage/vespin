@@ -3,9 +3,11 @@ import { type AgentFork, continueFork, forkStart } from "@repo/features/agent-fo
 import {
   ARCHIVE_NOT_READY,
   CLEAR_FAILED,
+  continueRefusalNote,
   DELETE_FAILED,
   STOP_FAILED,
   STOP_NOTHING_YET,
+  startRefusalNote,
 } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
@@ -95,13 +97,11 @@ import {
   agentName,
   archivedManyWords,
   archiveWords,
-  continueFailureNote,
   RENAME_FAILED,
   RETRY_FAILED,
   SERVERS_FAILED,
   START_FAILED_AWAY,
   START_NEEDS_TASK,
-  startFailureNote,
 } from "./agent-model.js";
 import {
   agentMessagesQueryOptions,
@@ -1629,7 +1629,7 @@ export function useAgents(input: {
       // Only a service that never answered is asked again under the same key.
       if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) pending.current = undefined;
 
-      return { ...startFailureNote(answer, taskId), cause: answer };
+      return { ...startRefusalNote(answer, taskId), cause: answer };
     }
 
     pending.current = undefined;
@@ -1680,7 +1680,7 @@ export function useAgents(input: {
     if ("failure" in answer) {
       // Only a service that never answered is asked again under the same key.
       if (answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) forgetPress();
-      const refused = continueFailureNote(answer, taskId);
+      const refused = continueRefusalNote(answer, taskId);
 
       const shown = {
         surface: FAILURE_SURFACE.AGENT_START,
@@ -2044,7 +2044,7 @@ export function useAgents(input: {
       ...pickedModeOf(permissionMode),
     });
 
-    if ("failure" in answer) return { ...startFailureNote(answer, taskId), cause: answer };
+    if ("failure" in answer) return { ...startRefusalNote(answer, taskId), cause: answer };
     dropHeld(taskId, draftId);
     writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
     landed(taskId, answer.agent);
@@ -2080,7 +2080,7 @@ export function useAgents(input: {
     if ("failure" in answer) {
       call(undefined);
 
-      return { ...startFailureNote(answer, taskId), cause: answer };
+      return { ...startRefusalNote(answer, taskId), cause: answer };
     }
 
     dropHeld(taskId, draftId);
@@ -2117,7 +2117,7 @@ export function useAgents(input: {
 
     const answer = await askStart(taskId, asked);
 
-    if ("failure" in answer) return { ...startFailureNote(answer, taskId), cause: answer };
+    if ("failure" in answer) return { ...startRefusalNote(answer, taskId), cause: answer };
     // Note that only this draft is let go, since another suggestion pressed while it went may stand in its place.
     dropHeld(taskId, draftId);
     writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);

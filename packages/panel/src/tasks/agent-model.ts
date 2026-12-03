@@ -1,22 +1,6 @@
 import { endLineContinues, settledFailure } from "@repo/features/agent-continue-model";
-import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
-import {
-  ACTION,
-  billingRequiredWords,
-  credentialMissingWords,
-  deviceAwayWords,
-  HOST_REMOVED,
-  keyUnreadableWords,
-  localAgentRefusalWords,
-  MESSAGE_NOT_SENT,
-  messageFailureWords,
-  NOT_HEARD_BACK,
-  type RefusedCall,
-  type RefusingDevice,
-  SHARED_FAILURE_NOTE,
-  startFailureWords,
-} from "@repo/features/agent-refusal-words";
+import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
@@ -24,7 +8,6 @@ import {
   AGENT_ARCHIVER,
   AGENT_FAILURE,
   AGENT_PAYER,
-  AGENT_RUNTIME,
   AGENT_SENDER,
   AGENT_STATUS,
   type AgentArchivedBy,
@@ -41,11 +24,9 @@ import {
   type AgentTurn,
   type AgentUsage,
   CONTEXT_WINDOW,
-  LOCAL_AGENT_REFUSAL,
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { BILLING_REFUSAL } from "@repo/features/billing-refusal-wire";
 import {
   FAILURE_REASON,
   type Failure,
@@ -53,7 +34,7 @@ import {
   remedyLabel,
 } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
-import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -79,13 +60,9 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-request-model";
-import {
-  REPOSITORY_UNREACHED,
-  type RepositoryUnreached,
-} from "@repo/features/repository-reach-wire";
 import { agentStillWriting, inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
-import { dayAndTimeText, dueText } from "@repo/features/time-format";
+import { dueText } from "@repo/features/time-format";
 import { githubLineOf } from "@repo/features/transcript-lines";
 import { isAgentTurn, opensTurn } from "@repo/features/voice-call-lines";
 import { andList, countWords, readFailedWords, TERM } from "@repo/features/words";
@@ -106,9 +83,7 @@ import { Predicate } from "effect";
 const LINE_SEPARATOR = " · ";
 
 const PAYER_WORDS = {
-  [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
-  [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
-  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: "Google AI plan",
+  ...PLAN_PAYER_WORDS,
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
@@ -205,24 +180,6 @@ export function agentPayerParts(
       : PAYER_MARK.KEY;
 
   return { mark, owned: payer !== AGENT_PAYER.APP, words, masked: named !== plan };
-}
-
-export function teammateStarter(
-  startedBy: DescriptionEditor | undefined,
-  readerId: string | undefined,
-): string | undefined {
-  return teammateRef(startedBy, readerId)?.name;
-}
-
-export function teammateRef(
-  startedBy: DescriptionEditor | undefined,
-  readerId: string | undefined,
-): DescriptionEditor | undefined {
-  if (startedBy === undefined || readerId === undefined || startedBy.userId === readerId) {
-    return undefined;
-  }
-
-  return startedBy;
 }
 
 export function macOwnerOf(
@@ -391,8 +348,6 @@ export const ARCHIVED_AGENT_WORDS = {
   UNARCHIVE: "Unarchive",
 } as const;
 
-const BOX_RETIRED = "This agent has ended.";
-
 export const CONTINUED_IN = "Continued in";
 
 export function endLineOffersOtherModel(input: {
@@ -504,294 +459,12 @@ export function unrunnableModel(
   return model === undefined ? undefined : modelConnectFailure(model);
 }
 
-const START_PLAN_INELIGIBLE = {
-  INLINE: "Your plan isn't eligible to run this agent. Choose your API key.",
-  ALONE:
-    "Your plan isn't eligible to run this agent. Choose your API key in Settings to start one.",
-} as const;
-
-/** The one way a signed-out plan is said, naming its provider's plan where the payer is known. */
-function planSignedOutWords(payer: AgentPayer | undefined, purpose = ""): string {
-  const plan = planPayer(payer) ? PAYER_WORDS[payer] : "plan";
-
-  return `Your ${plan} is signed out. Connect it again in Settings${purpose}.`;
-}
-
-function startPlanRefusal(failure: AgentCallFailure): string {
-  return failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT
-    ? planSignedOutWords(undefined)
-    : START_PLAN_INELIGIBLE.INLINE;
-}
-
-function startPlanRefusalAlone(failure: AgentCallFailure): string {
-  return failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT
-    ? planSignedOutWords(undefined, " to start an agent")
-    : START_PLAN_INELIGIBLE.ALONE;
-}
-
-const KEY_UNREADABLE_NOTE = "Your saved API key can't be read. Save it again.";
-
-function settingsFailure(
-  refused: RefusedCall,
-  action: (typeof ACTION)[keyof typeof ACTION],
-): Failure | undefined {
-  switch (refused.failure) {
-    case AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING:
-      return credentialMissingFailure(refused, action);
-    case AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE:
-      return { reason: FAILURE_REASON.CONNECT_AGENTS, text: KEY_UNREADABLE_NOTE };
-    case AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT:
-    case AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE:
-      return action === ACTION.START
-        ? { reason: FAILURE_REASON.CONNECT_AGENTS, text: startPlanRefusal(refused.failure) }
-        : undefined;
-    default:
-      return undefined;
-  }
-}
-
-function credentialMissingFailure(
-  refused: RefusedCall,
-  action: (typeof ACTION)[keyof typeof ACTION],
-): Failure {
-  return {
-    reason: FAILURE_REASON.CONNECT_AGENTS,
-    text: credentialMissingWords(refused.provider, action),
-    provider: refused.provider,
-  };
-}
-
 export function paidByOf(
   payer: AgentPayer | undefined,
   usage: AgentUsage | undefined,
   runtime: AgentRuntime | undefined,
 ): AgentPayer | undefined {
   return payer ?? usage?.payer ?? planPayerOf(runtime);
-}
-
-export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
-  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
-    ? undefined
-    : planPayerOfHarness(runtime);
-}
-
-function limitResetsWords(resetsAt: number): string {
-  return `${LIMIT_REACHED_WORDS} · Resets ${dayAndTimeText(resetsAt)}`;
-}
-
-function planRefusalWords(refused: RefusedCall, payer: AgentPayer | undefined): string | undefined {
-  if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED) {
-    return refused.resetsAt === undefined ? undefined : limitResetsWords(refused.resetsAt);
-  }
-
-  if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT && planPayer(payer)) {
-    return planSignedOutWords(payer);
-  }
-
-  return undefined;
-}
-
-function billingFailure(refused: RefusedCall, taskId: string | null): Failure {
-  const text = billingRequiredWords(refused.billingRefusal, refused.billingManager);
-
-  if (refused.billingManager !== true || taskId === null) return callFailure(text);
-
-  return {
-    reason:
-      refused.billingRefusal === BILLING_REFUSAL.BLOCKED
-        ? FAILURE_REASON.MANAGE_BILLING
-        : FAILURE_REASON.SET_UP_BILLING,
-    text,
-    taskId,
-  };
-}
-
-export function startFailureNote(
-  refused: RefusedCall,
-  taskId: string | null,
-  device?: RefusingDevice,
-): Failure {
-  if (refused.failure === AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE) {
-    return unreachedFailure(refused.unreached, taskId);
-  }
-
-  if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
-    return callFailure(
-      localAgentRefusalWords(refused.localAgentRefusal, refused.refusedDevice ?? device),
-    );
-  }
-
-  if (refused.failure === AGENT_CALL_FAILURE.BILLING_REQUIRED) {
-    return billingFailure(refused, taskId);
-  }
-
-  return (
-    settingsFailure(refused, ACTION.START) ??
-    callFailure(planRefusalWords(refused, undefined) ?? startFailureWords(refused.failure))
-  );
-}
-
-export function continueFailureNote(refused: RefusedCall, taskId: string | null): Failure {
-  const note = startFailureNote(refused, taskId);
-
-  switch (refused.failure) {
-    case AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE:
-      return { ...note, text: keyUnreadableWords(ACTION.START) };
-    case AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT:
-    case AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE:
-      return { ...note, text: startPlanRefusalAlone(refused.failure) };
-    default:
-      return note;
-  }
-}
-
-function callFailure(text: string): Failure {
-  return { reason: FAILURE_REASON.OTHER, text };
-}
-
-function unreachedFailure(
-  unreached: RepositoryUnreached | undefined,
-  taskId: string | null,
-): Failure {
-  if (unreached?.reason === REPOSITORY_UNREACHED.NOT_SELECTED) {
-    return {
-      reason: FAILURE_REASON.ADD_REPOSITORY,
-      text: `${PRODUCT_NAME}'s GitHub App doesn't have access to ${unreached.repository}.`,
-      repository: unreached.repository,
-      settingsUrl: unreached.settingsUrl,
-    };
-  }
-
-  if (unreached?.reason === REPOSITORY_UNREACHED.TOKEN_INVALID) {
-    return { reason: FAILURE_REASON.GITHUB_TOKEN, text: "Your GitHub token was refused." };
-  }
-
-  if (unreached?.reason === REPOSITORY_UNREACHED.TOKEN_SSO) {
-    const [organization = unreached.repository] = unreached.repository.split("/");
-
-    return {
-      reason: FAILURE_REASON.AUTHORIZE_TOKEN,
-      text: `Your GitHub token isn't authorized for ${organization}'s SAML SSO.`,
-      organization,
-      authorizeUrl: unreached.authorizeUrl,
-    };
-  }
-
-  if (unreached?.reason === REPOSITORY_UNREACHED.NO_TOKEN) {
-    return {
-      reason: FAILURE_REASON.GITHUB_TOKEN,
-      text: "Your saved GitHub token could not be opened.",
-    };
-  }
-
-  if (unreached?.reason === REPOSITORY_UNREACHED.TOKEN_NO_ACCESS) {
-    return {
-      reason: FAILURE_REASON.GITHUB_TOKEN,
-      text: `Your GitHub token cannot access ${unreached.repository}. Check the repository still exists under that name, or ask its owner to give your GitHub account access.`,
-    };
-  }
-
-  if (unreached?.reason === REPOSITORY_UNREACHED.TOKEN_CANNOT_PUSH) {
-    return {
-      reason: FAILURE_REASON.GITHUB_TOKEN,
-      text: `Your GitHub token cannot push to ${unreached.repository}. Ask its owner to give your GitHub account write access.`,
-    };
-  }
-
-  if (unreached === undefined || taskId === null) {
-    return callFailure(SHARED_FAILURE_NOTE[AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]);
-  }
-
-  const { repository } = unreached;
-
-  switch (unreached.reason) {
-    case REPOSITORY_UNREACHED.NOT_CONNECTED:
-      return {
-        reason: FAILURE_REASON.CONNECT_GITHUB,
-        text: `This workspace isn't connected to GitHub, so ${PRODUCT_NAME} cannot reach ${repository}.`,
-        taskId: taskId,
-      };
-    case REPOSITORY_UNREACHED.CONNECTION_LAPSED:
-      return {
-        reason: FAILURE_REASON.RECONNECT_GITHUB,
-        text: `This workspace's GitHub connection was removed or suspended, so ${PRODUCT_NAME} cannot reach ${repository}.`,
-        taskId: taskId,
-      };
-    case REPOSITORY_UNREACHED.OTHER_OWNER:
-      return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
-        text:
-          unreached.connectedTo === undefined
-            ? `${repository} isn't under the GitHub account this workspace is connected to.`
-            : `${repository} isn't under ${unreached.connectedTo}, the GitHub account this workspace is connected to.`,
-        taskId: taskId,
-      };
-    case REPOSITORY_UNREACHED.GONE:
-      return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
-        text: `${repository} was renamed, transferred, or deleted on GitHub.`,
-        taskId: taskId,
-      };
-    case REPOSITORY_UNREACHED.UNCHECKED:
-      return {
-        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
-        text: `${repository} is unchecked in this workspace's GitHub repositories, so ${PRODUCT_NAME} cannot reach it.`,
-        taskId: taskId,
-      };
-    case REPOSITORY_UNREACHED.OTHER_WORKSPACE:
-      return {
-        reason: FAILURE_REASON.MOVE_TASK,
-        text: `${repository} is connected to ${unreached.workspace.name}, not this workspace.`,
-        taskId: taskId,
-        workspace: unreached.workspace,
-      };
-  }
-}
-
-function starterKeyWords(failure: AgentCallFailure, starter: string): string | undefined {
-  if (failure === AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE) {
-    return `${starter}'s saved API key can't be read. They save it again in Settings to unblock this agent.`;
-  }
-
-  if (failure === AGENT_CALL_FAILURE.AGENT_CREDENTIAL_MISSING) {
-    return `${starter} has no plan or API key connected for this agent. They connect one in Settings to unblock it.`;
-  }
-
-  return undefined;
-}
-
-export function messageFailureNote(
-  refused: RefusedCall,
-  taskId: string | null,
-  payer?: AgentPayer | undefined,
-  starter?: string | undefined,
-): Failure {
-  if (refused.failure === AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE) {
-    return unreachedFailure(refused.unreached, taskId);
-  }
-
-  if (refused.failure === AGENT_CALL_FAILURE.AGENT_RETIRED) return callFailure(BOX_RETIRED);
-
-  if (refused.failure === AGENT_CALL_FAILURE.DEVICE_REMOVED) return callFailure(HOST_REMOVED);
-
-  if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
-    const refusal = refused.localAgentRefusal ?? LOCAL_AGENT_REFUSAL.MAC_AWAY;
-
-    return callFailure(
-      refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
-        ? deviceAwayWords(refused.refusedDevice)
-        : localAgentRefusalWords(refusal, refused.refusedDevice),
-    );
-  }
-
-  const theirs = starter === undefined ? undefined : starterKeyWords(refused.failure, starter);
-
-  if (theirs !== undefined) return callFailure(theirs);
-
-  return (
-    settingsFailure(refused, ACTION.MESSAGE) ??
-    callFailure(planRefusalWords(refused, payer) ?? messageNoteWords(refused.failure))
-  );
 }
 
 export function noteWhileOffline<Note extends Failure & { readonly cause?: unknown }>(
@@ -805,21 +478,6 @@ export function noteWhileOffline<Note extends Failure & { readonly cause?: unkno
     Predicate.hasProperty(cause, "failure") && cause.failure === AGENT_CALL_FAILURE.UNANSWERED;
 
   return unheard ? { ...note, text: UNHEARD_OFFLINE.BESIDE_RETRY } : note;
-}
-
-function messageNoteWords(failure: AgentCallFailure): string {
-  switch (failure) {
-    case AGENT_CALL_FAILURE.NO_REPOSITORY:
-    case AGENT_CALL_FAILURE.INVALID_CHOICE:
-    case AGENT_CALL_FAILURE.OPENAI_KEY_MISSING:
-      return MESSAGE_NOT_SENT;
-    case AGENT_CALL_FAILURE.GITHUB_UNANSWERED:
-      return SHARED_FAILURE_NOTE[failure];
-    case AGENT_CALL_FAILURE.UNANSWERED:
-      return NOT_HEARD_BACK;
-    default:
-      return messageFailureWords(failure);
-  }
 }
 
 export function closesComposer(failure: AgentCallFailure): boolean {
