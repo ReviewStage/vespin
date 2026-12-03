@@ -49,11 +49,16 @@ app's offline notice, never by an error state or a spinner over the
 surface.
 
 - `[check: packages/host/src/live-collection.test.ts]` A held read with a
-  kept copy is driven through failures, Try again, an answer, and a redraw,
-  and every slice the host tells on the way is read as a surface reads it
-  (`heldRead`). It fails if any tell after the first draw stands as never
-  read or failed, so a read laid unread for a single tell, a flash a window
-  would paint, fails as surely as one left unread.
+  kept copy is driven through failures, Try again, an answer, the account
+  gate opening again (a reconnect), and a second hold of the same key (a
+  refetch as another window holds it), and every slice the host tells on
+  the way is read as a surface reads it (`heldRead`). It fails if any tell
+  after the first draw stands as never read or failed, so a read laid
+  unread for a single tell, a flash a window would paint, fails as surely
+  as one left unread.
+- `[review]` The window coming forward, and every read outside
+  `heldSlice` (`heldFetch`, the task list's follow), keep their rows the
+  same way; nothing drives them yet.
 - `[review]` A held read stands as one of four (`HELD_STANDING`): `KEPT`,
   `LIVE`, `NEVER`, `NEVER_FAILED`. Only `NEVER` draws a skeleton, and only
   `NEVER_FAILED` draws an error with Try again. A surface that draws a
@@ -65,13 +70,16 @@ surface.
 
 ## 3. One read contract
 
-A surface reads a held read through `useHeld` and draws from its
-`HeldRead`, nothing beside it. It never reads the query's own `isPending`,
+A surface reads a held read through `useHeld` (the panel's, or the iOS
+app's) and draws from its `HeldRead`, nothing beside it. It never reads the query's own `isPending`,
 `isError`, or `isFetching` to decide what to draw, since those describe one
 fetch, not what the device holds.
 
-- `[check: vespin/no-follow-outside-host-read]` Only `live-reads.ts` opens a
-  follow.
+- `[check: vespin/no-follow-outside-host-read]` In `packages/panel` and
+  `packages/ui`, only `live-reads.ts` opens a follow.
+- `[review]` The iOS app reads the document through its own `useHeld`
+  (`apps/mobile/src/host/use-held.ts`), which draws through the same
+  `heldRead`; the lint rule does not watch `apps/`.
 - `[review]` A new read is added as `live-reads.ts` says: its factory, its
   Try again, and its follow, and nothing else.
 

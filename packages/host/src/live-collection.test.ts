@@ -1,4 +1,4 @@
-// live-collection.test.ts -- a held read that has drawn never goes back to loading: failures, Try again, and answers each leave it holding rows (docs/SYNC.md).
+// live-collection.test.ts -- a held read that has drawn never goes back to loading: failures, Try again, answers, a reconnect, and a second hold each leave it holding rows (docs/SYNC.md).
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
@@ -25,7 +25,7 @@ function preferences(slackNotifications: boolean): Preferences {
 }
 
 it.effect(
-  "a held read with a kept copy draws at once, and stays drawn through every failure, Try again, and answer after",
+  "a held read with a kept copy draws at once, and stays drawn through failures, Try again, an answer, a reconnect, and a second hold",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -57,7 +57,9 @@ it.effect(
         answers.unanswered();
         answers.answered(preferences(true));
         answers.unanswered();
-        yield* slice.retry(USER);
+        // Note that the account gate opening again, as a reconnect does, follows the key anew, and a second window holding it asks it again.
+        yield* slice.open;
+        yield* Effect.scoped(slice.hold(USER));
         answers.redrawn(preferences(false));
 
         assert.equal(standings[0], HELD_STANDING.KEPT, "the kept copy is the first thing drawn");
