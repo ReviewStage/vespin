@@ -883,7 +883,7 @@
     display: block;
     width: 100%;
     height: auto;
-    border-radius: calc(var(--ui-display-window-radius) - 1px);
+    border-radius: inherit;
   }
 
   .ui-landing-shot-phones {

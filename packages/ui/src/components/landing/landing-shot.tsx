@@ -33,9 +33,16 @@ export type LandingShotSource =
   | (LandingShotFrame & { readonly kind: typeof LANDING_SHOT.PICTURE })
   | (LandingShotFrame & { readonly kind: typeof LANDING_SHOT.VIDEO; readonly poster: string });
 
-/** Starts a clip, a refusal (a browser that allows no autoplay) leaving its poster standing. */
-function playClip(video: HTMLVideoElement): void {
-  video.play().catch(() => undefined);
+/**
+ * Starts a clip. A browser that refuses to play it unasked (one that allows
+ * no autoplay, or a phone in Low Power Mode) answers `NotAllowedError`, which
+ * `refused` hears, so the clip stands held on its poster until the reader
+ * presses Play; a play cut short by a pause is no refusal.
+ */
+function playClip(video: HTMLVideoElement, refused: () => void): void {
+  video.play().catch((error: DOMException) => {
+    if (error.name === "NotAllowedError") refused();
+  });
 }
 
 /**
@@ -44,7 +51,8 @@ function playClip(video: HTMLVideoElement): void {
  * motion, where its poster stands still in its place. Its button pauses and
  * plays it from the keyboard or a press, and a pause the reader chose holds
  * as it scrolls back into view; the press only says which the reader wants,
- * and the effect it reruns starts or stops the clip.
+ * and the effect it reruns starts or stops the clip, which React runs within
+ * the press, so a browser that refused autoplay takes it as the reader's.
  */
 function LandingClip({
   shot,
@@ -53,21 +61,25 @@ function LandingClip({
 }): React.JSX.Element {
   const ref = useRef<HTMLVideoElement>(null);
   const onScreen = useRef(false);
-  const [held, setHeld] = useState(heldStill);
+  const [held, setHeld] = useState(false);
   const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (heldStill()) setHeld(true);
+  }, []);
   useEffect(() => {
     const video = ref.current;
 
     if (!video) return undefined;
 
     const shown = (): void => setPlaying(!video.paused);
+    const refused = (): void => setHeld(true);
 
     const watch = new IntersectionObserver(
       ([entry]) => {
         onScreen.current = entry?.isIntersecting === true;
 
         if (!onScreen.current) video.pause();
-        else if (!held) playClip(video);
+        else if (!held) playClip(video, refused);
       },
       { threshold: 0.35 },
     );
@@ -77,7 +89,7 @@ function LandingClip({
     watch.observe(video);
 
     if (held) video.pause();
-    else if (onScreen.current) playClip(video);
+    else if (onScreen.current) playClip(video, refused);
 
     return () => {
       watch.disconnect();
