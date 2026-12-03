@@ -1926,7 +1926,7 @@ export function CommandPalette({
             tasks,
             everyTask,
             members,
-            (id) => onTasks(() => tasks.onResume(id)),
+            (id) => onTasks(() => tasks.onSelect(id)),
             (taskId, agentId) => onTasks(() => tasks.onShowAgent(taskId, agentId)),
             originOf,
           )

@@ -186,7 +186,7 @@ export function RecentTasks({
   listed: readonly TaskSummary[];
   /** Whether a task is unread as the sidebar's row counts it (`useUnreadTasks`). */
   unread: (task: TaskSummary) => boolean;
-  /** Opens a row's task: Home's Recent goes back to work on it (`onResume`), a person's page opens its plan (`onSelect`). */
+  /** Opens a row's task on its details (`onSelect`). */
   onOpen: (taskId: string) => void;
   /** Whether the rows wear who is on each task, which a person's own page says once in its head instead. */
   face?: boolean | undefined;
