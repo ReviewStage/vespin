@@ -9,6 +9,7 @@ import { workspaceOf } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { managesWorkspace, removesMember } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
@@ -39,11 +40,6 @@ const HEIR_ROLES: ReadonlySet<WorkspaceRole> = new Set([
 const STOPPER = storeWriter({ tools: CODER_TOOL_SET });
 
 const LEAVER_MANAGER_ARCHIVE_REASON = "Its starter left the workspace.";
-
-const REMOVABLE_BY: ReadonlyMap<WorkspaceRole, ReadonlySet<WorkspaceRole>> = new Map([
-  [WORKSPACE_ROLE.OWNER, new Set([WORKSPACE_ROLE.ADMIN, WORKSPACE_ROLE.MEMBER])],
-  [WORKSPACE_ROLE.ADMIN, new Set([WORKSPACE_ROLE.MEMBER])],
-]);
 
 const otherMemberRole = Effect.fn("web/workspaceOtherMember")(function* (
   userId: string,
@@ -115,12 +111,11 @@ export const workspaceMemberRemove = Effect.fn("web/workspaceMemberRemove")(func
   removed: string,
 ) {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
-  const removable = REMOVABLE_BY.get(workspace.role);
 
-  if (removable === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!managesWorkspace(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const role = yield* otherMemberRole(userId, workspace.id, removed);
 
-  if (!removable.has(role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!removesMember(workspace.role, role)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* leaverAgentsStopped(workspace.id, removed);
   yield* hostedStoreOrUnavailable(removeWorkspaceMember(workspace.id, removed));
   yield* leaverSettled(workspace.id, removed);

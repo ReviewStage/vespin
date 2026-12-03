@@ -3,6 +3,7 @@ import { pinnedPictureUrl } from "@repo/features/account-picture";
 import { AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { MANAGING_ROLES } from "@repo/features/workspace-role";
 import {
   formerSlugsOf,
   PERSONAL_WORKSPACE_SLUG_PREFIX,
@@ -13,7 +14,6 @@ import {
   WORKSPACE_PHOTO_TYPE,
   WORKSPACE_ROLE,
   type WorkspacePhoto,
-  type WorkspaceRole,
   workspacePhotoOfDataUrl,
 } from "@repo/features/workspace-wire";
 import {
@@ -270,12 +270,13 @@ const insertPersonalWorkspace = SqlSchema.void({
 
 /**
  * The condition that a membership's role, the plugin's text, which may name
- * several roles comma-separated as `roleOf` reads it, names one of `roles`:
- * read on `member.role` wherever a statement reads `member`.
+ * several roles comma-separated as `roleOf` reads it, is one that manages the
+ * workspace (`MANAGING_ROLES`): read on `member.role` wherever a statement
+ * reads `member`.
  */
-export function roleAmong(roles: readonly WorkspaceRole[]): SQL {
+export function managingRole(): SQL {
   return sql`string_to_array(replace(${member.role}, ' ', ''), ',') && array[${sql.join(
-    roles.map((role) => sql`${role}`),
+    MANAGING_ROLES.map((role) => sql`${role}`),
     sql`, `,
   )}]::text[]`;
 }
