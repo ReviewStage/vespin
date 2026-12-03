@@ -992,9 +992,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
+
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
           Effect.provide(services(api)),
         );
+
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
@@ -1009,6 +1011,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* changedAgent(userId, agent, { permissionMode: AGENT_PERMISSION_MODE.ASK }).pipe(
           Effect.provideService(TurnQueue, queue),
         );
+
         const first = api.commands[0];
         assert.ok(first !== undefined);
         assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
