@@ -179,11 +179,13 @@ export function TabStack() {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(TAB_ROOTS.has(route.name) && {
-          headerLargeTitleEnabled: true,
-          headerLargeTitleStyle: { color: colors.TEXT },
-          headerLargeTitleShadowVisible: false,
-        }),
+        // Note that an iPad names every place inline on its bar's row, as its list columns do (`ListColumn`), so a tab root's large title is a compact window's and the unfolded Duo's alone (STAG-7984's T3).
+        ...(TAB_ROOTS.has(route.name) &&
+          !APP_SIDEBAR && {
+            headerLargeTitleEnabled: true,
+            headerLargeTitleStyle: { color: colors.TEXT },
+            headerLargeTitleShadowVisible: false,
+          }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name, choosing) && {
