@@ -7,7 +7,7 @@ import {
 } from "@repo/features/inbox-live";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type { EntityPool, HeldRows, RowKind } from "@repo/sync";
+import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT, type RowKind } from "@repo/sync";
 import { Data, Effect, Equal, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppHolderInboxes, NO_HOLDER_INBOXES } from "./app-state.js";
 import {
@@ -129,6 +129,7 @@ export function scopeInboxes(
         const items: HeldRows<PlacedInboxItem, InboxChange> = yield* dependencies.pool.stand(
           dependencies.kind ?? INBOX_ITEM,
           {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             redraw: () => drawn,
             confirmation: () => {
               const handed = wait;
@@ -229,6 +230,7 @@ export function holderInboxes(
   },
 ): Effect.Effect<HeldSlice<InboxScopeKey>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.HOLDER_INBOX, InboxScopeKey>({
+    kept: ephemeral(NOT_KEPT.PENDING),
     empty: NO_HOLDER_INBOXES,
     path: (scope) => [scope.kind, scope.id],
     gate: dependencies.gate,

@@ -5,7 +5,7 @@ import { type Task, taskSchema } from "@repo/features/task-wire";
 import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/features/tasks-view";
 import { Effect, Equal, FiberMap, Option, Queue, Schedule, Schema, type Scope } from "effect";
 import { type AppHeldTasks, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -392,7 +392,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     gate,
     follow: followDescription,
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? undefined : keptDescriptions(dependencies.held),
+    kept: dependencies.held === undefined ? NOT_STORED : keptDescriptions(dependencies.held),
     // Note that a task the account no longer reaches lets go of what the device kept of it, so it is never drawn again.
     denied: (held) => "gone" in held,
   });

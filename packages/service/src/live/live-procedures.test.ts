@@ -9,7 +9,10 @@ import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-b
 import { followAgent } from "@repo/database/models/agent-follower-store";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
 import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
-import { notePullRequestsMoved } from "@repo/database/models/github-pull-request-moves";
+import {
+  notePullRequestsMoved,
+  PULL_REQUEST_MOVE,
+} from "@repo/database/models/github-pull-request-moves";
 import { approveHostPairing, openHostPairing } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import {
@@ -1840,6 +1843,14 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
           repositoryId,
           [{ number: 7, head: { ref: "invitations", sha: "c0ffee1" } }],
           new Date(1_000),
+          PULL_REQUEST_MOVE.OVERVIEW,
+        );
+        // A check suite after it moves the pull request but not its overview.
+        yield* notePullRequestsMoved(
+          repositoryId,
+          [{ number: 7 }],
+          new Date(2_000),
+          PULL_REQUEST_MOVE.CHECKS,
         );
 
         const moved = {
@@ -1858,7 +1869,19 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
         assert.equal(answer.url, LIVE_POLL_URL);
         assert.deepEqual(
           pullRequestMovedOfLive(answer.queries.moved.rows ?? []),
-          Option.some({ movedAt: 1_000, headSha: "c0ffee1" }),
+          Option.some({ movedAt: 2_000, overviewMovedAt: 1_000, headSha: "c0ffee1" }),
+        );
+
+        // A released client reads the row as it was declared before `overviewMovedAt`, and is answered as before it.
+        const releasedRow = Schema.Struct({
+          number: Schema.Number,
+          headSha: Schema.NullOr(Schema.String),
+          movedAt: Schema.Number,
+        });
+
+        assert.deepEqual(
+          Schema.decodeUnknownSync(Schema.Array(releasedRow))(answer.queries.moved.rows ?? []),
+          [{ number: 7, headSha: "c0ffee1", movedAt: 2_000 }],
         );
         assert.deepEqual(yield* askChapters({ bearer: stranger, ...moved }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,

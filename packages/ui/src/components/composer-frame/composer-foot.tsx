@@ -16,7 +16,6 @@ import { ErrorLine } from "../error-line/error-line.js";
 import { ErrorState, type ErrorStateRemedy } from "../error-state/error-state.js";
 import { HoldPress } from "../hold-press/hold-press.js";
 import { LengthCounter } from "../length-counter/length-counter.js";
-import { SKELETON_KIND, Skeleton } from "../skeleton/skeleton.js";
 import { Tooltip } from "../tooltip/hint.js";
 
 export const COMPOSER_SEND_TONE = {
@@ -291,26 +290,6 @@ export function ComposerFoot({
       {(notes ?? []).map((note, at) =>
         note === undefined ? null : <ComposerFootNote key={at} note={note} />,
       )}
-    </FootBox>
-  );
-}
-
-export function ComposerFootSkeleton({
-  tools,
-  actions,
-}: {
-  tools?: ReactNode;
-  actions?: ReactNode;
-}): React.JSX.Element {
-  return (
-    <FootBox>
-      <FootBar>
-        <FootTools>{tools}</FootTools>
-        <FootEnd>
-          {actions}
-          <Skeleton kind={SKELETON_KIND.CIRCLE} />
-        </FootEnd>
-      </FootBar>
     </FootBox>
   );
 }

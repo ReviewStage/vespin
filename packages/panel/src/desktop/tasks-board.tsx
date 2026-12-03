@@ -250,7 +250,9 @@ const NONE_STANDING = "No tasks match this view";
 function boardState(tasks: TasksControl, empty: boolean): CollectionState {
   if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
 
-  if (!tasks.listRead && !tasks.listFailed) return COLLECTION_STATE.LOADING;
+  if (!tasks.listRead && !tasks.listFailed) {
+    return tasks.listKept ? COLLECTION_STATE.KEPT : COLLECTION_STATE.LOADING;
+  }
 
   return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }

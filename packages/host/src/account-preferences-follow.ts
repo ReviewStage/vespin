@@ -34,14 +34,16 @@ import type {
 } from "@repo/features/tasks-view";
 import {
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
+  NOT_KEPT,
   type WriteDeclaration,
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -135,6 +137,7 @@ function followPreferences(
       const row: HeldRows<AccountPreferencesPoolRow> = yield* dependencies.pool.stand(
         ACCOUNT_PREFERENCES,
         {
+          kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => drawn,
           confirmation: () => {
             const handed = wait;
@@ -268,7 +271,7 @@ export function heldAccountPreferences(
     tell: dependencies.tell,
     kept:
       kept === undefined
-        ? undefined
+        ? NOT_STORED
         : {
             loaded: kept.loaded,
             forget: kept.forget,

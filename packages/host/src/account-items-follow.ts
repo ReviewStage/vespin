@@ -10,7 +10,7 @@ import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
-import type { EntityPool, HeldRows } from "@repo/sync";
+import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Clock, Effect, Option, Record, Schema } from "effect";
 import { followStoredItems } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
@@ -314,6 +314,7 @@ export function followAccountItems(
         yield* dependencies.accountWide.stand(() => wait);
 
         const messages = dependencies.pool.stand(INBOX_MESSAGE, {
+          kept: ephemeral(NOT_KEPT.KIND),
           owns: true,
           redraw: () => Effect.void,
           confirmation: () => undefined,

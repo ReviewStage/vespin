@@ -27,6 +27,7 @@ import { Clock, DateTime, Duration, Effect, Option, Redacted, Result, Schema } f
 import { TURN_FAILURE, TURN_STATUS } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { heldUntil } from "../http/held-read.js";
+import { reportedLostTurns } from "./coder-host/reconcile.js";
 import { launchStoppedDetail } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 
@@ -35,6 +36,9 @@ const DEVICE_AGENT_SERVICE = {
   POLL: Duration.millis(500),
   EXPIRY: Duration.hours(26),
 } as const;
+
+/** How a lost runner's exit is reported where its Mac said no exit code, as the sweep reports a Mac's. */
+const DEVICE_EXIT_UNKNOWN = "device";
 
 type DeviceAgentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -174,14 +178,25 @@ export function settledDeviceAgentLine(
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     const unopened = !newest.value.stopped && turn?.status === TURN_STATUS.QUEUED;
     const detail = unopened ? launchStoppedDetail(newest.value.step, unstarted) : undefined;
-    yield* settleRunnerLostTurns(
+    const failure = unopened ? TURN_FAILURE.MODEL : TURN_FAILURE.RUNNER_LOST;
+
+    const failed = yield* settleRunnerLostTurns(
       writer,
       agent.value.conversationId,
       yield* Clock.currentTimeMillis,
       detail,
       undefined,
-      unopened ? TURN_FAILURE.MODEL : TURN_FAILURE.RUNNER_LOST,
+      failure,
     );
+
+    // A runner lost mid-turn is reported as the sweep reports one, since this settle ends its turns before the sweep could.
+    if (failure === TURN_FAILURE.RUNNER_LOST) {
+      yield* reportedLostTurns(
+        agent.value,
+        failed.map((id) => ({ id, failure })),
+        exitCode === undefined ? DEVICE_EXIT_UNKNOWN : String(exitCode),
+      );
+    }
 
     return true;
   });

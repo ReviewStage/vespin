@@ -1464,7 +1464,7 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
-    /** Whether the account's Settings writes are drawn at once (Instant surfaces); none waits on the service. */
+    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
     instant?: boolean;
   } = {},
 ) {
