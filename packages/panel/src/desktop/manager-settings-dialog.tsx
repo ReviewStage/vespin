@@ -125,9 +125,10 @@ type SettingsManager = ManagerSettingsSubject & {
 type ManagerSettingsDoors = AgentsControl;
 
 export interface ManagerSettingsActs {
-  readonly archive: MenuAction;
+  readonly renamable: boolean;
+  readonly archive: MenuAction | undefined;
   readonly archiving: boolean;
-  readonly deletion: MenuAction;
+  readonly deletion: MenuAction | undefined;
 }
 
 export interface ManagerSettingsAsk {
@@ -144,9 +145,11 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
 function IdentityRow({
   agent,
   agents,
+  renamable,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "rename" | "onFace">;
+  renamable: boolean;
 }): React.JSX.Element {
   const name = agent.title ?? "";
   const renaming = useMutation(agents.rename.options);
@@ -178,7 +181,7 @@ function IdentityRow({
             value={rename.asked ?? name}
             label={WORDS.NAME}
             editing={rename.editing}
-            onBegin={rename.begin}
+            onBegin={renamable ? rename.begin : undefined}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
         </ReplayMask>
@@ -354,42 +357,49 @@ function GeneralSection({
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
+  const { archive, deletion } = acts;
 
   return (
     <>
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} />
+        <IdentityRow agent={agent} agents={agents} renamable={acts.renamable} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
       </SettingsSection>
-      <SettingsSection>
-        <SettingsRow
-          label={archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
-          description={archived ? WORDS.UNARCHIVE_LINE : WORDS.ARCHIVE_LINE}
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={acts.archiving}
-              busyLabel={WORDS.READING}
-              onClick={() => {
-                onClose();
-                acts.archive.onSelect();
-              }}
+      {archive === undefined && deletion === undefined ? null : (
+        <SettingsSection>
+          {archive === undefined ? null : (
+            <SettingsRow
+              label={archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
+              description={archived ? WORDS.UNARCHIVE_LINE : WORDS.ARCHIVE_LINE}
             >
-              {archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
-            </Button>
+              {() => (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  busy={acts.archiving}
+                  busyLabel={WORDS.READING}
+                  onClick={() => {
+                    onClose();
+                    archive.onSelect();
+                  }}
+                >
+                  {archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
+                </Button>
+              )}
+            </SettingsRow>
           )}
-        </SettingsRow>
-        <SettingsRow label={WORDS.DELETE_ROW} description={WORDS.DELETE_LINE}>
-          {() => (
-            <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} onClick={acts.deletion.onSelect}>
-              {WORDS.DELETE}
-            </Button>
+          {deletion === undefined ? null : (
+            <SettingsRow label={WORDS.DELETE_ROW} description={WORDS.DELETE_LINE}>
+              {() => (
+                <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} onClick={deletion.onSelect}>
+                  {WORDS.DELETE}
+                </Button>
+              )}
+            </SettingsRow>
           )}
-        </SettingsRow>
-      </SettingsSection>
+        </SettingsSection>
+      )}
     </>
   );
 }
