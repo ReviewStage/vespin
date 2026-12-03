@@ -29,7 +29,7 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-"],
+        "flows": ["duo-", "description-edit"],
         "paths": [
           "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
