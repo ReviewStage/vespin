@@ -140,7 +140,7 @@ export function heldInstalledSkills(
             userId === undefined
               ? Effect.succeed(LIVE_SIGNED_OUT)
               : dependencies.seal(workspaceId, userId, poll, after),
-          rows: INSTALLED_SKILLS_READ.rows,
+          declared: INSTALLED_SKILLS_READ,
           part: "skills",
           pool: dependencies.pool,
           kind: INSTALLED_SKILL,

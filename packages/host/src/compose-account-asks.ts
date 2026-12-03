@@ -315,8 +315,14 @@ function liveFollows(
     });
 
     const hosts = yield* heldHosts({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(HOSTS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(
+          client.liveRead(
+            HOSTS_READ,
+            { userId, ...(sync === undefined ? undefined : { sync }) },
+            poll ? { after } : undefined,
+          ),
+        ),
       accountId,
       gate,
       pool,
@@ -325,8 +331,14 @@ function liveFollows(
     });
 
     const machines = yield* heldMachines({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MACHINES_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, sync) =>
+        asked(
+          client.liveRead(
+            MACHINES_READ,
+            { userId, ...(sync === undefined ? undefined : { sync }) },
+            poll ? { after } : undefined,
+          ),
+        ),
       accountId,
       gate,
       pool,

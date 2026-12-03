@@ -178,7 +178,7 @@ export function heldMemories(
             userId === undefined
               ? Effect.succeed(LIVE_SIGNED_OUT)
               : dependencies.seal(key, userId, poll, after),
-          rows: WORKSPACE_MEMORIES_READ.rows,
+          declared: WORKSPACE_MEMORIES_READ,
           part: "memories",
           pool: dependencies.pool,
           kind: MEMORY,

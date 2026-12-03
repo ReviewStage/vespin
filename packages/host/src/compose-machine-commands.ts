@@ -1243,16 +1243,17 @@ export function composeMachineCommands(
             );
           }
 
-          const read = (after?: string) =>
+          // Note that the machines are followed by sync id, so the first is asked whole with the id to read past next, and each answer that moved them is whole (`WHOLE_ON_MOVE`); one past the id that moved nothing names no machine, which leaves the settings as they stand.
+          const read = (after?: string, _cursor?: string, sync?: string) =>
             asked(
               client.liveRead(
                 MACHINES_READ,
-                { userId: from.userId },
+                { userId: from.userId, ...(sync === undefined ? undefined : { sync }) },
                 after === undefined ? undefined : { after },
               ),
             );
 
-          const sealed = yield* asked(client.liveRead(MACHINES_READ, { userId: from.userId }));
+          const sealed = yield* read(undefined, undefined, "");
 
           if ("failure" in sealed) {
             return yield* Effect.raceFirst(

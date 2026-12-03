@@ -104,7 +104,7 @@ export function heldViewChoices(
             userId === dependencies.accountId()
               ? dependencies.seal(userId, poll, after)
               : Effect.succeed(LIVE_SIGNED_OUT),
-          rows: VIEW_CHOICES_READ.rows,
+          declared: VIEW_CHOICES_READ,
           part: "choices",
           pool: dependencies.pool,
           kind: VIEW_CHOICE_ROW,

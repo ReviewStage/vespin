@@ -1,6 +1,8 @@
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { LIVE_MODE, type LiveMode } from "@repo/features/live-read";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
+  type Answered,
   type EntityPool,
   ephemeral,
   type FieldChange,
@@ -16,6 +18,8 @@ import {
   LIVE_GONE,
   restarting,
   type SealedRead,
+  type SyncStanding,
+  syncIdOf,
   type TxWait,
 } from "./live-follow.js";
 
@@ -31,6 +35,11 @@ import {
  * instant the read says the clock alone next moves what it drew (`edge`,
  * `drawnAtEdges`). Nothing is told before the read first answers, since a
  * write drawn on no rows shows nothing.
+ *
+ * A read in `LIVE_MODE.DELTA` is followed by sync id: first asked whole,
+ * naming the id to read past next, then past it, each answer past an id
+ * taking only the rows it carries and letting go the keys it names gone,
+ * every other row standing, and a whole one taking every key it holds.
  *
  * A read the service did not answer is told unanswered, with what failed
  * beneath it where the call said, and asked for again
@@ -49,10 +58,17 @@ export interface LiveReadUnanswered {
 
 /** One live read as `followLiveRead` follows it. */
 export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn> {
-  /** The read sealed, its rows inline at the poll address where it polls, held past `after` where it names one; signed out (`LIVE_SIGNED_OUT`) where the session is not the account it is followed for. */
-  readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | LiveReadUnanswered>;
-  /** Every part's rows, as the read declares them (`READ.rows`). */
-  readonly rows: Schema.Decoder<{ readonly [Name in Part]: readonly Row[] }>;
+  /** The read sealed, its rows inline at the poll address where it polls, held past `after` where it names one, or past `sync` where it names a sync id, whole where that is `""`; signed out (`LIVE_SIGNED_OUT`) where the session is not the account it is followed for. */
+  readonly seal: (
+    poll: boolean,
+    after?: string,
+    sync?: string,
+  ) => Effect.Effect<Answer | LiveReadUnanswered>;
+  /** The read as declared (`READ`): every part's rows, and its mode, which says whether it is followed by sync id. */
+  readonly declared: {
+    readonly rows: Schema.Decoder<{ readonly [Name in Part]: readonly Row[] }>;
+    readonly mode: LiveMode;
+  };
   /** The part whose rows stand in the pool. */
   readonly part: Part;
   readonly pool: EntityPool;
@@ -68,6 +84,15 @@ export interface LiveReadFollow<Part extends string, Row extends object, Answer,
   readonly adopts?: (row: Row) => boolean;
 }
 
+/** How an answer stands for the pool: past a sync id, the keys it lets go, every other row it held standing; whole otherwise; read at the sync id it names, where it names one. */
+function answeredAt(standing: SyncStanding | undefined): Answered | undefined {
+  if (standing === undefined) return undefined;
+  const at = syncIdOf(standing);
+  const read = at === undefined ? {} : { at };
+
+  return standing.past === undefined ? read : { ...read, gone: standing.gone };
+}
+
 /** Follows `read` until let go, each change told through `answers`. */
 export function followLiveRead<
   Part extends string,
@@ -79,10 +104,12 @@ export function followLiveRead<
   answers: HeldAnswers<Drawn>,
 ): Effect.Effect<void> {
   const ends = (failure: string) => failure === LIVE_SIGNED_OUT.failure || read.endsFollow(failure);
+  // Note that a read followed by sync id is first asked whole with the id to read past next, so its every poll after reads only past it.
+  const firstSync = read.declared.mode === LIVE_MODE.DELTA ? "" : undefined;
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const first = yield* read.seal(false);
+      const first = yield* read.seal(false, undefined, firstSync);
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
@@ -125,8 +152,8 @@ export function followLiveRead<
 
       const gone = yield* followTakingRows(
         {
-          poll: (after) =>
-            Effect.map(read.seal(true, after), (sealed) => {
+          poll: (after, _cursor, sync) =>
+            Effect.map(read.seal(true, after, sync), (sealed) => {
               if (!("failure" in sealed)) return sealed;
               const ended = ends(sealed.failure);
 
@@ -139,10 +166,10 @@ export function followLiveRead<
           },
         },
         first,
-        read.rows,
-        (rows) =>
+        read.declared.rows,
+        (rows, standing) =>
           Effect.andThen(
-            held.answer(rows[read.part]),
+            held.answer(rows[read.part], answeredAt(standing)),
             Effect.suspend(() => {
               answered = true;
 

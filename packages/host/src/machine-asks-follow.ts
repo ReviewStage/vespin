@@ -55,7 +55,7 @@ export function heldMachineAsks(
             userId === dependencies.accountId()
               ? dependencies.seal(userId, poll, after)
               : Effect.succeed(LIVE_SIGNED_OUT),
-          rows: MACHINE_ASKS_READ.rows,
+          declared: MACHINE_ASKS_READ,
           part: "asks",
           pool: dependencies.pool,
           kind: MACHINE_ASK,

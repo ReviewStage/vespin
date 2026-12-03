@@ -46,11 +46,12 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 const HOST = fieldKind((row: HostLiveRow) => row.id);
 
 export interface HostsFollowDependencies {
-  /** The account's hosts sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
+  /** The account's hosts sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one, or past the sync id `sync` names, whole where it names `""`. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
+    sync?: string,
   ) => Effect.Effect<HostsLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
@@ -98,11 +99,11 @@ export function heldHosts(
     follow: (userId, answers) =>
       followLiveRead(
         {
-          seal: (poll, after) =>
+          seal: (poll, after, sync) =>
             userId === dependencies.accountId()
-              ? dependencies.seal(userId, poll, after)
+              ? dependencies.seal(userId, poll, after, sync)
               : Effect.succeed<LiveReadUnanswered>(LIVE_SIGNED_OUT),
-          rows: HOSTS_READ.rows,
+          declared: HOSTS_READ,
           part: "hosts",
           pool: dependencies.pool,
           kind: HOST,
