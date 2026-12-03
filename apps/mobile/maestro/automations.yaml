@@ -1,4 +1,4 @@
-# automations.yaml -- the Automations tab on the Inbox fixture: the workspace's automations, the workspace's first and Ada's own after, each with what fires it and how its newest run went; View options' Order by; a row's long press with Run now, its switch, Copy link and Delete; Finished folded at first and opened; an automation's page with its switch, Run now, what fires it and its next runs, its prompt, where it runs, who it is for, its runs, and its ⋯; a run opening the agent it started on the tab, Back returning to the page; and the Runs tab of the segmented control atop the list, the workspace's runs, narrowed to the ones that failed.
+# automations.yaml -- the workspace's automations on the Inbox fixture, an iPhone's pushed on Home's stack from its first row and an iPad's its sidebar place: the workspace's automations, the workspace's first and Ada's own after, each with what fires it and how its newest run went; View options' Order by; a row's long press with Run now, its switch, Copy link and Delete; Finished folded at first and opened; an automation's page with its switch, Run now, what fires it and its next runs, its prompt, where it runs, who it is for, its runs, and its ⋯; a run opening the agent it started on the tab, Back returning to the page; and the Runs tab of the segmented control atop the list, the workspace's runs, narrowed to the ones that failed.
 #
 # Launched on the host's Inbox fixture, whose workspace holds three
 # automations and their runs (`@repo/host/fixture-inbox`'s
@@ -86,6 +86,10 @@ env:
 - takeScreenshot: automation-page
 - scrollUntilVisible:
     element: "Where it runs"
+# Note that the row under it is scrolled to as well, since the folded Duo
+# stood Where it runs on screen and its Runs land in below the window (run 46871980527).
+- scrollUntilVisible:
+    element: "Runs land in.*"
 - assertVisible: "Runs land in.*"
 - waitForAnimationToEnd
 - takeScreenshot: automation-page-where
@@ -95,8 +99,15 @@ env:
 - assertVisible: "Delete"
 - waitForAnimationToEnd
 - takeScreenshot: automation-page-more
+# Note that a menu or popover is put away by a tap off it at a point, through
+# `dismiss.yaml`, because iOS takes everything under it out of the
+# accessibility tree, so no named control behind it can be pressed (#10757's
+# rig run); the flow then asserts it gone and the page as it stood, so a tap
+# that ever lands on a live control fails here.
 - runFlow:
     file: subflows/dismiss.yaml
+- assertNotVisible: "Copy link"
+- assertVisible: "Where it runs"
 # Note that an iPad's automation page stands in the page column, so it is scrolled there (`BESIDE`) rather than at the window's middle, the list column.
 - runFlow:
     file: subflows/scroll-in.yaml

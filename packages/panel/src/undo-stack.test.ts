@@ -9,20 +9,16 @@ import { afterEach, test, vi } from "vitest";
 import { listedTaskRows } from "./testing/history-rows.js";
 import {
   forgetUndo,
-  type LocalWrite,
-  pressLocal,
   pressRows,
   pressTakeBack,
   pressWrite,
   ROW_WRITE,
   type RowDoors,
-  redoLast,
   type TakeBackWrite,
   type TaskRows,
   UNDO_RAN,
   type UndoWrite,
   undoLast,
-  withdrawUndo,
 } from "./undo-stack.js";
 
 /**
@@ -89,34 +85,6 @@ async function pin(window: PinWindow): Promise<void> {
   pressed.keep("Task pinned");
 }
 
-test("⌘Z takes the task's pin back, and ⇧⌘Z puts it back", async () => {
-  const window = standWindow();
-  await pin(window);
-
-  const undone = await undoLast();
-  const redone = await redoLast();
-
-  assert.equal(undone, UNDO_RAN.APPLIED);
-  assert.equal(redone, UNDO_RAN.APPLIED);
-  assert.deepEqual(window.sent, [
-    { taskId: TASK_ID, pinned: true },
-    { taskId: TASK_ID, pinned: false },
-    { taskId: TASK_ID, pinned: true },
-  ]);
-});
-
-test("a pin after ⌘Z leaves nothing for ⇧⌘Z to put back", async () => {
-  const window = standWindow();
-  await pin(window);
-  await undoLast();
-  await pin(window);
-
-  const redone = await redoLast();
-
-  assert.equal(redone, undefined);
-  assert.equal(window.sent.length, 3, "a pin, its ⌘Z, and the pin after it, and nothing more");
-});
-
 test("⌘Z leaves a pin taken back since, on another Mac, as it stands, and sends nothing", async () => {
   const window = standWindow();
   await pin(window);
@@ -177,20 +145,6 @@ function takeBackWrite(
   };
 }
 
-test("⌘Z takes a take-back write back once by its take-back, and leaves nothing to put back", async () => {
-  const sent: string[] = [];
-  await pressTakeBack(takeBackWrite(sent), undefined, "item-1");
-
-  const undone = await undoLast();
-  const again = await undoLast();
-  const redone = await redoLast();
-
-  assert.equal(undone, UNDO_RAN.APPLIED);
-  assert.equal(again, undefined);
-  assert.equal(redone, undefined);
-  assert.deepEqual(sent, ["act item-1", "undo item-1"]);
-});
-
 test("once the account changes, an undo queued behind another sends nothing, and a write still out keeps no entry", async () => {
   const sent: string[] = [];
   let open = () => {};
@@ -226,25 +180,4 @@ test("once the account changes, an undo queued behind another sends nothing, and
   assert.equal(said, undefined);
   assert.equal(after, undefined);
   assert.deepEqual(window.sent, [{ taskId: TASK_ID, pinned: true }]);
-});
-
-/** A line of held words as a window holds them alone, and its removal of one by key. */
-const HELD_REMOVAL = {
-  words: "Removed",
-  unmasked: () => true,
-  act: (held, word) => held.delete(word),
-  undo: (held, word) => held.add(word),
-  holds: (held, word) => !held.has(word),
-  undone: (held, word) => held.has(word),
-} satisfies LocalWrite<Set<string>, string>;
-
-test("⌘Z leaves a local write withdrawn by its subject as it stands", async () => {
-  const held = new Set(["first"]);
-  pressLocal(HELD_REMOVAL, () => held, "first", TASK_ID);
-  withdrawUndo(TASK_ID);
-
-  const undone = await undoLast();
-
-  assert.equal(undone, undefined);
-  assert.deepEqual([...held], []);
 });

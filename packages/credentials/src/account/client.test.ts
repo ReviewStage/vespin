@@ -160,7 +160,6 @@ it.effect("a failed account completion revokes every issued refresh token", () =
   }),
 );
 
-/** A client over a fake service that records the one request it was sent. */
 function recordingClient(answer: () => Response) {
   let request: Request | undefined;
 

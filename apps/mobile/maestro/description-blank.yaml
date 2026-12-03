@@ -15,7 +15,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - scrollUntilVisible:
     element: "Weekly digest email"
 - tapOn: "Weekly digest email"
@@ -61,7 +61,17 @@ env:
 # Putting the keyboard away leaves the field and saves what is typed. Note
 # that the fixture answers the save without changing the description it
 # serves, so the placeholder stands again once the words are read anew.
-- hideKeyboard
+# The keyboard is put away as a person does, by a slow drag down the page
+# into it, as Notes and Mail lower theirs: the page's list lowers it
+# interactively (#11838), so Maestro's hideKeyboard, a short drag up at the
+# window's middle, never reaches it. Note that the drag runs at three
+# quarters across, inside an iPad's detail column and clear of the selected
+# word at the field's leading edge, and ends inside the keyboard on every
+# window.
+- swipe:
+    start: "75%, 35%"
+    end: "75%, 95%"
+    duration: 1000
 - extendedWaitUntil:
     notVisible:
       id: "description-words"

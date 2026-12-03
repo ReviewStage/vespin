@@ -336,11 +336,7 @@ function external(address: Address): Route {
  * the account opens pull requests on GitHub, and anything else, or
  * everything outside the window (`opensPlaces`), leaves for the browser.
  */
-export function throughWindow(
-  address: Address,
-  opensPlaces: boolean,
-  listed: Listed | undefined,
-): Route {
+function throughWindow(address: Address, opensPlaces: boolean, listed: Listed | undefined): Route {
   if (!opensPlaces) return external(address);
 
   if (address.kind === ADDRESS.PLACE) return go(address.link);

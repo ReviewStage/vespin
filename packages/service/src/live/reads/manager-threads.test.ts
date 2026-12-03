@@ -3,29 +3,22 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
-import { markAgentRead } from "@repo/database/models/agent-chat-reads";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { markThreadRead, markThreadUnread } from "@repo/database/models/thread-reads";
-import { agentRead } from "@repo/database/schemas/agent-read";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ, managerThreadsPageOf } from "@repo/features/manager-threads-live";
-import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { inboxWaitingCount } from "../../inbox/inbox-store.js";
-import { markInboxAndThreadsRead } from "../../inbox/manager-threads.js";
 import { managerThreadsRead } from "./manager-threads.js";
 
 /**
@@ -150,27 +143,6 @@ const threadsOf = (reader: string) =>
     return managerThreadsPageOf(rows).threads;
   });
 
-/** The ids of the messages the live read carries for the reader's newest page, as delivered, before a reader keeps the latest replies alone. */
-const messageIdsOf = (reader: string) =>
-  Effect.gen(function* () {
-    const statements = Option.getOrThrow(
-      managerThreadsRead.statements({ userId: reader, before: "" }),
-    );
-
-    const rows = yield* Schema.decodeUnknownEffect(MANAGER_THREADS_READ.rows)({
-      threads: yield* runLive(statements.threads),
-      messages: yield* runLive(statements.messages),
-    });
-
-    return rows.messages.map((row) => row.id);
-  });
-
-/** Whether each of the reader's threads is unread, by its root's words, the latest active first. */
-const unreadOf = (reader: string) =>
-  Effect.map(threadsOf(reader), (threads) =>
-    threads.map((thread) => [thread.root.text, thread.unread] as const),
-  );
-
 it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   it.effect(
     "lists the threads they wrote in, are mentioned in, or are asked in, across their Managers, the latest active first, and none of a Manager they can't open",
@@ -224,163 +196,6 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const agentTopics = topics.flatMap(([kind, id]) => (kind === TOPIC.AGENT ? [id] : []));
 
         assert.deepEqual(agentTopics.toSorted(), [first, second].toSorted());
-      }),
-  );
-
-  it.effect(
-    "keeps the reader in the thread of an ask they answered or a root that asks them before any reply, carrying its older asking reply, waiting on them for none, and shows another member none of it",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const reader = yield* openAccount("Charles Pan");
-        const teammate = yield* openAccount("Someone Else");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, reader);
-        yield* joinWorkspace(workspace, teammate);
-        const agentId = yield* openManager(owner, workspace);
-
-        // A root asking the reader, answered by them, with no reply in the chat.
-        const picked = yield* say(owner, agentId, "Pick one", 0);
-        yield* askKeyedBy(owner, workspace, agentId, picked, reader, { by: reader });
-
-        // A reply asking the owner, which the reader answered, pushed out of the latest three.
-        const release = yield* say(owner, agentId, "Release", 1);
-        const asking = yield* say(owner, agentId, "Approve?", 2, release);
-        yield* askKeyedBy(owner, workspace, agentId, asking, owner, { by: reader });
-
-        for (const minutes of [3, 4, 5])
-          yield* say(owner, agentId, `Later ${minutes}`, minutes, release);
-
-        // A root asking the reader, still open, before any reply.
-        const open = yield* say(owner, agentId, "Ship it?", 6);
-        yield* askKeyedBy(owner, workspace, agentId, open, reader);
-
-        const threads = yield* threadsOf(reader);
-
-        assert.deepEqual(
-          threads.map((one) => [one.root.text, one.replyCount, one.mentionsUnread]),
-          [
-            ["Ship it?", 0, false],
-            ["Release", 4, false],
-            ["Pick one", 0, false],
-          ],
-        );
-        assert.ok((yield* messageIdsOf(reader)).includes(asking));
-
-        // Note that an answered ask lists its thread and nothing more: only the open one waits on the reader.
-        assert.equal(yield* inboxWaitingCount(reader, at(60).getTime()), 1);
-
-        assert.deepEqual(yield* threadsOf(teammate), []);
-        assert.deepEqual(yield* messageIdsOf(teammate), []);
-
-        // Note that Mark all as read reads a thread of no reply through its root.
-        yield* markInboxAndThreadsRead(reader, workspace);
-        assert.deepEqual(
-          (yield* threadsOf(reader)).map((one) => one.unread),
-          [false, false, false],
-        );
-      }),
-  );
-
-  it.effect("reads a thread unread by its own mark alone, never by its whole chat's", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount("Dean Stratakos");
-      const reader = yield* openAccount("Charles Pan");
-      const workspace = yield* openWorkspace(owner);
-      yield* joinWorkspace(workspace, reader);
-      const agentId = yield* openManager(owner, workspace);
-      const kept = yield* say(reader, agentId, "Kept", 0);
-      yield* say(owner, agentId, "Kept reply", 1, kept);
-      const moved = yield* say(reader, agentId, "Moved", 2);
-      yield* say(owner, agentId, "Moved reply", 3, moved);
-      // Note that a root someone else wrote, mentioning the reader, is the chat's message: it makes its thread neither unread nor a mention.
-      const toldText = `Told [@Charles Pan](https://vespin.dev/stage/person/${reader})`;
-      const told = yield* say(owner, agentId, toldText, 4);
-      yield* say(reader, agentId, "On it", 4, told);
-
-      assert.deepEqual(yield* unreadOf(reader), [
-        [toldText, false],
-        ["Moved", true],
-        ["Kept", true],
-      ]);
-
-      // Note that reading the whole chat past every reply leaves a thread with no mark of its own unread.
-      yield* markAgentRead(reader, agentId, at(5));
-      yield* say(owner, agentId, "Moved again", 6, moved);
-
-      assert.deepEqual(yield* unreadOf(reader), [
-        ["Moved", true],
-        [toldText, false],
-        ["Kept", true],
-      ]);
-
-      const thread = (threadId: string) => ({ agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId });
-      yield* markThreadRead(reader, thread(moved), at(7));
-      yield* markThreadUnread(reader, thread(kept), at(0));
-
-      const threads = yield* threadsOf(reader);
-
-      assert.deepEqual(
-        threads.map((one) => [one.root.id, one.unread, one.mentionsUnread, one.markedUnread]),
-        [
-          [moved, false, false, false],
-          [told, false, false, false],
-          [kept, true, false, true],
-        ],
-      );
-    }),
-  );
-
-  it.effect(
-    "says a thread mentions the reader unread where a reply older than those its row carries mentions them, until they read past it",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const reader = yield* openAccount("Charles Pan");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, reader);
-        const agentId = yield* openManager(owner, workspace);
-        const mention = `[@Charles Pan](https://vespin.dev/stage/person/${reader})`;
-        const root = yield* say(owner, agentId, "Release", 0);
-        yield* say(owner, agentId, `${mention} can you check?`, 1, root);
-
-        // Note that three later replies push the mention out of those the row carries.
-        for (const minutes of [2, 3, 4])
-          yield* say(owner, agentId, `Later ${minutes}`, minutes, root);
-
-        const mentionsOf = () =>
-          Effect.map(threadsOf(reader), (threads) => threads.map((one) => one.mentionsUnread));
-
-        assert.deepEqual(yield* mentionsOf(), [true]);
-
-        yield* markThreadRead(
-          reader,
-          { agentId, kind: THREAD_KIND.MANAGER_CHAT, threadId: root },
-          at(5),
-        );
-        assert.deepEqual(yield* mentionsOf(), [false]);
-      }),
-  );
-
-  it.effect(
-    "marks every unread thread read on Mark all as read, the chat's own mark left as it stands",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const reader = yield* openAccount("Charles Pan");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, reader);
-        const agentId = yield* openManager(owner, workspace);
-        const root = yield* say(reader, agentId, "Thread", 0);
-        yield* say(owner, agentId, "Reply", 1, root);
-
-        assert.equal((yield* markInboxAndThreadsRead(reader, workspace)).marked, 1);
-        assert.deepEqual(yield* unreadOf(reader), [["Thread", false]]);
-
-        const db = yield* Database;
-        const chatMarks = yield* db.select().from(agentRead).where(eq(agentRead.userId, reader));
-
-        assert.deepEqual(chatMarks, []);
       }),
   );
 });

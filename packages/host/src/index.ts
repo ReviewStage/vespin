@@ -12,6 +12,8 @@
  * client does not reach yet is added when one arrives.
  */
 
+export { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
+
 export { GATE_STEP, type GateStep, GateWatch, type WatchGate } from "./gate-watch.js";
 
 export { LOOP_TICK_MS, LoopStalls } from "./loop-stalls.js";
@@ -22,8 +24,6 @@ export {
   type ProcessTableRow,
   readProcessTable,
 } from "./mac-resources.js";
-
-export { readMacSkills } from "./mac-skills.js";
 
 export { type RunMode, runModeFor, sentryReportingEnabled } from "./run-mode.js";
 

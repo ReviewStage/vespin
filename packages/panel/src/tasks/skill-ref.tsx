@@ -25,7 +25,7 @@ import { SkillSourceBadge } from "./skill-source-badge.js";
  * drawn: a sent message's chip, the composer's chip, the composer's list,
  * the card, and a coding agent's "Loaded skill" row. Wherever a list or a
  * chip draws one it leads with the same book (`SkillMark`), as Settings ›
- * Skills does and the Add skill dialog, and hangs this card. The chip is one
+ * Skills does and the Create skill form, and hangs this card. The chip is one
  * pill (`SkillRef`) in a sent message and in the composer's box alike, and
  * its card is the one a skill's row hangs, read as the skills land. Each place that can
  * open the skill's file hangs the one card while the pointer rests on the

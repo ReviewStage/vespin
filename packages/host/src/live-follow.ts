@@ -212,6 +212,8 @@ export interface SyncStanding {
   readonly past: string | undefined;
   readonly next: string;
   readonly gone: readonly string[];
+  /** Present where a running transaction held the settled id back as the answer was read; absent from a service before it said so. */
+  readonly heldBack?: true;
 }
 
 /** Where an answer stands by sync id; none for an answer of a read not followed by one, or asked whole without one. */
@@ -227,6 +229,7 @@ export function syncStandingOf<Part extends string>(
     past: answered.past,
     next: answered.next,
     gone: [...new Set(parts.flatMap((query) => query.gone ?? []))],
+    ...(answered.heldBack === true && { heldBack: true }),
   };
 }
 
@@ -563,7 +566,7 @@ function liveAnswers<Part extends string>(
       /** The sync id the last answer named, past which the next poll reads; kept through a failed poll, and a whole answer that names none. */
       let sync = syncStandingOf(first)?.next;
       const foreground = yield* ForegroundClock;
-      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, a stall was last asked around, or a poll last failed, in foreground time. */
+      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, an answer last said nothing held it back, a stall was last asked around, or a poll last failed, in foreground time. */
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       /** How many polls have failed in a row since the last answer. */
       let failures = 0;
@@ -598,10 +601,11 @@ function liveAnswers<Part extends string>(
         failures = 0;
         seen = standing(read.queries) ?? seen;
         cursor = cursorOf(read) ?? cursor;
-        const next = syncStandingOf(read)?.next;
+        const stood = syncStandingOf(read);
 
-        if (next !== undefined && next !== sync) {
-          sync = next;
+        // Note that an answer whose settled id nothing held back arms the stall again even where the id stood still, because then nothing was written, and the rows held are every row.
+        if (stood !== undefined && (stood.next !== sync || !stood.heldBack)) {
+          sync = stood.next;
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         }
 
@@ -738,13 +742,16 @@ export function followTakingRows<
 }
 
 /**
- * How long a sync id may stand still before the next poll asks whole,
- * without it, once, and again each time as long passes still. Note that a
- * sync id is the cluster's settled id, which moves whenever any transaction
- * anywhere ends, and the devices' beats alone end one every 15 s, so an id
- * that stood still past a 25 s hold is a long transaction holding every
- * delta back, as a migration during a deploy does, or a database nothing
- * writes to, where a whole answer each 30 s costs nothing. The host cannot
+ * How long a sync id may stand still, held back by a running transaction,
+ * before the next poll asks whole, without it, once, and again each time as
+ * long passes still. Note that a sync id is the cluster's settled id, which
+ * moves whenever any transaction anywhere ends, so an id that stood still
+ * past a 25 s hold is either a long transaction holding every delta back, as
+ * a migration during a deploy does, or a database nothing wrote to. Only the
+ * first is a stall: each answer says whether a transaction held its id back
+ * (`heldBack`), and one that says not arms the stall again, because a quiet
+ * night's database standing still read every idle reader's lists whole each
+ * 30 s, about 500 whole reads a day on Dec 1, 2026. The host cannot
  * see the wakes behind a stalled id, since a delta held over one answers
  * empty and carries no txids. It is foreground time (`ForegroundClock`), so
  * an app back from the background, its id standing where it was left, asks

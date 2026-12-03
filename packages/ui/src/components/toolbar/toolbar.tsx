@@ -39,9 +39,11 @@
  *   nothing, as a group head's editor keeps it (`GroupHeaderEditor`); the
  *   caller ends it through its handle (`ref`) when a press away put that
  *   layer away.
- * - `detail` follows the title on its last baseline: quiet words saying
- *   what the page is beside its name, on one line
- *   that gives way, cut short, before the title does.
+ * - `detail` follows the title on the row's middle: quiet words saying
+ *   what the page is beside its name, a glyph among them drawn at a
+ *   control's glyph's size, on one line
+ *   that gives way, cut short, before the title does; one holding a press
+ *   (a chip) keeps its width, and the title is cut instead.
  * - `tag` follows the title on its last baseline: a capsule naming the
  *   page's state (an experiment), or a switch of its view.
  * - `actions` end the bar, at the control gap.
@@ -165,8 +167,9 @@ const LEAD = "ui-toolbar-lead flex min-w-0 flex-initial items-center gap-control
 const ACTIONS = "ui-toolbar-actions relative flex flex-none items-center gap-control-gap";
 const TAG = "ui-toolbar-tag flex-none";
 
-/** Quiet words after the title, in the body's type, on one line cut short, fading, before the title is. */
-const DETAIL = "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground";
+/** Quiet words after the title, in the body's type, on one line cut short, fading, before the title is; a glyph among them stands at a control's glyph's size on their line. A detail holding a press, a chip say, never gives way, so it is never cut to a focusable nothing: the title is cut instead. */
+const DETAIL =
+  "ui-toolbar-detail min-w-0 flex-[0_1000_auto] text-body text-muted-foreground [&_svg]:inline-block [&_svg]:size-control-icon [&_svg]:align-middle";
 
 /** The title, in a bar title's type; its room reaches 6px left of the words, so its own hover fill and field ring, which start there, are not clipped. */
 const TITLE =
@@ -621,7 +624,7 @@ export function NotFound({
   /** The bar the place stands under; left out only where the state stands under a bar already drawn. */
   bar?: ToolbarProps | undefined;
   action?: EmptyStateAction | undefined;
-  /** Whether its words, which name no thing, show in a screen recording (`EmptyState`'s `replayUnmasked`); its bar's title is the bar's own to mark. */
+  /** Whether its words, which name no thing, show in a screen recording, its title, line, and way on alike; its bar's title is the bar's own to mark. */
   replayUnmasked?: boolean | undefined;
 }): React.JSX.Element {
   const state = (
@@ -631,7 +634,9 @@ export function NotFound({
       action={action}
       replayUnmasked={replayUnmasked}
     >
-      {`This ${thing} doesn't exist, or you don't have access to it.`}
+      <ReplayWords unmasked={replayUnmasked}>
+        {`This ${thing} doesn't exist, or you don't have access to it.`}
+      </ReplayWords>
     </EmptyState>
   );
 

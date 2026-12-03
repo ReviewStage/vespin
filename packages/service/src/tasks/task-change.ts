@@ -10,6 +10,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { listAgents } from "@repo/database/models/agent-store";
 import {
   checkTreeRepository,
+  managerAdmitted,
   readTaskHeader,
   type TaskChanged,
   type TaskChanges,
@@ -96,7 +97,8 @@ const everyAgentStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
  * owner's alone, into a workspace they are a member of; a repository is
  * reached in the workspace the task ends up in, a teammate's on the App
  * alone, since a task on a token is its owner's, and held to the task's
- * tree; a new assignee is a member. Both are held again under the row's lock.
+ * tree; a new assignee is a member; a new Manager is an unarchived one of
+ * that workspace. Each is held again under the row's lock.
  * An archive an older desktop build asks for stops every agent of the
  * task, then settles the task, or puts it back to work for an unarchive (`archive-settle.ts`), as
  * a move to Done or Canceled with `stopAgents` does before its write
@@ -150,6 +152,22 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (!member) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
+  const { managerAgentId } = asked;
+
+  // Note that the Manager the task already names in its own workspace passes, since one archived since stays on it.
+  if (
+    managerAgentId !== undefined &&
+    (managerAgentId !== header.value.managerAgentId || workspaceId !== header.value.workspaceId)
+  ) {
+    yield* managerAdmitted(managerAgentId, workspaceId).pipe(
+      Effect.catchTag(
+        "TaskManagerRefused",
+        () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),
+        (failure) => hostedStoreOrUnavailable(Effect.fail(failure)),
+      ),
+    );
+  }
+
   // Note that the name GitHub resolved is asked, not the one typed, so a renamed repository's old name is the one held.
   if (reached !== undefined) {
     yield* checkTreeRepository(userId, taskId, reached.repository).pipe(
@@ -188,6 +206,7 @@ export const taskChangeAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...(status === undefined ? undefined : { status }),
       ...(asked.priority === undefined ? undefined : { priority: asked.priority }),
       ...(assigneeId === undefined ? undefined : { assigneeId }),
+      ...(managerAgentId === undefined ? undefined : { managerAgentId }),
       ...(asked.assignsMover === undefined ? undefined : { assignsMover: asked.assignsMover }),
     },
     moveGuard:
@@ -220,6 +239,7 @@ export const taskChangeWritten = (
       {
         MoveRefused: (refused) => Effect.fail(refused.refusal),
         TaskAssigneeNotMember: () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),
+        TaskManagerRefused: () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST),
         TaskTreeRepositoryLocked: () => Effect.fail(HOSTED_REFUSAL.CHILD_REPOSITORY_LOCKED),
       },
       (failure) => hostedStoreOrUnavailable(Effect.fail(failure)),

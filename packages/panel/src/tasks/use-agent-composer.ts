@@ -158,8 +158,6 @@ export interface AgentComposerControl {
   send: () => void;
   /** Asks the Revert that did not go again, or sends the message whose remedy the note offers again under its key. */
   retry: () => void;
-  /** The message the note's remedy is for, as it was sent; none where the note is of no message. */
-  notedLine?: SentLine | undefined;
   /** The member's lines the transcript has not read back yet, on their way or refused, in order. */
   sent: readonly SentLine[];
 }
@@ -865,10 +863,6 @@ export function useAgentComposer(input: {
 
         if (remedied !== undefined) resend(remedied.id);
       },
-      notedLine:
-        closed === undefined && remedied !== undefined
-          ? sent.find((line) => line.id === remedied.id)
-          : undefined,
       retryLine: resend,
       dropLine,
       takeBackLine,

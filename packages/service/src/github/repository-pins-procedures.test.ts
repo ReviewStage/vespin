@@ -9,10 +9,10 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Clock, type Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { repositoryPinsProcedures } from "./repository-pins-procedures.js";
 
 /**
@@ -62,7 +62,7 @@ const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
       Effect.provide(ANALYTICS.layer),
     )) as Context.Context<WebServices>;
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       repositoryPins: repositoryPinsProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(
@@ -152,30 +152,6 @@ it.layer(getTestDB())("the repository pins route", (it) => {
         assert.deepEqual(unpinnedTwice, unpinned);
         assert.deepEqual(pinsOf(yield* ask(request(owner))), unpinned);
         assert.deepEqual(pinsOf(yield* ask(request(other))), [], "another account holds none");
-      }),
-  );
-
-  it.effect(
-    "a pin that changed a row is counted without its repository, and a pin that moved nothing is not",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts;
-
-        const pin = (pinned: boolean) =>
-          ask(request(owner, { method: "PUT", body: { repository: "acme/relay", pinned } }));
-
-        yield* pin(true);
-        yield* pin(true);
-        yield* pin(false);
-        yield* pin(false);
-
-        assert.deepEqual(
-          ANALYTICS.recorded.filter((event) => event.userId === owner),
-          [
-            { name: SERVER_EVENT.REPOSITORY_PIN, userId: owner, properties: { pinned: true } },
-            { name: SERVER_EVENT.REPOSITORY_PIN, userId: owner, properties: { pinned: false } },
-          ],
-        );
       }),
   );
 

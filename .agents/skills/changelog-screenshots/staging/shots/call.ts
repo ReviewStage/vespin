@@ -1,23 +1,3 @@
-/**
- * call.ts -- shot A, "The Call tab": two calls about "Teammate invitations" read as one thread, Luke's work under the line that asked for it.
- *
- * Throwaway (`README.md`). SPEC: sidebar folded, side panel full screen on
- * Call. Yesterday's call settles who can withdraw an invite: the developer
- * asks, and Luke's finished work stands under the ask (a thought, two
- * repository commands, a subagent on Sonnet 5.5 Medium, and a `run_on_mac`
- * `git log` so "On your Mac" draws), ending on "Worked for 52s"; Luke's
- * answer and the rest of the call follow, and the call closes on
- * "Call ended · 12m 41s" with its card (gpt-live-1, metered seconds). Then
- * the call standing now, about how long an invite stays good, ends on a
- * turn Luke started twenty seconds before launch, so it reads
- * "Working… 20s". Every time is counted back from launch (`clock.ts`), and
- * every word, command, and output is invented.
- *
- * A finished spoken turn folds behind one line, so a staging step opens
- * every closed turn fold on the Call tab once, as a developer reading it
- * would, leaving each call's own row (and its output) folded.
- */
-
 import {
   TASK_WORK_PART,
   TASK_WORK_STATE,
@@ -48,18 +28,14 @@ const { USER, ASSISTANT } = TRANSCRIPT_SPEAKER;
 
 const SECOND_MS = 1_000;
 
-/** Yesterday's call: when it started, and how long it ran. */
 const EARLIER_START = ago(25 * 60 + 10);
 const EARLIER_LENGTH_MS = (12 * 60 + 41) * SECOND_MS;
 
-/** The call standing now, by the store's id for its session, and when it started. */
 const LIVE_SESSION = "6b8d0f2a-4c6e-4b8d-9f1a-3c5e7a9b1d2f";
 const LIVE_START = ago(4);
 
-/** The row ids the voice wrote for yesterday's lines, which the turn names its ask by. */
 const EARLIER_ASK_ROW = "shot-earlier-0";
 
-/** Yesterday's lines, in order: the developer's ask, Luke's answer after his work, and the decision. */
 const EARLIER_LINES: readonly (readonly [TranscriptSpeaker, string])[] = [
   [
     USER,
@@ -80,7 +56,6 @@ const EARLIER_LINES: readonly (readonly [TranscriptSpeaker, string])[] = [
   [USER, "Good, that settles withdrawing. Let's pick up expiry next time."],
 ];
 
-/** The lines heard on the call standing now: who spoke, the words, and where on the call they began and ended. */
 const LIVE_LINES: readonly (readonly [TranscriptSpeaker, string, number, number])[] = [
   [USER, "Picking up expiry. Is seven days still right for an invite link?", 1_400, 4_600],
   [
@@ -97,10 +72,8 @@ const LIVE_LINES: readonly (readonly [TranscriptSpeaker, string, number, number]
   ],
 ];
 
-/** Where the developer's last line on the call standing now began, which the running turn names its ask by. */
 const LIVE_ASK_FROM_MS = 10_200;
 
-/** One of yesterday's lines as the record answers it, named by its place and by the row the voice wrote. */
 function earlierMessage([role, text]: readonly [TranscriptSpeaker, string], index: number) {
   const message: TranscriptMessage = {
     id: String(index),
@@ -111,7 +84,6 @@ function earlierMessage([role, text]: readonly [TranscriptSpeaker, string], inde
   return message;
 }
 
-/** What the record holds: yesterday's call, ended, and the one standing now, whose words the voice window reports. */
 function shotTranscript(): TaskTranscript {
   return {
     calls: [
@@ -138,7 +110,6 @@ function shotTranscript(): TaskTranscript {
   };
 }
 
-/** A command the planning model ran, in the plan's repository or on the developer's Mac, answered with `output`. */
 function command(
   id: string,
   where: typeof TASK_WORK_TOOL.REPOSITORY | typeof TASK_WORK_TOOL.MACHINE_COMMAND,
@@ -157,7 +128,6 @@ function command(
   } as const;
 }
 
-/** The subagent yesterday's turn handed a search to, finished, on Sonnet 5.5 at medium effort. */
 function subagent(startedAt: number): TaskWorkPart {
   const task =
     "Find every place that reads a pending membership, so withdrawing an invite doesn't strand a row.";
@@ -196,11 +166,6 @@ function subagent(startedAt: number): TaskWorkPart {
   };
 }
 
-/**
- * What Luke did on the plan's calls: yesterday's turn, finished, under the
- * developer's ask; and the turn standing now, twenty seconds in, under the
- * developer's last line on the call.
- */
 function shotWork(): TaskWorkTurn[] {
   const askedAt = EARLIER_START + 9 * SECOND_MS;
   return [
@@ -285,7 +250,6 @@ function shotWork(): TaskWorkTurn[] {
   ];
 }
 
-/** The call standing now as the voice window reports it: listening, on the plan, with its lines and their spans. */
 function shotCall(): NonNullable<ShotSpec["call"]> {
   return {
     voiceStatus: LIVE_STATUS.LISTENING,
@@ -303,15 +267,9 @@ function shotCall(): NonNullable<ShotSpec["call"]> {
   };
 }
 
-/**
- * A closed turn fold on the Call tab not yet opened by the staging: a
- * finished turn's lead or a run of calls, never a call's own row, whose
- * output stays folded.
- */
 const CLOSED_FOLD =
   '.task-call details[data-turn-fold]:not([data-shot-opened]) > summary[aria-expanded="false"]';
 
-/** Opens every closed turn fold on the Call tab once, a nested one as its parent's opening draws it. */
 function openFolds(): void {
   for (const summary of document.querySelectorAll<HTMLElement>(CLOSED_FOLD)) {
     const fold = summary.parentElement;
@@ -321,7 +279,6 @@ function openFolds(): void {
   }
 }
 
-/** The step that keeps the Call tab's folds open as they are drawn: a finished turn's lead and the run of calls inside it. */
 const OPEN_FOLDS: ShotStep = {
   key: "call-open-folds",
   ready: () => true,

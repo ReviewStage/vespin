@@ -1,65 +1,12 @@
-/**
- * inbox-feed-model.ts -- the Inbox as one feed: every thread the reader is in, one entry each, newest activity first, in an order that holds while the reader stays on it.
- *
- * An entry is one of three kinds (`FEED_ENTRY`):
- *
- * - A task agent's Inbox thread, an item the reader's Inbox reads that is
- *   theirs (`readersItem`): it waits on them, or on nobody.
- * - A Manager's chat thread the reader is in (`manager-threads-live.ts`),
- *   with every Inbox item its Manager keyed by one of the thread's
- *   messages (`chatAskMessage`) folded into it, so an ask in a thread is one
- *   entry, not two: by its root, its latest replies, or an older reply the
- *   read carries because an ask is keyed by it (`askedEarlier`). A
- *   Manager's item keyed by a message the read does not hold (one of a
- *   thread the reader is not in, or from a service before those) stands as
- *   an entry of its own.
- * - An agent the reader started that failed (`AGENT_STATUS.FAILED`), at the
- *   end of its newest turn, read by the reader's agent read mark
- *   (`read-mark.ts`). It is the one activity the client reads without new
- *   storage.
- *
- * Every entry says when it was last active, whether it is unread, whether
- * it needs the reader (`need`, below), and where the reader's reminder on
- * it stands: still ahead (`remindAt`), or
- * come due (`due`), which reads it unread and as active when it came due,
- * so a fresh order lists it first. A thread's reminder that came due reads
- * unread until the reader reads the thread after it; an item carries no
- * such mark, so its reminder reads unread until the reader clears it.
- * Reading an entry, by viewing its card or opening it, does both, as
- * Slack's Threads settles a reminder seen (`feedEntryRead`): it moves the
- * thread's mark and lets go of each item's reminder come due, while one
- * still ahead stands and an open ask still waits.
- *
- * The order (`feedOrder`) is the newest activity first as the reader comes,
- * and holds from then on: an entry read or written on in place keeps its
- * place, one whose reminder came due since stands first, and an entry new
- * to the feed is laid in by its activity. Unreads (`feedUnreads`) narrows it to what is
- * unread, keeping an entry read while it stands. Both hold plain values a
- * client keeps between deliveries (a ref, a state), keys alone.
- *
- * What needs the reader is what Slack's badge counts, read once here so the
- * Inbox's count and the cards it marks are the same entries
- * (`feedNeedsYouCount`): an open ask waiting on them, a task thread's or one
- * folded into a Manager thread, while no reminder of theirs puts it off; an
- * unread message someone else wrote that mentions them by their person link
- * (a Manager thread's by the service's `mentionsUnread`, else the replies its
- * row carries);
- * and a reminder of theirs come due. Each entry counts once, whatever of it
- * needs them. A plain unread reply, a notice that asks nothing, and an
- * agent's failure read unread and are counted by Unreads alone.
- *
- * It reads no DOM and no React, so the panel and the iPhone draw the same
- * feed from it.
- */
-
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
 import { type InboxFields, type InboxRow, threadNeedsReader } from "./inbox-digest.js";
 import {
   holderRepository,
   holderWorkspaceId,
+  INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
-  type InboxGroup,
   inboxItemAtNow,
+  inboxSettledStanding,
   isUnread,
   readersItem,
 } from "./inbox-list-model.js";
@@ -74,117 +21,109 @@ import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { readsUnread } from "./read-mark.js";
 
-/** What an entry of the feed is. */
 export const FEED_ENTRY = {
-  /** A task agent's Inbox thread, or a Manager's item standing apart from its chat's threads. */
   TASK_THREAD: "task-thread",
-  /** A Manager's chat thread, its asks folded into it. */
   MANAGER_THREAD: "manager-thread",
-  /** An agent the reader started that failed. */
   AGENT_FAILED: "agent-failed",
 } as const;
 
 export type FeedEntryKind = (typeof FEED_ENTRY)[keyof typeof FEED_ENTRY];
 
-/** Why an entry needs the reader, the first that holds in this order where several do (the module's head). */
-export const FEED_NEED = {
-  /** An open ask of it waits on them. */
+const FEED_NEED = {
   ASK: "ask",
-  /** An unread message of it someone else wrote mentions them. */
   MENTION: "mention",
-  /** Their reminder on it came due. */
   REMINDER: "reminder",
 } as const;
 
 export type FeedNeed = (typeof FEED_NEED)[keyof typeof FEED_NEED];
 
-/** What a card that needs the reader is marked with, on every client, by why. */
 export const FEED_NEED_WORDS = {
   [FEED_NEED.ASK]: "Asked you",
   [FEED_NEED.MENTION]: "Mentioned you",
   [FEED_NEED.REMINDER]: "Reminder",
 } as const satisfies Record<FeedNeed, string>;
 
-/** Where the asks of one thread stand for the reader, as a Manager's chat marks the thread under its root (`threadAskStanding`). */
 const THREAD_ASK = {
-  /** An ask of it waits on the reader: the feed's needs-you ask (`FEED_NEED.ASK`). */
   NEEDS_YOU: "needs-you",
-  /** An ask of it stands open and waits on another member. */
   WAITING_ON: "waiting-on",
-  /** Its asks were answered. */
   ANSWERED: "answered",
+  RESOLVED: "resolved",
 } as const;
 
-export type ThreadAskStanding =
+type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.NEEDS_YOU }
   | { readonly kind: typeof THREAD_ASK.WAITING_ON; readonly waitsOn: InboxPerson }
-  | { readonly kind: typeof THREAD_ASK.ANSWERED };
+  | { readonly kind: typeof THREAD_ASK.ANSWERED }
+  | { readonly kind: typeof THREAD_ASK.RESOLVED };
 
-/** What a thread's mark says of where its asks stand, on every client. */
 const THREAD_ASK_WORDS = {
   ANSWERED: "Answered",
+  RESOLVED: INBOX_SETTLED_STANDING.RESOLVED,
 } as const;
 
-/** Words for whom an ask waits on: "Waiting on Grace Hopper". */
 export function waitingOnWords(name: string): string {
   return `Waiting on ${name}`;
 }
 
-/** What a card's fold of its earlier replies says: "1 earlier reply", "12 earlier replies", or "Earlier replies" where the read does not say how many. */
+export interface FeedReminderMark {
+  readonly at?: number;
+  readonly onRemove?: () => void;
+}
+
+export function feedReminderMark(
+  entry: {
+    readonly need?: FeedNeed | undefined;
+    readonly dueAt?: number | undefined;
+  },
+  onRemove?: (() => void) | undefined,
+): FeedReminderMark | undefined {
+  if (entry.need !== FEED_NEED.REMINDER) return undefined;
+
+  return {
+    ...(entry.dueAt === undefined ? undefined : { at: entry.dueAt }),
+    ...(onRemove === undefined ? undefined : { onRemove }),
+  };
+}
+
 export function earlierRepliesWords(count: number | undefined): string {
   if (count === undefined) return "Earlier replies";
 
   return count === 1 ? "1 earlier reply" : `${count} earlier replies`;
 }
 
-/** What every entry says of itself, whatever it is. */
 interface FeedStanding {
-  /** The entry's own id: its item's, its thread root's `seq`, or its agent's, which no two entries share. */
   readonly key: string;
-  /** When it was last active, a reminder come due counting as activity, in epoch milliseconds. */
   readonly activityAt: number;
-  /** Whether something of it is new to the reader, or its reminder came due. */
   readonly unread: boolean;
-  /** When the reader's reminder on it comes due, while that is still ahead; absent otherwise. */
   readonly remindAt?: number;
-  /** Whether the reader's reminder on it came due and they have not read it since. */
   readonly due: boolean;
-  /** Why it needs the reader, which the Inbox counts and its card is marked by; absent where nothing of it does. */
+  readonly dueAt?: number;
   readonly need?: FeedNeed;
 }
 
-/** One Inbox item as the feed holds it: the item, as it stands for the reader now, and what holds it. */
-export interface FeedItem<Holder extends InboxAnyHolder, Item extends InboxRow> {
+export interface FeedItem<Holder, Item extends InboxRow> {
   readonly holder: Holder;
   readonly item: Item;
 }
 
-/** A task agent's Inbox thread, or a Manager's item standing apart. */
-export interface FeedTaskThread<Holder extends InboxAnyHolder, Item extends InboxRow>
+export interface FeedTaskThread<Holder, Item extends InboxRow>
   extends FeedStanding,
     FeedItem<Holder, Item> {
   readonly kind: typeof FEED_ENTRY.TASK_THREAD;
-  /** When the reader's reminder on it came due, while it stands due; absent otherwise. */
-  readonly dueAt?: number;
 }
 
-/** An Inbox item whose reminder came due, and the instant it came due at, which letting it go names so a reminder set again since stands. */
 export interface FeedDueItem<Item> {
   readonly item: Item;
   readonly dueAt: number;
 }
 
-/** A Manager's chat thread, with the Inbox items its Manager keyed by its messages, the oldest posted first. */
-export interface FeedManagerThread<Holder extends InboxAnyHolder, Item extends InboxRow>
-  extends FeedStanding {
+export interface FeedManagerThread<Holder, Item extends InboxRow> extends FeedStanding {
   readonly kind: typeof FEED_ENTRY.MANAGER_THREAD;
   readonly thread: ManagerThreadView;
   readonly asks: readonly FeedItem<Holder, Item>[];
-  /** The asks among them whose reminder came due, by id, each with the instant it came due at, which reading the entry lets go of (the module's head). */
   readonly dueAsks: readonly { readonly itemId: string; readonly dueAt: number }[];
 }
 
-/** What the feed reads of an agent the task list carries. */
 export type FeedAgent = Pick<
   ListedAgent,
   | "id"
@@ -199,54 +138,39 @@ export type FeedAgent = Pick<
   | "markedUnread"
 >;
 
-/** An agent the reader started that failed, as of the end of its newest turn. */
 export interface FeedAgentFailed<Agent extends FeedAgent = FeedAgent> extends FeedStanding {
   readonly kind: typeof FEED_ENTRY.AGENT_FAILED;
   readonly agent: Agent;
-  /** When its failed turn ended. */
   readonly failedAt: number;
 }
 
-/** Where a thread's words read their links: the workspace a pull request's or an issue's standing is read through, and the repository a link is named against. */
 export interface FeedThreadPlace {
   readonly workspaceId: string;
   readonly repository: string | null;
 }
 
-/** One entry of the feed. */
 export type FeedEntry<
-  Holder extends InboxAnyHolder = InboxAnyHolder,
+  Holder = InboxAnyHolder,
   Item extends InboxRow = InboxRow,
   Agent extends FeedAgent = FeedAgent,
 > = FeedTaskThread<Holder, Item> | FeedManagerThread<Holder, Item> | FeedAgentFailed<Agent>;
 
-/** What the feed is read from. */
-export interface FeedSources<
-  Holder extends InboxAnyHolder,
-  Item extends InboxRow,
-  Agent extends FeedAgent,
-> {
-  /** The reader's Inbox, by what holds each item: a task, or an agent on no task. */
-  readonly groups: readonly InboxGroup<Holder, Item>[];
-  /** The Manager chat threads the reader is in, as the threads read delivers them. */
+export interface FeedSources<Holder, Item extends InboxRow, Agent extends FeedAgent> {
+  readonly groups: readonly { readonly holder: Holder; readonly items: readonly Item[] }[];
   readonly threads: readonly ManagerThreadView[];
-  /** The agents the task list carries, of which those the reader started that failed are entries. */
   readonly agents: readonly Agent[];
-  /** The signed-in account's id; none reads every item as theirs and no agent as started by them. */
   readonly readerId: string | undefined;
   readonly now: number;
-  /** The Manager the feed is narrowed to, as its page's Inbox tab draws it: its threads and items alone, and no agent's failure; none narrows nothing. */
   readonly managerId?: string | undefined;
 }
 
-/** A reminder as it stands at `now` for an entry last active at `activityAt`. */
 interface ReminderStanding {
   readonly activityAt: number;
   readonly remindAt?: number;
   readonly due: boolean;
+  readonly dueAt?: number;
 }
 
-/** Where a Manager thread's reminder stands at `now`: none where a change since it was set ended it, ahead, or come due and unread until the thread is read after it. */
 function threadReminder(thread: ManagerThreadView, now: number): ReminderStanding {
   const { remindAt, remindThrough, lastActivityAt, readThrough } = thread;
   const ended = remindThrough !== null && lastActivityAt > remindThrough;
@@ -255,15 +179,18 @@ function threadReminder(thread: ManagerThreadView, now: number): ReminderStandin
 
   if (remindAt > now) return { activityAt: lastActivityAt, remindAt, due: false };
 
-  return {
-    activityAt: Math.max(lastActivityAt, remindAt),
-    due: readThrough === null || readThrough < remindAt,
-  };
+  const due = readThrough === null || readThrough < remindAt;
+
+  return due
+    ? { activityAt: Math.max(lastActivityAt, remindAt), due, dueAt: remindAt }
+    : { activityAt: Math.max(lastActivityAt, remindAt), due };
 }
 
-/** Where an item's reminder stands at `now`: ahead, or come due, which reads it unread until it is cleared (the module's head). */
+export function threadReminderDue(thread: ManagerThreadView, now: number): boolean {
+  return threadReminder(thread, now).due;
+}
+
 function itemReminder(item: InboxFields, now: number): ReminderStanding {
-  // Note that `inboxItemAtNow` moves an item whose reminder came due to when it did.
   const { updatedAt } = inboxItemAtNow(item, now);
   const { remindAt } = item;
 
@@ -271,39 +198,34 @@ function itemReminder(item: InboxFields, now: number): ReminderStanding {
 
   return remindAt > now
     ? { activityAt: updatedAt, remindAt, due: false }
-    : { activityAt: updatedAt, due: true };
+    : { activityAt: updatedAt, due: true, dueAt: remindAt };
 }
 
-/** A reminder's standing as an entry carries it, `remindAt` only while it is ahead. */
-function reminderFields(reminder: ReminderStanding): Pick<FeedStanding, "remindAt" | "due"> {
-  return reminder.remindAt === undefined
-    ? { due: reminder.due }
-    : { remindAt: reminder.remindAt, due: reminder.due };
+function reminderFields(
+  reminder: ReminderStanding,
+): Pick<FeedStanding, "remindAt" | "due" | "dueAt"> {
+  const { remindAt, due, dueAt } = reminder;
+
+  return {
+    due,
+    ...(remindAt === undefined ? undefined : { remindAt }),
+    ...(due && dueAt !== undefined ? { dueAt } : undefined),
+  };
 }
 
-/** Whether the words mention the reader by their person link, as the service reads a mention that brings them into a thread. */
 function mentionsReader(text: string, readerId: string): boolean {
   return mentionsIn(text, null).some(
     ({ mention }) => mention.kind === MENTION_KIND.PERSON && mention.userId === readerId,
   );
 }
 
-/** Whether an open ask of the item waits on the reader at `now`, no reminder of theirs still ahead putting it off. */
 function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: number): boolean {
   const putOff = item.remindAt !== undefined && item.remindAt > now;
 
   return threadNeedsReader(item, readerId) && !putOff;
 }
 
-/**
- * Where the asks among a thread's items stand for the reader at `now`, the
- * first that holds: one waits on them (the feed's needs-you ask, read by the
- * same rule, so the chat, the feed, and the Inbox's count agree); one stands
- * open and waits on another member; one was answered. None where the thread
- * holds no ask, or one still open is the reader's own but put off or its
- * agent's turn, which an earlier ask answered does not stand for.
- */
-export function threadAskStanding(
+function threadAskStanding(
   items: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
@@ -324,13 +246,21 @@ export function threadAskStanding(
     }
   }
 
-  // Note that an ask still open, the reader's own but put off or its agent's turn, leaves the thread unanswered, whatever an earlier ask of it was answered.
   const answered = items.some((item) => item.status === INBOX_STATUS.ANSWERED);
 
-  return answered && open.length === 0 ? { kind: THREAD_ASK.ANSWERED } : undefined;
+  if (open.length > 0) return undefined;
+
+  if (answered) return { kind: THREAD_ASK.ANSWERED };
+
+  const resolved = items.some(
+    (item) =>
+      item.status === INBOX_STATUS.CLOSED &&
+      inboxSettledStanding(item) === INBOX_SETTLED_STANDING.RESOLVED,
+  );
+
+  return resolved ? { kind: THREAD_ASK.RESOLVED } : undefined;
 }
 
-/** Whether a Manager thread's message the read carries is unread for the reader and mentions them: someone else's, past their mark of the thread. */
 function threadMessageMentions(
   message: ManagerThreadMessage,
   readThrough: number | null,
@@ -343,13 +273,6 @@ function threadMessageMentions(
   );
 }
 
-/**
- * Whether an unread item's newest message is a member's other than the
- * reader's that mentions them. Note that an item keeps no mark of how far
- * the reader read it, so only its newest message is read: an older mention,
- * read or not, would otherwise count again each time a plain reply makes the
- * item unread.
- */
 function itemMentions(item: InboxRow, readerId: string): boolean {
   const newest = item.digest.tail.at(-1);
 
@@ -362,14 +285,12 @@ function itemMentions(item: InboxRow, readerId: string): boolean {
   );
 }
 
-/** What of an entry needs the reader, each reason apart, which `needFields` reads the first of. */
 interface FeedNeeds {
   readonly ask: boolean;
   readonly mention: boolean;
   readonly due: boolean;
 }
 
-/** The first need of an entry that holds, in `FEED_NEED`'s order, as the entry carries it: none where none holds. */
 function needFields(needs: FeedNeeds): Pick<FeedStanding, "need"> {
   if (needs.ask) return { need: FEED_NEED.ASK };
 
@@ -378,7 +299,6 @@ function needFields(needs: FeedNeeds): Pick<FeedStanding, "need"> {
   return needs.due ? { need: FEED_NEED.REMINDER } : {};
 }
 
-/** Each Manager thread by its Manager, then by the id of every message of it the read holds, its root and its latest replies. */
 function threadsByMessage(
   threads: readonly ManagerThreadView[],
 ): ReadonlyMap<string, ReadonlyMap<string, ManagerThreadView>> {
@@ -395,21 +315,18 @@ function threadsByMessage(
   return byAgent;
 }
 
-/** What of a Manager thread needs the reader at `now`: its asks (`threadAskStanding`), a mention of them, and a reminder come due, the thread's own or an ask's; the thread's row is none where the threads read holds none of it. */
 function managerThreadNeeds(
   thread: ManagerThreadView | undefined,
   asks: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
 ): FeedNeeds {
-  // Note that the reader's reminder on the thread, its card's Remind me, puts off all of it, its folded asks too, until it comes due.
   if (thread !== undefined && threadReminder(thread, now).remindAt !== undefined) {
     return { ask: false, mention: false, due: false };
   }
 
   const ask = threadAskStanding(asks, readerId, now)?.kind === THREAD_ASK.NEEDS_YOU;
 
-  // Note that the service reads every reply for a mention (`mentionsUnread`), so the replies the row carries are read only where a service before it answered none.
   const mention =
     thread !== undefined &&
     readerId !== undefined &&
@@ -425,14 +342,6 @@ function managerThreadNeeds(
   return { ask, mention, due };
 }
 
-/**
- * Why a Manager thread needs the reader at `now`, as the feed's card of it
- * says and the Inbox counts it: an ask of it waiting on them, a mention of
- * them, a reminder come due, the first that holds; none where nothing of it
- * does. A Manager's chat marks its thread by it too, so the chat and the
- * feed agree. `thread` is the thread's row as the threads read holds it,
- * none where it holds none of it, which leaves its asks alone to read.
- */
 function managerThreadNeed(
   thread: ManagerThreadView | undefined,
   asks: readonly InboxRow[],
@@ -442,19 +351,11 @@ function managerThreadNeed(
   return needFields(managerThreadNeeds(thread, asks, readerId, now)).need;
 }
 
-/** What a Manager thread's mark says, after its summary or its rule: why it needs the reader, or where its asks stand, and whether the words need the reader, which every client draws in its attention ink, the rest muted. */
 export interface ThreadReason {
   readonly words: string;
   readonly needsReader: boolean;
 }
 
-/**
- * A Manager thread's mark at `now`, as every client's chat draws it under its
- * root and over its replies: why it needs the reader by the feed's own rule
- * (`managerThreadNeed`), so the chat marks a thread exactly where the Inbox
- * counts it; else where its asks stand (`threadAskStanding`), muted; none
- * where it needs nothing and asks nothing.
- */
 export function managerThreadReason(
   thread: ManagerThreadView | undefined,
   asks: readonly InboxRow[],
@@ -472,13 +373,14 @@ export function managerThreadReason(
       return { words: waitingOnWords(standing.waitsOn.name), needsReader: false };
     case THREAD_ASK.ANSWERED:
       return { words: THREAD_ASK_WORDS.ANSWERED, needsReader: false };
+    case THREAD_ASK.RESOLVED:
+      return { words: THREAD_ASK_WORDS.RESOLVED, needsReader: false };
     default:
       return undefined;
   }
 }
 
-/** A Manager thread's entry, its asks folded in: active and unread as the thread or any of its asks is. */
-function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
+function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
   readerId: string | undefined,
@@ -489,19 +391,29 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
   const activityAt = Math.max(reminder.activityAt, ...asked.map((each) => each.activityAt));
   const due = reminder.due || asked.some((each) => each.due);
 
-  // Note that the thread and each of its asks keep a reminder of their own, so the entry's is the earliest still ahead of them all.
   const ahead = [reminder, ...asked].flatMap((each) =>
     each.remindAt === undefined ? [] : [each.remindAt],
   );
 
   const remindAt = ahead.length === 0 ? undefined : Math.min(...ahead);
 
+  const cameDue = [reminder, ...asked].flatMap((each) =>
+    each.due && each.dueAt !== undefined ? [each.dueAt] : [],
+  );
+
+  const dueAt = cameDue.length === 0 ? undefined : Math.max(...cameDue);
+
   return {
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
     unread: thread.unread || due || asks.some(({ item }) => isUnread(item)),
-    ...reminderFields({ activityAt, due, ...(remindAt === undefined ? undefined : { remindAt }) }),
+    ...reminderFields({
+      activityAt,
+      due,
+      ...(remindAt === undefined ? undefined : { remindAt }),
+      ...(dueAt === undefined ? undefined : { dueAt }),
+    }),
     ...needFields(
       managerThreadNeeds(
         thread,
@@ -520,8 +432,7 @@ function managerEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
   };
 }
 
-/** An item's entry, as it stands for the reader at `now`. */
-function itemEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
+function itemEntry<Holder, Item extends InboxRow>(
   holder: Holder,
   item: Item,
   readerId: string | undefined,
@@ -535,10 +446,10 @@ function itemEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
     activityAt: reminder.activityAt,
     unread: isUnread(item) || reminder.due,
     ...reminderFields(reminder),
-    ...(reminder.due && item.remindAt !== undefined ? { dueAt: item.remindAt } : undefined),
     ...needFields({
       ask: askWaitsOnReader(item, readerId, now),
-      mention: readerId !== undefined && itemMentions(item, readerId),
+      mention:
+        readerId !== undefined && reminder.remindAt === undefined && itemMentions(item, readerId),
       due: reminder.due,
     }),
     holder,
@@ -546,10 +457,6 @@ function itemEntry<Holder extends InboxAnyHolder, Item extends InboxRow>(
   };
 }
 
-/**
- * Whether an agent's failure is the reader's to hear of: a coder they
- * started, failed, not archived, whose failed turn ended.
- */
 function failedForReader(
   agent: FeedAgent,
   readerId: string | undefined,
@@ -566,12 +473,6 @@ function failedForReader(
   );
 }
 
-/**
- * The agents the reader started that failed, as the feed lists them: each
- * at the end of its failed turn, unread past the reader's agent read mark
- * (`readsUnread`), an agent carrying no mark reading read. It has no
- * reminder.
- */
 export function feedFailedAgents<Agent extends FeedAgent>(
   agents: readonly Agent[],
   readerId: string | undefined,
@@ -598,18 +499,9 @@ export function feedFailedAgents<Agent extends FeedAgent>(
   });
 }
 
-/**
- * Every entry of the feed at `now`, in no order (`feedOrder` orders them):
- * the reader's own Inbox items, each Manager thread with the items keyed by
- * its messages folded into it, and the agents the reader started that
- * failed, as the module's head says, narrowed to one Manager where
- * `managerId` names one.
- */
-export function inboxFeedEntries<
-  Holder extends InboxAnyHolder,
-  Item extends InboxRow,
-  Agent extends FeedAgent,
->(sources: FeedSources<Holder, Item, Agent>): readonly FeedEntry<Holder, Item, Agent>[] {
+export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  sources: FeedSources<Holder, Item, Agent>,
+): readonly FeedEntry<Holder, Item, Agent>[] {
   const { readerId, now, managerId } = sources;
   const narrowed = (agentId: string) => managerId === undefined || agentId === managerId;
   const threads = sources.threads.filter((thread) => narrowed(thread.agentId));
@@ -624,7 +516,6 @@ export function inboxFeedEntries<
       const message = chatAskMessage(item);
       const thread = message === undefined ? undefined : byMessage.get(item.agentId)?.get(message);
 
-      // Note that an ask folded into its thread is drawn there whoever it waits on, as the chat draws it.
       if (thread !== undefined) asks.set(thread, [...(asks.get(thread) ?? []), { holder, item }]);
       else if (readersItem(item, readerId)) items.push(itemEntry(holder, item, readerId, now));
     }
@@ -644,14 +535,6 @@ export function inboxFeedEntries<
   return [...items, ...managers, ...failed];
 }
 
-/**
- * Where a thread's words on its card read their links, as the thread they
- * come from reads them: a task agent's Inbox thread under what holds it, its
- * workspace and repository, as the Inbox's own thread reads them; a
- * Manager's chat thread under the Manager's own, as its chat reads them,
- * whatever holds the asks folded into it. None while the Manager is not
- * listed, so its words read nothing rather than another workspace's.
- */
 export function feedThreadPlace(
   entry: FeedTaskThread<InboxAnyHolder, InboxRow> | FeedManagerThread<InboxAnyHolder, InboxRow>,
   manager: FeedThreadPlace | undefined,
@@ -668,32 +551,30 @@ export function feedThreadPlace(
   };
 }
 
-/** Where the reader's reminder stands on one message of its thread: the message it was set on, and whether its time has come. */
 export interface MessageReminder {
   readonly messageId: string;
-  /** Whether its time has come, which marks the message until the reminder is removed or set again, or, on a Manager's thread, the thread is read after it. */
   readonly due: boolean;
+  readonly at?: number;
 }
 
-/**
- * The message of an Inbox item's thread the reader's reminder stands on, at
- * `now`; none where it stands on the item as a whole, or none stands. Note
- * that the service names the message only while the reminder stands, and
- * that an item whose reminder came due may no longer carry its time
- * (`inboxItemAtNow`), which reads as come due.
- */
 export function itemMessageReminder(
   item: Pick<InboxFields, "remindAt" | "remindMessageId">,
   now: number,
+  dueAt?: number | undefined,
 ): MessageReminder | undefined {
   const { remindAt, remindMessageId } = item;
 
   if (remindMessageId === undefined) return undefined;
 
-  return { messageId: remindMessageId, due: remindAt === undefined || remindAt <= now };
+  if (remindAt !== undefined) {
+    return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
+  }
+
+  return dueAt === undefined
+    ? { messageId: remindMessageId, due: true }
+    : { messageId: remindMessageId, due: true, at: dueAt };
 }
 
-/** The message of a Manager's chat thread the reader's reminder stands on, at `now`; none where it stands on the thread as a whole, none stands, a change since it was set ended it, or it came due and the reader read the thread after, which settles it, as the feed weighs the thread's reminder (`threadReminder`). */
 export function threadMessageReminder(
   thread: Pick<
     ManagerThreadView,
@@ -717,22 +598,19 @@ export function threadMessageReminder(
     return undefined;
   }
 
-  return { messageId: remindMessageId, due: remindAt <= now };
+  return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
 }
 
-/** The order a feed holds while its reader stays on it, by key: the entries, first to last, and those whose reminder had come due as they were placed. */
 export interface FeedOrder {
   readonly keys: readonly string[];
   readonly due: readonly string[];
 }
 
-/** The entries in the order a feed holds, and the order to hold for its next delivery (`feedOrder`). */
 export interface FeedOrdered<Entry> {
   readonly order: FeedOrder;
   readonly entries: readonly Entry[];
 }
 
-/** What the Inbox lists: what needs the reader, what is unread, or everything. */
 export const FEED_LIST = {
   NEEDS_YOU: "needs-you",
   UNREAD: "unread",
@@ -741,27 +619,15 @@ export const FEED_LIST = {
 
 export type FeedList = (typeof FEED_LIST)[keyof typeof FEED_LIST];
 
-/** The entries a narrowed list shows, and the keys to hold for its next delivery (`feedListed`). */
 export interface FeedListShown<Entry> {
   readonly held: readonly string[];
   readonly entries: readonly Entry[];
 }
 
-/** The entries newest activity first, the earlier listed first where two were active at once. */
 function newestFirst<Entry extends FeedStanding>(entries: readonly Entry[]): readonly Entry[] {
   return entries.toSorted((a, b) => b.activityAt - a.activityAt);
 }
 
-/**
- * The entries in the order the feed holds, and the order to hold for the
- * next delivery. With none held, as the reader comes, it is the newest
- * activity first. Held, every entry keeps its place, however it moved since,
- * but for one whose reminder came due since it was placed, which stands
- * first, the newest of them first. An entry new to the feed is laid in by its
- * activity, before the first held entry less active than it, so a thread
- * posted since stands first while one a read landing late brings in stands
- * where its activity puts it. An entry gone from the feed leaves the order.
- */
 export function feedOrder<Entry extends FeedStanding>(
   held: FeedOrder | undefined,
   entries: readonly Entry[],
@@ -786,7 +652,6 @@ export function feedOrder<Entry extends FeedStanding>(
     return entry === undefined || moved.has(key) ? [] : [entry];
   });
 
-  // Note that each arrival is laid in the newest first, so arrivals keep their own order among themselves.
   for (const entry of arrived) {
     const before = laid.findIndex((each) => each.activityAt < entry.activityAt);
     laid.splice(before < 0 ? laid.length : before, 0, entry);
@@ -797,24 +662,44 @@ export function feedOrder<Entry extends FeedStanding>(
   return { order: { keys: ordered.map((entry) => entry.key), due }, entries: ordered };
 }
 
-/** How many of the entries are unread, as Unreads counts them. */
 export function feedUnreadCount(entries: readonly FeedStanding[]): number {
   return entries.filter((entry) => entry.unread).length;
 }
 
-/** How many of the entries need the reader (the module's head), each once: the Inbox's count, which every card it counts is marked for. */
 export function feedNeedsYouCount(entries: readonly FeedStanding[]): number {
   return entries.filter((entry) => entry.need !== undefined).length;
 }
 
-/**
- * The entries a list shows, in the order given, and the keys to hold for the
- * next delivery: every entry the list takes (unread for Unread, needing the
- * reader for Needs you), and every entry it listed before (`held`), so an
- * entry read, answered, or resolved while the list stands keeps its place
- * until the reader changes the list, which holds nothing again. All lists
- * every entry and holds none.
- */
+export const FEED_BADGE = {
+  COUNT: "count",
+  DOT: "dot",
+  NONE: "none",
+} as const;
+
+export type FeedBadge =
+  | { readonly kind: typeof FEED_BADGE.COUNT; readonly count: number }
+  | { readonly kind: typeof FEED_BADGE.DOT }
+  | { readonly kind: typeof FEED_BADGE.NONE };
+
+export interface FeedBadgeAt {
+  readonly badge: FeedBadge;
+  readonly changesAt?: number;
+}
+
+export function feedBadge(entries: readonly FeedStanding[]): FeedBadgeAt {
+  const needing = feedNeedsYouCount(entries);
+  const ahead = entries.flatMap((entry) => (entry.remindAt === undefined ? [] : [entry.remindAt]));
+
+  const badge: FeedBadge =
+    needing > 0
+      ? { kind: FEED_BADGE.COUNT, count: needing }
+      : entries.some((entry) => entry.unread && entry.remindAt === undefined)
+        ? { kind: FEED_BADGE.DOT }
+        : { kind: FEED_BADGE.NONE };
+
+  return ahead.length === 0 ? { badge } : { badge, changesAt: Math.min(...ahead) };
+}
+
 export function feedListed<Entry extends FeedStanding>(
   entries: readonly Entry[],
   list: FeedList,
@@ -832,36 +717,15 @@ export function feedListed<Entry extends FeedStanding>(
   return { held: listed.map((entry) => entry.key), entries: listed };
 }
 
-/** The entries Unreads lists (`feedListed`). */
-export function feedUnreads<Entry extends FeedStanding>(
-  entries: readonly Entry[],
-  held: readonly string[],
-): FeedListShown<Entry> {
-  return feedListed(entries, FEED_LIST.UNREAD, held);
-}
-
-/** What reading an entry moves (`feedEntryRead`). */
 export interface FeedEntryRead<Item extends InboxRow> {
-  /** The read mark it moves to now: a Manager thread's, by its Manager and root, or a failed agent's; none for a task thread, which its item's own read reads. */
   readonly mark: { readonly agentId: string; readonly thread: string | undefined } | undefined;
-  /** Its Inbox items: a task thread's own, or the asks folded into a Manager thread. */
   readonly items: readonly Item[];
-  /** Those of them whose reminder came due, each with the instant it came due at, which the read lets go of, since an item keeps no mark it could be read past. */
   readonly dueItems: readonly FeedDueItem<Item>[];
 }
 
-/**
- * What reading `entry` moves, whether the reader viewed its card or opened
- * it (the module's head): its mark, which reads a Manager thread past its
- * own reminder come due, its items, and the items whose reminder came due,
- * to let go. A reminder still ahead stands, the mark leaving one set on a
- * Manager thread since, and nothing of it answers an ask.
- */
-export function feedEntryRead<
-  Holder extends InboxAnyHolder,
-  Item extends InboxRow,
-  Agent extends FeedAgent,
->(entry: FeedEntry<Holder, Item, Agent>): FeedEntryRead<Item> {
+export function feedEntryRead<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+): FeedEntryRead<Item> {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
       return {

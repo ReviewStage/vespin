@@ -454,7 +454,8 @@ export class HostedTaskClient {
    * The repositories the account reaches through our GitHub App, or
    * only those of the installation the workspace given stands for, with
    * whether the App is installed anywhere for it and where to install it;
-   * or why there is none: the service did not answer.
+   * or why there is none: the service did not answer, with what failed
+   * beneath it.
    */
   repositories(
     workspaceId?: string,
@@ -468,7 +469,7 @@ export class HostedTaskClient {
         this.#hosted.github.repositories,
         workspaceId === undefined ? {} : { workspaceId },
       ),
-      (listed) => ("failure" in listed ? UNANSWERED : succeeded(listed)),
+      (listed) => ("failure" in listed ? failedAs(listed, []) : succeeded(listed)),
     );
   }
 

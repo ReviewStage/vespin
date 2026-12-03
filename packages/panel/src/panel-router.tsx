@@ -55,7 +55,6 @@ import {
   BoardRouteLoading,
   HomePlace,
   InboxPlace,
-  MergeQueueRouteLoading,
   PersonRouteLoading,
   SettingsRouteLoading,
   ShellPlaces,
@@ -65,14 +64,12 @@ import {
 } from "./desktop/desktop-shell.js";
 import {
   adminRouteStands,
-  mergeQueueRouteStands,
   pathUnder,
   type RouteAccess,
   settingsPageRouteStands,
   settingsSubRouteStands,
   UNREAD_ROUTE_ACCESS,
   useRouteAccess,
-  versionHistoryRouteStands,
   workspaceRouteStands,
 } from "./route-gates.js";
 
@@ -137,7 +134,7 @@ function RouteFailed({ reset }: ErrorComponentProps): React.JSX.Element {
 }
 
 /** A lazy route's options: its own frame stands at once while its chunk loads, as the `Suspense` it replaces did, and `RouteFailed` where it fails. */
-export const LAZY_ROUTE = {
+const LAZY_ROUTE = {
   pendingMs: 0,
   pendingMinMs: 0,
   errorComponent: RouteFailed,
@@ -213,31 +210,6 @@ const boardRoute = createRoute({
   pendingComponent: BoardRouteLoading,
   ...LAZY_ROUTE,
 }).lazy(() => import("./desktop/board-route.lazy.js").then((loaded) => loaded.boardLazyRoute));
-
-/** The Merge queue page's address names the pull request it opened for, by its GitHub address, as `?pr=`. */
-const mergeQueueSearchSchema = Schema.toStandardSchemaV1(
-  Schema.Struct({ pr: Schema.optionalKey(Schema.String) }),
-);
-
-/**
- * A workspace's Merge queue page, while the account's Merge queue
- * experiment is on (`mergeQueueRouteStands`): an address of it otherwise
- * gives way to that workspace's Home. Its page is a chunk of its own,
- * opened seldom, its frame standing while it loads.
- */
-const mergeQueueRoute = createRoute({
-  getParentRoute: () => workspaceRoute,
-  path: "merge-queue",
-  validateSearch: mergeQueueSearchSchema,
-  beforeLoad: ({ context, params }) => {
-    if (mergeQueueRouteStands(params.workspace, context.access)) return;
-    throw redirect({ to: "/$workspace", params: { workspace: params.workspace }, replace: true });
-  },
-  pendingComponent: MergeQueueRouteLoading,
-  ...LAZY_ROUTE,
-}).lazy(() =>
-  import("./desktop/merge-queue-route.lazy.js").then((loaded) => loaded.mergeQueueLazyRoute),
-);
 
 /**
  * A task's own place (`ROUTED_PLACE.TASK`), which the window's state draws
@@ -563,10 +535,7 @@ const settingsSubPageRoute = createRoute({
  * `/<workspace>/task/<id>/versions`, which a narrow room stands as the list
  * alone, a version chosen at `/version/<revision>`, its sections listed at
  * `/version/<revision>/sections`, and one of them at
- * `/version/<revision>/section/<heading>`. It is the description's, so it
- * stands only while the workspace it names has Descriptions on
- * (`versionHistoryRouteStands`), and gives way to the task otherwise. One
- * layout draws every page of it, so moving between them draws no new
+ * `/version/<revision>/section/<heading>`. One layout draws every page of it, so moving between them draws no new
  * history; its chunk is its own, opened seldom, whose frame stands while it
  * loads.
  */
@@ -584,24 +553,11 @@ const versionHistoryRoute = createRoute({
 const taskVersionsRoute = createRoute({
   getParentRoute: () => versionHistoryRoute,
   path: "/$workspace/task/$taskId/versions",
-  // A version history gives way to the task it is of while its workspace has Descriptions off.
-  beforeLoad: ({ context, params }) => {
-    if (versionHistoryRouteStands(context.access, params.workspace)) return;
-    throw redirect({ to: "/$workspace/task/$taskId", params, replace: true });
-  },
 });
 
 const taskVersionRoute = createRoute({
   getParentRoute: () => versionHistoryRoute,
   path: "/$workspace/task/$taskId/version/$revision",
-  beforeLoad: ({ context, params }) => {
-    if (versionHistoryRouteStands(context.access, params.workspace)) return;
-    throw redirect({
-      to: "/$workspace/task/$taskId",
-      params: { workspace: params.workspace, taskId: params.taskId },
-      replace: true,
-    });
-  },
 });
 
 const taskVersionIndexRoute = createRoute({ getParentRoute: () => taskVersionRoute, path: "/" });
@@ -678,7 +634,6 @@ const routeTree = rootRoute.addChildren([
     workspaceRoute.addChildren([
       homeRoute,
       boardRoute,
-      mergeQueueRoute,
       taskRoute.addChildren([
         taskIndexRoute,
         taskPageRoute,

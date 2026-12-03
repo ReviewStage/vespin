@@ -17,17 +17,19 @@
  * last handed it, so the history grows by what is new rather than by the
  * same words every turn.
  *
- * An agent's first turn, where its workspace has Memory on, is also handed
+ * An agent's first turn is also handed
  * the few memories its task and words find (`memoriesWithLead`), here rather
  * than in the instructions, since what it finds differs from turn to turn
  * and the instructions lead every request the cache holds.
  */
 
 import { createHash } from "node:crypto";
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { StoredMemory } from "@repo/database/models/memory-store";
 import type { StoredTask } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { shellQuoted } from "@repo/features/shell-quote";
 import type { DescriptionRevisionLine } from "@repo/features/task-wire";
 import { Schema } from "effect";
@@ -65,8 +67,9 @@ const MovedSideSchema = Schema.Struct({
 });
 
 /**
- * A move of the agent to another place since its last turn (`move.ts`),
- * its next turn told of it once: the place it left and the place it runs at
+ * A move of the agent to another place since its last turn, made before
+ * Move agents was removed and kept on its conversation's row until its next
+ * turn, which is told of it once: the place it left and the place it runs at
  * now, the checkout path its earlier tool results name where the new
  * place's stands elsewhere, and the branch its work was copied to where the
  * place it left was the cloud.
@@ -80,6 +83,27 @@ const AgentMovedSchema = Schema.Struct({
 
 export type AgentMoved = typeof AgentMovedSchema.Type;
 
+/** A harness by its id, as a switch names the two it moved between. */
+const HarnessSchema = Schema.Literals(Object.values(RUNNER_HARNESS));
+
+/**
+ * A switch of the agent to another provider's harness since its last turn
+ * (`switch.ts`), kept on its conversation's row until a runner takes the
+ * line that tells it (`switchedWords`): the harness it left and the one it
+ * runs on now, the model it ran there, how many of its oldest steps no
+ * longer fit the new model's window as the switch measured them, and their
+ * summary, where the account's API key wrote one.
+ */
+const AgentSwitchedSchema = Schema.Struct({
+  from: HarnessSchema,
+  to: HarnessSchema,
+  fromModel: Schema.String,
+  olderSteps: Schema.Number,
+  summary: Schema.optionalKey(Schema.Struct({ text: Schema.String, steps: Schema.Number })),
+});
+
+export type AgentSwitched = typeof AgentSwitchedSchema.Type;
+
 export const TurnHandedSchema = Schema.Struct({
   task: Schema.optionalKey(Schema.String),
   /** Whether the session's last turn was spoken, which a compaction leaves standing, so the next turn says the spoken words no longer hold. */
@@ -88,11 +112,15 @@ export const TurnHandedSchema = Schema.Struct({
   resized: Schema.optionalKey(SandboxResizedSchema),
   /** A move of the agent to another place since its last turn, which opens the next message's session afresh (`runner-sessions.ts`) and is told in its message once (`movedWords`). */
   moved: Schema.optionalKey(AgentMovedSchema),
+  /** A switch of the agent to another provider's harness since its last turn, which opens the next message's session afresh, its conversation replayed into it, and is told in its message once (`switchedWords`). */
+  switched: Schema.optionalKey(AgentSwitchedSchema),
   /** The workspace's experiments the session's instructions and tools were composed on as it opened, which a message arriving after they changed opens a fresh session for (`runner-sessions.ts`); none for a session opened before they were kept, which takes up the ones standing. */
   experiments: Schema.optionalKey(
     Schema.Struct({
-      descriptionsOn: Schema.Boolean,
-      memoryOn: Schema.Boolean,
+      /** False on a session opened while its workspace had Task descriptions off, which was offered no description and its tools, so a message to it opens a fresh session; true on any other, absent on none this build writes. */
+      descriptionsOn: Schema.optionalKey(Schema.Boolean),
+      /** Whether the workspace had Memory on as the session opened: false only on one opened before Memory left Experimental, which is not opened afresh for it, since every memory tool answers at its door now and only a first turn is handed memories; true on any since, written for a service from before then, which requires it. */
+      memoryOn: Schema.optionalKey(Schema.Boolean),
       /** True on a session opened with Done and follow-ups on, which told the agent to end every turn with the removed `end_turn`, so a message to it opens a fresh session; false or absent on any other. */
       turnEndOn: Schema.optionalKey(Schema.Boolean),
       /** Absent for a session opened before Reply buttons was kept, which opened with it off. */
@@ -107,20 +135,22 @@ export const TurnHandedSchema = Schema.Struct({
 
 export type TurnHanded = typeof TurnHandedSchema.Type;
 
-/** What a session opened afresh has handed: nothing, but a change of its sandbox's size or a move the agent is still to be told of, which outlives the session it was kept for. */
+/** What a session opened afresh has handed: nothing, but a change of its sandbox's size, a move, or a switch the agent is still to be told of, which outlives the session it was kept for. */
 export function handedToFreshSession(handed: TurnHanded): TurnHanded {
   return {
     ...(handed.resized === undefined ? undefined : { resized: handed.resized }),
     ...(handed.moved === undefined ? undefined : { moved: handed.moved }),
+    ...(handed.switched === undefined ? undefined : { switched: handed.switched }),
   };
 }
 
-/** What a session has handed once its history was compacted: only the last turn's kind, since a summary may have dropped the rest, the experiments it opened on, which a compaction leaves its instructions on, and a change of its sandbox's size or a move it is still to be told of. */
+/** What a session has handed once its history was compacted: only the last turn's kind, since a summary may have dropped the rest, the experiments it opened on, which a compaction leaves its instructions on, and a change of its sandbox's size, a move, or a switch it is still to be told of. */
 export function handedAfterCompaction(handed: TurnHanded): TurnHanded {
   return {
     ...(handed.spoken === true ? { spoken: true } : undefined),
     ...(handed.resized === undefined ? undefined : { resized: handed.resized }),
     ...(handed.moved === undefined ? undefined : { moved: handed.moved }),
+    ...(handed.switched === undefined ? undefined : { switched: handed.switched }),
     ...(handed.experiments === undefined ? undefined : { experiments: handed.experiments }),
   };
 }
@@ -137,20 +167,13 @@ function contentKey(text: string): string {
  * thread's own fields, hands the task again no sooner. Note that the saved
  * document and the agents' notes are left out, because every save of the description
  * changes them, the agent's own among them; whether someone
- * else saved is read from the description's revisions (`savedByAnotherSince`). A key
- * handed with Descriptions off is its own, so Descriptions turned on hands the task, its
- * description among it, on the next turn.
+ * else saved is read from the description's revisions (`savedByAnotherSince`).
  */
-export function taskKey(
-  stored: StoredTask,
-  comments: readonly DescriptionCommentThread[],
-  descriptionsOn = true,
-): string {
+export function taskKey(stored: StoredTask, comments: readonly DescriptionCommentThread[]): string {
   const { name } = stored.task;
   const handed = [name, stored.brief ?? null, openThreadsText(comments)];
 
-  // Note that a key with Descriptions on reads as it did before Descriptions was gated, so no session hands its task again for it.
-  return contentKey(JSON.stringify(descriptionsOn ? handed : [...handed, { descriptionsOn }]));
+  return contentKey(JSON.stringify(handed));
 }
 
 /**
@@ -293,6 +316,46 @@ export function movedWords(moved: AgentMoved): string {
         : " Your checkout there could not be copied, so fetch your branch and redo what you had not pushed.";
 
   return `You moved from ${sideWords(moved.from)} to ${sideWords(moved.to)} since your last turn, as the developer asked.${paths}${work}`;
+}
+
+/** A model as a switch's words name it: its id past the provider's. */
+function switchedModelName(model: string): string {
+  return model.slice(model.indexOf("/") + 1);
+}
+
+/** Where a switch's oldest steps were written in the agent's machine, and how many there are. */
+export interface OlderStepsFile {
+  readonly path: string;
+  readonly steps: number;
+}
+
+/**
+ * What the agent's first turn after a switch to another provider's harness
+ * is told, ahead of its conversation replayed as history: the harness and
+ * model it ran on and runs on now, that the tool calls in its history name
+ * tools it no longer has, that its checkout may have changed since those
+ * steps, and, where its oldest steps did not fit its new window, the file
+ * they were written to, which it reads before it answers.
+ */
+export function switchedWords(
+  switched: AgentSwitched,
+  model: string,
+  older: OlderStepsFile | undefined,
+): string {
+  const from = `${HARNESS_SPEC[switched.from].name} (${switchedModelName(switched.fromModel)})`;
+  const to = `${HARNESS_SPEC[switched.to].name} (${switchedModelName(model)})`;
+
+  const file =
+    older === undefined
+      ? ""
+      : ` Your ${older.steps} oldest ${older.steps === 1 ? "step is" : "steps are"} in \`${older.path}\`. Read it before you answer.`;
+
+  return (
+    `The developer switched you from ${from} to ${to}. Your conversation so far follows as ` +
+    "history. Tool calls in it name the earlier harness's tools, which you no longer have: use " +
+    "your own. Files in your checkout may have changed since those steps, so read them again " +
+    `before you rely on them.${file}`
+  );
 }
 
 /**

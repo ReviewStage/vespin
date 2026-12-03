@@ -1,15 +1,3 @@
-/**
- * skill-import.ts -- a skill's folder the desktop read from the member's Mac, made a skill as an install keeps one.
- *
- * The desktop sends every file of the folder whole, in base64, with where
- * on the Mac it read them; nothing here reads the Mac. The skill is named
- * by its `SKILL.md`, or by its folder where it declares no name, as a
- * repository's skill is; a name the member already holds is refused as
- * taken by the store, never renamed. The folder is held to the one check every install is
- * (`@repo/features/installed-skill-check`), and to a bound on its bytes
- * together, which one request carries whole.
- */
-
 import {
   fileText,
   type SkillFile,
@@ -27,12 +15,10 @@ import { Effect } from "effect";
 import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../http/http-effect.js";
 import type { MadeSkill } from "./skill-paste-install.js";
 
-/** The folder's own name, which names a skill whose `SKILL.md` declares none. */
 function folderName(folder: string): string {
   return folder.split("/").at(-1) ?? "";
 }
 
-/** The skill a folder read from a Mac makes, refused by name for the first check it breaks; a folder naming one path twice is no request. */
 export function madeFromMac(
   asked: InstalledSkillImportRequest,
 ): Effect.Effect<MadeSkill, HostedRefusal> {
@@ -67,6 +53,6 @@ export function madeFromMac(
     description: own.description,
     userInvocable: own.userInvocable,
     source: { type: INSTALLED_SKILL_SOURCE.TEXT, mac: asked.mac },
-    files: sent,
+    files: main === undefined ? [] : [main],
   });
 }

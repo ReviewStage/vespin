@@ -29,190 +29,55 @@ import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-w
 import { boundedText, filledText } from "./text-schema.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
-/**
- * inbox-wire.ts -- the developer's inbox: what a task's coding agents need of the developer, posted by the agents and answered on the desktop.
- *
- * An item is one thing an agent cannot do or decide alone, kept on the
- * service as a row of its own rather than in the agent's transcript, so it
- * stands where the developer looks whatever the transcript has scrolled
- * past, and the agent can change it or take it back. The agent names each
- * item by a key of its own: posting under a key it used before posts on
- * that item's thread, and reopens it where it was answered or closed, so an
- * item is kept current rather than posted twice. An item is a title and a
- * thread: messages its agent or a member of its workspace adds at any
- * point, open or settled, each in Markdown with the files it carried, read
- * oldest first. A picture the agent took in its sandbox, a screenshot of
- * what it rendered, is posted by the file's path there; the service reads
- * the file, keeps it as a file of the agent's message, and writes its
- * address into the words, which the desktop fetches under the account and
- * never by an address the agent wrote.
- *
- * An agent's message may end with an ask, and a member's may carry the
- * answer to one. An ask is one of three, each answered its own way:
- * `decide` among options, `do` steps the reader ticks, or `answer` with
- * typed fields or the reply's own words. A read carries where an ask
- * stands: open, answered, replaced by a newer ask, or withdrawn with why.
- * An answer is a member's message naming the message whose ask it answers,
- * with how they answered; the words under it are the message's own. Every
- * item carries a revision the agent's every post moves on. An answer to
- * any ask but a `do` the agent hears as one of the developer's messages,
- * which steers its turn or opens one, and a `do`'s where the item says the
- * agent waits on it (`needsReply`); otherwise the answer is kept and the
- * agent reads it the next time it reads its inbox. A thread whose agent
- * asks nothing, a notice, holds no ask open and waits on the developer's
- * nod alone, Got it, which names the revision it was shown and which its
- * agent never hears, or on a reply, which settles it as it reaches the
- * agent.
- *
- * An item is closed by its agent, which withdraws its ask with why, or by a
- * member, who puts it away without answering it, at the revision they were
- * shown. A member's close names the member and reaches the agent under its
- * own lead where the item asks to be heard back, so an agent waiting on it
- * is not left waiting; otherwise the agent reads it the next time it reads
- * its inbox. Either close is undone by the agent posting under the item's
- * key again. A message moves the instant the item last changed, so the
- * item comes to the top of the inbox, and a member's reaches the agent
- * under its own lead and wakes an agent that stopped, as a message typed
- * in its tab does.
- *
- * The agent posts, withdraws, and reads its items through the tools named
- * below, whose inputs are declared here so the model is shown, our MCP server holds,
- * and the desktop draws one shape. A task's inbox is read past a cursor the
- * service hands back, held open while nothing changed, as a transcript is.
- * Every request refuses a key it does not name; an answer ignores one a
- * newer service added. An ask of a type this build does not know reads as
- * its type alone, so a desktop behind the service draws what it knows and a
- * placeholder for the rest rather than refusing the whole inbox. The
- * blocks and the responses below are also the vocabulary an old
- * transcript's post is written in.
- */
-
-/**
- * The version of this vocabulary: moved on when a block or a response type
- * is added, so a desktop reading an item written under a later one knows
- * what it cannot draw was written for a newer build. Version 1 was the
- * fixed kinds, a choice, an approval, a question, and a task, with one
- * Markdown details field; version 2 is blocks and a response; version 3
- * adds the code block; version 4 adds the image block; version 5 adds an
- * ask (decide, do, or answer) and the answer to one on a thread's
- * messages, which an item is made of alone.
- */
 export const INBOX_WIRE_VERSION = 5;
 
 export const INBOX_BOUNDS = {
-  /** The most characters an item's key may spell: a short slug the agent chooses. */
   MAX_KEY_CHARS: 80,
-  /** The most characters an item's title may spell: one line in the inbox. */
   MAX_TITLE_CHARS: 160,
-  /** The most blocks an item may carry: the context the developer needs, never a report. */
   MAX_BLOCKS: 8,
-  /** The most characters a Markdown block may spell. */
   MAX_MARKDOWN_CHARS: 8_000,
-  /** The most characters a link's address may spell. */
   MAX_URL_CHARS: 2_000,
-  /** The most lines a code block points at: the exact lines that matter, never a file. */
   MAX_CODE_LINES: 60,
-  /** The most characters an image's path in the agent's sandbox may spell. */
   MAX_PATH_CHARS: 1_024,
-  /** The most characters an image's alt words may spell: what the picture shows, in a sentence or two. */
   MAX_ALT_CHARS: 300,
-  /**
-   * The most bytes one image may hold: the bound an image already has on a
-   * message to an agent, so a picture is one size in either direction, and
-   * one a screenshot at a screen's own scale fits under.
-   */
   MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  /**
-   * The most bytes one video may hold: a WebM the agent recorded of what it
-   * did, held to the bound a transcript keeps one under, which the
-   * recorder in its sandbox fits a recording to and which a function's
-   * answer serves whole.
-   */
   MAX_VIDEO_BYTES: 4_000_000,
-  /** The most characters a label may spell: a link's, an option's, a field's, a select's option, or a box's placeholder. */
   MAX_LABEL_CHARS: 160,
-  /** The most options a choice or a select may offer: a choice a person makes at a glance. */
   MAX_OPTIONS: 6,
-  /** The most characters an option's detail may spell: the trade-off in a sentence or two. */
   MAX_OPTION_DETAIL_CHARS: 600,
-  /** The most fields a form may ask: a bound on a stored row and a request body, never on how much an agent may ask. */
   MAX_FIELDS: 50,
-  /** The most characters a form's text field may take. */
   MAX_FIELD_VALUE_CHARS: 1_000,
-  /** The most characters the developer's note may spell. */
   MAX_NOTE_CHARS: 4_000,
-  /** The most characters the agent's reason for closing an item may spell. */
   MAX_REASON_CHARS: 600,
-  /** The most settled items a read of a task's inbox carries beside every open one, the latest changed first. */
   MAX_ITEMS_READ: 200,
-  /** The most settled items an agent's inbox tool answers with beside every open one: enough to hear what was answered lately. */
   MAX_SETTLED_TOLD: 20,
-  /** The most characters a cursor may spell. */
   MAX_CURSOR_CHARS: 64,
-  /** The most characters an answer's key may spell; a UUID is the usual. */
   MAX_CLIENT_KEY_CHARS: 128,
-  /** The most characters a message on an item's thread may spell: a Markdown block's bound, whoever writes it. */
   MAX_MESSAGE_CHARS: 8_000,
-  /** The most messages an item read carries, the latest ones, oldest first among them: a thread read at a glance, never a log. */
   MAX_MESSAGES_READ: 50,
-  /** The most pictures the agent's message on a thread may carry, each held to the image bound: as many as a post's image blocks once could be. */
   MAX_MESSAGE_PICTURES: 8,
-  /** The most steps a `do` ask may list: a bound on a stored row and a request body, never on how long a to-do may be. */
   MAX_STEPS: 50,
-  /** The most characters one step of a `do` ask may spell, in Markdown. */
   MAX_STEP_CHARS: 600,
-  /** The most characters a post's addressee may spell: a member's mention link written whole. */
   MAX_ADDRESSEE_CHARS: 512,
-  /**
-   * The most pieces of media one option of a `decide` may carry as a read
-   * carries it: a bound on a stored row, never on how much an agent may
-   * post, and wider than an agent may post (`MAX_POSTED_OPTION_MEDIA`), so a
-   * build reads an option a later service lets an agent post.
-   */
   MAX_OPTION_MEDIA: 12,
-  /** The most pieces of media an agent may give one option for now: what a card shows at a glance. */
   MAX_POSTED_OPTION_MEDIA: 4,
-  /**
-   * The most files a message ending in a `decide` may keep, its own pictures
-   * and its options' together, and the most pieces of media its options may
-   * carry between them.
-   */
   MAX_ASK_MEDIA: 12,
 } as const;
 
-/**
- * The tools an agent keeps its threads with, by the names their tool parts
- * carry in its transcript. Note that `close_inbox_item` and `reply_inbox`,
- * which a transcript before version 5 names, are retired, and so are
- * `post_to_inbox` and `read_inbox`, since named for the threads they post
- * and read, and `read_threads`, since split into a list and a read of one
- * thread as an agent's are (`agent-tools.ts`'s `RETIRED_TOOL`): a post that
- * asks nothing is a reply, and a withdrawn ask is a close.
- */
 export const INBOX_TOOL = {
-  /** Adds the agent's message to the thread under its key, opening one under a new key, its ask replacing the open one. */
   POST: "inbox_post",
-  /** Withdraws the thread's open ask, with why. */
   WITHDRAW: "inbox_withdraw_ask",
-  /** Lists threads one line each: the agent's own, or another agent's or a task's of its workspace. */
   LIST: "inbox_list_threads",
-  /** Reads one thread whole, a page of its messages at a time. */
   READ: "inbox_read_thread",
 } as const;
 
-/** The blocks an item's context is made of. */
 export const INBOX_BLOCK = {
-  /** Words in Markdown. */
   MARKDOWN: "markdown",
-  /** An address with a label, such as the GitHub page a task is done on. */
   LINK: "link",
-  /** Lines of a file of the agent's repository, as they stood at a commit. */
   CODE: "code",
-  /** A picture the agent took in its sandbox, kept as an attachment of the item's. */
   IMAGE: "image",
 } as const;
 
-/** The pictures an image block may be, by the media type each is kept and served under; the bytes are sniffed for one of these, never trusted by name. */
 export const INBOX_IMAGE_TYPE = {
   PNG: AGENT_ATTACHMENT_TYPE.PNG,
   JPEG: AGENT_ATTACHMENT_TYPE.JPEG,
@@ -221,14 +86,6 @@ export const INBOX_IMAGE_TYPE = {
 
 export type InboxImageType = (typeof INBOX_IMAGE_TYPE)[keyof typeof INBOX_IMAGE_TYPE];
 
-/**
- * The types a file of an item's may be kept and served under: any a
- * message's file travels as, a recording the agent made of what it did, a
- * WebM or an H.264 MP4, or a sound clip it made, each drawn in its words as
- * it draws a picture. Note that a file's type is read as words on the wire
- * (`inboxAnswerFileSchema`), so naming a type here leaves a released reader
- * able to read an item that holds one.
- */
 export const INBOX_FILE_TYPE = {
   ...AGENT_ATTACHMENT_TYPE,
   WEBM: WEBM_TYPE,
@@ -238,134 +95,66 @@ export const INBOX_FILE_TYPE = {
 
 export type InboxFileType = (typeof INBOX_FILE_TYPE)[keyof typeof INBOX_FILE_TYPE];
 
-/** The responses an item asks for, each answered its own way. */
 export const INBOX_RESPONSE = {
-  /** Pick one of the agent's options, or several where it allows, some perhaps recommended, or answer in the developer's own words. */
   CHOICE: "choice",
-  /** Approve or decline a step the agent proposes. */
   APPROVAL: "approval",
-  /** An open answer in the developer's own words. */
   TEXT: "text",
-  /** A to-do: something the developer does by hand, such as a setting on GitHub, marked done or not possible. The wire value stays "task", because stored items and a released desktop name it so. */
   TODO: "task",
-  /** Typed fields the developer fills in. */
   FORM: "form",
-  /** Nothing but an acknowledgment: something the developer should know. */
   NONE: "none",
 } as const;
 
-type InboxResponseType = (typeof INBOX_RESPONSE)[keyof typeof INBOX_RESPONSE];
-
-/** The fields a form may ask. */
 export const INBOX_FIELD = {
-  /** A line of words. */
   TEXT: "text",
-  /** A number. */
   NUMBER: "number",
-  /** One of the field's options. */
   SELECT: "select",
-  /** Yes or no. */
   BOOLEAN: "boolean",
 } as const;
 
-/** Where an item stands. */
 export const INBOX_STATUS = {
-  /** Waiting on the developer. */
   OPEN: "open",
-  /** The developer answered it. */
   ANSWERED: "answered",
-  /** The agent took it back, or a member closed it without answering (`closedBy`). */
   CLOSED: "closed",
 } as const;
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
 
-/**
- * The statuses an item may move to from each it stands in: a post opens it
- * whatever it stands in; a member's answer or nod, a close, and a settle
- * take only an open one; an answer or a member's close taken back opens
- * it again, and nothing undoes a settle. Every write of an item's status guards on
- * the statuses this lists as moving to the one it writes (`statusesMovingTo`).
- */
 export const INBOX_STATUS_MOVES = {
   [INBOX_STATUS.OPEN]: [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED],
   [INBOX_STATUS.ANSWERED]: [INBOX_STATUS.OPEN],
   [INBOX_STATUS.CLOSED]: [INBOX_STATUS.OPEN],
 } as const satisfies Record<InboxStatus, readonly InboxStatus[]>;
 
-/**
- * The words a pick of no option is named by, which a choice whose options
- * carry media offers as one more card after them (`optionsCarryMedia`).
- * Note that it travels as a pick naming none (`INBOX_REPLY.CHOSE` with no
- * choices), never a reply of its own, because a released client reads an
- * answer's reply as one it knows and would refuse the whole inbox over a
- * new one.
- */
 export const NONE_OF_THESE = "None of these";
 
-/** How the developer answered an item. */
 export const INBOX_REPLY = {
-  /** Picked one or more of a choice's options. */
   CHOSE: "chose",
-  /** Approved an approval's step. */
   APPROVED: "approved",
-  /** Declined an approval's step. */
   DECLINED: "declined",
-  /** Answered in their own words: a text, or a choice none of whose options fit. */
   ANSWERED: "answered",
-  /** Did a task. */
   DONE: "done",
-  /** Could not, or would not, do a task. */
   NOT_DONE: "not-done",
-  /** Filled in a form. */
   SUBMITTED: "submitted",
-  /** Read an item that asked for nothing. */
   ACKNOWLEDGED: "acknowledged",
 } as const;
 
 export type InboxReplyKind = (typeof INBOX_REPLY)[keyof typeof INBOX_REPLY];
 
-/** The answers each response takes. */
-const INBOX_REPLIES_OF = {
-  [INBOX_RESPONSE.CHOICE]: [INBOX_REPLY.CHOSE, INBOX_REPLY.ANSWERED],
-  [INBOX_RESPONSE.APPROVAL]: [INBOX_REPLY.APPROVED, INBOX_REPLY.DECLINED],
-  [INBOX_RESPONSE.TEXT]: [INBOX_REPLY.ANSWERED],
-  [INBOX_RESPONSE.TODO]: [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE],
-  [INBOX_RESPONSE.FORM]: [INBOX_REPLY.SUBMITTED],
-  [INBOX_RESPONSE.NONE]: [INBOX_REPLY.ACKNOWLEDGED],
-} as const satisfies Record<InboxResponseType, readonly InboxReplyKind[]>;
-
-/** The asks a message on an item's thread may end with, from version 5, each answered its own way. */
 export const INBOX_ASK = {
-  /** Pick one of the agent's options, or several where it allows, some perhaps recommended. */
   DECIDE: "decide",
-  /** Do steps by hand, ticking each, then mark it done, or say it could not be done. */
   DO: "do",
-  /** Fill in typed fields, or, with none, answer in the reply's own words. */
   ANSWER: "answer",
 } as const;
 
-/** Where an ask stands, as a read carries it. */
 export const INBOX_ASK_STATUS = {
-  /** Waiting on an answer: the one ask of the item that is. */
   OPEN: "open",
-  /** A member answered it. */
   ANSWERED: "answered",
-  /** The agent asked again on a later message, which settled this one. */
   REPLACED: "replaced",
-  /** The agent took it back, with why. */
   WITHDRAWN: "withdrawn",
 } as const;
 
 export type InboxAskStatus = (typeof INBOX_ASK_STATUS)[keyof typeof INBOX_ASK_STATUS];
 
-/**
- * The statuses an ask may move to from each it stands in: an open one is
- * answered, replaced by a later post, or withdrawn; an answer taken back,
- * and a withdrawal undone, open it again; a replaced one stays so. Every
- * write of an ask's status guards on the statuses this lists as moving to
- * the one it writes (`statusesMovingTo`).
- */
 export const INBOX_ASK_STATUS_MOVES = {
   [INBOX_ASK_STATUS.OPEN]: [
     INBOX_ASK_STATUS.ANSWERED,
@@ -377,11 +166,6 @@ export const INBOX_ASK_STATUS_MOVES = {
   [INBOX_ASK_STATUS.WITHDRAWN]: [INBOX_ASK_STATUS.OPEN],
 } as const satisfies Record<InboxAskStatus, readonly InboxAskStatus[]>;
 
-/**
- * The statuses among `from`, every one by default, that the moves table
- * lets move to `to`: what a write moving a row to `to` holds the row's
- * status to, so a move the table does not list matches no row.
- */
 export function statusesMovingTo<Status extends string>(
   moves: Readonly<Record<Status, readonly Status[]>>,
   to: Status,
@@ -390,36 +174,21 @@ export function statusesMovingTo<Status extends string>(
   return from.filter((status) => moves[status].includes(to));
 }
 
-/**
- * The options a version 4 approval stands for as a `decide` ask, and the
- * picks an older desktop's Approve and Decline are read as.
- */
 export const INBOX_APPROVAL_OPTION = {
   APPROVE: "Approve",
   DECLINE: "Decline",
 } as const;
 
-/** An item's key as the agent spells it: a short slug, the same each time it means the same item. */
 const inboxKeySchema = EffectSchema.String.check(
   EffectSchema.isNonEmpty(),
   EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_KEY_CHARS),
   EffectSchema.isPattern(/^[a-z0-9][a-z0-9._-]*$/u),
 );
 
-/** A link's address: a web page, and nothing a desktop would hand to another scheme. */
 const WEB_ADDRESS = /^https?:\/\/\S+$/u;
 
-/** A live address an option points at: a page over https alone, since a plain one would show its address to the network. */
 const SECURE_WEB_ADDRESS = /^https:\/\/\S+$/u;
 
-/**
- * The blocks an agent writes as they are kept: words in Markdown, a link
- * with its label, or the lines of a file the agent points at, in its
- * repository as `owner/name`, from its first line to its last, at the
- * commit it read them at, so the reference never moves under a later push.
- * Note that a code block carries no line of the file: the desktop reads
- * them from GitHub at that commit, as its File tab reads a file.
- */
 const WORD_BLOCKS = [
   EffectSchema.Struct({
     type: EffectSchema.Literal(INBOX_BLOCK.MARKDOWN),
@@ -443,10 +212,8 @@ const WORD_BLOCKS = [
   }),
 ] as const;
 
-/** What an image block says of its picture: the words that stand for it where it cannot be seen. */
 const imageWords = { alt: filledText(INBOX_BOUNDS.MAX_ALT_CHARS) };
 
-/** One block of an item's context as the service keeps it and the desktop reads it: a word block as the agent wrote it, or an image by the attachment the service keeps it as. */
 const inboxBlockSchema = EffectSchema.Union([
   ...WORD_BLOCKS,
   EffectSchema.Struct({
@@ -458,10 +225,8 @@ const inboxBlockSchema = EffectSchema.Union([
 
 type InboxBlock = typeof inboxBlockSchema.Type;
 
-/** A code block as an item carries it: the repository, the path, the lines, and the commit. */
 export type InboxCodeBlock = Extract<InboxBlock, { type: typeof INBOX_BLOCK.CODE }>;
 
-/** Whether a code block's lines run forward from its first and are few enough to read at a glance. */
 export function codeLinesReadable(block: Pick<InboxCodeBlock, "startLine" | "endLine">): boolean {
   return (
     block.endLine >= block.startLine &&
@@ -469,7 +234,6 @@ export function codeLinesReadable(block: Pick<InboxCodeBlock, "startLine" | "end
   );
 }
 
-/** One block as the agent posts it: the word blocks as they are kept, and an image by the path of its file in the agent's sandbox, which the service reads and keeps. */
 const inboxPostBlockSchema = EffectSchema.Union([
   ...WORD_BLOCKS,
   EffectSchema.Struct({
@@ -481,37 +245,26 @@ const inboxPostBlockSchema = EffectSchema.Union([
 
 export type InboxPostBlock = typeof inboxPostBlockSchema.Type;
 
-/** An item's context as the agent posts it: its blocks in order, few. */
 const inboxPostBlocksSchema = EffectSchema.Array(inboxPostBlockSchema).check(
   EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_BLOCKS),
 );
 
-/**
- * The media an option of a `decide` may carry, which the reader looks at
- * beside its label: a file the agent made in its sandbox, kept as a file of
- * its message, a picture or a WebM recording; a page the agent showed on its
- * task; or a live web address, drawn as a link that opens in the browser and
- * never as a frame in the Inbox.
- */
 export const INBOX_OPTION_MEDIA = {
   FILE: "file",
   PAGE: "page",
   LINK: "link",
 } as const;
 
-/** An option's media as a read carries it: a file by the attachment its message keeps it as, a page by its id on the place it stands, or a link. */
 const KNOWN_OPTION_MEDIA = [
   EffectSchema.Struct({
     type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.FILE)),
     attachmentId: wireUuidSchema,
-    /** The type it is served under, read as words, as a message's file's is (`inboxAnswerFileSchema`). */
     mediaType: EffectSchema.String,
     caption: EffectSchema.optionalKey(EffectSchema.String),
   }),
   EffectSchema.Struct({
     type: itemKind(EffectSchema.Literal(INBOX_OPTION_MEDIA.PAGE)),
     pageId: wireUuidSchema,
-    /** The version the agent showed as it asked, which the card draws. */
     version: pageVersionNumberSchema,
     title: EffectSchema.String,
     place: pagePlaceSchema,
@@ -523,14 +276,8 @@ const KNOWN_OPTION_MEDIA = [
   }),
 ] as const;
 
-/** An option's media this build draws. */
 export type InboxOptionMedia = (typeof KNOWN_OPTION_MEDIA)[number]["Type"];
 
-/**
- * An option's media as a read carries it: a kind this build knows, or the
- * type alone of one a newer service wrote, so a client behind it draws the
- * rest of the option rather than refusing the whole inbox.
- */
 const inboxOptionMediaSchema = EffectSchema.Union([
   ...KNOWN_OPTION_MEDIA,
   EffectSchema.Struct({ type: unknownTypeOf(Object.values(INBOX_OPTION_MEDIA)) }),
@@ -538,14 +285,8 @@ const inboxOptionMediaSchema = EffectSchema.Union([
 
 export type InboxReadOptionMedia = typeof inboxOptionMediaSchema.Type;
 
-/** Whether an option's media is of a kind this build draws. */
 const isKnownOptionMedia = EffectSchema.is(EffectSchema.Union(KNOWN_OPTION_MEDIA));
 
-/**
- * The files a message's ask hands its options, by attachment: those its
- * options' cards draw, which the message draws nowhere else; none where it
- * asks no `decide` this build knows.
- */
 export function optionFileIds(ask: InboxReadAsk | undefined): ReadonlySet<string> {
   if (ask === undefined || ask.type !== INBOX_ASK.DECIDE || !("options" in ask)) return new Set();
 
@@ -558,24 +299,19 @@ export function optionFileIds(ask: InboxReadAsk | undefined): ReadonlySet<string
   );
 }
 
-/** The media of an option this build draws, in order: every kind but one a newer service wrote. */
 export function knownOptionMedia(option: {
   readonly media?: readonly InboxReadOptionMedia[] | undefined;
 }): readonly InboxOptionMedia[] {
   return (option.media ?? []).filter(isKnownOptionMedia);
 }
 
-/** An option's file, kept as a file of the message whose ask offers it. */
 export type InboxOptionFile = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.FILE }>;
 
-/** An option's page, shown on the agent's task. */
 export type InboxOptionPage = Extract<InboxOptionMedia, { type: typeof INBOX_OPTION_MEDIA.PAGE }>;
 
-/** One option of a choice: its label, the trade-off in a sentence where the agent wrote one, and the media it carries. */
 const inboxOptionSchema = EffectSchema.Struct({
   label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
   detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
-  /** A piece of a kind this build does not know reads as its type alone (`inboxOptionMediaSchema`), and one it cannot read is left out. */
   media: EffectSchema.optionalKey(
     arrayReadingKnown(inboxOptionMediaSchema).check(
       EffectSchema.isMinLength(1),
@@ -586,7 +322,6 @@ const inboxOptionSchema = EffectSchema.Struct({
 
 export type InboxOption = typeof inboxOptionSchema.Type;
 
-/** One field of a form: its type, its label, which names its value in the answer, whether it must be filled, and a select's options, one perhaps recommended. */
 const inboxFieldSchema = EffectSchema.Struct({
   type: EffectSchema.Literals(Object.values(INBOX_FIELD)),
   label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
@@ -597,25 +332,21 @@ const inboxFieldSchema = EffectSchema.Struct({
       EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_OPTIONS),
     ),
   ),
-  /** The select's option the agent recommends, as a choice names its recommended label. */
   recommended: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type InboxField = typeof inboxFieldSchema.Type;
 
-/** A form's field as a read carries it: a type this build does not know reads as a line of words, which the member may still fill. */
 const inboxReadFieldSchema = EffectSchema.Struct({
   ...inboxFieldSchema.fields,
   type: literalsReadingUnknown(Object.values(INBOX_FIELD), INBOX_FIELD.TEXT),
 });
 
-/** A field's own keys whatever its type: its label and whether it must be filled. */
 const FIELD_INPUT_KEYS = {
   label: inboxFieldSchema.fields.label,
   required: inboxFieldSchema.fields.required,
 };
 
-/** A field as the agent posts it, one variant per type: a select names its options, one perhaps recommended, and no other type takes either. */
 const inboxFieldInputSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_FIELD.TEXT), ...FIELD_INPUT_KEYS }),
   EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_FIELD.NUMBER), ...FIELD_INPUT_KEYS }),
@@ -628,11 +359,6 @@ const inboxFieldInputSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_FIELD.BOOLEAN), ...FIELD_INPUT_KEYS }),
 ]);
 
-/**
- * What an agent recommends of a choice's options as it posts the choice:
- * one label, or a list of them, several only where the choice lets several
- * be picked.
- */
 const recommendedInputSchema = EffectSchema.Union([
   EffectSchema.String,
   EffectSchema.Array(EffectSchema.String).check(
@@ -641,12 +367,6 @@ const recommendedInputSchema = EffectSchema.Union([
   ),
 ]);
 
-/**
- * A choice's recommendation as it is kept: the first label recommended,
- * and every label in order where it recommends several. Note that the
- * first stays a label of its own, because a desktop from before several
- * reads `recommended` as one label and drops `recommendations` unread.
- */
 const RECOMMENDED_FIELDS = {
   recommended: EffectSchema.optionalKey(EffectSchema.String),
   recommendations: EffectSchema.optionalKey(
@@ -657,13 +377,11 @@ const RECOMMENDED_FIELDS = {
   ),
 };
 
-/** A choice's recommendation as it was posted or as it is kept. */
 interface Recommending {
   readonly recommended?: string | readonly string[];
   readonly recommendations?: readonly string[];
 }
 
-/** The labels a choice recommends, in order, as it was posted or as it is kept: none, one, or several. */
 export function recommendedLabels(choice: Recommending): readonly string[] {
   if (choice.recommendations !== undefined) return choice.recommendations;
 
@@ -677,7 +395,6 @@ type KeptRecommendationResult = {
   recommendations?: readonly string[];
 };
 
-/** A posted recommendation as a choice keeps it: nothing, its one label, or its first label and every label. */
 function keptRecommendation(choice: Recommending): KeptRecommendationResult {
   const labels = recommendedLabels(choice);
   const [first] = labels;
@@ -689,12 +406,6 @@ function keptRecommendation(choice: Recommending): KeptRecommendationResult {
     : { recommended: first, recommendations: labels };
 }
 
-/**
- * What an item asks of the developer, one of six: a choice among options,
- * several where `multiple`, the labels it recommends named; an approval; words,
- * with what the box says while empty; a task; a form of fields, each select
- * naming the option it recommends; or nothing but an acknowledgment.
- */
 const inboxResponseSchema = EffectSchema.Union([
   EffectSchema.Struct({
     type: EffectSchema.Literal(INBOX_RESPONSE.CHOICE),
@@ -721,21 +432,12 @@ const inboxResponseSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_RESPONSE.NONE) }),
 ]);
 
-export type InboxResponse = typeof inboxResponseSchema.Type;
+type InboxResponse = typeof inboxResponseSchema.Type;
 
-/** A choice as an item asks it, with the options an answer must name. */
 export type InboxChoice = Extract<InboxResponse, { type: typeof INBOX_RESPONSE.CHOICE }>;
 
-/** A form as an item asks it, with the fields an answer fills. */
 export type InboxForm = Extract<InboxResponse, { type: typeof INBOX_RESPONSE.FORM }>;
 
-/**
- * What a post's tool part carries as its input: the item's key, a title,
- * the blocks of context under it, an image among them by its path in the
- * sandbox, the response it asks for, and whether the agent needs to hear
- * back, which it does unless it says not. The model is shown this schema
- * and our MCP server holds the call to it.
- */
 export const inboxPostInputSchema = EffectSchema.Struct({
   key: inboxKeySchema,
   title: filledText(INBOX_BOUNDS.MAX_TITLE_CHARS),
@@ -746,13 +448,6 @@ export const inboxPostInputSchema = EffectSchema.Struct({
 
 export type InboxPost = typeof inboxPostInputSchema.Type;
 
-/**
- * What a list's tool part carries as its input: whose threads, always
- * named, as one agent of its workspace by `agentId`, the agent's own
- * included, or one task of it by `taskId`, its id or its key, another's of which it reads and
- * never writes; and where the threads listed stand, every one where it
- * names none.
- */
 export const inboxListInputSchema = EffectSchema.Struct({
   of: EffectSchema.Union([
     EffectSchema.Struct({ agentId: wireUuidSchema }),
@@ -761,17 +456,11 @@ export const inboxListInputSchema = EffectSchema.Struct({
   status: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(INBOX_STATUS))),
 });
 
-/**
- * What a read of one thread's tool part carries as its input: the thread by
- * its id, as a list answered it, and, for an earlier page of its messages,
- * the oldest message the page after it read, as that page answered it.
- */
 export const inboxReadThreadInputSchema = EffectSchema.Struct({
   threadId: wireUuidSchema,
   before: EffectSchema.optionalKey(wireUuidSchema),
 });
 
-/** What a form's field holds once filled: words, a number, an option, or yes or no, by the field's type. */
 const inboxFieldValueSchema = EffectSchema.Union([
   boundedText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS),
   EffectSchema.Finite,
@@ -780,7 +469,6 @@ const inboxFieldValueSchema = EffectSchema.Union([
 
 export type InboxFieldValue = typeof inboxFieldValueSchema.Type;
 
-/** One field filled: the field's label, and what it holds. */
 export const inboxFormValueSchema = EffectSchema.Struct({
   label: filledText(INBOX_BOUNDS.MAX_LABEL_CHARS),
   value: inboxFieldValueSchema,
@@ -788,14 +476,12 @@ export const inboxFormValueSchema = EffectSchema.Struct({
 
 export type InboxFormValue = typeof inboxFormValueSchema.Type;
 
-/** A form's values, one per field filled, each named by its field's label. */
 const inboxFormValuesSchema = EffectSchema.Array(inboxFormValueSchema).check(
   EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_FIELDS),
 );
 
 type InboxFormValues = typeof inboxFormValuesSchema.Type;
 
-/** The developer's answer: how they answered, the options where they picked, the form's values where they filled one, and their note. */
 const inboxReplySchema = EffectSchema.Struct({
   reply: EffectSchema.Literals(Object.values(INBOX_REPLY)),
   choices: EffectSchema.optionalKey(
@@ -809,13 +495,6 @@ const inboxReplySchema = EffectSchema.Struct({
 
 export type InboxReply = typeof inboxReplySchema.Type;
 
-/**
- * A type this build does not know, as a newer service wrote one: read as
- * the type's name alone, so it narrows away from every type this build
- * draws, and drawn as a placeholder naming a newer build. Note that a type
- * this build knows is refused here, because a known block, response, or
- * ask that fails its own shape is a broken read and not a newer one.
- */
 function unknownTypeOf(known: readonly string[]) {
   const knownTypes: ReadonlySet<string> = new Set(known);
 
@@ -824,13 +503,11 @@ function unknownTypeOf(known: readonly string[]) {
   );
 }
 
-/** A step of a `do` ask by its place in the ask's steps, from the first at 0. */
 const stepIndexSchema = EffectSchema.Int.check(
   EffectSchema.isGreaterThanOrEqualTo(0),
   EffectSchema.isLessThan(INBOX_BOUNDS.MAX_STEPS),
 );
 
-/** A `decide` ask's own keys as it is kept: two to six options, several to be picked where `multiple`, and those recommended by their labels, several where several may be picked. */
 const DECIDE_FIELDS = {
   type: EffectSchema.Literal(INBOX_ASK.DECIDE),
   options: EffectSchema.Array(inboxOptionSchema).check(
@@ -841,11 +518,6 @@ const DECIDE_FIELDS = {
   ...RECOMMENDED_FIELDS,
 };
 
-/**
- * A `do` ask's own keys: its steps in Markdown, in order. Note that none is
- * a `do` ask too, because a version 4 to-do named no step and its item's
- * words say what to do; marking it done ticks nothing.
- */
 const DO_FIELDS = {
   type: EffectSchema.Literal(INBOX_ASK.DO),
   steps: EffectSchema.Array(filledText(INBOX_BOUNDS.MAX_STEP_CHARS)).check(
@@ -853,10 +525,8 @@ const DO_FIELDS = {
   ),
 };
 
-/** An `answer` ask's own keys: the fields of a form, where it asks typed values, and none where the reply's words are the answer. */
 const ANSWER_FIELDS = answerFields(inboxFieldSchema);
 
-/** An `answer` ask's own keys, its fields each read by `field`: as kept, or as the agent posts them. */
 function answerFields<F extends EffectSchema.Top>(field: F) {
   return {
     type: EffectSchema.Literal(INBOX_ASK.ANSWER),
@@ -869,7 +539,6 @@ function answerFields<F extends EffectSchema.Top>(field: F) {
   };
 }
 
-/** What a message asks of its reader, one of three: decide among options, do steps, or answer. */
 const inboxAskSchema = EffectSchema.Union([
   EffectSchema.Struct(DECIDE_FIELDS),
   EffectSchema.Struct(DO_FIELDS),
@@ -878,18 +547,6 @@ const inboxAskSchema = EffectSchema.Union([
 
 export type InboxAsk = typeof inboxAskSchema.Type;
 
-/**
- * An ask as the agent posts it: one it is kept as, but a `decide`'s
- * recommendation one label or a list of them, and each option's media
- * named as the agent names it: a file by its path in the agent's sandbox,
- * which the service reads and keeps as a file of the message, with the
- * words that say what it shows; a page it showed, by the id and the version
- * `show_page` answered, required where the model posts one and optional
- * where a panel reads a stored post; or an https address, with the words it
- * is named by. An `answer`'s fields are read by `field`: one variant per
- * type where the model posts them, and as kept where a panel reads a stored
- * post, which may name a select's options loosely.
- */
 function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
   pageVersion: V,
   field: F,
@@ -935,22 +592,14 @@ function askInputSchema<V extends EffectSchema.Top, F extends EffectSchema.Top>(
   ]);
 }
 
-/** An ask as the agent posts it, a page option naming its version and each field one variant per type. */
 const inboxAskInputSchema = askInputSchema(pageVersionNumberSchema, inboxFieldInputSchema);
 
 export type InboxAskInput = typeof inboxAskInputSchema.Type;
 
-/** One piece of an option's media as the agent posts it. */
 export type InboxPostOptionMedia = NonNullable<
   Extract<InboxAskInput, { type: typeof INBOX_ASK.DECIDE }>["options"][number]["media"]
 >[number];
 
-/**
- * A posted ask as a message keeps it: a `decide`'s recommendation its first
- * label and, where several, every one, and each option's media as the
- * service kept it, by the option's place (`media`); an option it names none
- * for keeps none.
- */
 export function keptInboxAsk(
   ask: InboxAskInput,
   media: readonly (readonly InboxOptionMedia[] | undefined)[] = [],
@@ -967,27 +616,10 @@ export function keptInboxAsk(
   return { ...rest, options: kept, ...keptRecommendation(ask) };
 }
 
-/**
- * Whether a choice's options carry media, which a reader looks at as cards
- * and may answer with none of them, a pick of no option, since a choice
- * among designs is as often a choice of none.
- */
 export function optionsCarryMedia(choice: { readonly options: readonly InboxOption[] }): boolean {
   return choice.options.some((option) => (option.media ?? []).length > 0);
 }
 
-/**
- * What a post's tool part carries as its input from version 5: the
- * thread's key, its title, which a first post under the key names, the
- * agent's message as one Markdown body, its pictures by their paths in the
- * agent's sandbox, and the ask it may end with, whose answer the agent
- * always hears, and the member its ask is addressed to by their mention
- * link, read by the service rather than held to a grammar here, so a link
- * that names nothing is refused in words the model can act on. The model
- * is shown this schema and our MCP server holds the call to it. Note that a post from
- * an agent still holding an earlier schema may name `waits` or `channel`,
- * which the service's read drops with any other key it does not name.
- */
 export const inboxThreadPostInputSchema = EffectSchema.Struct({
   key: inboxKeySchema,
   title: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_TITLE_CHARS)),
@@ -998,13 +630,6 @@ export const inboxThreadPostInputSchema = EffectSchema.Struct({
 
 export type InboxThreadPostInput = typeof inboxThreadPostInputSchema.Type;
 
-/**
- * A post's tool part as a panel reads one already stored: the input the
- * model is shown, but a page option's version optional and an answer's
- * fields read as kept, because a post from before the version was required
- * named none, and one from before each field took one variant per type may
- * name a select's options loosely, and its row still reads.
- */
 export const inboxThreadPostReadSchema = EffectSchema.Struct({
   ...inboxThreadPostInputSchema.fields,
   ask: EffectSchema.optionalKey(
@@ -1014,22 +639,13 @@ export const inboxThreadPostReadSchema = EffectSchema.Struct({
 
 export type InboxThreadPostRead = typeof inboxThreadPostReadSchema.Type;
 
-/** An ask as a panel reads a stored post's, which every ask an agent posts reads as. */
 export type InboxAskRead = NonNullable<InboxThreadPostRead["ask"]>;
 
-/** What a withdrawal's tool part carries as its input: the thread's key, and why the agent takes its open ask back. */
 export const inboxWithdrawInputSchema = EffectSchema.Struct({
   key: inboxKeySchema,
   reason: filledText(INBOX_BOUNDS.MAX_REASON_CHARS),
 });
 
-/**
- * Where an ask stands as a read carries it, and, on a withdrawn one, why its
- * agent withdrew it, when it was withdrawn, and, on one a member's close
- * withdrew, which member by their id; the when is absent from an ask
- * withdrawn before it was kept, and the member from one withdrawn before
- * closers were kept on the ask.
- */
 const ASK_STANDING_FIELDS = {
   status: literalsReadingUnknown(Object.values(INBOX_ASK_STATUS), INBOX_ASK_STATUS.REPLACED),
   withdrawnReason: EffectSchema.optionalKey(EffectSchema.String),
@@ -1037,12 +653,6 @@ const ASK_STANDING_FIELDS = {
   withdrawnBy: EffectSchema.optionalKey(EffectSchema.String),
 };
 
-/**
- * An ask as a message read carries it: one this build knows, or the type
- * alone of one it does not, each with where it stands, so a desktop behind
- * the service draws a placeholder for a newer ask and still knows whether
- * it waits.
- */
 export const inboxReadAskSchema = EffectSchema.Union([
   EffectSchema.Struct({
     ...DECIDE_FIELDS,
@@ -1063,12 +673,6 @@ export const inboxReadAskSchema = EffectSchema.Union([
 
 export type InboxReadAsk = typeof inboxReadAskSchema.Type;
 
-/**
- * The answer a member's message carries: the message whose ask it answers,
- * by id, how they answered, the options where they picked, the form's
- * values where they filled one, and the steps they ticked, by place. Their
- * words and files are the message's own.
- */
 export const inboxAnswersSchema = EffectSchema.Struct({
   ask: wireUuidSchema,
   reply: literalsReadingUnknown(Object.values(INBOX_REPLY), INBOX_REPLY.ANSWERED),
@@ -1081,20 +685,8 @@ export const inboxAnswersSchema = EffectSchema.Struct({
 
 export type InboxAnswers = typeof inboxAnswersSchema.Type;
 
-/** A picture's side in pixels, as its header states it. */
 export const inboxPictureSideSchema = EffectSchema.Int.check(EffectSchema.isGreaterThan(0));
 
-/**
- * One file the developer's answer carried, as an item names it: the
- * attachment the service keeps it as, which the desktop fetches under the
- * account, its own name, the media type it traveled as, and, for a
- * picture whose header states it, its size in pixels, so a reader stands
- * it at its shape before its bytes arrive. Note that the type is read as
- * words rather than one of the types a message carries, because a newer
- * service that takes one more type must not leave a desktop behind it
- * unable to read the whole inbox; and that the size is absent for any
- * other file and for a picture kept before the service kept its size.
- */
 export const inboxAnswerFileSchema = EffectSchema.Struct({
   attachmentId: wireUuidSchema,
   name: EffectSchema.String,
@@ -1105,7 +697,6 @@ export const inboxAnswerFileSchema = EffectSchema.Struct({
 
 type InboxAnswerFile = typeof inboxAnswerFileSchema.Type;
 
-/** A file as a row of the service's holds it, its size null where it is unknown. */
 interface InboxFileRow {
   readonly attachmentId: string;
   readonly name: string;
@@ -1114,7 +705,6 @@ interface InboxFileRow {
   readonly height?: number | null | undefined;
 }
 
-/** A file as an item names it, from its row: its size carried only where both sides are known, so a reader never stands a picture on half a size. */
 export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
   const { attachmentId, name, mediaType, width, height } = row;
 
@@ -1128,7 +718,6 @@ export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
   };
 }
 
-/** Who wrote a message on an item's thread: a member of the item's workspace, or the item's own agent. */
 export const INBOX_MESSAGE_AUTHOR = {
   MEMBER: "member",
   AGENT: "agent",
@@ -1136,7 +725,6 @@ export const INBOX_MESSAGE_AUTHOR = {
 
 export type InboxMessageAuthor = (typeof INBOX_MESSAGE_AUTHOR)[keyof typeof INBOX_MESSAGE_AUTHOR];
 
-/** A thread's messages oldest first, those written at one instant by id in code-unit order, as every read of a thread orders it. */
 export function inboxThreadOrder(
   one: { readonly createdAt: number; readonly id: string },
   other: { readonly createdAt: number; readonly id: string },
@@ -1146,196 +734,320 @@ export function inboxThreadOrder(
   return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
 }
 
+/** The oldest message of the newest run a thread's carried messages hold, below which older ones may stand; none where it holds no more than that run, so it holds the thread whole. */
+export function inboxThreadRunStart<Message extends { readonly id: string }>(
+  thread: readonly Message[],
+): Message | undefined {
+  return thread.length > INBOX_BOUNDS.MAX_MESSAGES_READ
+    ? thread[thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ]
+    : undefined;
+}
+
+/** `held` and `more` as one run, each message once, in the thread's order. */
+export function inboxThreadJoined<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(held: readonly Message[], more: readonly Message[]): readonly Message[] {
+  const ids = new Set(held.map((message) => message.id));
+
+  return [...held, ...more.filter((message) => !ids.has(message.id))].toSorted(inboxThreadOrder);
+}
+
+/** A thread's messages with the older ones read among them, each once, in the thread's order, so each older one lands below every message drawn after the first. */
+export function inboxThreadWithOlder<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(thread: readonly Message[], older: readonly Message[]): readonly Message[] {
+  return older.length === 0 ? thread : inboxThreadJoined(thread, older);
+}
+
 /**
- * One message on an item's thread as an item read carries it: who wrote it,
- * the member by id and name where a member did, and none for a member whose
- * account is gone or for the agent, which is the item's own; the words as
- * Markdown, written as they were sent, so a mention in them stands as its
- * link; the files it carried, named as an answer's are and fetched by the
- * same attachment path; from version 5, the ask it ends with, on an
- * agent's, or the answer it carries, on a member's; and when it was
- * written. Note that the words keep the name `text`, which a desktop before
- * version 5 requires.
+ * What a thread's earlier pages keep of `was` as its carried messages move
+ * to `thread`: the messages its newest run let go, older than the new
+ * run's start, where the run only slid on. None where the pages no longer
+ * join what is carried and are read again: the new run starts past every
+ * message `was` carried, so one may stand unseen between them, or a message
+ * carried outside the run, as an open ask pinned there, left it, so its
+ * copy held is stale. A message gone from within the run, as one deleted,
+ * is not kept.
  */
+export function inboxThreadLetGo<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(was: readonly Message[], thread: readonly Message[]): readonly Message[] | undefined {
+  const start = inboxThreadRunStart(thread);
+
+  if (start === undefined) return [];
+  const carried = new Set(thread.map((message) => message.id));
+  const wasStart = inboxThreadRunStart(was);
+  const wasRun = wasStart === undefined ? 0 : was.length - INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const unpinned = was.slice(0, wasRun).some((message) => !carried.has(message.id));
+
+  if (unpinned || !was.some((message) => message.id === start.id)) return undefined;
+
+  return was
+    .slice(wasRun)
+    .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
+}
+
 export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
-  /** The member who wrote it, on a member's message whose account still stands. */
   member: EffectSchema.optionalKey(memberRefSchema),
-  /** The words in Markdown; empty where the files carry the message alone. */
   text: EffectSchema.String,
-  /** The files it carried, in the order they were attached; absent where it carried none. */
   files: EffectSchema.optionalKey(EffectSchema.Array(inboxAnswerFileSchema)),
-  /** The ask the message ends with, and where it stands; absent where it asks nothing, and where this build cannot read it. */
   ask: optionalReadingUnknown(inboxReadAskSchema),
-  /** The answer the message carries to an earlier message's ask; absent where it answers none. */
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
-  /**
-   * The member an agent's message was addressed to, as its post named
-   * them; absent where it named none, on a member's message, on a message
-   * from before it was kept, once their account is gone, and from a service
-   * before it.
-   */
   addressedTo: EffectSchema.optionalKey(memberRefSchema),
-  /**
-   * The key the reader's own message was sent under, which tells a send
-   * that went unanswered from a message that merely reads the same; absent
-   * on every other message, on a read made for no member, and from a
-   * service before it.
-   */
   clientKey: EffectSchema.optionalKey(EffectSchema.String),
   createdAt: countedNumber,
 });
 
 export type InboxMessage = typeof inboxMessageSchema.Type;
 
-/** One item as the desktop reads it. */
+/**
+ * An Inbox thread's earlier pages as the host holds them (behind Instant
+ * surfaces): the messages read older than those the account's items carry,
+ * oldest first; `top`, the message they were read below, which they join
+ * beneath while the thread's carried run still holds it; and `next`, the
+ * message the next page is read below, none where nothing older stands.
+ * Nothing is read where `top` is none.
+ */
+export const inboxThreadOlderSchema = EffectSchema.Struct({
+  top: EffectSchema.optionalKey(EffectSchema.String),
+  messages: EffectSchema.Array(inboxMessageSchema),
+  next: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxThreadOlder = typeof inboxThreadOlderSchema.Type;
+
+/** A thread's earlier pages as it draws them: the messages, oldest first, the message the next page is read below, none where nothing older stands, and whether the pages held join the thread, so the next page continues them rather than starting them afresh. */
+export interface InboxThreadOlderDrawn {
+  readonly messages: readonly InboxMessage[];
+  readonly before: string | undefined;
+  readonly joined: boolean;
+}
+
+const NO_OLDER_MESSAGES: readonly InboxMessage[] = [];
+
+/**
+ * Whether `older` joins beneath `thread`, the messages the account's items
+ * carry: its `top` stands in their newest run, so no message stands unread
+ * between them, and none of its messages holds an ask open that the thread
+ * no longer carries, since an open ask is always carried and a copy that
+ * says it is open is stale.
+ */
+function inboxThreadOlderJoins(older: InboxThreadOlder, thread: readonly InboxMessage[]): boolean {
+  const { top } = older;
+
+  if (top === undefined || inboxThreadRunStart(thread) === undefined) return false;
+  const run = thread.slice(thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ);
+
+  if (!run.some((message) => message.id === top)) return false;
+  const carried = new Set(thread.map((message) => message.id));
+
+  return !older.messages.some(
+    (message) => message.ask?.status === INBOX_ASK_STATUS.OPEN && !carried.has(message.id),
+  );
+}
+
+/** What `thread` draws of the earlier pages `older`: them where they join it (`inboxThreadOlderJoins`), else none, read below its run's start; nothing where it carries the thread whole. */
+export function inboxThreadOlderDrawn(
+  older: InboxThreadOlder | undefined,
+  thread: readonly InboxMessage[],
+): InboxThreadOlderDrawn {
+  const start = inboxThreadRunStart(thread);
+
+  if (start === undefined) return { messages: NO_OLDER_MESSAGES, before: undefined, joined: false };
+
+  if (older !== undefined && inboxThreadOlderJoins(older, thread)) {
+    return { messages: older.messages, before: older.next, joined: true };
+  }
+
+  return { messages: NO_OLDER_MESSAGES, before: start.id, joined: false };
+}
+
+/** `older` as a run slides beneath it: as it stands where a page was read, else the first page still being read below `reading`, so a reply landing before it answers keeps it joined; none where neither is. */
+export function inboxThreadOlderOrReading(
+  older: InboxThreadOlder | undefined,
+  reading: string | undefined,
+): InboxThreadOlder | undefined {
+  if (older?.top !== undefined || reading === undefined) return older;
+
+  return { top: reading, messages: NO_OLDER_MESSAGES };
+}
+
+/** Where a window's ask of a thread's earlier page stands. */
+export const INBOX_OLDER_ASK = {
+  READING: "reading",
+  LANDED: "landed",
+  FAILED: "failed",
+} as const;
+
+export type InboxOlderAskStanding = (typeof INBOX_OLDER_ASK)[keyof typeof INBOX_OLDER_ASK];
+
+/** A window's ask of a thread's earlier page: the thread, the message it was read below, and where it stands. */
+export interface InboxOlderAsk {
+  readonly itemId: string;
+  readonly before: string;
+  readonly standing: InboxOlderAskStanding;
+}
+
+/**
+ * Whether `was`, a window's last ask of a page, holds off another of
+ * `itemId`'s below `cursor`: while it is read, and once it failed until Try
+ * again asks it `again`. Note that a page that landed holds off nothing, so
+ * pages that stop joining the thread, as once an ask carried in them was
+ * settled, are read again from the cursor they fall back to.
+ */
+export function inboxOlderAskHeldOff(
+  was: InboxOlderAsk | undefined,
+  itemId: string,
+  cursor: string,
+  again: boolean,
+): boolean {
+  if (was?.itemId !== itemId || was.before !== cursor) return false;
+
+  return (
+    was.standing === INBOX_OLDER_ASK.READING || (was.standing === INBOX_OLDER_ASK.FAILED && !again)
+  );
+}
+
+/** How a thread's carried run slid on beneath its earlier pages: the top they stood below, `from`; the run's new start, `top`, which they stand below once it slid; and the messages the run let go, which join them. */
+export interface InboxThreadSlide {
+  readonly from: string;
+  readonly top: string;
+  readonly messages: readonly InboxMessage[];
+}
+
+/** `older` with `slide` laid: the messages the run let go among them and its new start their top; none where they no longer stand below the top it slid from, as once it was laid. */
+export function inboxThreadOlderSlidOn(
+  older: InboxThreadOlder | undefined,
+  slide: InboxThreadSlide,
+): InboxThreadOlder | undefined {
+  if (older === undefined || older.top !== slide.from) return undefined;
+
+  return { ...older, top: slide.top, messages: inboxThreadJoined(older.messages, slide.messages) };
+}
+
+/**
+ * How the carried run slid from `was` to `thread` as replies landed,
+ * beneath the earlier pages `older`: none where they did not join `was`,
+ * still join `thread`, or the run did not only slide (`inboxThreadLetGo`),
+ * which leaves them to be read again.
+ */
+export function inboxThreadSlideOf(
+  older: InboxThreadOlder | undefined,
+  was: readonly InboxMessage[],
+  thread: readonly InboxMessage[],
+): InboxThreadSlide | undefined {
+  const start = inboxThreadRunStart(thread);
+  const from = older?.top;
+
+  if (older === undefined || from === undefined || start === undefined) return undefined;
+
+  if (!inboxThreadOlderJoins(older, was) || inboxThreadOlderJoins(older, thread)) return undefined;
+  const left = inboxThreadLetGo(was, thread);
+
+  if (left === undefined) return undefined;
+  const slide = { from, top: start.id, messages: left };
+  const slid = inboxThreadOlderSlidOn(older, slide);
+
+  return slid !== undefined && inboxThreadOlderJoins(slid, thread) ? slide : undefined;
+}
+
+/** The slides a window saw beneath a thread's held earlier pages before the host laid them: the tops they slid from, the newest top, and the messages the run let go. */
+export interface InboxThreadSlides {
+  readonly froms: readonly string[];
+  readonly top: string;
+  readonly messages: readonly InboxMessage[];
+}
+
+/** `slides` with `slide` after them. */
+export function inboxThreadSlidesWith(
+  slides: InboxThreadSlides | undefined,
+  slide: InboxThreadSlide,
+): InboxThreadSlides {
+  return {
+    froms: [...(slides?.froms ?? []), slide.from],
+    top: slide.top,
+    messages: inboxThreadJoined(slides?.messages ?? [], slide.messages),
+  };
+}
+
+/** `older` as a window draws it with the slides it saw laid over it, while the host still holds it below a top they slid from; as it stands once the host laid them. */
+export function inboxThreadOlderWithSlides(
+  older: InboxThreadOlder | undefined,
+  slides: InboxThreadSlides | undefined,
+): InboxThreadOlder | undefined {
+  const top = older?.top;
+
+  if (older === undefined || top === undefined || slides === undefined) return older;
+
+  if (!slides.froms.includes(top)) return older;
+
+  return {
+    ...older,
+    top: slides.top,
+    messages: inboxThreadJoined(older.messages, slides.messages),
+  };
+}
+
 export const inboxItemSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
   key: EffectSchema.String,
   revision: countedNumber,
-  /** The version of this vocabulary the service wrote the item in. */
   version: countedNumber,
   title: EffectSchema.String,
-  /** Whether the agent hears an answer to the item as a message, rather than reading it in its own time: true for every ask but a `do` posted before every answer was heard, and false for a notice. */
   needsReply: EffectSchema.Boolean,
   status: literalsReadingUnknown(Object.values(INBOX_STATUS), INBOX_STATUS.CLOSED),
-  /**
-   * The member who started the agent that posted the item, whose question it
-   * is, as the account's read names it (`account-inbox-wire.ts`); absent from
-   * a service before it, which the desktop reads as the reader's own, as it
-   * read every item before.
-   */
   startedBy: EffectSchema.optionalKey(memberRefSchema),
-  /**
-   * The member the item waits on: the member its agent addressed it to, or,
-   * where it names none, its task's assignee, or, where the task has nobody
-   * assigned, the member who started the agent
-   * (`startedBy`). Absent from a service before it, which the desktop reads
-   * as waiting on `startedBy`.
-   */
   waitsOn: EffectSchema.optionalKey(memberRefSchema),
-  /**
-   * Whether the agent addressed the item to a member, who is then the one it
-   * waits on (`waitsOn`) ahead of its task's assignee or its starter. Absent
-   * from a service before it, which the desktop reads as addressed to nobody.
-   */
   addressed: EffectSchema.optionalKey(EffectSchema.Boolean),
-  /**
-   * The member who answered, on an answered item, any member of the task's
-   * workspace; absent for an answer nobody can be named for, and from a
-   * service before answerers were kept. The window says "You" only where it
-   * is the signed-in account.
-   */
   answeredBy: EffectSchema.optionalKey(memberRefSchema),
-  /** Why the agent took the item back, on one it closed. */
   closedReason: EffectSchema.optionalKey(EffectSchema.String),
-  /**
-   * The member who closed the item without answering it, on one a member
-   * closed; absent on one its agent took back, and once the member's
-   * account is gone. Absent from a service before members closed items.
-   */
   closedBy: EffectSchema.optionalKey(memberRefSchema),
-  /**
-   * The item's thread, oldest first: the latest `MAX_MESSAGES_READ` of every
-   * message, asks and answers included, and the first message and the one
-   * whose ask is open however long ago they were written; absent where
-   * nobody wrote one.
-   */
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
-  /** When the agent first posted the item under its key. */
   postedAt: countedNumber,
-  /**
-   * When the item was last answered or closed, on a settled item; absent on
-   * an open one, and from a service before it was kept, which a reader takes
-   * as `updatedAt`. A message on the thread never moves it.
-   */
   settledAt: EffectSchema.optionalKey(countedNumber),
-  /** When the item last changed, by the agent or the developer, a message on its thread included. */
   updatedAt: countedNumber,
-  /**
-   * Whether the item is unread for the member reading it: it changed after
-   * the last change they read through, or they marked it unread and have
-   * not read it since. Their own answer or message leaves it read for them;
-   * another member's marker never moves it. Absent from a service before it,
-   * which the desktop reads as read.
-   */
   unread: EffectSchema.optionalKey(EffectSchema.Boolean),
-  /**
-   * Whether the member reading it marked the item unread and has not read
-   * it since, which leaves it `unread` whatever else does: what brings a
-   * thread closed without an answer back to their Inbox's Open. Absent
-   * where they did not, and from a service before it.
-   */
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
-  /**
-   * When the reminder the member reading it set on the item comes due, in
-   * epoch milliseconds: it stays out of their Inbox while this is ahead, and
-   * comes back once this passes, read or unread as it stands. Absent where
-   * they set none or a change ended it since, and from a service before
-   * reminders.
-   */
   remindAt: EffectSchema.optionalKey(countedNumber),
-  /**
-   * The message of the item's thread the reminder stands on, which it marks
-   * when it comes due; absent where it stands on the item as a whole, where
-   * `remindAt` is, and from a service before it.
-   */
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
-  /**
-   * `remindAt` under the key a desktop from before the rename reads, which
-   * the service still fills and no client reads: the key goes with the
-   * minimum supported desktop version.
-   */
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
 });
 
 export type InboxItem = typeof inboxItemSchema.Type;
 
-/** A member an item names, as the service names them: who it waits on (`inboxWaitsOn`), or who started its agent. */
 export type InboxPerson = NonNullable<InboxItem["startedBy"]>;
 
-/** The message whose ask waits on an answer, and the ask; none where nothing waits. */
 export interface InboxAsking {
   readonly message: InboxMessage;
   readonly ask: InboxReadAsk;
 }
 
-/** The thread's open ask: the latest message whose ask stands open; none where none does. */
 export function openAskOf(thread: readonly InboxMessage[]): InboxAsking | undefined {
   const message = thread.findLast((each) => each.ask?.status === INBOX_ASK_STATUS.OPEN);
 
   return message?.ask === undefined ? undefined : { message, ask: message.ask };
 }
 
-/**
- * The member an item waits on: the member its agent addressed it to, else
- * its task's assignee, or its agent's starter where the task has nobody
- * assigned, as the service resolves it
- * (`inbox-store.ts`'s `WAITS_ON`); its starter from a service before it
- * said; none where it names neither.
- */
 export function inboxWaitsOn(
   item: Pick<InboxItem, "waitsOn" | "startedBy">,
 ): InboxPerson | undefined {
   return item.waitsOn ?? item.startedBy;
 }
 
-/** The member an item's agent addressed it to by name (`addressed`), whom it waits on; none where it waits on whoever the service derives. */
 export function inboxAddressedTo(
   item: Pick<InboxItem, "addressed" | "waitsOn">,
 ): InboxPerson | undefined {
   return item.addressed === true ? item.waitsOn : undefined;
 }
 
-/** Where a reader of an inbox starts: before anything. */
 export const INBOX_CURSOR_START = "0";
 
-/** Where a reader of an inbox stands, as the service last handed it back. */
 export const inboxCursorSchema = filledText(INBOX_BOUNDS.MAX_CURSOR_CHARS);
 
-/** A task's inbox as it stands: every item its agents posted, the latest changed first, and the cursor to read on from. */
 export const inboxAnswerSchema = EffectSchema.Struct({
   items: EffectSchema.Array(inboxItemSchema),
   cursor: EffectSchema.String,
@@ -1343,13 +1055,6 @@ export const inboxAnswerSchema = EffectSchema.Struct({
 
 export type InboxAnswer = typeof inboxAnswerSchema.Type;
 
-/**
- * A member's nod on a notice, Got it, which settles it as acknowledged: the
- * revision they were shown, so a notice the agent posted over since is not
- * settled unseen, and a key the client made, so a nod sent again after a
- * lost reply is taken once. Every other answer is a message on the thread
- * carrying the answer to its open ask (`inboxMessageRequestSchema`).
- */
 export const inboxAcknowledgeRequestSchema = EffectSchema.Struct({
   revision: countedNumber,
   reply: EffectSchema.Literal(INBOX_REPLY.ACKNOWLEDGED),
@@ -1358,88 +1063,46 @@ export const inboxAcknowledgeRequestSchema = EffectSchema.Struct({
 
 export type InboxAcknowledgeRequest = typeof inboxAcknowledgeRequestSchema.Type;
 
-/**
- * The transaction a member's write on the inbox committed in, as Neon's
- * mutations guide returns it, which a window following the inbox waits for
- * on its live view before it answers; left out where the write changed no
- * row, and by a service from before it, so there is nothing to wait for.
- */
 const writtenIn = { txid: EffectSchema.optionalKey(EffectSchema.String) };
 
-/** What a nod or a close comes back as: the item as it then stands, whether it was taken, which it is not where the agent changed the item first, and the transaction it was taken in. */
 export const inboxAnsweredSchema = EffectSchema.Struct({
   item: inboxItemSchema,
   taken: EffectSchema.Boolean,
   ...writtenIn,
 });
 
-/** How the developer's answer opens, in the message that hands it to the agent. */
-export const INBOX_ANSWER_LEAD = "Thread answer";
+const INBOX_ANSWER_LEAD = "Thread answer";
 
-/**
- * A member's close of one item without an answer: the revision they were
- * shown, so an item the agent changed since is not closed unseen, and a key
- * the client made, so a close sent again after a lost reply reaches the
- * agent once. It may carry the member's note of why, words or files bounded
- * as a message's on the thread are, which is written on the thread as their
- * message under the close's key and reaches the agent in the one message
- * the close does. It answers as a nod does (`inboxAnsweredSchema`): the item
- * as it then stands, and whether the close was taken.
- */
 export const inboxCloseRequestSchema = EffectSchema.Struct({
   revision: countedNumber,
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-  /** The note's words, absent or empty where it has none. */
   text: EffectSchema.optionalKey(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   ),
-  /** The note's files, absent where it has none. */
   attachments: agentMessageRequestSchema.fields.attachments,
 });
 
 export type InboxCloseRequest = typeof inboxCloseRequestSchema.Type;
 
-/**
- * A member's own nod or close taken back, by the key it was sent under, so
- * the item waits on them again as it did before: Undo's inverse of Got it
- * and of Resolve, which the member may ask for whenever they like.
- */
 export const inboxTakeBackRequestSchema = EffectSchema.Struct({
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
 });
 
 export type InboxTakeBackRequest = typeof inboxTakeBackRequestSchema.Type;
 
-/**
- * What came of a take-back: the nod or close taken back, the item open
- * again; refused because its agent was told of it, a message to it that
- * nothing takes back; or refused because the item no longer stands as that
- * nod or close left it, answered, closed, or posted over since, or the key
- * named none.
- */
 export const INBOX_TAKE_BACK = {
   TAKEN: "taken",
   TOLD: "told",
   MOVED_ON: "moved-on",
 } as const;
 
-/** What a take-back comes back as: the item as it then stands, and what came of the take-back. */
 export const inboxTakenBackSchema = EffectSchema.Struct({
   item: inboxItemSchema,
-  /** An outcome this build does not know reads as the item having moved on, which the item answered beside it shows. */
   outcome: literalsReadingUnknown(Object.values(INBOX_TAKE_BACK), INBOX_TAKE_BACK.MOVED_ON),
 });
 
-/** How a member's close opens, in the message that tells the agent of it. */
 export const INBOX_CLOSE_LEAD = "Thread closed";
 
-/**
- * The message a member's close reaches the agent as: a first line naming
- * the item by its key and title, as an answer's does, and that it was
- * closed without an answer, which the agent takes as the developer not
- * wanting what it asked; then the note of why the member closed it, where
- * they wrote one.
- */
 export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note = ""): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
   const header = `${INBOX_CLOSE_LEAD} on "${title}" (key ${item.key}): Resolved without an answer.`;
@@ -1447,25 +1110,12 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
   return note.trim() === "" ? header : `${header}\n\n${note.trim()}`;
 }
 
-/**
- * A member's message on an item's thread: the words in Markdown, trimmed and
- * bounded, the files they attached, bounded as a message's to an agent are,
- * and a key the client made, so a message sent again after a lost reply is
- * written once. From version 5 it may carry the answer to the thread's open
- * ask, which the reader pressed and attached to their reply: such a message
- * is the one that answers the ask, and may be the answer alone, with no
- * words or files; one without it is a plain reply, words or files or both
- * and never neither, which never answers.
- */
 export const inboxMessageRequestSchema = EffectSchema.Struct({
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   attachments: agentMessageRequestSchema.fields.attachments,
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
-  /** The answer to the thread's open ask, which names it; absent on a plain reply. */
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
-  /** The revision of the notice the reply was written on, which it settles where the notice still stands there; absent where it settles none, as from a client before it. */
   revision: EffectSchema.optionalKey(countedNumber),
-  /** Taken and ignored: a released client's "Also send to chat", which Dean took out (STAG-6962); kept named since a request frame refuses a key it did not name. */
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
@@ -1475,19 +1125,10 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
 
 export type InboxMessageRequest = typeof inboxMessageRequestSchema.Type;
 
-/** What a member's message comes back as: the item as it then stands, its thread with the message on it, and, where the message answered the thread's open ask, the transaction it was taken in. */
 export const inboxMessagedSchema = EffectSchema.Struct({ item: inboxItemSchema, ...writtenIn });
 
-/**
- * A thread a member starts with an agent, as a new mail is written: the
- * agent it goes to, its subject, and its first message, which is a member's
- * message as `inboxMessageRequestSchema` bounds one, words or files or both
- * and never neither. The service mints the thread's key from its subject, so
- * a member never names one the agent already keeps.
- */
 export const inboxStartRequestSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
-  /** The thread's subject; absent where the member wrote none, which its first message's first line stands for (`inboxStartTitle`). */
   title: EffectSchema.optionalKey(
     EffectSchema.Trim.check(
       EffectSchema.isNonEmpty(),
@@ -1501,24 +1142,14 @@ export const inboxStartRequestSchema = EffectSchema.Struct({
 
 export type InboxStartRequest = typeof inboxStartRequestSchema.Type;
 
-/** The longest title a thread's first line stands for its subject in, cut on a word where one ends near it. */
 const STARTED_TITLE_CHARS = 60;
 
-/** The title of a thread started with no subject where its message holds neither words nor a file. */
 const STARTED_TITLE_FALLBACK = "Untitled item";
 
-/** A code fence's line, which opens or closes a block and says nothing itself, its language among it. */
 const CODE_FENCE = /^\s*(?:```|~~~)/u;
 
-/** A thematic break's line, three or more of one of its marks alone, which separates and says nothing. */
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
-/**
- * A line of Markdown as plain words: its heading, quote, or list mark, each
- * link as its label or its mention's name (`linkLabels`), and no emphasis
- * or code marks, an underscore inside a word, as an identifier's, kept;
- * nothing for a code fence's line or a thematic break's.
- */
 function plainLine(line: string): string {
   if (CODE_FENCE.test(line) || THEMATIC_BREAK.test(line)) return "";
 
@@ -1530,7 +1161,6 @@ function plainLine(line: string): string {
     .trim();
 }
 
-/** Words cut to a title's short line, on a word where one ends near the cut. */
 function shortTitle(words: string): string {
   if (words.length <= STARTED_TITLE_CHARS) return words;
   const cut = words.slice(0, STARTED_TITLE_CHARS);
@@ -1539,18 +1169,11 @@ function shortTitle(words: string): string {
   return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-/**
- * The title of a thread a member started: the subject they wrote, or,
- * where they wrote none, the first line of their message that says
- * anything, as plain words, each file it names by its name, or the name of its first file where it holds
- * no words, each cut to a short line on a word.
- */
 export function inboxStartTitle(
   request: Pick<InboxStartRequest, "title" | "text" | "attachments">,
 ): string {
   if (request.title !== undefined) return request.title;
 
-  // Note that a file's marker reads as its name, since a title draws no chip.
   const line = markersAsNames(request.text)
     .split("\n")
     .map(plainLine)
@@ -1559,10 +1182,6 @@ export function inboxStartTitle(
   return shortTitle(line ?? request.attachments?.[0]?.name ?? STARTED_TITLE_FALLBACK);
 }
 
-/**
- * Where one item stands, as a link naming it by its id alone is opened
- * (`link-grammar.ts`): the agent that posted it, its task, and its workspace.
- */
 export const inboxItemHomeSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
@@ -1571,39 +1190,23 @@ export const inboxItemHomeSchema = EffectSchema.Struct({
 
 export type InboxItemHome = typeof inboxItemHomeSchema.Type;
 
-/** One item's read state for the member who marked it, as marking it read or unread answers it. */
 export const inboxReadStateSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   unread: EffectSchema.Boolean,
   ...writtenIn,
 });
 
-/** The latest instant a JavaScript date holds, in epoch milliseconds, past which a reminder names no moment. */
 const LATEST_INSTANT = 8_640_000_000_000_000;
 
-/** Setting an item's reminder for the member for an instant, in epoch milliseconds, or canceling it where none is named. */
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
-  /**
-   * The message of the thread the reminder is set on, which it marks when
-   * it comes due; absent to set it on the thread as a whole, as a client
-   * from before messages could be named does. A member keeps one reminder
-   * on a thread, so setting it on another message moves it there.
-   */
   messageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type InboxRemindRequest = typeof inboxRemindRequestSchema.Type;
 
-/** Setting an Inbox item's reminder (`inboxRemindRequestSchema`), or canceling it, the one that came due at an instant alone where one is named. */
 export const inboxItemRemindRequestSchema = EffectSchema.Struct({
   ...inboxRemindRequestSchema.fields,
-  /**
-   * On a cancel, the instant the reminder the caller saw came due at, which
-   * cancels that reminder alone, so one set again since stands, as a feed
-   * letting a reminder go once it is seen names it; absent to cancel
-   * whichever stands, as Remove does, and a client from before it did.
-   */
   dueAt: EffectSchema.optionalKey(
     countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT)),
   ),
@@ -1611,29 +1214,16 @@ export const inboxItemRemindRequestSchema = EffectSchema.Struct({
 
 export type InboxItemRemindRequest = typeof inboxItemRemindRequestSchema.Type;
 
-/**
- * Marking every item of the reader's Inbox read: every item it lists, in
- * the one workspace named, or in every workspace of the account's where
- * none is.
- */
 export const inboxReadAllRequestSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.optionalKey(workspaceIdSchema),
 });
 
 export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
 
-/** What marking every item read answers: how many items it marked read that were unread, and the transaction that marked them. */
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 
-/** How a member's message on an item's thread opens, in the message that hands it to the agent. */
-export const INBOX_MESSAGE_LEAD = "Thread message";
+const INBOX_MESSAGE_LEAD = "Thread message";
 
-/**
- * The message a member's message on an item's thread reaches the agent as:
- * a first line naming the item by its key and title, as an answer's does,
- * then the member's words as they wrote them, so what they mention reads as
- * it was written.
- */
 export function inboxThreadMessage(item: Pick<InboxItem, "key" | "title">, text: string): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
   const header = `${INBOX_MESSAGE_LEAD} on "${title}" (key ${item.key}):`;
@@ -1641,34 +1231,18 @@ export function inboxThreadMessage(item: Pick<InboxItem, "key" | "title">, text:
   return text.trim() === "" ? header : `${header}\n\n${text.trim()}`;
 }
 
-/** How a member's thread line opens, by what they did on the thread, as the agent reads it and the transcript heads it. */
 const THREAD_LINE_LEAD = {
   [THREAD_LINE_EVENT.MESSAGE]: INBOX_MESSAGE_LEAD,
   [THREAD_LINE_EVENT.ANSWER]: INBOX_ANSWER_LEAD,
   [THREAD_LINE_EVENT.CLOSE]: INBOX_CLOSE_LEAD,
 } as const;
 
-/** Where the item's key opens on an answer's first line, past its quoted title. */
 const KEY_OPENS = '" (key ';
 
-/** Where the item's key closes, which no key spells. */
 const KEY_CLOSES = "):";
 
-/** How a line's paragraphs are set apart. */
 const PARAGRAPH = "\n\n";
 
-/**
- * A member's thread line as a person reads it under its head: what they
- * wrote, without the first line that names the item to the agent by its
- * title and key (`inboxThreadMessage`, `inboxAnswerMessage`), but for what
- * an answer's first line says they did after the key ("Declined."); of a
- * close, only the note written beside it, its first line saying only that it
- * closed. Note that the line is read by
- * its metadata's word that it is a thread's, so its first line is always
- * that header: a message's is the header alone, dropped whole, and an
- * answer's key is found by its last opening on that line, since a title is
- * free text that may spell one and the words after the key never do.
- */
 export function threadLineWords(text: string, event: ThreadLineMetadata["event"]): string {
   const cut = text.indexOf(PARAGRAPH);
   const head = cut === -1 ? text : text.slice(0, cut);
@@ -1682,12 +1256,6 @@ export function threadLineWords(text: string, event: ThreadLineMetadata["event"]
   return [did, rest.trim()].filter((part) => part !== "").join(PARAGRAPH);
 }
 
-/**
- * The item's title a member's thread line names it by on its first line
- * (`inboxThreadMessage`, `inboxAnswerMessage`), between its lead's opening
- * quote and the key's last opening on that line, as `threadLineWords`
- * finds the key; none where the line opens otherwise.
- */
 export function threadLineTitle(
   text: string,
   event: ThreadLineMetadata["event"],
@@ -1703,19 +1271,16 @@ export function threadLineTitle(
   return title === "" ? undefined : title;
 }
 
-/** A field's value as words: a number as it prints, yes or no for a boolean. */
 export function fieldValueWords(value: InboxFieldValue): string {
   if (isWireBoolean(value)) return value ? "yes" : "no";
 
   return String(value);
 }
 
-/** A form's values as lines, one per field filled, in the form's own order. */
 function valueLines(values: InboxFormValues): string {
   return values.map(({ label, value }) => `- ${label}: ${fieldValueWords(value)}`).join("\n");
 }
 
-/** The answer's own words, as the agent reads them. */
 function replyWords(reply: InboxReply): string {
   switch (reply.reply) {
     case INBOX_REPLY.CHOSE: {
@@ -1743,18 +1308,8 @@ function replyWords(reply: InboxReply): string {
   }
 }
 
-/** The files an answer carries, by count alone: those sent with it, or those an item names as its answer's. */
 type AnswerFiles = readonly (AgentAttachment | InboxAnswerFile)[];
 
-/**
- * Whether an answer reaches the agent as one of the developer's messages:
- * every answer to an item that asks to be heard back, and any other carrying
- * words the developer typed or a file they attached, since either is handed
- * over to be read; a bare press on an item that asks nothing back, Done or
- * Got it, is kept for the agent to read in its own time. The service hands
- * an answer off by it, and the window says where an answer went and reads
- * the agent again by it.
- */
 export function inboxAnswerHeard(
   item: Pick<InboxItem, "needsReply">,
   reply: InboxReply,
@@ -1763,13 +1318,11 @@ export function inboxAnswerHeard(
   return item.needsReply || (reply.note ?? "").trim() !== "" || files.length > 0;
 }
 
-/** A `do` ask's steps and those an answer to it ticked, by place, as the agent hears them. */
 export interface InboxTodoTicks {
   readonly steps: readonly string[];
   readonly ticked: readonly number[];
 }
 
-/** What the developer did, as the header says it: a `do`'s steps ticked with neither press by how many, else the answer's own words. */
 function answerHeadWords(reply: InboxReply, todo: InboxTodoTicks | undefined): string {
   if (reply.reply !== INBOX_REPLY.ANSWERED || todo === undefined || todo.ticked.length === 0) {
     return replyWords(reply);
@@ -1780,7 +1333,6 @@ function answerHeadWords(reply: InboxReply, todo: InboxTodoTicks | undefined): s
   return `Ticked ${todo.ticked.length} of ${total} ${total === 1 ? "step" : "steps"}.`;
 }
 
-/** A `do`'s steps as a checklist, each ticked or not; nothing where it names none. */
 function checklistLines(todo: InboxTodoTicks | undefined): string {
   if (todo === undefined) return "";
   const ticked = new Set(todo.ticked);
@@ -1790,13 +1342,6 @@ function checklistLines(todo: InboxTodoTicks | undefined): string {
     .join("\n");
 }
 
-/**
- * The steps of the `do` ask an answer answers, and those the answer
- * ticked: the ask as given where the caller holds it, since a long
- * thread's read may have left it out, else as the item's thread carries
- * it; nothing where the answer is to another kind of ask, its ask names no
- * steps, or neither carries it.
- */
 export function inboxTodoTicks(
   item: Pick<InboxItem, "thread">,
   answers: InboxAnswers,
@@ -1810,13 +1355,6 @@ export function inboxTodoTicks(
   return steps.length === 0 ? undefined : { steps, ticked: answers.steps ?? [] };
 }
 
-/**
- * The message an answer reaches the agent as: a first line naming the item
- * by its key and title with what the developer did, then a `do`'s steps as
- * a checklist where the answer's ask names them (`todo`), then a form's
- * values one per line, then their note. Note that the title is put on one
- * line, because the line is read whole.
- */
 export function inboxAnswerMessage(
   item: Pick<InboxItem, "key" | "title">,
   reply: InboxReply,
@@ -1831,7 +1369,6 @@ export function inboxAnswerMessage(
   return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
 }
 
-/** Whether a field's value is of the field's type, and names one of a select's options. */
 function fieldTakes(field: InboxField, value: InboxFieldValue): boolean {
   switch (field.type) {
     case INBOX_FIELD.TEXT:
@@ -1845,22 +1382,12 @@ function fieldTakes(field: InboxField, value: InboxFieldValue): boolean {
   }
 }
 
-/** Whether a filled value counts as filled: words with something in them, or any number or boolean. */
 function filled(value: InboxFieldValue): boolean {
   return !isWireString(value) || value.trim() !== "";
 }
 
-/** The refusal of a form whose required field is empty. */
 const REQUIRED_EMPTY = "A required field of the form is empty.";
 
-/**
- * Why a form's values do not answer the form, or nothing where they do:
- * each names a field once and is of its type, a required one never blank,
- * and every required field is filled, unless the answer gives something, a
- * value filled or the developer's own words or files, since a form filled
- * in part still sends what was filled; a field left empty is simply absent
- * from the values, never there blank.
- */
 function formRefusal(
   form: Pick<InboxForm, "fields">,
   values: InboxFormValues | undefined,
@@ -1892,12 +1419,10 @@ function formRefusal(
   return undefined;
 }
 
-/** Whether the developer said something of their own beside an answer: words, or a file. */
 function saysAny(words: string, files: AnswerFiles): boolean {
   return words.trim() !== "" || files.length > 0;
 }
 
-/** Why a pick does not fit the choice, or nothing where it does: at least one option, each offered and once, and one alone unless the choice allows several. */
 function choiceRefusal(
   choice: Pick<InboxChoice, "options" | "multiple">,
   choices: readonly string[] | undefined,
@@ -1916,7 +1441,6 @@ function choiceRefusal(
   return undefined;
 }
 
-/** Why an answer in the developer's own words does not stand, or nothing where it does: words or files, as a message to an agent may be files alone. */
 function ownWordsRefusal(words: string, files: AnswerFiles): string | undefined {
   if (!saysAny(words, files)) {
     return "An answer in the developer's own words needs words or a file.";
@@ -1925,42 +1449,8 @@ function ownWordsRefusal(words: string, files: AnswerFiles): string | undefined 
   return undefined;
 }
 
-/**
- * Why an answer does not fit the response it answers, or nothing where it
- * does: the response takes the reply, a pick names offered options, a
- * form's values fit it, filling it or giving something beside the note or
- * the files, and words or files stand where the answer is the developer's
- * own, as a message to an agent may be files alone.
- */
-export function inboxReplyRefusal(
-  response: InboxResponse,
-  reply: InboxReply,
-  files: AnswerFiles = [],
-): string | undefined {
-  const takes: readonly InboxReplyKind[] = INBOX_REPLIES_OF[response.type];
-
-  if (!takes.includes(reply.reply)) return "The item does not take that answer.";
-
-  if (reply.reply === INBOX_REPLY.CHOSE && response.type === INBOX_RESPONSE.CHOICE) {
-    return choiceRefusal(response, reply.choices);
-  }
-
-  if (reply.reply === INBOX_REPLY.SUBMITTED && response.type === INBOX_RESPONSE.FORM) {
-    return formRefusal(response, reply.values, saysAny(reply.note ?? "", files));
-  }
-
-  if (reply.reply === INBOX_REPLY.ANSWERED) return ownWordsRefusal(reply.note ?? "", files);
-
-  return undefined;
-}
-
-/** The refusal of an answer an ask does not take at all. */
 const NOT_TAKEN = "The ask does not take that answer.";
 
-/**
- * Why the steps an answer ticks do not fit a `do` ask, or nothing where
- * they do: each names one of its steps, once, and Mark done ticks every one.
- */
 function stepsRefusal(
   ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>,
   answers: InboxAnswers,
@@ -1978,16 +1468,6 @@ function stepsRefusal(
   return undefined;
 }
 
-/**
- * Why an answer does not fit the ask it answers, or nothing where it does:
- * a `decide` takes a pick of offered options, or words or files where none
- * fits; a `do` takes Mark done, with every step ticked, Couldn't do it,
- * or the steps ticked with neither, at least one, as an answer;
- * an `answer` with fields takes their values, every required one filled
- * unless something is given, a value or words or files, and one without
- * takes words or files. The words and files are those of the answering
- * message.
- */
 export function inboxAnswersRefusal(
   ask: InboxAsk,
   answers: InboxAnswers,
@@ -2006,7 +1486,6 @@ export function inboxAnswersRefusal(
         return stepsRefusal(ask, answers);
       }
 
-      // Steps ticked with neither press go as an answer that decides nothing, so it must tick one.
       if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length > 0) {
         return stepsRefusal(ask, answers);
       }
@@ -2023,55 +1502,6 @@ export function inboxAnswersRefusal(
   }
 }
 
-/**
- * An older desktop's answer, given against the item's version 4 response,
- * as the answer to the open ask, which the message `asking.id` ends with:
- * a pick as a pick, Approve and Decline as a pick of that option, Done as
- * Mark done with every step ticked, since an older desktop shows none to
- * tick, and the rest as they are. The note becomes the answering message's
- * words. An acknowledgment answers no ask, since an item that asks nothing
- * has none. Note that the answer is not checked here: `inboxAnswersRefusal`
- * reads it against the ask.
- */
-export function inboxReplyAnswers(
-  asking: { readonly id: string; readonly ask: InboxAsk },
-  reply: InboxReply,
-): InboxAnswers | undefined {
-  const ask = asking.id;
-
-  switch (reply.reply) {
-    case INBOX_REPLY.CHOSE:
-      return reply.choices === undefined
-        ? { ask, reply: INBOX_REPLY.CHOSE }
-        : { ask, reply: INBOX_REPLY.CHOSE, choices: reply.choices };
-    case INBOX_REPLY.APPROVED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.APPROVE] };
-    case INBOX_REPLY.DECLINED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.DECLINE] };
-    case INBOX_REPLY.DONE:
-      return asking.ask.type === INBOX_ASK.DO
-        ? { ask, reply: INBOX_REPLY.DONE, steps: asking.ask.steps.map((_step, index) => index) }
-        : { ask, reply: INBOX_REPLY.DONE };
-    case INBOX_REPLY.SUBMITTED:
-      return reply.values === undefined
-        ? { ask, reply: INBOX_REPLY.SUBMITTED }
-        : { ask, reply: INBOX_REPLY.SUBMITTED, values: reply.values };
-    case INBOX_REPLY.NOT_DONE:
-    case INBOX_REPLY.ANSWERED:
-      return { ask, reply: reply.reply };
-    case INBOX_REPLY.ACKNOWLEDGED:
-      return undefined;
-  }
-}
-
-/**
- * A member's answer to an ask, with the words of the message that carries
- * it, as the agent hears an answer (`inboxAnswerMessage`) and as whether it
- * hears it is read (`inboxAnswerHeard`): how they answered, the options
- * picked, the values filled, and the words as the note, whole. Note that the
- * steps ticked are left out, because a reply names no step; the thread the
- * agent reads carries them.
- */
 export function inboxAnswersReply(answers: InboxAnswers, words: string): InboxReply {
   const note = words.trim();
 
@@ -2083,7 +1513,6 @@ export function inboxAnswersReply(answers: InboxAnswers, words: string): InboxRe
   };
 }
 
-/** An ask as a message keeps it without where it stands, where this build knows its type; nothing for a type a newer deployment wrote. */
 export function knownAsk(ask: InboxReadAsk): InboxAsk | undefined {
   const {
     status: _status,
@@ -2096,24 +1525,12 @@ export function knownAsk(ask: InboxReadAsk): InboxAsk | undefined {
   return EffectSchema.is(inboxAskSchema)(kept) ? kept : undefined;
 }
 
-/** Where an item stands, as each ask of its thread is read against it. */
 export interface InboxAskStanding {
   readonly status: InboxStatus;
   readonly openAskMessageId: string | null;
   readonly closedReason: string | null;
 }
 
-/**
- * An ask as a read carries it: as it was kept, unless it was kept open and
- * the item no longer holds it open, which a deployment from before version
- * 5 leaves by closing the item without a word to the ask; then withdrawn
- * with the item's reason where the item closed on it, answered where the
- * item was answered on it, and replaced where the item holds another.
- * Note that an ask withdrawn with no reason is a member's close without an
- * answer, the ask's `withdrawnBy` naming the member for good, because an
- * agent's close always says why: a reader tells the two closes apart by the
- * reason alone, as it tells a closed item's.
- */
 export function standingAsk(
   ask: InboxReadAsk,
   messageId: string,

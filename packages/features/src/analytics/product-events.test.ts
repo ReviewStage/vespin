@@ -6,6 +6,7 @@ import {
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_HEADING_FROM,
+  PRODUCT_KEY_SURFACE,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
@@ -20,11 +21,13 @@ import {
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productLagMilliseconds,
   productLaunchSeconds,
   productLoadCount,
   productLoadMilliseconds,
   productOpenMilliseconds,
   productResumeCounted,
+  productReturnHeld,
 } from "./product-events.js";
 
 const AT = Date.parse("2026-08-19T12:00:00.000Z");
@@ -337,6 +340,21 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
   assert.equal(productResumeCounted(20_000, 180_000), false);
   assert.equal(productResumeCounted(240_000, 180_000), true);
 
+  // A return's window holds the long tasks begun within its minute since it came back, but for one still running as the app came back from its next trip away, which iOS suspended mid-task, so its 90 s reads the time away rather than the thread held; one begun before the window, or past its minute, is another's.
+  assert.deepEqual(
+    productReturnHeld(
+      [
+        { startTime: 900, duration: 400 },
+        { startTime: 1_000, duration: 300 },
+        { startTime: 5_000, duration: 1_200 },
+        { startTime: 20_000, duration: 90_000 },
+        { startTime: 61_000, duration: 2_000 },
+      ],
+      { from: 1_000, to: 61_000, cameBack: 100_000 },
+    ),
+    { count: 2, ms: 1_500, longest: 1_200 },
+  );
+
   // A return from the background travels its first minute the same way, with how long it held at most, what was delivered, and how long the app was away.
   const resume = {
     [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: 10,
@@ -387,6 +405,51 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
       properties: {
         [PRODUCT_EVENT_PROPERTY.DRAWN_MS]: 640,
         [PRODUCT_EVENT_PROPERTY.REPLY_KIND]: PRODUCT_REPLY_KIND.WORDS,
+      },
+    }),
+    undefined,
+  );
+});
+
+test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
+  // Note that a lag nobody feels, one a frame late, and one held behind a catch-up each land on rungs of their own.
+  assert.equal(productLagMilliseconds(3), 0);
+  assert.equal(productLagMilliseconds(37), 33);
+  assert.equal(productLagMilliseconds(640), 600);
+  assert.equal(productLagMilliseconds(42_000), 10_000);
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+        words: "ship it",
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 37,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
       },
     }),
     undefined,
@@ -532,7 +595,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A picture drawn travels its wait on the same rungs, where it came from, its kind, and its size on a rung, never which picture.
+  // A picture drawn travels its wait on the same rungs, the part of it its source took, when it stood on screen, where it came from, its kind, and its size on a rung, never which picture.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PICTURE_SHOWN,
@@ -542,6 +605,8 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
+        [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
         pictureId: "9a0d2c1e-6f3b-4e8a-b2d4-1c7e5f9a3b6d",
       },
     }),
@@ -553,6 +618,8 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
+        [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
       },
     },
   );

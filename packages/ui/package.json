@@ -40,7 +40,6 @@
     "./microphone-access": "./src/microphone-access.js",
     "./sort-direction": "./src/sort-direction.js",
     "./tab-strip-model": "./src/tab-strip-model.js",
-    "./section-icon-model": "./src/section-icon-model.js",
     "./github-html": "./src/github-html.js",
     "./held-link": "./src/held-link.js",
     "./link-route": "./src/link-route.js",
@@ -53,6 +52,8 @@
     "./image-zoom": "./src/image-zoom.js",
     "./confirm-state": "./src/confirm-state.js",
     "./error-boundary": "./src/components/error-boundary/error-boundary.js",
+    "./boot-frame": "./src/components/boot-frame/lift-boot-frame.js",
+    "./boot/boot-mark.js": "./boot/boot-mark.js",
     "./lazy-boundary": "./src/components/lazy-boundary/lazy-boundary.js",
     "./use-state-with-ref": "./src/use-state-with-ref.js",
     "./use-inline-rename": "./src/use-inline-rename.js",
@@ -65,7 +66,6 @@
     "./testing/held-exits": "./src/testing/held-exits.js",
     "./testing/point-at-turns": "./src/testing/point-at-turns.js",
     "./testing/reported-failure": "./src/testing/reported-failure.js",
-    "./testing/selectable-list": "./src/testing/selectable-list.js",
     "./use-clipped": "./src/use-clipped.js",
     "./visible-viewport": "./src/visible-viewport.js",
     "./clip-room": "./src/components/anchored-popover/clip-room.js",
@@ -104,7 +104,7 @@
     "recharts": "catalog:",
     "remark-gfm": "4.0.1",
     "streamdown": "2.7.1",
-    "tailwind-merge": "3.7.1"
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "catalog:",

@@ -1,3 +1,4 @@
+import { pendingCommentsWords } from "@repo/features/pull-request-model";
 import {
   AnchoredPopover,
   BLOCK_LIST_ELEMENT,
@@ -64,7 +65,7 @@ export const REVIEW_PANEL_WORDS = {
   DISCARD: "Discard",
   BODY: "Review comment",
   /** How many comments a review holds, as its lead says it. */
-  pending: (count: number) => `${count} pending ${count === 1 ? "comment" : "comments"}`,
+  pending: pendingCommentsWords,
 } as const;
 
 /** One pending comment the panel lists, each drawn as its review draws it, with its own acts. */

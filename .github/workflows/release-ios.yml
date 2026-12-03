@@ -1,39 +1,5 @@
 name: Release iOS
 
-# Builds Vespin's iOS app (apps/mobile) and uploads it to App Store Connect,
-# where TestFlight picks it up. It runs on an ios-v<version> tag, whose version
-# must match app.config.ts's, and on a manual dispatch, which uploads the same
-# way: a TestFlight build is a rehearsal of its own, since nothing reaches a
-# tester until it is added to a group.
-#
-# Expo generates the native project and Xcode archives it signed to run
-# locally: an ad-hoc signature, which needs no certificate, profile, or account,
-# but under which Xcode still writes each target's entitlements into its
-# signature, and the export reads them from there. The export then signs the
-# app and its three extensions for the App Store through Apple's cloud-managed
-# distribution certificate, under an App Store Connect API key of its own,
-# apart from the one the Mac release notarizes with, and uploads it to App
-# Store Connect. Note that the archive never signs automatically, because a
-# runner's keychain starts empty, so automatic signing would create a new
-# Apple Development certificate on every run until the team reaches Apple's
-# cap; and it is never unsigned, because an unsigned archive carries no
-# entitlements, so the export would drop aps-environment. The build number is
-# the run's number, a whole number as TestFlight lists it, so every new run
-# uploads one TestFlight has not seen. Note that a re-run keeps its run's
-# number, so once a run has uploaded, the next build is a fresh run.
-#
-# The app reports crashes to the desktop's Sentry project, under the same DSN
-# (SENTRY_DSN), and its symbols go there through sentry-cli
-# (SENTRY_AUTH_TOKEN): the archive uploads its Hermes source maps in the
-# bundle phase Sentry's Expo config plugin wraps, and the job uploads the
-# archive's dSYMs once Xcode has written them all, printing what sentry-cli
-# answered for both. Note that the plugin's own dSYM phase is turned off
-# (SENTRY_DISABLE_XCODE_DEBUG_UPLOAD), because it runs inside the app target
-# before Xcode generates Vespin.app.dSYM, so it waits and uploads without it.
-# A refused upload warns and the build goes on (SENTRY_ALLOW_FAILURE), so
-# Sentry being down never holds a TestFlight build back; its reports read
-# unsymbolicated until symbols are uploaded by hand.
-
 on:
   push:
     tags:
@@ -47,9 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Whether the signing secrets and the team exist, asked in a step because a
-  # job-level `if` cannot read the `secrets` context. The expression compares
-  # to empty and never prints a secret.
   gate:
     name: Check for signing secrets
     runs-on: ubuntu-latest
@@ -64,11 +27,8 @@ jobs:
 
   testflight:
     name: Archive and upload to TestFlight
-    # A tag push without the secrets skips this job cleanly; a manual dispatch
-    # runs it regardless, so it fails loudly at the check below.
     needs: gate
     if: ${{ github.event_name == 'workflow_dispatch' || needs.gate.outputs.signable == 'true' }}
-    # GitHub's Xcode 27 image, as ci.yml's iOS job uses: macos-26 has no Xcode 27.
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
@@ -126,7 +86,6 @@ jobs:
           fi
           echo "Vespin $VERSION ($BUILD_NUMBER)"
 
-      # The token's presence is what turns Sentry's upload phases on (app.config.ts).
       - name: Generate the native project
         working-directory: apps/mobile
         env:

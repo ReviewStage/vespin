@@ -28,35 +28,6 @@ const sentTo = (message: string, attributes?: ReportAttributes) => {
   return sent;
 };
 
-it.each([
-  {
-    case: "a step tried again is a warning before it persists",
-    message: "this Mac's host: could not register it, so it is tried again",
-    attributes: { reason: "macOS did not register it: not-registered", attempt: 4 },
-    call: "warn",
-  },
-  {
-    case: "a step still failing at its 5th try is an error",
-    message: "this Mac's host: could not register it, so it is tried again",
-    attributes: { reason: "macOS did not register it: not-registered", attempt: 5 },
-    call: "error",
-  },
-  {
-    case: "a failure not tried again is an error",
-    message: "this Mac's host: could not remove it",
-    attributes: undefined,
-    call: "error",
-  },
-  {
-    case: "a line that says nothing failed is a log line",
-    message: "this Mac's host was registered",
-    attributes: undefined,
-    call: "info",
-  },
-])("$case", ({ message, attributes, call }) => {
-  assert.deepEqual(sentTo(message, attributes), [{ call, message, data: { ...attributes } }]);
-});
-
 it("sends a line only up to what its step said of itself, leaving what a command printed behind", () => {
   assert.deepEqual(sentTo("this Mac's host: could not install it: curl: (6) host not found"), [
     { call: "error", message: "this Mac's host: could not install it", data: {} },

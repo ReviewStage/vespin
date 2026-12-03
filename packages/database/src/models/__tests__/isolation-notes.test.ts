@@ -1,0 +1,1066 @@
+/**
+ * isolation-notes.test.ts -- a description's notes, a Manager's chat, and a workspace's memory, which no account outside them reads or writes.
+ *
+ * Over a real dialect, a description's pictures and comments, a Manager's chat, and a workspace's memory reach
+ * none but the account, member, or workspace they belong to: each case
+ * writes as one synthetic account and reads, changes, or deletes as
+ * another, a teammate, or an outsider. The cases share one PGlite, so each
+ * opens its own accounts and workspaces and never reads a table whole.
+ */
+
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { describe, it } from "@effect/vitest";
+import { AGENT_ATTACHMENT_TYPE, AGENT_KIND } from "@repo/features/agent-wire";
+import type { DescriptionFile } from "@repo/features/description-attachment-wire";
+import {
+  DESCRIPTION_COMMENT_ACTION,
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_REFUSAL,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentStartRequest,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
+import { eq } from "drizzle-orm";
+import { Clock, Effect, Option } from "effect";
+import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
+import { user } from "../../schemas/auth.js";
+import { task } from "../../schemas/task.js";
+import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
+import {
+  blobKeyOf,
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+  storedAttachmentOf,
+} from "../../testing/index.js";
+import { THREAD_KIND } from "../../thread-read-vocabulary.js";
+import { markAgentRead } from "../agent-chat-reads.js";
+import { createAgent } from "../agent-store.js";
+import {
+  DESCRIPTION_ATTACHMENT_KEEP,
+  type DescriptionAttachmentToKeep,
+  keepDescriptionAttachment as keepStored,
+  readDescriptionAttachment,
+} from "../description-attachments.js";
+import {
+  actOnDescriptionCommentThread,
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentOutcome,
+  type DescriptionCommentWriterRef,
+  readDescriptionCommentFile,
+  readDescriptionCommentThreads,
+  startDescriptionCommentThread,
+} from "../description-comments.js";
+import {
+  deleteDroppedManagerChat,
+  editManagerChatMessage,
+  MANAGER_CHAT_OUTCOME,
+  type ManagerChatOutcome,
+  type ManagerChatWrite,
+  readManagerChatMessage,
+  readManagerChatPage,
+  readManagerChatThread,
+  searchManagerChat,
+  writeManagerChatMessage,
+} from "../manager-chat-messages.js";
+import {
+  MANAGER_CHAT_REACTION_OUTCOME,
+  type ManagerChatReactionWrite,
+  reactManagerChat,
+  readManagerChatReactions,
+} from "../manager-chat-reactions.js";
+import { logMemoryRecalls, tallyMemoryRecalls } from "../memory-recall-store.js";
+import {
+  forgetMemory,
+  listMemories,
+  MEMORY_FORGET,
+  MEMORY_OUTCOME,
+  MEMORY_SCOPE,
+  type MemoryOutcome,
+  readMemorySources,
+  rememberMemory,
+} from "../memory-store.js";
+import { createTask, saveDescriptionText } from "../task-store.js";
+import { markThreadUnread, readThreadMarks } from "../thread-reads.js";
+
+it.layer(getTestDB())(
+  "a description's notes, a Manager's chat, and a workspace's memory, which no account outside them reads or writes",
+  (it) => {
+    describe("a description's pictures", () => {
+      /** A picture's bytes: a PNG's signature and a few more, which is all the store reads of them. */
+      const PICTURE: Picture = {
+        contentType: PICTURE_TYPE.PNG,
+        bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]),
+      };
+
+      /** A plan in a workspace the owner made and the teammate joined, and an account in neither. */
+      const openSharedTask = Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const outsider = yield* openAccount;
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Invites",
+        });
+
+        return { owner, teammate, outsider, taskId };
+      });
+
+      /** Keeps the file on the description as its writer is handed it: as though uploaded, counted at its bytes' length, with its copy for a phone where one is given. */
+      function keepDescriptionAttachment(
+        userId: string,
+        taskId: string,
+        file: DescriptionFile,
+        phoneCopy?: Uint8Array,
+      ) {
+        const toKeep: DescriptionAttachmentToKeep = {
+          contentType: file.contentType,
+          stored: storedAttachmentOf(file.bytes.length, phoneCopy?.length),
+        };
+
+        return keepStored(userId, taskId, toKeep);
+      }
+
+      /** The id a keep answered, failing the test where it kept nothing. */
+      function keptId(kept: { readonly status: string; readonly id?: string }): string {
+        assert.equal(kept.status, DESCRIPTION_ATTACHMENT_KEEP.KEPT);
+        assert.ok(kept.id);
+
+        return kept.id;
+      }
+
+      it.effect(
+        "a picture a teammate pasted reads for every member of the plan's workspace, and as nothing for anyone else",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, outsider, taskId } = yield* openSharedTask;
+
+            const id = keptId(yield* keepDescriptionAttachment(teammate, taskId, PICTURE));
+
+            const read = yield* readDescriptionAttachment(owner, taskId, id);
+            assert.ok(Option.isSome(read));
+            assert.equal(read.value.contentType, PICTURE_TYPE.PNG);
+            assert.equal(blobKeyOf(read.value.body), `attachments/${id}`);
+            assert.ok(Option.isNone(yield* readDescriptionAttachment(outsider, taskId, id)));
+            assert.equal(
+              (yield* keepDescriptionAttachment(outsider, taskId, PICTURE)).status,
+              DESCRIPTION_ATTACHMENT_KEEP.NO_TASK,
+            );
+          }),
+      );
+    });
+
+    describe("a description's comment threads", () => {
+      const DESCRIPTION_TEXT =
+        "## Goal\n\nAn admin invites a teammate by email, and the invite lands as a single-use link that expires in seven days.\n\n## Approach\n\nAdmins can withdraw an invite from the members page. A withdrawn link never grants access again.\n";
+
+      const openAccount = (name: string) =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+          const id = `user-${randomUUID()}`;
+          yield* db.insert(user).values({ id, name, email: `${id}@app.test` });
+
+          return id;
+        });
+
+      /** A plan with the text above, in a workspace the owner made and the teammate joined, and an account in neither. */
+      const openSharedTask = Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Invites",
+        });
+
+        yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
+
+        return { owner, teammate, outsider, taskId };
+      });
+
+      /** A coding agent of the owner's, on the task. */
+      const openAgent = (owner: string, taskId: string) =>
+        Effect.map(
+          createAgent(owner, {
+            taskId,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: DESCRIPTION_TEXT,
+            prompt: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+          (created) => Option.getOrThrow(created).agent.id,
+        );
+
+      const member = (userId: string): DescriptionCommentWriterRef => ({
+        actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+        userId,
+      });
+
+      /** A thread started on the first place `words` stands in `text`. */
+      function startOn(
+        text: string,
+        words: string,
+        comment: string,
+      ): Omit<DescriptionCommentStartRequest, "attachments"> {
+        const from = text.indexOf(words);
+        assert.ok(from >= 0);
+
+        return {
+          clientKey: randomUUID(),
+          scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
+          quote: words,
+          anchor: { from, to: from + words.length },
+          text,
+          words: comment,
+        };
+      }
+
+      /** The thread an outcome answered, failing the test where it answered none. */
+      function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
+        assert.equal(outcome.status, DESCRIPTION_COMMENT_OUTCOME.DONE);
+        assert.ok("thread" in outcome.answer, JSON.stringify(outcome.answer));
+
+        return outcome.answer.thread;
+      }
+
+      /** An outcome without the transaction its write committed in, which no two runs share. */
+      function withoutTxid(outcome: DescriptionCommentOutcome): DescriptionCommentOutcome {
+        if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) return outcome;
+        const { txid: _txid, ...said } = outcome;
+
+        return said;
+      }
+
+      /** The words a thread's anchor stands over in the text, or nothing where it stands nowhere. */
+      function anchoredIn(
+        text: string,
+        thread: DescriptionCommentThread | undefined,
+      ): string | undefined {
+        return thread?.anchor === undefined
+          ? undefined
+          : text.slice(thread.anchor.from, thread.anchor.to);
+      }
+
+      const readOne = (userId: string, taskId: string) =>
+        Effect.map(
+          readDescriptionCommentThreads(userId, taskId),
+          (threads) => Option.getOrThrow(threads)[0],
+        );
+
+      it.effect(
+        "a thread a teammate started reads for every member, naming its writer, and as no plan for anyone else",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, outsider, taskId } = yield* openSharedTask;
+
+            const started = threadOf(
+              yield* startDescriptionCommentThread(
+                member(teammate),
+                taskId,
+                startOn(DESCRIPTION_TEXT, "seven days", "Should this be a setting?"),
+              ),
+            );
+
+            const read = yield* readOne(owner, taskId);
+            assert.equal(read?.id, started.id);
+            assert.equal(anchoredIn(DESCRIPTION_TEXT, read), "seven days");
+            assert.equal(read?.section, "Goal");
+            assert.equal(read?.status, DESCRIPTION_COMMENT_STATUS.OPEN);
+            assert.deepEqual(
+              read?.entries.map((entry) => [entry.kind, entry.writer.by?.name, entry.words]),
+              [[DESCRIPTION_COMMENT_ENTRY.COMMENT, "Charles Pan", "Should this be a setting?"]],
+            );
+            assert.ok(Option.isNone(yield* readDescriptionCommentThreads(outsider, taskId)));
+            assert.equal(
+              (yield* startDescriptionCommentThread(
+                member(outsider),
+                taskId,
+                startOn(DESCRIPTION_TEXT, "teammate", "Hi"),
+              )).status,
+              DESCRIPTION_COMMENT_OUTCOME.NO_TASK,
+            );
+          }),
+      );
+
+      it.effect(
+        "any member resolves and reopens a thread, each said in it, and only a comment's writer edits or deletes it",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, taskId } = yield* openSharedTask;
+
+            const started = threadOf(
+              yield* startDescriptionCommentThread(
+                member(teammate),
+                taskId,
+                startOn(DESCRIPTION_TEXT, "email", "Or a link?"),
+              ),
+            );
+
+            const [comment] = started.entries;
+            assert.ok(comment);
+
+            const replied = threadOf(
+              yield* actOnDescriptionCommentThread(member(owner), taskId, started.id, {
+                action: DESCRIPTION_COMMENT_ACTION.REPLY,
+                clientKey: randomUUID(),
+                words: "Email, for v1.",
+              }),
+            );
+
+            const resolved = threadOf(
+              yield* actOnDescriptionCommentThread(member(owner), taskId, started.id, {
+                action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+              }),
+            );
+
+            const reopened = threadOf(
+              yield* actOnDescriptionCommentThread(member(teammate), taskId, started.id, {
+                action: DESCRIPTION_COMMENT_ACTION.REOPEN,
+              }),
+            );
+
+            assert.equal(replied.entries.length, 2);
+            assert.equal(resolved.status, DESCRIPTION_COMMENT_STATUS.RESOLVED);
+            assert.equal(reopened.status, DESCRIPTION_COMMENT_STATUS.OPEN);
+            assert.deepEqual(
+              reopened.entries.map((entry) => [entry.kind, entry.writer.by?.name]),
+              [
+                [DESCRIPTION_COMMENT_ENTRY.COMMENT, "Charles Pan"],
+                [DESCRIPTION_COMMENT_ENTRY.COMMENT, "Dean Stratakos"],
+                [DESCRIPTION_COMMENT_ENTRY.RESOLVED, "Dean Stratakos"],
+                [DESCRIPTION_COMMENT_ENTRY.REOPENED, "Charles Pan"],
+              ],
+            );
+            assert.deepEqual(
+              yield* actOnDescriptionCommentThread(member(owner), taskId, started.id, {
+                action: DESCRIPTION_COMMENT_ACTION.EDIT,
+                entry: comment.id,
+                words: "Mine now",
+              }),
+              {
+                status: DESCRIPTION_COMMENT_OUTCOME.DONE,
+                answer: { refused: DESCRIPTION_COMMENT_REFUSAL.NOT_YOURS },
+              },
+            );
+
+            const edited = threadOf(
+              yield* actOnDescriptionCommentThread(member(teammate), taskId, started.id, {
+                action: DESCRIPTION_COMMENT_ACTION.EDIT,
+                entry: comment.id,
+                words: "Or a link, too?",
+              }),
+            );
+
+            assert.equal(edited.entries[0]?.words, "Or a link, too?");
+            assert.ok(edited.entries[0]?.editedAt !== undefined);
+          }),
+      );
+
+      it.effect(
+        "only a thread's starter deletes it whole, and any member deletes one an agent started",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, taskId } = yield* openSharedTask;
+
+            const agentId = yield* openAgent(owner, taskId);
+
+            const deleteWhole = (writer: DescriptionCommentWriterRef, threadId: string) =>
+              actOnDescriptionCommentThread(writer, taskId, threadId, {
+                action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD,
+              });
+
+            const theirs = threadOf(
+              yield* startDescriptionCommentThread(
+                member(teammate),
+                taskId,
+                startOn(DESCRIPTION_TEXT, "email", "Mine"),
+              ),
+            );
+
+            const agents = threadOf(
+              yield* startDescriptionCommentThread(
+                { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, userId: owner, agentId },
+                taskId,
+                startOn(DESCRIPTION_TEXT, "invite", "From the agent"),
+              ),
+            );
+
+            assert.deepEqual(yield* deleteWhole(member(owner), theirs.id), {
+              status: DESCRIPTION_COMMENT_OUTCOME.DONE,
+              answer: { refused: DESCRIPTION_COMMENT_REFUSAL.NOT_YOURS },
+            });
+            assert.deepEqual(
+              Option.getOrThrow(yield* readDescriptionCommentThreads(owner, taskId))
+                .map((each) => each.id)
+                .sort(),
+              [theirs.id, agents.id].sort(),
+              "the refused delete left the thread standing",
+            );
+            assert.deepEqual(withoutTxid(yield* deleteWhole(member(teammate), theirs.id)), {
+              status: DESCRIPTION_COMMENT_OUTCOME.DONE,
+              answer: { deleted: theirs.id },
+            });
+            assert.deepEqual(withoutTxid(yield* deleteWhole(member(owner), agents.id)), {
+              status: DESCRIPTION_COMMENT_OUTCOME.DONE,
+              answer: { deleted: agents.id },
+            });
+          }),
+      );
+
+      it.effect(
+        "a comment's files are named on its entry in order, read by every member and nobody else, and go with the comment",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, outsider, taskId } = yield* openSharedTask;
+            const notes = new TextEncoder().encode("expiry: 7 days\n");
+
+            const started = threadOf(
+              yield* startDescriptionCommentThread(member(teammate), taskId, {
+                ...startOn(DESCRIPTION_TEXT, "seven days", "See the attached."),
+                attachments: [
+                  {
+                    name: "expiry.txt",
+                    mediaType: AGENT_ATTACHMENT_TYPE.TEXT,
+                    stored: storedAttachmentOf(notes.length),
+                  },
+                  {
+                    name: "flow.pdf",
+                    mediaType: AGENT_ATTACHMENT_TYPE.PDF,
+                    stored: storedAttachmentOf(9),
+                  },
+                ],
+              }),
+            );
+
+            const reply = threadOf(
+              yield* actOnDescriptionCommentThread(member(owner), taskId, started.id, {
+                action: DESCRIPTION_COMMENT_ACTION.REPLY,
+                clientKey: randomUUID(),
+                words: "No files here.",
+              }),
+            );
+
+            const read = yield* readOne(owner, taskId);
+            const [first, second] = read?.entries ?? [];
+            assert.deepEqual(
+              first?.files?.map((file) => [file.name, file.mediaType]),
+              [
+                ["expiry.txt", AGENT_ATTACHMENT_TYPE.TEXT],
+                ["flow.pdf", AGENT_ATTACHMENT_TYPE.PDF],
+              ],
+            );
+            assert.equal(second?.files, undefined);
+            const fileId = first?.files?.[0]?.attachmentId;
+            assert.ok(fileId !== undefined);
+
+            const kept = Option.getOrThrow(
+              yield* readDescriptionCommentFile(owner, taskId, fileId),
+            );
+
+            assert.equal(kept.contentType, AGENT_ATTACHMENT_TYPE.TEXT);
+            assert.equal(blobKeyOf(kept.body), `attachments/${fileId}`);
+            assert.ok(Option.isNone(yield* readDescriptionCommentFile(outsider, taskId, fileId)));
+            // A comment's file is no picture of the description's.
+            assert.ok(Option.isNone(yield* readDescriptionAttachment(owner, taskId, fileId)));
+
+            assert.deepEqual(
+              withoutTxid(
+                yield* actOnDescriptionCommentThread(member(teammate), taskId, reply.id, {
+                  action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD,
+                }),
+              ),
+              { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { deleted: reply.id } },
+            );
+            assert.ok(Option.isNone(yield* readDescriptionCommentFile(owner, taskId, fileId)));
+          }),
+      );
+    });
+
+    describe("a Manager's chat", () => {
+      const SENT_AT = new Date("2026-11-24T12:00:00Z");
+
+      const openManager = (userId: string) =>
+        Effect.map(openManagerAgent(userId), (agent) => agent.id);
+
+      /** A message from the person to the Manager, under a key and an id of its own unless named. */
+      const personSays = (
+        agentId: string,
+        userId: string,
+        text: string,
+        rest: Partial<ManagerChatWrite> = {},
+      ): ManagerChatWrite => ({
+        agentId,
+        id: randomUUID().slice(0, 8),
+        clientKey: randomUUID(),
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: userId,
+        authorName: "Test User",
+        text,
+        attachments: [],
+        inReplyTo: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: SENT_AT,
+        ...rest,
+      });
+
+      /** The message a write landed as; fails the test on any refusal. */
+      function landed(outcome: ManagerChatOutcome) {
+        assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE);
+
+        return outcome.message;
+      }
+
+      it.effect("another account reads, writes, and deletes none of a Manager's chat", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount;
+          const outsider = yield* openAccount;
+          const agentId = yield* openManager(owner);
+          const lineId = randomUUID();
+
+          const root = landed(
+            yield* writeManagerChatMessage(
+              owner,
+              personSays(agentId, owner, "Private plan", { lineId }),
+            ),
+          );
+
+          assert.deepEqual(
+            [
+              yield* writeManagerChatMessage(outsider, personSays(agentId, outsider, "Let me in")),
+              Option.isNone(yield* readManagerChatMessage(outsider, agentId, root.id)),
+              yield* readManagerChatPage(outsider, agentId, { limit: 10 }),
+              yield* readManagerChatThread(outsider, agentId, root.id),
+              yield* searchManagerChat(outsider, agentId, "private", 10),
+            ],
+            [{ status: MANAGER_CHAT_OUTCOME.NO_CHAT }, true, [], [], []],
+          );
+
+          yield* deleteDroppedManagerChat(outsider, agentId, {
+            turnIds: [],
+            lineIds: [lineId],
+            lineKeys: [],
+          });
+          assert.equal(Option.isSome(yield* readManagerChatMessage(owner, agentId, root.id)), true);
+        }),
+      );
+
+      it.effect(
+        "a member edits their own message in place, and neither a teammate's message nor the Manager's",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const manager = yield* openManagerAgent(owner);
+            const agentId = manager.id;
+            yield* joinWorkspace(manager.organizationId, teammate);
+            const editedAt = new Date("2026-11-24T12:05:00Z");
+
+            const own = landed(
+              yield* writeManagerChatMessage(owner, personSays(agentId, owner, "Shp it")),
+            );
+
+            const theirs = landed(
+              yield* writeManagerChatMessage(teammate, personSays(agentId, teammate, "Hold off")),
+            );
+
+            const managers = landed(
+              yield* writeManagerChatMessage(
+                owner,
+                personSays(agentId, owner, "On it", {
+                  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+                  authorUserId: null,
+                  authorName: "Manager",
+                }),
+              ),
+            );
+
+            const edit = (userId: string, messageId: string, text: string) =>
+              editManagerChatMessage(userId, { agentId, messageId, text, now: editedAt });
+
+            const edited = yield* edit(owner, own.id, "Ship it");
+
+            assert.deepEqual(
+              [
+                Option.isNone(yield* edit(owner, theirs.id, "Ship it now")),
+                Option.isNone(yield* edit(teammate, own.id, "Never mind")),
+                Option.isNone(yield* edit(owner, managers.id, "Done")),
+              ],
+              [true, true, true],
+            );
+            assert.deepEqual(
+              Option.map(edited, (message) => [message.text, message.editedAt]),
+              Option.some(["Ship it", editedAt]),
+            );
+            assert.deepEqual(
+              (yield* readManagerChatPage(owner, agentId, { limit: 10 })).map((message) => [
+                message.text,
+                message.editedAt,
+              ]),
+              [
+                ["On it", null],
+                ["Hold off", null],
+                ["Ship it", editedAt],
+              ],
+            );
+          }),
+      );
+    });
+
+    describe("a Manager's chat's reactions", () => {
+      const SENT_AT = new Date("2026-11-24T12:00:00Z");
+
+      const openAccount = (name: string) =>
+        Effect.gen(function* () {
+          const db = yield* Database;
+          const id = `user-${randomUUID()}`;
+          yield* db.insert(user).values({ id, name, email: `${id}@app.test` });
+
+          return id;
+        });
+
+      /** A Manager of the owner's with one message of theirs in its chat; the Manager's id and the message's. */
+      const openChatWithMessage = (owner: string) =>
+        Effect.gen(function* () {
+          const agentId = (yield* openManagerAgent(owner)).id;
+
+          const written = yield* writeManagerChatMessage(owner, {
+            agentId,
+            id: "a1b2c3d4",
+            clientKey: randomUUID(),
+            authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+            authorUserId: owner,
+            authorName: "Ada",
+            text: "Ship the table?",
+            attachments: [],
+            inReplyTo: null,
+            broadcast: false,
+            turnId: null,
+            lineId: null,
+            now: SENT_AT,
+          });
+
+          assert.equal(written.status, MANAGER_CHAT_OUTCOME.DONE);
+
+          return { agentId, messageId: "a1b2c3d4" };
+        });
+
+      const thumbsUp = (
+        agentId: string,
+        messageId: string,
+        rest: Partial<ManagerChatReactionWrite> = {},
+      ): ManagerChatReactionWrite => ({
+        agentId,
+        messageId,
+        by: MANAGER_CHAT_AUTHOR.PERSON,
+        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+        emoji: "👍",
+        reacted: true,
+        now: SENT_AT,
+        ...rest,
+      });
+
+      it.effect("an account outside the chat neither reacts on it nor reads its reactions", () =>
+        Effect.gen(function* () {
+          const owner = yield* openAccount("Ada");
+          const outsider = yield* openAccount("Eve");
+          const { agentId, messageId } = yield* openChatWithMessage(owner);
+          yield* reactManagerChat(owner, thumbsUp(agentId, messageId));
+
+          const refused = yield* reactManagerChat(outsider, thumbsUp(agentId, messageId));
+
+          assert.deepEqual(refused, { status: MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE });
+          assert.equal((yield* readManagerChatReactions(outsider, agentId, [messageId])).size, 0);
+          assert.equal(
+            (yield* readManagerChatReactions(owner, agentId, [messageId])).get(messageId)?.length,
+            1,
+          );
+        }),
+      );
+    });
+
+    describe("a Manager chat thread's read marks", () => {
+      const CHAT_READ = new Date("2026-11-19T12:00:00Z");
+      const REPLY = new Date("2026-11-19T12:30:00Z");
+
+      const openAgent = (userId: string) =>
+        Effect.gen(function* () {
+          const task = yield* startTask(userId, { name: "Release", repository: "acme/relay" });
+
+          const started = yield* createAgent(userId, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "openai/gpt-5.5",
+            effort: "high",
+            descriptionSnapshot: "# Release\n",
+            prompt: null,
+            repository: "acme/relay",
+            runtime: CONVERSATION_RUNTIME.CODEX,
+          });
+
+          return Option.getOrThrow(started).agent.id;
+        });
+
+      const thread = (agentId: string, threadId: string) => ({
+        agentId,
+        kind: THREAD_KIND.MANAGER_CHAT,
+        threadId,
+      });
+
+      /** Each thread's instant and flag as the member reads them, in the order asked. */
+      const readingOf = (
+        userId: string,
+        threads: ReadonlyArray<{ agentId: string; threadId: string }>,
+      ) =>
+        Effect.map(readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, threads), (marks) =>
+          marks.map((mark) => [mark.threadId, mark.readThrough?.toISOString(), mark.markedUnread]),
+        );
+
+      it.effect("a member reads their own marks alone, never a teammate's", () =>
+        Effect.gen(function* () {
+          const reader = yield* openAccount;
+          const teammate = yield* openAccount;
+          const agentId = yield* openAgent(reader);
+
+          yield* markAgentRead(teammate, agentId, CHAT_READ);
+          yield* markThreadUnread(teammate, thread(agentId, "d4"), REPLY);
+
+          assert.deepEqual(yield* readingOf(reader, [{ agentId, threadId: "d4" }]), [
+            ["d4", undefined, false],
+          ]);
+        }),
+      );
+    });
+
+    describe("the workspace's memory store", () => {
+      /** A workspace with its owner and one more member. */
+      const openTeam = Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+
+        return { owner, teammate, workspaceId };
+      });
+
+      const TESTS_RUN = "The web server's store tests run on PGlite through test:store.";
+      const DEPLOYS = "Deployments go out from the main branch through Vercel.";
+      const DEPLOYS_CORRECTED = "Deployments go out from the release branch through Vercel.";
+
+      /** The id of the memory a keep or a correction wrote. */
+      function keptId(outcome: MemoryOutcome): string {
+        assert.ok("memory" in outcome, `nothing was written: ${outcome.kind}`);
+
+        return outcome.memory.id;
+      }
+
+      /** A Manager of the member's in the workspace, on no task; its id. */
+      const openManager = (userId: string, workspaceId: string) =>
+        Effect.gen(function* () {
+          const started = yield* createAgent(userId, {
+            taskId: null,
+            workspaceId,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: null,
+            descriptionSnapshot: null,
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            kind: AGENT_KIND.MANAGER,
+          });
+
+          return Option.getOrThrow(started).agent.id;
+        });
+
+      const managers = (managerId: string) => ({ kind: MEMORY_SCOPE.MANAGER, managerId }) as const;
+
+      const wordsOf = (workspaceId: string) =>
+        Effect.map(listMemories(workspaceId), (memories) => memories.map((kept) => kept.text));
+
+      it.effect(
+        "where a memory came from is read, with its agent's task, only by a member of its workspace who may open that task",
+        () =>
+          Effect.gen(function* () {
+            const db = yield* Database;
+            const { owner, teammate, workspaceId } = yield* openTeam;
+            const elsewhere = yield* openWorkspace(owner);
+            const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
+            const [agent] = yield* db
+              .select({ taskId: agentTable.taskId })
+              .from(agentTable)
+              .where(eq(agentTable.id, agentId));
+
+            assert.ok(agent !== undefined && agent.taskId !== null);
+            const line = randomUUID();
+
+            const agents = keptId(
+              yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined, {
+                agentId,
+                messageId: line,
+              }),
+            );
+
+            const members = keptId(
+              yield* rememberMemory(workspaceId, teammate, TESTS_RUN, undefined),
+            );
+
+            const shared = yield* readMemorySources(teammate, workspaceId, [agents, members]);
+            // The task moves onto its starter's own GitHub token, which the teammate has none of.
+            yield* db
+              .update(task)
+              .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+              .where(eq(task.id, agent.taskId));
+            const starters = yield* readMemorySources(owner, workspaceId, [agents]);
+            const teammates = yield* readMemorySources(teammate, workspaceId, [agents]);
+            const fromElsewhere = yield* readMemorySources(owner, elsewhere, [agents]);
+
+            const source = {
+              agentId,
+              messageId: line,
+              taskId: agent.taskId,
+              taskName: "Flaky tests",
+            };
+
+            assert.deepEqual([...shared], [[agents, source]]);
+            assert.deepEqual([...starters], [[agents, source]]);
+            assert.deepEqual([...teammates], []);
+            assert.deepEqual([...fromElsewhere], []);
+          }),
+      );
+
+      it.effect("another workspace's memory is never listed, corrected, or forgotten", () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openTeam;
+          // The same account in a second workspace of its own still reaches none of the first's memories.
+          const elsewhere = yield* openWorkspace(owner);
+          const id = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
+
+          assert.deepEqual(yield* listMemories(elsewhere), []);
+          assert.equal(
+            (yield* rememberMemory(elsewhere, owner, DEPLOYS_CORRECTED, id)).kind,
+            MEMORY_OUTCOME.NOT_FOUND,
+          );
+          yield* forgetMemory(elsewhere, id, { userId: owner, manages: true });
+
+          assert.deepEqual(yield* wordsOf(workspaceId), [DEPLOYS]);
+        }),
+      );
+
+      it.effect(
+        "the workspace's reads and writes never reach a memory kept for a Manager alone, which that Manager reads beside the workspace's",
+        () =>
+          Effect.gen(function* () {
+            const { owner, workspaceId } = yield* openTeam;
+            const managerId = yield* openManager(owner, workspaceId);
+
+            const own = keptId(
+              yield* rememberMemory(
+                workspaceId,
+                owner,
+                DEPLOYS,
+                undefined,
+                undefined,
+                managers(managerId),
+              ),
+            );
+
+            // The same words kept for the workspace are a memory of its own, since the Manager's is no workspace's.
+            const shared = yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined);
+            assert.equal(shared.kind, MEMORY_OUTCOME.KEPT);
+            assert.equal(
+              (yield* rememberMemory(workspaceId, owner, DEPLOYS_CORRECTED, own)).kind,
+              MEMORY_OUTCOME.NOT_FOUND,
+            );
+            yield* forgetMemory(workspaceId, own, { userId: owner, manages: true });
+
+            assert.deepEqual(
+              (yield* listMemories(workspaceId)).map((kept) => [kept.id, kept.managerId]),
+              [[keptId(shared), null]],
+            );
+            assert.deepEqual(
+              (yield* listMemories(workspaceId, managers(managerId))).map((kept) => kept.id),
+              [own],
+            );
+            assert.deepEqual(
+              (yield* listMemories(workspaceId, {
+                kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER,
+                managerId,
+              }))
+                .map((kept) => kept.id)
+                .sort(),
+              [keptId(shared), own].sort(),
+            );
+          }),
+      );
+
+      it.effect(
+        "one Manager never reads, corrects, or forgets another's memory, and a keep for an agent that is no Manager writes nothing",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, workspaceId } = yield* openTeam;
+            const first = yield* openManager(owner, workspaceId);
+            const second = yield* openManager(teammate, workspaceId);
+
+            const firsts = keptId(
+              yield* rememberMemory(
+                workspaceId,
+                owner,
+                DEPLOYS,
+                undefined,
+                undefined,
+                managers(first),
+              ),
+            );
+
+            assert.deepEqual(yield* listMemories(workspaceId, managers(second)), []);
+            assert.deepEqual(
+              yield* listMemories(workspaceId, {
+                kind: MEMORY_SCOPE.WORKSPACE_AND_MANAGER,
+                managerId: second,
+              }),
+              [],
+            );
+            assert.equal(
+              (yield* rememberMemory(
+                workspaceId,
+                teammate,
+                DEPLOYS_CORRECTED,
+                firsts,
+                undefined,
+                managers(second),
+              )).kind,
+              MEMORY_OUTCOME.NOT_FOUND,
+            );
+            yield* forgetMemory(
+              workspaceId,
+              firsts,
+              { userId: owner, manages: true },
+              managers(second),
+            );
+
+            const coder = yield* openAgentOnOwnTask(owner, workspaceId);
+            assert.equal(
+              (yield* rememberMemory(
+                workspaceId,
+                owner,
+                TESTS_RUN,
+                undefined,
+                undefined,
+                managers(coder),
+              )).kind,
+              MEMORY_OUTCOME.NOT_FOUND,
+            );
+            assert.deepEqual(
+              (yield* listMemories(workspaceId, managers(first))).map((kept) => kept.text),
+              [DEPLOYS],
+            );
+          }),
+      );
+
+      it.effect(
+        "a memory is forgotten by the member whose words it holds or one who manages the workspace, and by no other member",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, workspaceId } = yield* openTeam;
+            const third = yield* openAccount;
+            yield* joinWorkspace(workspaceId, third);
+            const owners = keptId(yield* rememberMemory(workspaceId, owner, DEPLOYS, undefined));
+
+            const teammates = keptId(
+              yield* rememberMemory(workspaceId, teammate, TESTS_RUN, undefined),
+            );
+
+            const refused = yield* forgetMemory(workspaceId, owners, {
+              userId: third,
+              manages: false,
+            });
+
+            const ownWords = yield* forgetMemory(workspaceId, teammates, {
+              userId: teammate,
+              manages: false,
+            });
+
+            const managed = yield* forgetMemory(workspaceId, owners, {
+              userId: third,
+              manages: true,
+            });
+
+            assert.equal(refused.outcome, MEMORY_FORGET.NOT_PERMITTED);
+            assert.equal(ownWords.outcome, MEMORY_FORGET.FORGOTTEN);
+            assert.equal(managed.outcome, MEMORY_FORGET.FORGOTTEN);
+            assert.deepEqual(yield* wordsOf(workspaceId), []);
+          }),
+      );
+    });
+
+    describe("a workspace's memory recalls", () => {
+      /** The id of the memory a keep wrote. */
+      function keptId(outcome: MemoryOutcome): string {
+        assert.ok("memory" in outcome, `nothing was written: ${outcome.kind}`);
+
+        return outcome.memory.id;
+      }
+
+      /** A workspace of its own for a new account, an agent of theirs in it, and two memories kept there. */
+      const openRecalling = Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const agentId = yield* openAgentOnOwnTask(owner, workspaceId);
+
+        const deploys = keptId(
+          yield* rememberMemory(workspaceId, owner, "Deployments go out from main.", undefined),
+        );
+
+        const tests = keptId(
+          yield* rememberMemory(workspaceId, owner, "Store tests run on PGlite.", undefined),
+        );
+
+        return { owner, workspaceId, source: { agentId, messageId: randomUUID() }, deploys, tests };
+      });
+
+      it.effect("no workspace logs a recall of another's memory, nor reads another's recalls", () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId, source, deploys } = yield* openRecalling;
+          // The same account's second workspace still reaches none of the first's memories.
+          const elsewhere = yield* openWorkspace(owner);
+
+          yield* logMemoryRecalls(elsewhere, [deploys], source);
+          const beforeOwn = yield* tallyMemoryRecalls(workspaceId, [deploys]);
+          yield* logMemoryRecalls(workspaceId, [deploys], source);
+          const recalledAt = yield* Clock.currentTimeMillis;
+          const fromElsewhere = yield* tallyMemoryRecalls(elsewhere, [deploys]);
+
+          assert.deepEqual(beforeOwn.get(deploys), { recalls30d: 0, lastRecalledAt: null });
+          assert.deepEqual(fromElsewhere.get(deploys), { recalls30d: 0, lastRecalledAt: null });
+          assert.deepEqual((yield* tallyMemoryRecalls(workspaceId, [deploys])).get(deploys), {
+            recalls30d: 1,
+            lastRecalledAt: recalledAt,
+          });
+        }),
+      );
+    });
+  },
+);

@@ -14,23 +14,10 @@ import {
 } from "../shared/github-module-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/**
- * Every request to GitHub's API goes through `@repo/github`, so its
- * identities, throttle, and rate-limit holds see each one. Outside the
- * module and the files `github-through-module.json` names, a string naming
- * `api.github.com` or GitHub's `x-github-api-version` header, and an import
- * of `@octokit/*`, are refused. A member's saved token is opened only by the
- * module's `GitHubMemberTokens` implementation: outside the files the same
- * list names, importing `openGitHubToken` or the service's `github-token.ts`
- * is refused. Tests and what they share are left be.
- */
-
-/** Whether an import's source is the token opener's module, by its file name at the end of any path. */
 function isOpenerModule(source: string): boolean {
   return source.endsWith(`/${TOKEN_OPENER.FROM}`) || source.endsWith(`/${TOKEN_OPENER.FROM}.js`);
 }
 
-/** Whether an import's source is the service's `GitHubMemberTokens` implementation: by a relative path, its `.js` read as the `.ts` beside it, or by `@repo/service`'s subpath. */
 function isMemberTokensModule(file: string, source: string): boolean {
   const bare = source.replace(/\.js$/u, "");
   if (bare === MEMBER_TOKENS_SUBPATH) return true;
@@ -38,7 +25,6 @@ function isMemberTokensModule(file: string, source: string): boolean {
   return `${path.posix.join(path.posix.dirname(file), bare)}.ts` === MEMBER_TOKENS_FILE;
 }
 
-/** The name a specifier takes from its module, as written. */
 function nameOf(name: ESTree.ModuleExportName): string {
   return name.type === "Identifier" ? name.name : String(name.value);
 }
@@ -80,7 +66,6 @@ export const githubThroughModuleRule = defineRule({
       }
     };
 
-    // Note that a type names no value, so a type-only import or re-export opens nothing.
     const reportOpener = (node: ESTree.Node): void => {
       context.report({
         node,
@@ -108,7 +93,6 @@ export const githubThroughModuleRule = defineRule({
         checkSource(node, source, node.importKind === "type");
         if (tokenAllowed || node.importKind === "type" || !isOpenerModule(source)) return;
         for (const specifier of node.specifiers) {
-          // A namespace import reaches the opener too, so it is refused like the name.
           const opens =
             specifier.type === "ImportNamespaceSpecifier" ||
             (specifier.type === "ImportSpecifier" &&

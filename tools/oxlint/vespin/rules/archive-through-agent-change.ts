@@ -11,15 +11,6 @@ import {
 } from "../shared/archive-write-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/**
- * Every archive of an agent, and every bring-back, goes through
- * `agents/agent-change.ts`, so what follows one happens on every path.
- * Outside the files `archive-writes.json` allows, importing one of the
- * store's archive writers is refused, and so is a Drizzle `.set()` or
- * `.values()` that writes the agent table's `archivedAt` or `archivedBy`.
- */
-
-/** The name a property is keyed by, where the key is written out. */
 function keyName(property: ESTree.ObjectExpression["properties"][number]): string | undefined {
   if (property.type !== "Property" || property.computed) return undefined;
   if (property.key.type === "Identifier") return property.key.name;

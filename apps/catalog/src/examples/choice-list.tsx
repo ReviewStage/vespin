@@ -1,13 +1,16 @@
 import {
   Avatar,
+  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHOICE_DENSITY,
   CHOICE_FLOW,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
   CheckIcon,
+  type ChoiceDensity,
   type ChoiceFlow,
   ChoiceList,
   type ChoiceLook,
@@ -163,6 +166,14 @@ function shot(width: number, height: number, fill: string): string {
 
 const PAGE = `data:text/html,${encodeURIComponent("<body style='margin:0;font:48px sans-serif;background:#fff;padding:32px'><h1>Directions</h1><p>Three ways a turn could end.</p>")}`;
 
+/** Repositories a workspace's GitHub App reaches: the owner as state, a Private badge after some. */
+const REPOSITORIES: readonly ChoiceOption<string>[] = [
+  { value: "api", label: "api", state: "northwind", after: <Badge>Private</Badge> },
+  { value: "web", label: "web", state: "northwind" },
+  { value: "infra", label: "infra", state: "northwind", after: <Badge>Private</Badge> },
+  { value: "docs", label: "docs", state: "northwind-labs" },
+];
+
 /** Nothing opens in the catalog. */
 const OPEN = () => undefined;
 
@@ -258,6 +269,7 @@ function Held({
   look,
   numbered,
   flow,
+  density,
 }: {
   options: readonly ChoiceOption<string>[];
   start: readonly string[];
@@ -267,6 +279,7 @@ function Held({
   look?: ChoiceLook;
   numbered?: boolean;
   flow?: ChoiceFlow;
+  density?: ChoiceDensity;
 }): React.JSX.Element {
   const [value, setValue] = useState(start);
 
@@ -279,6 +292,7 @@ function Held({
       look={look}
       numbered={numbered}
       flow={flow}
+      density={density}
       clearable
       disabled={disabled}
       onChange={setValue}
@@ -363,6 +377,18 @@ function ChoiceLists(): React.JSX.Element {
             options={CREDENTIAL_ROWS}
             start={["plan"]}
             look={CHOICE_LOOK.ROWS}
+          />
+        </SettingsSection>
+      </CatalogSection>
+      <CatalogSection id="choice-list-compact" title="Compact settings rows">
+        <SettingsSection title="Repositories">
+          <Held
+            legend="Agents reach"
+            options={REPOSITORIES}
+            start={["api", "web"]}
+            select={CHOICE_SELECT.MANY}
+            look={CHOICE_LOOK.ROWS}
+            density={CHOICE_DENSITY.COMPACT}
           />
         </SettingsSection>
       </CatalogSection>

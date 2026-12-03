@@ -1,6 +1,6 @@
 import { HTTP_METHOD, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountCallEffects,
@@ -9,14 +9,17 @@ import {
   callAnswered,
   jsonOf,
 } from "./account-call.js";
-import type { BillingStatusAnswer } from "./billing-wire.js";
-import type { WorkspaceTokenRepository } from "./github-repositories-wire.js";
+import type { BillingMemberUsageAnswer, BillingStatusAnswer } from "./billing-wire.js";
+import { failureFactsSchema } from "./failure-facts.js";
+import type {
+  GitHubRepositoriesAnswer,
+  WorkspaceTokenRepository,
+} from "./github-repositories-wire.js";
 import { askLiveRead, type HostedPoll, hostedCall } from "./hosted-call.js";
 import { spelledFailure } from "./hosted-failure.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { type ImageBody, imageBodyOf, imageBodyUnread } from "./image-body.js";
 import type { AnyLiveRead, LiveReadAsked } from "./live-read.js";
-import type { MergeQueueAnswer } from "./merge-queue-wire.js";
 import {
   type WorkspaceSentry,
   workspaceSentryDisconnectRequestSchema,
@@ -66,6 +69,7 @@ import {
   type WorkspaceMachinesAnswer,
   type WorkspaceMember,
   type WorkspacePhotoType,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -108,6 +112,8 @@ export interface HostedWorkspaceClientOptions {
 
 const UNANSWERED = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
+const isFailureFacts = Schema.is(failureFactsSchema);
+
 /** The workspace failure a refusal is read as, where it is one a workspace call names. */
 function workspaceFailureOf(refusal: HostedApiError): WorkspaceCallFailure | undefined {
   const failure = spelledFailure(refusal, { as: WORKSPACE_RENAMES });
@@ -133,9 +139,9 @@ function failedCall<Answered extends object>(answered: Answered): answered is Fa
 
 /**
  * A procedure's answer (`hostedCall`) as a result: its output picked, or
- * why it failed, as the result shipped: its failure alone, the facts beneath
- * an unanswered call and a refusal's fields left out. The result's failure
- * is the call's own, so
+ * why it failed: its failure, with the facts of what failed beneath a call
+ * that reached no answer, which a window reports and never draws, and a
+ * refusal's fields left out. The result's failure is the call's own, so
  * a method answering a workspace result holds each to the workspace's words.
  */
 function resultOf<Answered extends object, Picked>(
@@ -147,7 +153,14 @@ function resultOf<Answered extends object, Picked>(
   HttpClient.HttpClient
 > {
   return Effect.map(called, (answered) => {
-    if (failedCall(answered)) return { ok: false, failure: answered.failure } as const;
+    if (failedCall(answered)) {
+      const { failure } = answered;
+      const cause = "cause" in answered ? answered.cause : undefined;
+
+      return isFailureFacts(cause)
+        ? ({ ok: false, failure, cause } as const)
+        : ({ ok: false, failure } as const);
+    }
 
     // SAFETY: an answer that carries a failure is how the call failed, and every other one is the procedure's output.
     return { ok: true, answer: pick(answered as Exclude<Answered, Failed<Answered>>) } as const;
@@ -518,6 +531,29 @@ export class HostedWorkspaceClient {
     );
   }
 
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace, answering the workspace's repositories as
+   * they then stand; a request the service would refuse by shape never
+   * travels.
+   */
+  setAppRepository(
+    workspaceId: string,
+    repository: string,
+    checked: boolean,
+  ): Effect.Effect<WorkspaceCallResult<GitHubRepositoriesAnswer>, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(
+      readEither(workspaceAppRepositoryRequestSchema)({ workspaceId, repository, checked }),
+    );
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return resultOf(
+      hostedCall(this.#hosted.github.setAppRepository, admitted, { as: WORKSPACE_RENAMES }),
+      (answer) => answer,
+    );
+  }
+
   /** The workspace's environment variables, as any member reads them: never a secret's value. */
   environment(
     workspaceId: string,
@@ -542,16 +578,6 @@ export class HostedWorkspaceClient {
 
     return resultOf(
       hostedCall(this.#hosted.workspaceEnvironment.put, admitted),
-      (answer) => answer,
-    );
-  }
-
-  /** Every pull request GitHub's merge queues hold across the workspace's repositories, to a member with the Merge queue experiment on. */
-  mergeQueue(
-    workspaceId: string,
-  ): Effect.Effect<WorkspaceCallResult<MergeQueueAnswer>, never, HttpClient.HttpClient> {
-    return resultOf(
-      hostedCall(this.#hosted.workspaceMergeQueue.read, { workspaceId }),
       (answer) => answer,
     );
   }
@@ -642,6 +668,13 @@ export class HostedWorkspaceClient {
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<BillingStatusAnswer>, never, HttpClient.HttpClient> {
     return resultOf(hostedCall(this.#hosted.billing.status, { workspaceId }), (answer) => answer);
+  }
+
+  /** This month's usage by member: every member's to an owner or admin, the reader's own to a member. */
+  billingMembers(
+    workspaceId: string,
+  ): Effect.Effect<WorkspaceCallResult<BillingMemberUsageAnswer>, never, HttpClient.HttpClient> {
+    return resultOf(hostedCall(this.#hosted.billing.members, { workspaceId }), (answer) => answer);
   }
 
   /** The address of Stripe's Checkout page where the workspace's billing is set up. */

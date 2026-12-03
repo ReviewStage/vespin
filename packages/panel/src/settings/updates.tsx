@@ -138,7 +138,7 @@ export function UpdatesSection({
     return (
       <SettingsSection>
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.CHANGELOG)}>
-          <SettingsRow label="Changelog">{() => changelog}</SettingsRow>
+          <SettingsRow label="What's new">{() => changelog}</SettingsRow>
         </div>
       </SettingsSection>
     );

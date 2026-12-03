@@ -1,5 +1,5 @@
 /**
- * retry-button.tsx -- the one way a failure offers itself again: a turning arrow and "Retry" on a quiet folding button.
+ * retry-button.tsx -- the one way a failure offers itself again: a turning arrow and "Try again" on a quiet folding button.
  *
  * A failure's words read as a sentence of their own and the retry stands
  * beside or after them, never as a link inside the sentence, the way Cursor
@@ -11,18 +11,28 @@
  * the glyph, named still, whose hint then says the words.
  */
 
+import { VERB } from "@repo/features/words";
 import { RetryIcon } from "../../icons/lucide-glyphs.js";
 import { FoldingButton } from "../folding-button/folding-button.js";
 
-const RETRY_WORD = "Retry";
-
-/** The retry beside a failure's words; `label` names what it reads again where "Retry" alone would not say. */
+/** The retry beside a failure's words; `name` is its accessible name where several stand together, one to a file. */
 export function RetryButton({
   onRetry,
-  label = RETRY_WORD,
+  name,
+  disabled,
 }: {
   onRetry: () => void;
-  label?: string;
+  name?: string | undefined;
+  disabled?: boolean | undefined;
 }): React.JSX.Element {
-  return <FoldingButton label={label} icon={<RetryIcon />} turns onClick={onRetry} />;
+  return (
+    <FoldingButton
+      label={VERB.TRY_AGAIN}
+      name={name}
+      icon={<RetryIcon />}
+      turns
+      disabled={disabled}
+      onClick={onRetry}
+    />
+  );
 }

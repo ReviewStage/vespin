@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import {
-  INPUT_LINE,
-  type InputLine,
-  RUNNER_END,
-  RUNNER_ENV,
-  RUNNER_EVENT,
-  type RunnerConfig,
-  type RunnerEvent,
-} from "@repo/agent-runner/protocol";
+import { GEMINI_EVENT, RUNNER_END, RUNNER_ENV, RUNNER_EVENT } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   type Agent,
@@ -19,73 +11,78 @@ import {
 } from "@repo/database/models/agent-store";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
-import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
-import {
-  listProviderKeyRows,
-  saveProviderKey,
-  setPlanStatus,
-} from "@repo/database/models/provider-key-store";
-import { runnerLinesPast } from "@repo/database/models/runner-line-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { sealProviderKey } from "@repo/database/models/provider-key-seal";
+import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
+import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
-  AGENT_FAILURE,
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type AgentPayer,
-} from "@repo/features/agent-wire";
+  DEVICE_LAYOUT,
+  experimentInTestWorkspace,
+  getTestDB,
+  startTask,
+} from "@repo/database/testing";
+import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
-import { sentLineId } from "@repo/wire/host-ids";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
-import { HttpRouter } from "effect/http";
-import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
-import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
-import { type AfterResponse, keptAfterResponse } from "../../http/after-response.js";
+import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
+import { HostedEnvironment } from "../../environment.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
-  type FakeCommand,
-  launchBearer,
+  eventsRoute,
+  type Launched,
+  launchNamed,
+  numbered,
+  RIG_ENVIRONMENT,
+  RIG_ORIGIN,
+  resentOf,
+  rigKeyRing,
+  sandboxLaunch,
+  wordsOf,
+  writtenLine,
+} from "../../testing/runner-rig.js";
+import {
   readInputLine,
   readRunnerConfig,
   runnerSandboxApi,
-  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
-import { RUNNER_EVENTS_PATH, runnerEventsApp } from "../native-events/runner-events-app.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
-import { launchUrl } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
+import {
+  AgentCredentialMissing,
+  agentRuntimeChoice,
+  nextTurnPayerOf,
+  unconnectedProviders,
+} from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
-import { reconcileAgent } from "./reconcile.js";
+import { geminiSessions } from "./gemini-sessions.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { resumeWaitedTurns } from "./steer.js";
-import { CODER_TOOL_SET } from "./tool-set.js";
-import { TurnQueue } from "./turn-delivery.js";
 
 /**
  * A plan's usage limit met mid-turn, end to end through the service, on
@@ -102,28 +99,9 @@ import { TurnQueue } from "./turn-delivery.js";
 /** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-const ORIGIN = "https://app.test";
-const SERVICE_HOST = "app.test";
-
-/** The query a runner's URLs name its launch by. */
-const LAUNCH_QUERY = "runnerLaunch";
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const THREAD = "00000000-0000-4000-8000-000000000002";
-const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const CODEX_EXECUTABLE = "/Users/fixture/Library/Application Support/Vespin/codex/bin/codex";
-
-const ENVIRONMENT: HostedEnvironmentValues = {
-  posthogPersonalApiKey: undefined,
-  posthogProjectId: undefined,
-  posthogApiHost: undefined,
-  posthogProjectApiKey: undefined,
-  posthogIngestHost: undefined,
-  cronSecret: undefined,
-  githubWebhookSecret: undefined,
-  providerKeyEncryptionKeys: Redacted.make(RING),
-  titleAnthropicApiKey: undefined,
-  previewApiKeys: {},
-};
 
 /** How long the limit a turn meets stands from the test's clock. */
 const LIMIT_FOR = Duration.hours(1);
@@ -138,19 +116,19 @@ const FALLBACK = {
 
 type Fallback = (typeof FALLBACK)[keyof typeof FALLBACK];
 
-const keyRing = () => {
-  const ring = parseKeyRing(Redacted.make(RING));
-  assert.ok(Result.isSuccess(ring));
-
-  return ring.success;
-};
-
-/** Events numbered from the one given, as a runner posts them. */
-const numbered = (from: number, said: readonly unknown[]): readonly RunnerEvent[] =>
-  // SAFETY: each message is one the harness or the runner emits, written in its JSON shape.
-  said.map((message, index) => ({ sequence: from + index, message }) as RunnerEvent);
-
 const CLAUDE_TOP = { parent_tool_use_id: null, session_id: SESSION };
+
+/** A Gemini turn its key's quota cut short: `agy`'s session opened, and the launch ended on Google's 429. */
+const geminiOutOfQuota = (lineId: string): readonly unknown[] => [
+  { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+  { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
+  {
+    type: RUNNER_EVENT.END,
+    reason: RUNNER_END.FAILED,
+    detail:
+      "Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: []",
+  },
+];
 
 /** One notification app-server sends on the session's thread, as the runner posts it. */
 const codexNotification = (method: string, params: WireRecord) => ({
@@ -175,7 +153,7 @@ const HARNESS = {
         userId,
         owner.provider,
         owner.kind,
-        sealProviderKey(keyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
+        sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-ant-oat01-${randomUUID()}`)),
         "sk-ant-oat…",
         null,
         new Date(0),
@@ -249,7 +227,7 @@ const HARNESS = {
         const now = yield* DateTime.nowAsDate;
         const accessExpiresAt = new Date(now.getTime() + Duration.toMillis(Duration.hours(3)));
 
-        const { sealed, hint } = sealCodexDeviceCredentials(keyRing(), userId, {
+        const { sealed, hint } = sealCodexDeviceCredentials(rigKeyRing(), userId, {
           accessToken: `access-${randomUUID()}`,
           refreshToken: "refresh-0",
           idToken: "id-token-0",
@@ -323,69 +301,51 @@ const HARNESS = {
       { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
     ],
   },
+  [CONVERSATION_RUNTIME.GEMINI]: {
+    model: "google/gemini-4-neon",
+    planPayer: AGENT_PAYER.GEMINI_SUBSCRIPTION,
+    /** A Google AI plan's sign-in, sealed as its login saves it; an account holds one, so `add` adds none. */
+    savePlan: (userId: string, _add: boolean) =>
+      saveProviderKey(
+        userId,
+        PROVIDER_KEY_PROVIDER.GOOGLE,
+        PROVIDER_KEY_KIND.GEMINI_PLAN,
+        sealGeminiPlan(
+          rigKeyRing(),
+          userId,
+          { token: `{"refresh_token":"fixture-${randomUUID()}"}`, authState: undefined },
+          "1.5.21",
+        ),
+        "Google AI",
+        null,
+        new Date(0),
+      ),
+    keyProvider: PROVIDER_KEY_PROVIDER.GOOGLE,
+    limited: (lineId: string, _resetsAt: number) => geminiOutOfQuota(lineId),
+    /** Google's 429, on the plan or the key alike, which `agy` fails the prompt with and the runner ends on, as the Gemini API's Go SDK words it. */
+    outOfQuota: (lineId: string) => geminiOutOfQuota(lineId),
+    finished: (lineId: string): readonly unknown[] => [
+      { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+      {
+        type: GEMINI_EVENT.SESSION,
+        sessionId: SESSION,
+        made: false,
+        modelId: "gemini-4-neon-high",
+      },
+      { type: GEMINI_EVENT.PROMPT_ENDED, sessionId: SESSION, stopReason: "end_turn" },
+      { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+    ],
+  },
 } as const;
 
 type Harness = keyof typeof HARNESS;
-
-/** A launch's runner as a case reads it: how it reaches the events route, where it numbers its events from, the developer's words of each message it is handed, and whether each of those it is handed first was resent. */
-interface Launched {
-  readonly bearer: string;
-  readonly launch: number;
-  readonly firstSequence: number;
-  readonly texts: readonly string[];
-  readonly resent: readonly boolean[];
-}
-
-/** The developer's words of a message line, past the turn's own words that lead it. */
-const wordsOf = (line: InputLine): readonly string[] =>
-  line.type === INPUT_LINE.MESSAGE
-    ? line.content.slice(1).flatMap((block) => (block.type === "text" ? [block.text] : []))
-    : [];
-
-/** Whether a message line was resent to a session that holds it. */
-const resentOf = (line: InputLine): readonly boolean[] =>
-  line.type === INPUT_LINE.MESSAGE ? [line.resent === true] : [];
-
-/** The launch a runner's config names in its URLs. */
-const launchNamed = (config: RunnerConfig) =>
-  Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
-
-/** A sandbox's launch as its command was started: its bearer as the firewall swaps it in, and its lines as the line store hands them. */
-const sandboxLaunch = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  userId: string,
-  command: FakeCommand,
-) =>
-  Effect.gen(function* () {
-    const { config } = stdinRead(command, readRunnerConfig);
-    const bearer = launchBearer(api, command, SERVICE_HOST);
-    assert.ok(bearer !== undefined && command.agentId !== undefined);
-
-    const read = yield* runnerLinesPast(userId, command.agentId, {
-      launch: config.firstSequence,
-      after: 0,
-      limit: 50,
-    });
-
-    const lines = read.map((row) => readInputLine(JSON.parse(row.text)));
-
-    const launched: Launched = {
-      bearer,
-      launch: launchNamed(config),
-      firstSequence: config.firstSequence,
-      texts: lines.flatMap(wordsOf),
-      resent: lines.flatMap(resentOf),
-    };
-
-    return launched;
-  });
 
 /** A Mac's launch as it claims its line: the bearer it is handed, and the lines on its stdin. */
 const macLaunch = (userId: string, deviceId: string, lineId: string) =>
   Effect.gen(function* () {
     const claimed = Option.getOrThrow(
       yield* claimedDeviceAgentLine(userId, deviceId, lineId).pipe(
-        Effect.provide(Layer.succeed(HostedEnvironment, ENVIRONMENT)),
+        Effect.provide(Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT)),
       ),
     );
 
@@ -427,7 +387,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
         userId,
         owner.provider,
         owner.kind,
-        sealProviderKey(keyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
+        sealProviderKey(rigKeyRing(), owner, Redacted.make(`sk-fixture-${randomUUID()}`)),
         "sk-…",
         null,
         new Date(0),
@@ -442,6 +402,12 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     if (fallback === FALLBACK.NEXT_KEY) {
       yield* saveKey();
+
+      // Note that a Gemini account keeping a ChatGPT plan between its keys still moves to its next key, since the plan is OpenAI's alone.
+      if (harness === CONVERSATION_RUNTIME.GEMINI) {
+        yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
+      }
+
       yield* saveKey();
     }
 
@@ -457,6 +423,10 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
     }
 
     const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+    if (harness === CONVERSATION_RUNTIME.GEMINI) {
+      yield* experimentInTestWorkspace(userId, EXPERIMENT.GEMINI);
+    }
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -477,11 +447,12 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const options: RunnerSessionsOptions = {
       userId,
-      eventsUrl: `${ORIGIN}/api/agents/runner/events`,
-      linesUrl: `${ORIGIN}/api/agents/runner-lines`,
-      mcpUrl: `${ORIGIN}/api/agents/mcp`,
-      transcriptsUrl: `${ORIGIN}/api/agents/runner-transcripts`,
-      picturesUrl: `${ORIGIN}/api/agents/runner-pictures`,
+      eventsUrl: `${RIG_ORIGIN}/api/agents/runner/events`,
+      linesUrl: `${RIG_ORIGIN}/api/agents/runner-lines`,
+      mcpUrl: `${RIG_ORIGIN}/api/agents/mcp`,
+      transcriptsUrl: `${RIG_ORIGIN}/api/agents/runner-transcripts`,
+      picturesUrl: `${RIG_ORIGIN}/api/agents/runner-pictures`,
+      tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
       instructions: () => Effect.succeed("You are a Vespin coding agent."),
       nextSequence: () => Effect.sync(() => sequence.next),
@@ -489,10 +460,12 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
 
     const built =
       harness === CONVERSATION_RUNTIME.CODEX
-        ? codexSessions({ ...options, tokenUrl: `${ORIGIN}/api/agents/runner-token` })
-        : claudeCodeSessions(options);
+        ? codexSessions(options)
+        : harness === CONVERSATION_RUNTIME.GEMINI
+          ? geminiSessions(options)
+          : claudeCodeSessions(options);
 
-    const environment = Layer.succeed(HostedEnvironment, ENVIRONMENT);
+    const environment = Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT);
 
     const sessions = yield* built.pipe(
       Effect.provide(
@@ -556,66 +529,6 @@ const reaching = (userId: string, sessions: Sessions) =>
       account === userId ? Option.some(Effect.succeed(sessions)) : Option.none(),
   });
 
-/** The events route over the test's store, its limited turns handed on to the harnesses given, as a fetch answering its status; past its answer where `after` keeps that work for the case to run. */
-const eventsRoute = (
-  reached: Layer.Layer<NativeAgentSessions>,
-  after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
-) =>
-  Effect.gen(function* () {
-    const services = Layer.mergeAll(
-      memorySandbox().layer,
-      Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-      Layer.succeed(Database, yield* Database),
-      Layer.succeed(Clock.Clock, yield* Clock.Clock),
-      Layer.succeed(HostedEnvironment, ENVIRONMENT),
-      reached,
-      after,
-      NO_GITHUB,
-    );
-
-    const web = HttpRouter.toWebHandler(
-      runnerEventsApp({}).pipe(HttpRouter.provideRequest(services)),
-      { disableLogger: true },
-    );
-
-    yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-
-    return (runner: Launched, events: readonly RunnerEvent[]) =>
-      Effect.promise(async () => {
-        const response = await web.handler(
-          new Request(launchUrl(`${ORIGIN}${RUNNER_EVENTS_PATH}`, runner.launch), {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: `Bearer ${runner.bearer}`,
-            },
-            body: JSON.stringify({ events }),
-          }),
-        );
-
-        return response.status;
-      });
-  });
-
-/** The developer's line, written awaiting the turn its open queues, as a Start's first line is. */
-const writtenLine = (agent: Agent, text: string) =>
-  Effect.gen(function* () {
-    const clientKey = randomUUID();
-    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* writer.writeAwaitingLine(
-      { userId: agent.userId, conversationId: agent.conversationId },
-      { text, clientKey, sender: { kind: MESSAGE_SENDER.APP } },
-      Effect.succeed(true),
-    );
-
-    return {
-      conversationId: agent.conversationId,
-      turn: "typed" as const,
-      message: text,
-      lineId: sentLineId(clientKey),
-    };
-  });
-
 /** A case of the fallback: its harness, where it runs, the fallback it is past, and who its relaunch runs on. */
 interface FallbackCase {
   readonly name: string;
@@ -652,12 +565,27 @@ const CASES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX].fla
   ],
 );
 
+/**
+ * Gemini, in the cloud alone: past its Google AI plan's limit onto its key,
+ * and past the first of two keys out of quota, with a ChatGPT plan saved
+ * between them, which never pays for it.
+ */
+const GEMINI_CASES: readonly FallbackCase[] = [FALLBACK.API_KEY, FALLBACK.NEXT_KEY].map(
+  (fallback) => ({
+    name: `${CONVERSATION_RUNTIME.GEMINI} in the cloud, ${fallback}`,
+    harness: CONVERSATION_RUNTIME.GEMINI,
+    onMac: false,
+    fallback,
+    payer: AGENT_PAYER.API_KEY,
+  }),
+);
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
-  it.effect.each(CASES)(
+  it.effect.each([...CASES, ...GEMINI_CASES])(
     "goes on with the next payer, or at the reset, its relaunch handed the turn's line, and finishes: $name",
     ({ harness, onMac, fallback, payer }) =>
       Effect.gen(function* () {
@@ -726,95 +654,243 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
       }),
   );
 
-  it.effect.each(CASES.filter((each) => each.fallback !== FALLBACK.NONE))(
-    "takes a message sent before its relaunch, which the relaunched runner is handed after the turn's line: $name",
-    ({ harness, onMac, fallback }) =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const spec = HARNESS[harness];
-
-        const { userId, agent, sessions, sequence, launches } = yield* accountWith(
-          harness,
-          onMac,
-          fallback,
-        );
-
-        const reached = reaching(userId, sessions);
-        const kept = keptAfterResponse();
-        const post = yield* eventsRoute(reached, kept.layer);
-
-        const sent = yield* writtenLine(agent, "Fix the invitations.");
-        const opened = yield* sessions.open(sent);
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const [first] = yield* launches;
-        assert.ok(first !== undefined);
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
-
-        const limited = numbered(
-          first.firstSequence,
-          fallback === FALLBACK.NEXT_KEY
-            ? spec.outOfQuota(sent.lineId)
-            : spec.limited(sent.lineId, resetsAt),
-        );
-
-        sequence.next = first.firstSequence + limited.length;
-        assert.equal(yield* post(first, limited), 200);
-
-        // Another agent's message arrives while the turn waits for its launch on the next payer.
-        const steer = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Also the emails."),
-        );
-
-        yield* kept.run;
-
-        assert.equal(steer.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const [, second] = yield* launches;
-        assert.deepEqual(second?.texts, ["Fix the invitations.", "Also the emails."]);
-      }),
-  );
-
   it.effect(
-    "whose relaunch on the next payer never takes it up fails, past its deadline, for the plan's limit rather than as a stuck agent",
+    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is, and a teammate's line its starter's plan no longer admits is not handed on",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        const spec = HARNESS[CONVERSATION_RUNTIME.GEMINI];
 
-        const { userId, agent, api, sessions, sequence, launches } = yield* accountWith(
-          CONVERSATION_RUNTIME.CLAUDE_CODE,
+        // The turn the plan's 429 cuts short, and whether its line went on to a second launch.
+        const limitedTurn = (sentBy: (agent: Agent) => ReturnType<typeof writtenLine>) =>
+          Effect.gen(function* () {
+            const run = yield* accountWith(CONVERSATION_RUNTIME.GEMINI, false, FALLBACK.API_KEY);
+            const post = yield* eventsRoute(reaching(run.userId, run.sessions));
+            const sent = yield* sentBy(run.agent);
+            const opened = yield* run.sessions.open(sent);
+            assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+            yield* run.sessions.deliverTurn(opened.sessionId, run.agent.conversationId);
+            const [first] = yield* run.launches;
+            assert.ok(first !== undefined);
+            const limited = numbered(first.firstSequence, spec.limited(sent.lineId, 0));
+            run.sequence.next = first.firstSequence + limited.length;
+            assert.equal(yield* post(first, limited), 200);
+
+            return { ...run, relaunched: (yield* run.launches).length === 2 };
+          });
+
+        const own = yield* limitedTurn((agent) => writtenLine(agent, "Fix the invitations."));
+        assert.equal(own.relaunched, true);
+
+        // The payer a launch would choose, read under the deployment's ring, which a plan's sign-in opens under.
+        const next = nextTurnPayerOf(own.userId, MODEL_PROVIDER.GOOGLE).pipe(
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(
+            recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+          ),
+        );
+
+        const onKey = yield* next;
+        yield* TestClock.adjust(Duration.minutes(10));
+        const onPlan = yield* next;
+
+        assert.deepEqual(
+          [onKey.payer, onPlan.payer],
+          [AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
+        );
+
+        const teammates = yield* limitedTurn((agent) =>
+          Effect.gen(function* () {
+            const teammate = `user-${randomUUID()}`;
+            yield* Effect.flatMap(Database, (db) =>
+              db
+                .insert(user)
+                .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` }),
+            );
+
+            return yield* writtenLine(agent, "Fix the invitations.", teammate);
+          }),
+        );
+
+        assert.equal(teammates.relaunched, false);
+      }),
+  );
+});
+
+/** The test's clock as a Gemini key's model call is refused: 7:40 AM Pacific (PST) on Dec 3, 2026. */
+const REFUSED_AT = Date.UTC(2026, 11, 3, 15, 40);
+
+/**
+ * Each error Google documents for a model call (aistudio.google.com/docs/api-errors.md,
+ * rate-limits.md), its body as the page shapes it, and what the key is
+ * stored as: "RPD quotas reset at midnight Pacific time", here midnight PST
+ * on Dec 4; a spend cap or a rate limit agy did not wait out after a
+ * rolling 10 minutes, or after the delay its `RetryInfo` names; a 402
+ * "Don't retry"; a 403 refused.
+ */
+const GOOGLE_REFUSALS = [
+  {
+    code: "quota_exceeded",
+    detail: '{"error":{"code":"quota_exceeded","message":"You have exceeded your daily quota."}}',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 4, 8)],
+  },
+  {
+    code: "rate_limit_exceeded",
+    detail:
+      '{"error":{"code":"rate_limit_exceeded","message":"You have exceeded the per-minute or per-second request or token limit."}}',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 50)],
+  },
+  {
+    code: "RESOURCE_EXHAUSTED naming its retry delay",
+    detail:
+      'Error 429, Message: Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_requests, Status: RESOURCE_EXHAUSTED, Details: [{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"56s"}]',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 40, 56)],
+  },
+  {
+    code: "RESOURCE_EXHAUSTED with a limit of 0",
+    detail:
+      "Error 429, Message: Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon, Status: RESOURCE_EXHAUSTED",
+    stored: [PROVIDER_KEY_STATUS.INELIGIBLE, undefined],
+  },
+  {
+    code: "payment_required",
+    detail:
+      '{"error":{"code":"payment_required","message":"Your Prepay credit balance is depleted."}}',
+    stored: [PROVIDER_KEY_STATUS.QUOTA_EXCEEDED, undefined],
+  },
+  {
+    code: "permission_denied",
+    detail:
+      '{"error":{"code":"permission_denied","message":"Your API key lacks permission for this resource, or your project is restricted or requires verification or billing changes."}}',
+    stored: [PROVIDER_KEY_STATUS.INVALID, undefined],
+  },
+] as const;
+
+it.layer(SUITE)("a Claude plan's room", (it) => {
+  it.effect(
+    "is its usage as read: a limit a later reading lifted holds nothing, and a stale reading is read afresh before the choice",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
+        );
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        yield* spec.savePlan(userId, false);
+
+        const keyOwner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        yield* saveProviderKey(
+          userId,
+          keyOwner.provider,
+          keyOwner.kind,
+          sealProviderKey(rigKeyRing(), keyOwner, Redacted.make(`sk-ant-api03-${randomUUID()}`)),
+          "sk-ant-…",
+          null,
+          new Date(0),
+        );
+        yield* TestClock.adjust(Duration.hours(1));
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+
+        // A turn wrote a limit naming no reset; a reading heard since says the plan has room.
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(now - Duration.toMillis(Duration.minutes(10))),
+              limitResetsAt: null,
+              usageWindows: [
+                { usedPercent: 23, windowMins: 300, resetsAt },
+                { usedPercent: 1, windowMins: 10080, resetsAt },
+              ],
+              usageHeardAt: new Date(now - 1000),
+            })
+            .where(
+              and(
+                eq(accountProviderKey.userId, userId),
+                eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+              ),
+            ),
+        );
+
+        // Anthropic answers the usage read with the 5-hour window used up.
+        const anthropic = recordingHttpClient(
+          () =>
+            new Response("{}", {
+              status: HTTP_STATUS.OK,
+              headers: {
+                "anthropic-ratelimit-unified-5h-utilization": "1.0",
+                "anthropic-ratelimit-unified-5h-reset": String(resetsAt / 1000),
+              },
+            }),
+        );
+
+        const next = nextTurnPayerOf(userId, MODEL_PROVIDER.ANTHROPIC).pipe(
+          Effect.map((turn) => turn.payer),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(anthropic.layer),
+        );
+
+        const onFreshReading = yield* next;
+        yield* TestClock.adjust(Duration.minutes(2));
+        const onReadAfresh = yield* next;
+
+        assert.deepEqual(
+          [onFreshReading, onReadAfresh, anthropic.requests.length],
+          [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY, 1],
+        );
+      }),
+  );
+});
+
+it.layer(SUITE)("a Gemini key's model call Google refused", (it) => {
+  it.effect.each(GOOGLE_REFUSALS)(
+    "stores the key as Google's docs read the error: $code",
+    ({ detail, stored }) =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        yield* TestClock.setTime(REFUSED_AT);
+
+        const { userId, agent, sessions, sequence, launches } = yield* accountWith(
+          CONVERSATION_RUNTIME.GEMINI,
           false,
-          FALLBACK.API_KEY,
+          FALLBACK.NEXT_KEY,
         );
 
         const post = yield* eventsRoute(reaching(userId, sessions));
         const sent = yield* writtenLine(agent, "Fix the invitations.");
         const opened = yield* sessions.open(sent);
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const [first] = yield* launches;
         assert.ok(first !== undefined);
-        const resetsAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(LIMIT_FOR);
-        const limited = numbered(first.firstSequence, spec.limited(sent.lineId, resetsAt));
-        sequence.next = first.firstSequence + limited.length;
-        assert.equal(yield* post(first, limited), 200);
-        assert.equal((yield* launches).length, 2);
+        const refusedOn = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
-        // The relaunch on the account's key never posts, as the runner of LUKE's turn on Nov 9 never did.
-        yield* TestClock.adjust(
-          Duration.millis(TURN_DEADLINE.PICKUP_MS + TURN_DEADLINE.PROGRESS_MS + 1),
-        );
-        yield* reconcileAgent(agent).pipe(Effect.provide(api.layer));
+        const refused = numbered(first.firstSequence, [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+          {
+            type: GEMINI_EVENT.SESSION,
+            sessionId: SESSION,
+            made: true,
+            modelId: "gemini-4-neon-high",
+          },
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail },
+        ]);
 
-        const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(
-          agent.conversationId,
+        sequence.next = first.firstSequence + refused.length;
+        assert.equal(yield* post(first, refused), 200);
+
+        const key = (yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.API_KEY)).find(
+          (row) => row.id === refusedOn.subscriptionId,
         );
 
-        assert.deepEqual(
-          [turn?.status, agentFailureOf(turn)],
-          [TURN_STATUS.FAILED, AGENT_FAILURE.PLAN_LIMIT],
-        );
+        assert.deepEqual([key?.status, key?.limitResetsAt?.getTime()], stored);
       }),
   );
 });
@@ -892,7 +968,7 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
         const next = randomUUID();
 
         const spendUnder = (under: string) =>
-          spentResetCredit(mine.userId, keyRing(), mine.plan.id, under).pipe(
+          spentResetCredit(mine.userId, rigKeyRing(), mine.plan.id, under).pipe(
             Effect.provide(Layer.merge(chatgpt.layer, mine.reached)),
           );
 
@@ -957,71 +1033,33 @@ it.layer(SUITE)("a reset credit spent on a ChatGPT plan at its limit", (it) => {
   );
 });
 
-it.layer(SUITE)("a queued turn whose launch its plan's limit refuses", (it) => {
-  it.effect("waits for the reset, which the sweep delivers it at, and finishes", () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
+  it.effect(
+    "is refused a Cursor agent by name and has Cursor's models marked unconnected, since only a Cursor key pays for Cursor, while its GPT agents run on the plan",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        yield* HARNESS[CONVERSATION_RUNTIME.CODEX].savePlan(userId, false);
 
-      const { userId, agent, sessions, sequence, launches } = yield* accountWith(
-        CONVERSATION_RUNTIME.CLAUDE_CODE,
-        false,
-        FALLBACK.NONE,
-      );
+        // Read under the deployment's ring, which the plan's sign-in opens under.
+        const onRing = Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT);
 
-      const reached = reaching(userId, sessions);
-      const post = yield* eventsRoute(reached);
-      const sent = yield* writtenLine(agent, "Fix the invitations.");
-      const opened = yield* sessions.open(sent);
-      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const cursor = yield* onRing(Effect.result(agentRuntimeChoice(userId, "cursor/auto")));
+        const gpt = yield* onRing(agentRuntimeChoice(userId, "openai/gpt-6.1-sol"));
+        const unconnected = yield* onRing(unconnectedProviders(userId));
 
-      // The account's one plan meets its limit before the turn's delivery launches a runner, and no API key is kept.
-      const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN);
-      assert.ok(plan, "the account keeps its plan");
-      const now = yield* DateTime.nowAsDate;
-      const resetsAt = now.getTime() + Duration.toMillis(LIMIT_FOR);
-      yield* setPlanStatus(
-        userId,
-        PROVIDER_KEY_PROVIDER.ANTHROPIC,
-        PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-        PROVIDER_KEY_STATUS.LIMIT_REACHED,
-        new Date(resetsAt),
-        now,
-        now,
-        plan.id,
-      );
-      yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-
-      const waiting = (yield* latestTurnsOfReached([agent.conversationId])).get(
-        agent.conversationId,
-      );
-
-      assert.ok(waiting !== undefined);
-      assert.deepEqual(
-        [waiting.status, waiting.waitsUntil?.getTime(), (yield* launches).length],
-        [TURN_STATUS.QUEUED, resetsAt, 0],
-      );
-
-      // Past the reset the sweep publishes the turn again, and its delivery launches the runner on its line.
-      const published: string[] = [];
-      yield* TestClock.adjust(LIMIT_FOR);
-      yield* resumeWaitedTurns(yield* Clock.currentTimeMillis).pipe(
-        Effect.provideService(TurnQueue, {
-          publish: (turn) => Effect.sync(() => void published.push(turn.turnId)),
-        }),
-        Effect.provide(reached),
-      );
-      assert.deepEqual(published, [waiting.id]);
-      yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-      const [launched] = yield* launches;
-      assert.ok(launched !== undefined);
-      assert.deepEqual(launched.texts, ["Fix the invitations."]);
-
-      const finished = numbered(launched.firstSequence, spec.finished(sent.lineId));
-      sequence.next = launched.firstSequence + finished.length;
-      assert.equal(yield* post(launched, finished), 200);
-      const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
-      assert.deepEqual([turn?.id, turn?.status], [waiting.id, TURN_STATUS.SETTLED]);
-    }),
+        assert.deepEqual(
+          cursor,
+          Result.fail(new AgentCredentialMissing({ provider: MODEL_PROVIDER.CURSOR })),
+        );
+        assert.equal(gpt.payer, AGENT_PAYER.CHATGPT_SUBSCRIPTION);
+        assert.deepEqual(
+          [unconnected.has(MODEL_PROVIDER.CURSOR), unconnected.has(MODEL_PROVIDER.OPENAI)],
+          [true, false],
+        );
+      }),
   );
 });

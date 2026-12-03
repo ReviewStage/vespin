@@ -68,7 +68,7 @@ private let commands: [Command] = [
     // Note that New Agent takes ⌘T, as the desktop's tab strip's + does, rather than ⇧⌘N, which an iPad's apps keep for a new window.
     id: "newAgent", place: .file, title: "New Agent", symbol: "Plus", input: "t",
     nonRepeatable: true),
-  Command(id: "inbox", place: .view, title: "Inbox", symbol: "Inbox", input: "1"),
+  Command(id: "inbox", place: .view, title: "Inbox", symbol: "Bell", input: "1"),
   Command(id: "tasks", place: .view, title: "Tasks", symbol: "ListTodo", input: "2"),
   Command(id: "search", place: .view, title: "Search", symbol: "Search", input: "3"),
   // The panel's own ⌘K for its finder, opening Search as ⌘3 and ⌘F do.
@@ -105,7 +105,7 @@ private let commands: [Command] = [
   Command(id: "remindHour", place: .remind, title: "In 1 Hour", symbol: nil),
   Command(id: "remindTomorrow", place: .remind, title: "Tomorrow", symbol: nil),
   Command(id: "remindNextWeek", place: .remind, title: "Next Week", symbol: nil),
-  Command(id: "remindClear", place: .remind, title: "Clear Reminder", symbol: "Inbox"),
+  Command(id: "remindClear", place: .remind, title: "Remove Reminder", symbol: "Inbox"),
   Command(
     id: "openInBrowser", place: .subject, title: "Open in Browser", symbol: "ExternalLink", input: "o",
     modifiers: [.command, .alternate]),

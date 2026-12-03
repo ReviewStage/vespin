@@ -1,0 +1,59 @@
+# input-lag.yaml -- the busy-account rig's input lane: taps, single keys typed into a thread's composer, and a row's long press menu, made while the seeded account catches up, so the launch's `tap:lag`, `key:lag` and `menu:shown` marks (`src/input-lag.ts`) land in its marks file (`scripts/busy-account.sh --flow`).
+#
+# It lives under maestro/rig/ rather than maestro/, so the screenshot run,
+# which runs every flow at maestro/'s top, never runs it. It drives the app
+# busy-account.sh already launched, so it launches nothing. Every row it
+# finds is named by its whole title, which only one seeded thread holds
+# (`tools/busy-account/seed.ts`'s `inboxAt`, its second thread), and every
+# wait is on what the screen shows.
+appId: dev.vespin.ios
+---
+- extendedWaitUntil:
+    visible: "Thread 2: decide how a partial cent rounds in the billing rounding"
+    timeout: 120000
+- runFlow:
+    file: ../subflows/open-row.yaml
+    env:
+      ROW: "Thread 2: decide how a partial cent rounds in the billing rounding"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 60000
+- tapOn:
+    id: "composer-field"
+# Note that the keyboard's space key is waited for before any key is typed, since a simulator with its hardware keyboard connected draws none and every inputText then types nothing.
+- extendedWaitUntil:
+    visible: "space"
+    timeout: 30000
+# Each key is its own inputText, so each reaches the field, and JavaScript, as one change.
+- inputText: "r"
+- inputText: "o"
+- inputText: "u"
+- inputText: "n"
+- inputText: "d"
+- inputText: " "
+- inputText: "t"
+- inputText: "o"
+- inputText: " "
+- inputText: "e"
+- inputText: "v"
+- inputText: "e"
+- inputText: "n"
+- assertVisible: "round to even"
+- runFlow:
+    file: ../subflows/leave-thread.yaml
+- runFlow:
+    file: ../subflows/row-menu.yaml
+    env:
+      ROW: "Thread 2: decide how a partial cent rounds in the billing rounding"
+      ITEM: Open
+- assertVisible: "Mark as read|Mark as unread"
+- runFlow:
+    file: ../subflows/dismiss.yaml
+- runFlow:
+    file: ../subflows/row-menu.yaml
+    env:
+      ROW: "Thread 2: decide how a partial cent rounds in the billing rounding"
+      ITEM: Open
+- runFlow:
+    file: ../subflows/dismiss.yaml

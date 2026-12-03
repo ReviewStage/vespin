@@ -12,25 +12,6 @@ import {
   WRITE_MUTATION_BASELINE,
 } from "../shared/write-mutation-guard.ts";
 
-/**
- * A write the reader makes is drawn the moment it is asked, so a surface
- * sends it as a TanStack mutation (`act-mutations.ts`'s `actMutation` or
- * `pressMutation`, or `mutationOptions` of its own) and draws what the
- * mutation's `variables` ask for while it `isPending`. A write sent bare
- * holds nothing to draw, so the surface draws the stored value until the
- * answer lands, and the old value flashes back between the press and the
- * answer. In the panel's and the design system's own code, a port sender
- * (`askAct`, `tellAct`, `pressAct`, `sendAct`) handed a kind `@repo/host`'s
- * `PORT_ACT_USE` declares a WRITE stands only inside the arguments of a
- * mutation's call (`mutationOptions`, `useMutation`, or a factory named for
- * a mutation), outside the port's own callers (`act.ts`,
- * `act-mutations.ts`), from a baseline of the files that still send one bare
- * (`write-mutation-baseline.json`), which only shrinks. A kind named but not
- * sent, as a mutation's key, a failure's facts, or a write's declaration,
- * sends nothing, so the rule leaves it be.
- */
-
-/** The write kind a sender's call sends, as `askAct(ACT_KIND.TASKS_RENAME, …)`, where it spells one off an act kinds' table. */
 function writeSent(node: ESTree.CallExpression): string | undefined {
   const { callee } = node;
   const [kind] = node.arguments;
@@ -47,7 +28,6 @@ function writeSent(node: ESTree.CallExpression): string | undefined {
   return property.name;
 }
 
-/** Whether `node` stands inside the arguments of a call that holds a mutation. */
 function insideMutation(node: ESTree.Node): boolean {
   let child: ESTree.Node = node;
 
@@ -107,7 +87,6 @@ export const writeThroughMutationRule = defineRule({
 
         for (const problem of baselineProblems(counts, baseline, true)) {
           if (problem.grew) {
-            // Note that the writes past the baseline's count are the ones reported, since the ones before it were already there.
             for (const { node, kind } of writes.slice(expected)) {
               context.report({ node, messageId: "bareWrite", data: { kind } });
             }

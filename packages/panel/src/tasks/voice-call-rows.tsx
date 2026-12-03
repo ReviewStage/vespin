@@ -17,8 +17,8 @@
 
 import { messageWords } from "@repo/features/agent-parts";
 import type { AgentSender, AgentTranscriptMessage } from "@repo/features/agent-wire";
-import { workingTime } from "@repo/features/time-format";
 import type { CallSpan } from "@repo/features/voice-call-lines";
+import { CALL_MARK_WORDS, callLengthWords } from "@repo/features/voice-call-words";
 import {
   CALL_MARK_END,
   CallMark,
@@ -35,14 +35,6 @@ import { ActorRef } from "../actor-ref.js";
 import { Message, MessageContent } from "../ai-elements/message.js";
 import { CopyMessageAction } from "./copy-message.js";
 import { TranscriptWords } from "./transcript-blocks.js";
-
-/** What a call's rules say. */
-const CALL_MARK_WORDS = {
-  STARTED: "Call started",
-  TEAMMATE_STARTED: "started a call",
-  ENDED: "Call ended",
-  TEAMMATE_ENDED: "ended a call",
-} as const;
 
 /** A line the voice said on a call, drawn as the agent's own reply is: its words, then when it was said and its Copy. */
 export function VoiceLineRow({ message }: { message: AgentTranscriptMessage }): React.JSX.Element {
@@ -61,11 +53,6 @@ export function VoiceLineRow({ message }: { message: AgentTranscriptMessage }): 
       />
     </Message>
   );
-}
-
-/** How long a call ran (`CallSpan`'s `lengthMs`); none where its rows say no time, or no time passed. */
-function callLength(span: CallSpan): string | undefined {
-  return span.lengthMs === undefined || span.lengthMs <= 0 ? undefined : workingTime(span.lengthMs);
 }
 
 /** The rule each call that begins at a row stands on before it: "Call started", or a teammate's chip and "started a call", and when. */
@@ -121,7 +108,7 @@ export function CallEnds({
   return (
     <>
       {spans.map((span) => {
-        const length = callLength(span);
+        const length = callLengthWords(span);
         const caller = span.caller === undefined ? undefined : callerOf(span.caller);
 
         return (

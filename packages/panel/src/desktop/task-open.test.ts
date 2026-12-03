@@ -1,21 +1,33 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { type AgentTranscriptPage, TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import {
-  AGENT_STATUS,
-  type AgentSummary,
-  type AgentTranscriptMessage,
-} from "@repo/features/agent-wire";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { agentTab } from "@repo/ui/tab-strip-model";
-import { MESSAGE_ROLE } from "@repo/wire";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
+import { useAgentRoute } from "../agent-route.js";
+import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
+import { useLinkReads } from "../places/link-reads.js";
+import { usePlaceArrivals } from "../places/place-binding.js";
+import { usePlaceLeave } from "../places/place-leave.js";
+import { useWindowPlace } from "../places/routed-places.js";
+import { SHELL_ROOM } from "../shell-room.js";
+import { useTaskRoute } from "../task-route.js";
+import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
-import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
+import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
@@ -25,13 +37,16 @@ import {
   tellingTranscripts,
 } from "../testing/tasks-control.js";
 import { windowRouter } from "../testing/window-router.js";
+import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 
 /**
- * task-open.test.ts -- a task opens on its agent's tab through one placeholder
- * in the page's shape: no spinner, no empty column, and no "Reading the agent"
- * between the open and the transcript, which is followed from the agent's id
- * before the task's list of agents answers. Synthetic throughout.
+ * task-open.test.ts -- a task opens on its agent's tab at once: the
+ * transcript is followed from the agent's id before the task's list of
+ * agents answers, the page draws from the task's listed row while its
+ * description was never read, and a read that never answered and failed
+ * offers Try again in its own place, never a page over the task. Synthetic
+ * throughout.
  */
 
 const TASK: Task = {
@@ -55,22 +70,6 @@ const AGENT: AgentSummary = {
   turnId: null,
 };
 
-const BRIEF: AgentTranscriptMessage = {
-  id: "brief",
-  role: MESSAGE_ROLE.USER,
-  parts: [{ type: "text", text: "# Teammate invitations\n\nExpire invites after seven days." }],
-  sentAt: Date.UTC(2026, 9, 14, 16, 5),
-};
-
-/** The transcript's one page, the brief alone, as the host pushes it. */
-const PAGE: AgentTranscriptPage = {
-  messages: [BRIEF],
-  cursor: "1:0",
-  status: AGENT_STATUS.COMPLETED,
-  title: null,
-  caughtUp: true,
-};
-
 const roots: Root[] = [];
 
 beforeEach(installScrollIntoView);
@@ -80,15 +79,11 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** A host that records each transcript the window holds and lays its pages only when the test pushes them. */
+/** A host that records each transcript the window holds and lays none of its pages. */
 function heldTranscript() {
   const telling = tellingTranscripts();
 
-  return {
-    followed: () => telling.asked.map((transcript) => transcript.agentId),
-    push: (page: AgentTranscriptPage) =>
-      telling.tell({ kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT.id }, page),
-  };
+  return { followed: () => telling.asked.map((transcript) => transcript.agentId) };
 }
 
 /** The task's row as the sidebar lists it, naming its one agent. */
@@ -160,31 +155,9 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-/** What stands in the column's log as a reader sees it: a spinner, nothing, the placeholder's blocks by their shapes and widths, or the log's lines. */
-function columnLog(container: HTMLElement): string {
-  const pane = container.querySelector(".desktop-agent");
-
-  if (pane === null || pane.textContent === null) return "empty";
-
-  if (pane.querySelector(".ui-spinner") !== null) return "spinner";
-
-  if (/Reading the agent/u.test(pane.textContent)) return "loading agent";
-  const region = pane.querySelector(".agent-tab > .agent-log-skeleton-wait");
-
-  if (region !== null) {
-    const blocks = [...region.querySelectorAll(".ui-skeleton")].map(
-      (block) => `${block.getAttribute("data-kind")}:${block.getAttribute("style")}`,
-    );
-
-    return `skeleton ${blocks.join(" ")}`;
-  }
-
-  return pane.querySelector(".agent-tab .conversation-log") === null ? "empty" : "transcript";
-}
-
-test("a task opened on an agent whose list is still read follows the agent's transcript at once, its tab standing in its own shape rather than empty or Reading the agent", async () => {
+test("a task opened on an agent whose list is still read follows the agent's transcript at once", async () => {
   const held = heldTranscript();
-  const page = mount(opened({ read: true, listed: false }));
+  mount(opened({ read: true, listed: false }));
   await settle();
 
   assert.deepEqual(
@@ -192,39 +165,152 @@ test("a task opened on an agent whose list is still read follows the agent's tra
     [AGENT.id],
     "the transcript is followed before the list answers",
   );
-  const log = columnLog(page.container);
-  assert.match(log, /^skeleton /u);
+});
+
+test("a task whose description was never read and could not be read draws from its listed row, offering Try again in the description's place", async () => {
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] } });
+  const failed = opened({ read: false, listed: true });
+
+  const page = mount({
+    ...failed,
+    region: { kind: TASK_REGION.FAILED },
+    mainTabs: { ...failed.mainTabs, tab: MAIN_TAB.OVERVIEW },
+  });
+
+  await settle();
+
+  const document = page.container.querySelector(".desktop-document");
+  assert.match(document?.textContent ?? "", /Teammate invitations/u, "the title, from the row");
+  assert.match(document?.textContent ?? "", /The description could not be read\./u);
   assert.ok(
-    page.container.querySelector(".desktop-agent .agent-tab-foot .prompt-input"),
-    "the composer's card stands where the composer will",
+    [...(document?.querySelectorAll("button") ?? [])].some((button) =>
+      /Try again/u.test(button.textContent ?? ""),
+    ),
+    "Try again, in the description's place",
   );
 });
 
-test("opening a task on its agent passes through one placeholder, from the task's read to the transcript, the column and its composer standing where they land", async () => {
-  const held = heldTranscript();
-  const page = mount(opened({ read: false, listed: false }));
-  await settle();
-  const seen = [columnLog(page.container)];
+/** Two workspaces the account is in, the second holding the task an Inbox item stands on. */
+const PERSONAL = {
+  id: "workspace-personal",
+  name: "Personal",
+  slug: "personal",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
 
-  page.draw(opened({ read: true, listed: false }));
-  await settle();
-  seen.push(columnLog(page.container));
+const ACME = {
+  id: "workspace-acme",
+  name: "Acme",
+  slug: "acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
 
-  page.draw(opened({ read: true, listed: true }));
-  await settle();
-  seen.push(columnLog(page.container));
-  assert.ok(
-    page.container.querySelector(".desktop-agent .agent-composer form"),
-    "the composer takes its card's place",
+/** The task list as it stands: one task of Acme's, and not the task a kept Inbox row names, which aged out of it. */
+const LISTED = {
+  ...IDLE_TASKS_VIEW,
+  listStatus: TASKS_READ.READY,
+  workspaces: [PERSONAL, ACME],
+  tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
+};
+
+/** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as the router stands it. */
+function mountTab() {
+  let control: TasksControl | undefined;
+  let inbox: InboxRoute | undefined;
+
+  function Probe() {
+    const placeLeave = usePlaceLeave();
+    const homeView = useHomeRoute({ listed: () => control?.workspace?.slug });
+
+    control = useTasksTab({
+      tasks: LISTED,
+      run: { fixtureMode: false, profile: "idle" },
+      signedIn: true,
+      account: "dev@example.com",
+      shown: true,
+      unseenAgents: [],
+      onOpenIntegrations: () => undefined,
+      onOpenApiKeys: () => undefined,
+      onOpenSettings: () => undefined,
+      placeLeave,
+      room: SHELL_ROOM.WIDE,
+      agentView: useAgentRoute(),
+      unknownWorkspaceView: useUnknownWorkspaceRoute(),
+      homeView,
+      taskView: useTaskRoute(),
+      place: useWindowPlace().place,
+      arrivals: usePlaceArrivals(),
+      linkReads: useLinkReads(),
+      visitTask: () => false,
+      openTask: () => false,
+      startStands: () => undefined,
+      leaveStart: () => false,
+    }).control;
+    inbox = useInboxRoute();
+
+    return null;
+  }
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Probe)))));
+
+  return {
+    control: () => control ?? assert.fail("the tab stands"),
+    inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+  };
+}
+
+test("a link to a kept Inbox item whose task the list no longer carries opens in the workspace the service names, since the row names none", async () => {
+  const itemId = "5d1e2f3a-4b5c-4d6e-8f70-819203a4b5c6";
+
+  const kept = {
+    id: itemId,
+    agentId: AGENT.id,
+    key: "b5c6",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Retry failed emails?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  handState(
+    {},
+    {
+      tasks: LISTED,
+      [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: { "aged-out": [kept] } } },
+    },
   );
 
-  act(() => held.push(PAGE));
-  await settle();
-  seen.push(columnLog(page.container));
+  fakeActPort({
+    ...fakeActPortCalls(),
+    [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true),
+    [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: () =>
+      Promise.resolve({ agentId: AGENT.id, taskId: "aged-out", workspaceId: ACME.id }),
+  });
 
-  const placeholders = [...new Set(seen.filter((each) => each !== "transcript"))];
-  assert.equal(placeholders.length, 1, `one placeholder, not a chain: ${placeholders.join(" | ")}`);
-  assert.match(placeholders[0] ?? "", /^skeleton /u);
-  assert.equal(seen.at(-1), "transcript", "and the transcript in its place once its page lands");
-  assert.deepEqual(held.followed(), [AGENT.id], "followed once, from the open on");
+  const tab = mountTab();
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: PERSONAL.slug,
+      place: { kind: LINK_DESTINATION.INBOX_ITEM, itemId },
+    }),
+  );
+  await settle();
+
+  // Note that the list carries no row of the task, so only the service's answer names Acme.
+  assert.deepEqual(tab.inbox().chosen, {
+    taskId: "aged-out",
+    itemAgentId: AGENT.id,
+    itemId,
+    opened: true,
+  });
+  assert.equal(tab.control().workspace?.id, ACME.id);
 });

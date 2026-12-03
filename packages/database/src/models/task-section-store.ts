@@ -1,6 +1,6 @@
 import {
   type AgentSectionEntry,
-  TASK_SECTION_BOUNDS,
+  sectionsAtCap,
   TASK_SECTION_WRITE,
   type TaskSection,
   type TaskSectionEntry,
@@ -559,7 +559,7 @@ function createSection(
     if (!(yield* isWorkspaceMember(userId, write.workspaceId))) return REFUSED;
     const [counted] = yield* countSections(userId);
 
-    if ((counted?.held ?? 0) >= TASK_SECTION_BOUNDS.MAX_SECTIONS) return REFUSED;
+    if (sectionsAtCap(counted?.held ?? 0)) return REFUSED;
     const now = yield* DateTime.nowAsDate;
 
     const written = yield* insertSection({

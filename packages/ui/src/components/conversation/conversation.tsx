@@ -16,101 +16,214 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { cssCustomProperties } from "../../css.js";
-import { useEndAnchor } from "../end-anchor/end-anchor.js";
+import { standsAtEnd, useEndAnchor } from "../end-anchor/end-anchor.js";
 import { Fill } from "../layout/layout.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "../new-above/new-above.js";
 import { ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
+  type VirtualRowAt,
+  type VirtualRowMeasurements,
   type VirtualRowPlace,
   VirtualRows,
   type VirtualRowsHandle,
 } from "../virtual-rows/virtual-rows.js";
 
-/**
- * conversation.tsx -- AI Elements' Conversation: a log of messages that keeps to its newest line while the reader is there.
- *
- * Copied from the AI Elements registry (https://elements.ai-sdk.dev) and
- * restyled to our tokens. One change of substance: the registry's
- * Conversation scrolls on `use-stick-to-bottom`, which animates the scroll
- * on timings of its own, where docs/DESIGN.md has content land at once. So
- * the log here draws its lines through `ConversationRows`, TanStack
- * Virtual's run (`@repo/ui/virtual-rows`), and keeps to its newest line
- * through `@repo/ui/end-anchor`, the registry's contract without its
- * animation: the log opens at its end and keeps to it, whatever lands,
- * grows, or moves it, until the reader scrolls away, and lines put before
- * the first leave the reader's place where it was. The context the children
- * read is the registry's: whether the log keeps to its end (`stuck`), and a
- * way back there (`stick`).
- *
- * As the guide's log does, the log's scroll box holds nothing after the
- * rows: a line that stands after the messages, as an agent's working line
- * does, is drawn inside the last of them, which grows as the guide's
- * streaming reply grows, or is the run's last row, as an Inbox thread's
- * reply box is; and the log's room at its end is the virtualizer's own (`paddingEnd`), read from the theme (`--conversation-log-end`, a
- * length the stylesheet registers), and, where something floats over the
- * log's end, as the apps' windows an agent is using do, that much more
- * (`overEnd`), above which the way back to the newest line stands. The log
- * goes back to its end as the reader's own line lands (`ownLast`), as the
- * guide's example does on a send, and lets go of it as it is scrolled for
- * the reader to one of its lines (its handle's `bringIn` and `scrollBy`).
- *
- * A line landing while the reader has scrolled up the log never moves them,
- * and the way back to the newest line counts it, "↓ 3 new" (`@repo/ui`'s
- * `NewItemsPill`): a line counts where it stands after the last line the log
- * held as the reader left its end and was not among those, so older lines
- * read in above and lines opened up among those held count nothing, and the
- * count lets go as the log keeps to its end again. The lines are known by their keys, which `ConversationRows`
- * says, or the caller hands where it draws its lines itself (`keys`).
- *
- * The log scrolls in `@repo/ui`'s `ScrollArea`, and holds its lines in one
- * block of its own inside it
- * (`.conversation-log`), which carries the log's padding. That block is
- * not a flex column. A flex item of a container with a definite height has
- * a definite height of its own once flexed, so a percentage height anywhere
- * inside a message would resolve against the message rather than fall back
- * to its content; a block child keeps the height it draws, whatever is
- * inside it.
- */
-
-/** The theme's room at a log's end (`conversation.css`), registered as a length so it reads in pixels. */
 const LOG_END_PROPERTY = "--conversation-log-end";
 
-/** How near its top, in screens of the box, a log asks for the lines older than its first (`onNearTop`): one, so they land before the reader reaches them. */
 const NEAR_TOP_SCREENS = 1;
 
-/** No lines, as a log stands before any are said. */
+/** The events only a reader gives a log: a wheel, a touch, a key, or a press on its scroller or scrollbar. */
+const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/** How long after the reader's wheel, touch, or scrolling key, or a scroll of theirs, a scroll is still theirs, as the scroll they started runs on. */
+const READER_SCROLL_MS = 500;
+
+/** The keys that scroll a log, as `VirtualRows` reads them. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
+
+/** The keys that scroll a log toward its top. */
+const KEYS_TOWARD_TOP: ReadonlySet<string> = new Set(["PageUp", "Home", "ArrowUp"]);
+
+/** The main button of a pointer, the one that drags a scrollbar. */
+const MAIN_BUTTON = 0;
+
+/** Whether `target` takes typed words, where a key moves the caret rather than the log. */
+function typesWords(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+  );
+}
+
+/**
+ * The reader's own moves of a log (`useReaderMoves`): whether now is still
+ * theirs, as a scroll that runs now is; taking the one read of older
+ * messages their latest move licenses, where it is still theirs, the page
+ * above the log's top only for a move toward it (`up`); and a door that
+ * hears each move as it is made, saying whether it goes toward the log's
+ * top.
+ */
+interface ReaderMoves {
+  readonly theirs: () => boolean;
+  readonly take: (up: boolean) => boolean;
+  readonly hear: (heard: (towardTop: boolean) => void) => () => void;
+}
+
 const NO_KEYS: readonly string[] = [];
 
+export class ConversationPlace {
+  at: VirtualRowAt | undefined = undefined;
+  measured: VirtualRowMeasurements = [];
+}
+
 interface ConversationScroll {
-  /** Whether the log keeps to its end (`@repo/ui/end-anchor`). */
   readonly stuck: boolean;
-  /** How many lines landed below the reader since they left the end. */
   readonly landed: number;
-  /** Says the log's lines by their keys, first to last, as its run draws them. */
   readonly sayKeys: (keys: readonly string[]) => void;
-  /** Takes the log to its end and keeps it there. */
   readonly stick: () => void;
-  /** Lets go of the end, as the log is scrolled for the reader to one of its lines. */
   readonly release: () => void;
-  /** The room, in pixels, what floats over the log's end takes (`overEnd`). */
   readonly overEnd: number;
-  /** The scroll box, which `ConversationContent` is. */
   readonly list: RefObject<HTMLDivElement | null>;
-  /** The block the lines stand in inside the scroll box, which says the log's room at its end (`--conversation-log-end`). */
+  readonly place: ConversationPlace | undefined;
   readonly log: RefObject<HTMLDivElement | null>;
-  /** The log's room at its end, in pixels, as its block last said it (`ConversationContent`). */
   readonly logEnd: number;
-  /** Says the log's room at its end, as its block reads it from the theme. */
   readonly sayLogEnd: (room: number) => void;
-  /** Holds the log's run of lines while it stands (`ConversationRows`); the answer lets it go. */
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
-  /** Asks for older lines where the reader is near the top, or the lines do not fill the box. */
-  readonly askOlder: () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
+  readonly reader: ReaderMoves;
+  /** Whether older messages stand above the log, which the reader reaches by moving it (`onNearTop`). */
+  readonly older: boolean;
 }
 
 const ConversationContext = createContext<ConversationScroll | undefined>(undefined);
+
+/**
+ * The reader's own moves of the log `list` holds: a wheel, a scrolling key
+ * not typed into a field, a touch, or a press of the main button, as on its
+ * scrollbar, each make the next moment theirs, and holding the button keeps
+ * it theirs until it is let go however it goes (a context menu or the window
+ * losing focus among them). Checking never extends it. Each move licenses at
+ * most one read of older messages, by the log's top or a gap, spent as it
+ * asks (`take`), so one move reads one page however fast pages land; and only
+ * a move toward the top, or a press, as on the scrollbar, licenses the page
+ * above the log's top, so a move away from it never reads one as the log's
+ * own scroll moves up. Note
+ * that time is read from `performance`, the clock every check reads alike,
+ * whether an event or a page landing asks.
+ */
+function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
+  const at = useRef(Number.NEGATIVE_INFINITY);
+  const pressed = useRef(false);
+  const licensed = useRef(false);
+  const licensedUp = useRef(false);
+  const listeners = useRef(new Set<(towardTop: boolean) => void>());
+
+  const theirs = useCallback(
+    () => pressed.current || performance.now() - at.current <= READER_SCROLL_MS,
+    [],
+  );
+
+  const take = useCallback(
+    (up: boolean) => {
+      if (!(up ? licensedUp.current : licensed.current) || !theirs()) return false;
+      licensed.current = false;
+      licensedUp.current = false;
+
+      return true;
+    },
+    [theirs],
+  );
+
+  const hear = useCallback((heard: (towardTop: boolean) => void) => {
+    listeners.current.add(heard);
+
+    return () => {
+      listeners.current.delete(heard);
+    };
+  }, []);
+
+  useEffect(() => {
+    const box = list.current;
+
+    if (box === null) return undefined;
+    const page = box.ownerDocument;
+    const view = page.defaultView;
+    let touchedAt: number | undefined;
+
+    const moved = (towardTop: boolean) => {
+      at.current = performance.now();
+      licensed.current = true;
+      licensedUp.current = towardTop;
+
+      for (const heard of listeners.current) heard(towardTop);
+    };
+
+    const wheeled = (event: WheelEvent) => moved(event.deltaY < 0);
+
+    const keyed = (event: KeyboardEvent) => {
+      if (typesWords(event.target) || !SCROLL_KEYS.has(event.key)) return;
+      // Note that Shift with Space scrolls up as Page Up does.
+      moved(KEYS_TOWARD_TOP.has(event.key) || (event.key === " " && event.shiftKey));
+    };
+
+    const touched = (event: TouchEvent) => {
+      touchedAt = event.touches[0]?.clientY;
+      moved(false);
+    };
+
+    const drawn = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+
+      moved(touchedAt !== undefined && y !== undefined && y > touchedAt);
+    };
+
+    const held = (event: PointerEvent) => {
+      if (event.button !== MAIN_BUTTON) return;
+      pressed.current = true;
+      licensed.current = true;
+      licensedUp.current = true;
+    };
+
+    const letGo = () => {
+      pressed.current = false;
+    };
+
+    box.addEventListener("wheel", wheeled, { passive: true });
+    box.addEventListener("keydown", keyed, { passive: true });
+    box.addEventListener("touchstart", touched, { passive: true });
+    box.addEventListener("touchmove", drawn, { passive: true });
+    box.addEventListener("pointerdown", held, { passive: true });
+    box.addEventListener("lostpointercapture", letGo, { passive: true });
+    page.addEventListener("pointerup", letGo, { passive: true });
+    page.addEventListener("pointercancel", letGo, { passive: true });
+    page.addEventListener("contextmenu", letGo, { passive: true });
+    view?.addEventListener("blur", letGo, { passive: true });
+
+    return () => {
+      box.removeEventListener("wheel", wheeled);
+      box.removeEventListener("keydown", keyed);
+      box.removeEventListener("touchstart", touched);
+      box.removeEventListener("touchmove", drawn);
+      box.removeEventListener("pointerdown", held);
+      box.removeEventListener("lostpointercapture", letGo);
+      page.removeEventListener("pointerup", letGo);
+      page.removeEventListener("pointercancel", letGo);
+      page.removeEventListener("contextmenu", letGo);
+      view?.removeEventListener("blur", letGo);
+    };
+  }, [list]);
+
+  return useMemo(() => ({ theirs, take, hear }), [theirs, take, hear]);
+}
 
 function useConversation(): ConversationScroll {
   const context = useContext(ConversationContext);
@@ -122,28 +235,13 @@ function useConversation(): ConversationScroll {
 }
 
 export type ConversationProps = ComponentProps<"div"> & {
-  /** The scroll box's ref, where the caller reads the box too; one of the log's own where none is handed. */
   list?: RefObject<HTMLDivElement | null> | undefined;
-  /**
-   * Asked for the lines older than its first, once the reader nears its top
-   * or its lines do not fill it; none where no older lines stand. Lines put
-   * before the first keep the reader's place.
-   */
   onNearTop?: (() => void) | undefined;
-  /**
-   * The room, in pixels, what floats over the log's end takes, as the apps'
-   * windows an agent is using do; none where nothing does. The log's end
-   * makes that much more room, the way back to the newest line stands above
-   * it, and a log standing at its end keeps to it as the room changes.
-   */
+  /** Whether older messages stand above the log, which keeps its tab stop while a read of them is out; whether it reads them (`onNearTop`) where none is said. */
+  older?: boolean | undefined;
   overEnd?: number | undefined;
-  /**
-   * The keys of its lines, first to last, where the caller draws them as
-   * children of its own rather than through `ConversationRows`, which says
-   * its own; the way back to the newest line counts those landing below the
-   * reader.
-   */
   keys?: readonly string[] | undefined;
+  place?: ConversationPlace | undefined;
 };
 
 export function Conversation({
@@ -151,15 +249,16 @@ export function Conversation({
   children,
   list: handed,
   onNearTop,
+  older = onNearTop !== undefined,
   overEnd = 0,
   keys,
+  place,
   style,
   ...props
 }: ConversationProps): ReactNode {
   const own = useRef<HTMLDivElement>(null);
   const list = handed ?? own;
   const log = useRef<HTMLDivElement>(null);
-  // The log's room at its end, as its block says it (`ConversationContent`).
   const [logEnd, setLogEnd] = useState(0);
 
   const sayLogEnd = useCallback(
@@ -167,10 +266,8 @@ export function Conversation({
     [],
   );
 
-  // The log's run of lines, while one stands.
   const rows = useRef<RefObject<VirtualRowsHandle | null> | undefined>(undefined);
 
-  // The log is taken to its end by its run where one stands, so the virtualizer stays the one writer of its place.
   const toEnd = useCallback(() => {
     const run = rows.current?.current;
 
@@ -180,9 +277,15 @@ export function Conversation({
     return true;
   }, []);
 
-  const { stuck, stick, release } = useEndAnchor({ scroller: list, content: log, toEnd });
+  const leftUp = useRef(place?.at !== undefined);
 
-  // The log's lines as last said, and those it held as the reader left its end, none while it keeps to it.
+  const { stuck, stick, release } = useEndAnchor({
+    scroller: list,
+    content: log,
+    toEnd,
+    opensStuck: !leftUp.current,
+  });
+
   const lines = useRef<readonly string[]>(NO_KEYS);
   const seen = useRef<readonly string[] | undefined>(undefined);
   const [landed, setLanded] = useState(0);
@@ -193,7 +296,6 @@ export function Conversation({
     setLanded(held === undefined ? 0 : landedBelow(held, said));
   }, []);
 
-  // Note that the lines are taken as the reader leaves the end, and let go as the log keeps to it again, which clears the count.
   useLayoutEffect(() => {
     seen.current = stuck ? undefined : lines.current;
     setLanded(0);
@@ -203,11 +305,12 @@ export function Conversation({
     if (keys !== undefined) sayKeys(keys);
   }, [keys, sayKeys]);
 
-  // Note that a run standing anew opens at its end, as an Inbox item's thread does in the box the item before it was scrolled in.
   const hold = useCallback(
     (run: RefObject<VirtualRowsHandle | null>) => {
       rows.current = run;
-      stick();
+
+      if (leftUp.current) leftUp.current = false;
+      else stick();
 
       return () => {
         if (rows.current === run) rows.current = undefined;
@@ -216,36 +319,49 @@ export function Conversation({
     [stick],
   );
 
-  // Where the log last stood, so a scroll is read as up or down from there.
   const lastTop = useRef(0);
   const nearTop = useRef(onNearTop);
   nearTop.current = onNearTop;
 
-  const askOlder = useCallback(() => {
-    const element = list.current;
+  const keepsToEnd = useRef(stuck);
+  keepsToEnd.current = stuck;
 
-    if (element === null) return;
-    // Note that a scroll past the top, as Safari's bounce reports, is no place the reader stands, as the docs' example says.
-    const top = element.scrollTop;
+  const reader = useReaderMoves(list);
 
-    if (top >= 0 && top <= element.clientHeight * NEAR_TOP_SCREENS) nearTop.current?.();
-  }, [list]);
+  const askOlder = useCallback(
+    (scrolled = false) => {
+      const element = list.current;
 
-  // Note that the log asks as it opens too, since lines drawn before its scroll box stood asked of no box,
-  // and a log that opens on all its lines draws none anew; its own effects run once its box's ref is set.
-  useLayoutEffect(() => {
-    askOlder();
-  }, [askOlder]);
+      if (element === null) return;
 
+      const top =
+        keepsToEnd.current && !scrolled
+          ? element.scrollHeight - element.clientHeight
+          : element.scrollTop;
+
+      if (top < 0 || top > element.clientHeight * NEAR_TOP_SCREENS) return;
+
+      if (nearTop.current !== undefined && reader.take(true)) nearTop.current();
+    },
+    [list, reader],
+  );
+
+  // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a wheel turned up, a touch drawn down, or a key toward the top asks for it at once, which reaches it where the log stands too short to scroll.
+  useEffect(
+    () => reader.hear((towardTop) => (towardTop ? askOlder() : undefined)),
+    [reader, askOlder],
+  );
+
+  // Note that a scroll asks only while it is the reader's (`useReaderMoves`), so a row measured, a link brought in, or the log widening never reads the page above.
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
       const element = event.currentTarget;
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
 
-      if (up) askOlder();
+      if (up && reader.theirs()) askOlder(true);
     },
-    [askOlder],
+    [reader, askOlder],
   );
 
   const scroll = useMemo<ConversationScroll>(
@@ -257,12 +373,14 @@ export function Conversation({
       release,
       overEnd,
       list,
+      place,
       log,
       logEnd,
       sayLogEnd,
       hold,
-      askOlder,
       onScroll,
+      reader,
+      older,
     }),
     [
       stuck,
@@ -272,11 +390,13 @@ export function Conversation({
       release,
       overEnd,
       list,
+      place,
       logEnd,
       sayLogEnd,
       hold,
-      askOlder,
       onScroll,
+      reader,
+      older,
     ],
   );
 
@@ -296,27 +416,32 @@ export function Conversation({
   );
 }
 
+export const CONVERSATION_ALIGN = {
+  START: "start",
+  END: "end",
+} as const;
+
+type ConversationAlign = (typeof CONVERSATION_ALIGN)[keyof typeof CONVERSATION_ALIGN];
+
+const ALIGN_CLASS = {
+  [CONVERSATION_ALIGN.START]: "",
+  [CONVERSATION_ALIGN.END]: "flex min-h-full flex-col justify-end",
+} as const satisfies Record<ConversationAlign, string>;
+
 export interface ConversationContentProps {
-  /** The pane's own class on the block the lines stand in, which holds the log's padding. */
   className?: string | undefined;
-  /**
-   * Whether its lines are written as they stream in, as an agent's reply is,
-   * so the log is no live region: a reader would hear each chunk as it
-   * landed, and its owner says the line once it is whole instead.
-   */
   streams?: boolean | undefined;
+  align?: ConversationAlign | undefined;
   children?: ReactNode;
 }
 
-/** The scroll box, a log of what follows, its lines in one block inside it. */
 export function ConversationContent({
   className,
   streams = false,
+  align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
-  const { list, log, onScroll, sayLogEnd } = useConversation();
-  // The log's room at its end, as the theme says it for the class its block wears, in pixels: a registered length, so it reads as one.
-  // Note that it is read as the block stands and as its class changes, never on each render, because a style read just after React's changes makes the window restyle and lay out there and then: once for every write an agent's stream makes, and once for every key typed.
+  const { list, log, onScroll, sayLogEnd, older } = useConversation();
   useLayoutEffect(() => {
     const element = log.current;
 
@@ -326,19 +451,28 @@ export function ConversationContent({
   }, [className, log, sayLogEnd]);
 
   return (
-    <ScrollArea ref={list} role="log" aria-live={streams ? "off" : undefined} onScroll={onScroll}>
-      <div ref={log} className={cn("conversation-log px-content-inset pt-section-gap", className)}>
+    // Note that the log takes a tab stop while older messages stand above it, so a reader on keys alone reaches them with Page Up even where it is too short to scroll, which a browser gives no stop of its own.
+    <ScrollArea
+      ref={list}
+      role="log"
+      aria-live={streams ? "off" : undefined}
+      tabIndex={older ? 0 : undefined}
+      onScroll={onScroll}
+    >
+      <div
+        ref={log}
+        className={cn(
+          "conversation-log px-content-inset pt-section-gap",
+          ALIGN_CLASS[align],
+          className,
+        )}
+      >
         {children}
       </div>
     </ScrollArea>
   );
 }
 
-/**
- * The log's lines, drawn only near the view (`@repo/ui/virtual-rows`), in
- * the log's own scroll box. The log keeps to its newest line as its header
- * says, and the run keeps the reader's place as lines land before its first.
- */
 export function ConversationRows({
   keys,
   estimate,
@@ -354,39 +488,48 @@ export function ConversationRows({
   children,
 }: {
   keys: readonly string[];
-  /** The height a line is taken to have before it is drawn, in pixels. */
   estimate: number;
-  /** The room between two lines, in pixels. */
   gap: number;
-  /** How many lines past each edge of the view are drawn. */
   overscan?: number | undefined;
-  /** Whether each line is a list item of the caller's own, wearing the place it is handed (`VirtualRows`' `listItems`). */
   listItems?: boolean;
   className?: string | undefined;
-  /** The class each line wears, or the class the line at an index wears. */
   rowClassName?: string | ((index: number) => string) | undefined;
-  /** What the lines are called, to a reader. */
   "aria-label"?: string | undefined;
   handle?: RefObject<VirtualRowsHandle | null> | undefined;
-  /** The key of the reader's own newest line, which takes the log to its end as it lands; none where the reader has written none. */
   ownLast?: string | undefined;
-  /**
-   * The keys, first to last, of the rows that are lines landing in the log,
-   * which the way back to the newest line counts, where some rows are not,
-   * as a reply box's row and the reader's own replies on their way or not
-   * delivered, which stand after the lines landing before them; every key
-   * where none is handed.
-   */
   lines?: readonly string[] | undefined;
-  /** Draws the line at an index, which wears `place` where the lines are list items of the caller's own. */
   children: (index: number, place: VirtualRowPlace) => ReactNode;
 }): ReactNode {
-  const { list, hold, askOlder, stick, release, overEnd, logEnd, sayKeys } = useConversation();
+  const { list, hold, stick, release, overEnd, logEnd, sayKeys, stuck, place } = useConversation();
+
   const run = useRef<VirtualRowsHandle>(null);
   useLayoutEffect(() => hold(run), [hold]);
+  useEffect(() => {
+    const box = list.current;
+
+    if (place === undefined || box === null) return undefined;
+
+    const keep = () => {
+      place.at = standsAtEnd(box) ? undefined : run.current?.placeAt();
+    };
+
+    box.addEventListener("scroll", keep, { passive: true });
+
+    return () => box.removeEventListener("scroll", keep);
+  }, [place, list]);
+  useEffect(() => {
+    if (place !== undefined && stuck) place.at = undefined;
+  }, [place, stuck]);
+
+  const keepMeasured = useCallback(
+    (measured: VirtualRowMeasurements) => {
+      if (place !== undefined) place.measured = measured;
+    },
+    [place],
+  );
+
   const counted = lines ?? keys;
   useLayoutEffect(() => sayKeys(counted), [counted, sayKeys]);
-  // The reader's own line landing takes the log back to its end; the line the log opened on does not, since the log opens there.
   const sent = useRef(ownLast);
   useLayoutEffect(() => {
     const was = sent.current;
@@ -394,7 +537,6 @@ export function ConversationRows({
 
     if (ownLast !== undefined && was !== undefined && ownLast !== was) stick();
   }, [ownLast, stick]);
-  // Note that a scroll the caller asks for away from the end lets go of it first, so the log stays where it was taken; one to the end keeps to it.
   useImperativeHandle(handle, () => {
     const now = () => run.current;
 
@@ -415,12 +557,9 @@ export function ConversationRows({
         release();
         now()?.scrollBy(delta);
       },
+      placeAt: () => now()?.placeAt(),
     };
   }, [stick, release]);
-  // Note that the lines changing may leave the box unfilled, which no scroll would say.
-  useLayoutEffect(() => {
-    askOlder();
-  }, [keys, askOlder]);
 
   return (
     <VirtualRows
@@ -436,13 +575,15 @@ export function ConversationRows({
       aria-label={label}
       handle={run}
       paddingEnd={logEnd + overEnd}
+      opensAt={place?.at}
+      measurements={place?.measured}
+      onMeasurements={place === undefined ? undefined : keepMeasured}
     >
       {children}
     </VirtualRows>
   );
 }
 
-/** What the log says instead of messages: a wait, or the line the caller draws, on a wider measure where `wide` says so. */
 export function ConversationEmptyState({
   wide = false,
   children,
@@ -462,17 +603,10 @@ export function ConversationEmptyState({
   );
 }
 
-/**
- * What the log says at its top before its first line lands, as a line on
- * its way's working line, standing on the log's own inset where that line
- * will, so it stands still whatever docks over the composer. Its words are
- * no live region, since a working line says itself.
- */
 export function ConversationLead({
   className,
   children,
 }: {
-  /** The pane's own class on the block the line stands in, as the log's. */
   className?: string | undefined;
   children: ReactNode;
 }): ReactNode {
@@ -485,22 +619,61 @@ export function ConversationLead({
   );
 }
 
-/** The reader's input that scrolls a log, which ends a landing's hold on its line. */
-const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+export function ConversationGap({
+  at,
+  onReach,
+  children,
+}: {
+  at: string;
+  onReach: () => void;
+  children: ReactNode;
+}): ReactNode {
+  const { list, reader } = useConversation();
+  const gap = useRef<HTMLDivElement>(null);
+  const reach = useRef(onReach);
+  reach.current = onReach;
 
-/**
- * A line the log opens on rather than its end, as a thread opened at its
- * New rule does: as it first stands, the log lets go of its end and brings
- * the line to its top, so the reader starts on the first unread words
- * however long they run. It keeps the line there as what stands above it
- * takes its size, a picture loading, until the reader scrolls the log
- * themselves. A line that stands later than the log lands it then.
- */
+  // Note that a gap is read once where it stands (`at`), and only while the reader moves the log (`useReaderMoves`), so a page landing inside it, which moves it, reads the next one only on the reader's next move, never as a chain from one.
+  useEffect(() => {
+    const box = list.current;
+    const element = gap.current;
+
+    if (box === null || element === null) return undefined;
+    let asked = false;
+
+    const near = () => {
+      if (asked || !reader.theirs()) return;
+      const view = box.getBoundingClientRect();
+      const stands = element.getBoundingClientRect();
+
+      if (stands.bottom < view.top - view.height || stands.top > view.bottom + view.height) return;
+
+      if (!reader.take(false)) return;
+      asked = true;
+      reach.current();
+    };
+
+    const unhear = reader.hear(near);
+    box.addEventListener("scroll", near, { passive: true });
+    near();
+
+    return () => {
+      unhear();
+      box.removeEventListener("scroll", near);
+    };
+  }, [list, reader, at]);
+
+  return (
+    <div ref={gap} className="ui-conversation-gap flex justify-center py-tight-gap">
+      {children}
+    </div>
+  );
+}
+
 export function ConversationLanding({ children }: { children: ReactNode }): ReactNode {
   const { list, log, release } = useConversation();
   const line = useRef<HTMLDivElement>(null);
 
-  // Note that it lands once every ref of the commit it stands in is set, the log's scroller among them, which a line drawn with its log is set after.
   useEffect(() => {
     const box = list.current;
     const at = line.current;
@@ -532,21 +705,9 @@ export function ConversationLanding({ children }: { children: ReactNode }): Reac
   return <div ref={line}>{children}</div>;
 }
 
-/**
- * What floats over a log in a slot of its own, centered across it, on a
- * ground of its own ringed and lifted off the lines: the line saying earlier
- * lines could not be read, over its top, so it moves no row of the log as it
- * comes and goes.
- */
 export const FLOATING_OVER_LOG_CLASS =
   "absolute left-1/2 -translate-x-1/2 rounded-control shadow-floating-edge";
 
-/**
- * The way back to the newest line, shown while the reader has scrolled away
- * from it, counting the lines landed below them since: `@repo/ui`'s one
- * pill, pointing down (`NewItemsPill`), "↓ 3 new" over the log's foot once
- * lines landed, the quiet "↓" in its bottom right corner while none did.
- */
 export function ConversationScrollButton(): ReactNode {
   const { stuck, landed, stick } = useConversation();
 

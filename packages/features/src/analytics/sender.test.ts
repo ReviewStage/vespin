@@ -98,6 +98,30 @@ it.effect("a batch queued under one account is never posted under another's bear
   }),
 );
 
+it.effect(
+  "counts left queued past a sign-out's batch are never posted under the next account",
+  () =>
+    Effect.gen(function* () {
+      let account = "ada@app.test";
+
+      const { sender, requests } = yield* sharingSender({
+        readAccountKey: () => Effect.succeed(account),
+      });
+
+      // More than one batch holds, as a burst of taps queues: the sign-out's flush sends one.
+      for (let tap = 0; tap < 55; tap += 1) {
+        sender.record(PRODUCT_EVENT.TAP_LAG, { lag_ms: 16 });
+      }
+
+      yield* sender.flush;
+      account = "grace@app.test";
+      yield* sender.flush;
+
+      const sent = requests.map((request) => JSON.parse(request.body ?? "{}").events.length);
+      assert.deepEqual(sent, [50]);
+    }),
+);
+
 const NEXT_NOON = Date.parse("2026-08-20T12:00:00.000Z");
 
 /** The host's settings file as the sender sees it: kept across launches by event, discriminator, and account. */

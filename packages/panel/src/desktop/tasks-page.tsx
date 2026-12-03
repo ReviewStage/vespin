@@ -5,15 +5,7 @@ import {
   type TasksDisplay,
   type TasksPageView,
 } from "@repo/features/tasks-page-model";
-import {
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
-  TEXT_ELEMENT,
-  TEXT_VARIANT,
-  Text,
-  Toolbar,
-} from "@repo/ui";
+import { CHOICE_BAR_LOOK, CHOICE_BAR_SIZE, ChoiceBar, Toolbar } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { KanbanIcon, ListFilterIcon, ListIcon, SlidersHorizontalIcon } from "lucide-react";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
@@ -27,6 +19,7 @@ import { TasksBoard } from "./tasks-board.js";
 import { TasksList } from "./tasks-list.js";
 import { INITIAL_DISPLAY, useTasksPageChoices } from "./tasks-page-choices.js";
 import type { TasksPageHeld } from "./tasks-page-held.js";
+import { useGroupedManagers } from "./tasks-page-managers.js";
 import {
   FILTER,
   FILTERED,
@@ -103,17 +96,18 @@ export function TasksPage({
   const choose = choices.onView;
 
   // Note that settled tasks past those the list holds are read from the service a page at a time while the view shows them in full, once the list they stand beside is read.
-  const settledPages = useSettledPages(
+  const settled = useSettledPages(
     workspaceId,
     tasks.shown && tasks.listRead && showsSettledInFull(filter, display),
   );
 
   const shared = (tasks.workspace?.memberCount ?? 1) > 1;
   const listed = useNamedTasks(tasks.typedNames, NAMED_ORDER.PINNED_FIRST, workspaceId);
+  const managers = useGroupedManagers(workspaceId, listed);
   const filterAsk = useMenuAsk();
   const optionsAsk = useMenuAsk();
   // A phone heads the page as it heads every place (`phone-head.tsx`): its start corner empty where the places bar
-  // holds New task (`mobile-bar.tsx`), the title centered, and a ⋯ holding
+  // stands (`mobile-bar.tsx`), the title centered, and a ⋯ holding
   // the view's switch and opening the Filter's and View options' own menus where it stands.
   const phone = room === SHELL_ROOM.NARROW;
 
@@ -131,15 +125,8 @@ export function TasksPage({
       <PhoneHead
         place="tasks"
         start={null}
-        title={
-          <Text
-            as={TEXT_ELEMENT.H1}
-            variant={TEXT_VARIANT.TOOLBAR_TITLE}
-            className="ui-toolbar-title"
-          >
-            {TASKS}
-          </Text>
-        }
+        title={TASKS}
+        titleReplayUnmasked
         end={
           <PlaceMore
             thing="Task list"
@@ -177,6 +164,7 @@ export function TasksPage({
         onFilter={onFilter}
         shared={shared}
         pictures={pictures}
+        managers={managers}
         asked={{ ask: filterAsk.ask }}
       />
       <TasksViewOptions
@@ -207,6 +195,7 @@ export function TasksPage({
             onFilter={onFilter}
             shared={shared}
             pictures={pictures}
+            managers={managers}
           />
           <TasksViewOptions
             shown={tasks.shown}
@@ -222,7 +211,9 @@ export function TasksPage({
   );
 
   // Note that the line stands while nothing is filtered, hidden, so the chips beside its first and its last glide as they come and go.
-  const chips = <TasksFilterChips tasks={listed} filter={filter} onFilter={onFilter} />;
+  const chips = (
+    <TasksFilterChips tasks={listed} filter={filter} onFilter={onFilter} managers={managers} />
+  );
 
   const frame = {
     toolbar,
@@ -230,7 +221,8 @@ export function TasksPage({
     filter,
     display,
     onDisplay,
-    settledPages,
+    settledPages: settled.pages,
+    onRetrySettled: settled.onRetry,
     staged,
     chosen: held?.chosenIn(view),
     measured: held?.measuredIn(view),

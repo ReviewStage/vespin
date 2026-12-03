@@ -1,17 +1,3 @@
-/**
- * account-preferences.ts -- the signed-in account's preferences snapshot, read and written: the one operation `account.preferences` and `account.writePreferences` and the member MCP server's `update_preferences` all run.
- *
- * The snapshot is the settings preferences the desktop syncs, the account's
- * own parts each of its own, the coding agents' default model, effort, and
- * context window, the chapters model, and the experiments
- * (`account-procedures.ts` says what each is). A write carries any of them,
- * each read by its owner, and answers the snapshot as it then stands, or
- * the refusal a procedure answers: a part that does not read as one, or a
- * coding-agent choice the catalog does not offer the account or no
- * credential of theirs pays for, as a bad request, and a catalog or store
- * that cannot be read as unavailable.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import type {
   AccountPreferencesRow,
@@ -23,7 +9,6 @@ import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
-import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { failureKind } from "@repo/runtime/effect";
@@ -34,6 +19,7 @@ import {
   EXPERIMENT,
   experimentChoicesFrom,
   experimentOn,
+  GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
   isOlderOnboardingSurveyJson,
@@ -47,14 +33,17 @@ import {
 import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
+import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { unconnectedProviders } from "../agents/coder-host/agent-runtime-choice.js";
 import { accountModelChoices } from "../agents/coder-host/start.js";
+import { afterResponse } from "../http/after-response.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { CursorModelCatalog, offersCursor, withCursorModels } from "../providers/cursor-models.js";
+import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
+import { geminiInAnyWorkspace, withGeminiModels } from "../providers/gemini-models.js";
 import {
   type AccountFastOffer,
   ModelCatalog,
@@ -64,23 +53,18 @@ import {
 } from "../providers/model-catalog.js";
 import { onboardingSurveyAnswered } from "./onboarding-survey-response.js";
 
-/** The store the preferences are read from and written to, and the account's fast offer a coding-agent choice is checked against. */
 export interface AccountPreferenceSeams {
   readPreferences: (userId: string) => AccountSeamEffect<AccountPreferencesRow | undefined>;
-  /** When the account was made, by which an account made before the intros shipped reads their launch as seen. */
   readCreatedAt: (userId: string) => AccountSeamEffect<Date | undefined>;
-  /** Which fast versions the account is offered, by which its coding-agent choice may name one (`offeredToAccount`). */
   accountFastOffer: (
     userId: string,
   ) => Effect.Effect<AccountFastOffer, TaskStoreFailure, DatabaseServices | ModelCatalog>;
-  /** Writes each part the write carries and answers the snapshot as it then stands, with the transaction it committed in. */
   writePreferences: (
     userId: string,
     write: AccountPreferencesWrite,
   ) => AccountSeamEffect<AccountPreferencesWritten>;
 }
 
-/** A coding-agent choice as a write names it; the catalog decides whether it is one. */
 const ModelChoiceSchema = Schema.Struct({
   model: Schema.String,
   effort: Schema.String,
@@ -89,14 +73,6 @@ const ModelChoiceSchema = Schema.Struct({
 
 const readModelChoice = readEither(ModelChoiceSchema);
 
-/**
- * The coding-agent default the snapshot answers: the account's stored one,
- * or where it stored none the fallback a Start naming no model runs on
- * (`accountModelChoices`), so Settings and every chip draw what that Start
- * would run. Note that a catalog or a store that cannot be read meanwhile
- * answers Anthropic's fallback rather than refusing the settings beside it,
- * because a Start is refused as unavailable then anyway.
- */
 const snapshotAgent = (
   userId: string,
   row: AccountPreferencesRow | undefined,
@@ -108,14 +84,6 @@ const snapshotAgent = (
       )
     : Effect.succeed(row.agent);
 
-/**
- * The snapshot as the account answers it, the coding-agent default as
- * `snapshotAgent` reads it, the preferences' instant beside it where the
- * preferences were ever written, and the link choice as a part of its own
- * where the account made one. The intros seen are the launch's for an
- * account made before they shipped that dismissed none
- * (`introsSeenAnswered`), which is answered and never stored.
- */
 function snapshotAnswer(
   row: AccountPreferencesRow | undefined,
   agent: ModelChoice,
@@ -131,22 +99,11 @@ function snapshotAnswer(
     ),
     agent,
     chaptersModel: row?.chaptersModel ?? CHAPTERS_MODEL_DEFAULT,
-    experiments: row?.experiments ?? NO_EXPERIMENTS,
+    experiments: { ...(row?.experiments ?? NO_EXPERIMENTS), ...GRADUATED_ACCOUNT_EXPERIMENTS_ON },
     ...(updatedAt === undefined ? undefined : { updatedAt: updatedAt.getTime() }),
   };
 }
 
-/**
- * The write's coding-agent part, as the catalog accepts it for the
- * account (`offeredToAccount`): a choice it does not offer is a bad request,
- * as is one that moves the default to a model of a provider no credential
- * of the account's pays for (`unconnectedProviders`), and a catalog the
- * instance cannot read is an outage the caller may retry. A write that keeps
- * the model the default names now, as an Effort or a Context does, is taken
- * whatever pays for it, because the default it changes was already that
- * model: the fallback a new account reads, or a default whose credential
- * has since gone. A Fast flip names another model, so it is checked.
- */
 const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
@@ -167,17 +124,15 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
 
-  // Note that Cursor's models are offered as a Start offers them (`accountModelChoices`), so a default the model menu offers is one it takes.
-  const cursor = {
-    experimentOn: row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR),
-    apiVersion: HOSTED_API_VERSION,
-  };
+  const cursor = row !== undefined && experimentOn(row.experiments, EXPERIMENT.CURSOR);
 
-  const cursorModels = offersCursor(cursor)
-    ? yield* (yield* CursorModelCatalog).forAccount(userId)
-    : [];
+  const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const offered = withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels);
+  const offered = withGeminiModels(
+    withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
+    yield* geminiInAnyWorkspace(userId),
+  );
+
   const validated = validateModelChoice(offered, read.success);
 
   if (Result.isFailure(validated)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -185,7 +140,6 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   const standing = yield* snapshotAgent(userId, row);
 
   if (accepted.model === standing.model) return accepted;
-  // Note that the default never moves to a model nothing pays for, because every Start on it would be refused.
   const unconnected = yield* hostedStoreOrUnavailable(unconnectedProviders(userId));
   const provider = providerModelOf(accepted.model)?.provider;
 
@@ -196,12 +150,10 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   return accepted;
 });
 
-/** Whether two sets of the survey's answers answer every question alike, in the same words. */
 function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey): boolean {
   return one !== undefined && onboardingSurveyStored(one) === onboardingSurveyStored(other);
 }
 
-/** The account's own stored snapshot, or the defaults for one with none stored, the coding agents' the one its credentials pay for. */
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
@@ -212,12 +164,6 @@ export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   return snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
 });
 
-/**
- * Writes each part the write carries and answers the snapshot as it then
- * stands. `preferences` replaces the stored settings whole, while
- * `experiments` are merged over what stood. A write carrying no part asks
- * for nothing and is refused.
- */
 export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
@@ -362,7 +308,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (body.onboardingSurvey !== undefined) {
-    // Note that the answers are stored as read, so a key the survey does not name is not kept.
     const onboardingSurvey = onboardingSurveyFrom(
       ownPreferenceFromWire("onboardingSurvey", body.onboardingSurvey),
     );
@@ -375,7 +320,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   if (body.introsSeen !== undefined) {
-    // Note that the list is stored as one id each, in order, and the store adds it to what stood.
     const introsSeen = introsSeenUnion(ownPreferenceFromWire("introsSeen", body.introsSeen), "[]");
 
     if (introsSeen === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -403,7 +347,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     write.inbox = inbox;
   }
 
-  // Each of the diff display's choices is read by its own setting's guard, as every own part is.
   for (const field of DIFF_DISPLAY_FIELDS) {
     if (body[field] === undefined) continue;
     const chosen = ownPreferenceFromWire(field, body[field]);
@@ -431,7 +374,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     write.experiments = experiments;
   }
 
-  // Note that the survey's answers standing before are read first, because a retried or synced write of the same answers must not post them to Slack again.
   const answeredBefore =
     write.onboardingSurvey === undefined
       ? undefined
@@ -440,7 +382,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const keptBefore = onboardingSurveyFrom(answeredBefore);
 
-  // Note that an older desktop app, which cannot read answers kept as lists, writes back the lone answers it kept itself, so answers in its shape leave answers already kept as they stand.
   if (
     keptBefore !== undefined &&
     onboardingSurveyHasAnswer(keptBefore) &&
@@ -450,8 +391,12 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
-  // The survey's answers, once kept and changed, are recorded as a response to our onboarding survey; answers all taken back post nothing.
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
+
+  // Note that setup finishing makes the member's Chief of Staff in each workspace they are in, because it waits for setup, which leaves them an agent to run it on.
+  if (write.setupFinished === true) {
+    yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
+  }
 
   if (
     answered !== undefined &&

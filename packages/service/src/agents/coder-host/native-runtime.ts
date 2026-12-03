@@ -7,7 +7,8 @@
  * has ended for good. A native harness's session is our own, minted as it
  * opens with the harness's prefix (`runner-sessions.ts`), so a call that
  * names a session and no conversation, a cancel or a reset, is answered by
- * the implementation that minted it. This module reaches nothing, so the
+ * the implementation that minted it wherever its conversation's runtime is
+ * not read (`runtime-sessions.ts`). This module reaches nothing, so the
  * router that reads it (`runtime-sessions.ts`) bundles no harness with it.
  */
 
@@ -21,6 +22,7 @@ export const NATIVE_SESSION_PREFIX = {
   [CONVERSATION_RUNTIME.CLAUDE_CODE]: "claude-code-",
   [CONVERSATION_RUNTIME.CODEX]: "codex-",
   [CONVERSATION_RUNTIME.CURSOR]: "cursor-",
+  [CONVERSATION_RUNTIME.GEMINI]: "gemini-",
 } as const satisfies Record<NativeRuntime, string>;
 
 /**
@@ -58,7 +60,8 @@ export function nativeRuntimeOfSession(sessionId: string): NativeRuntime | undef
 export function harnessOf(runtime: ConversationRuntime | undefined): NativeRuntime | undefined {
   return runtime === CONVERSATION_RUNTIME.CLAUDE_CODE ||
     runtime === CONVERSATION_RUNTIME.CODEX ||
-    runtime === CONVERSATION_RUNTIME.CURSOR
+    runtime === CONVERSATION_RUNTIME.CURSOR ||
+    runtime === CONVERSATION_RUNTIME.GEMINI
     ? runtime
     : undefined;
 }

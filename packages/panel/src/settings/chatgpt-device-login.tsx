@@ -6,6 +6,7 @@ import {
   type ChatGptDeviceStartAnswer,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   ANNOUNCE,
@@ -233,7 +234,7 @@ export function ChatGptDeviceLogin({
       />
       <Inline>
         <Button variant={BUTTON_VARIANT.PRIMARY} onClick={retry}>
-          {WORDS.RETRY}
+          {VERB.TRY_AGAIN}
         </Button>
       </Inline>
     </Stack>

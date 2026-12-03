@@ -10,7 +10,8 @@
  * it, all before Reply in thread; its menu offers the same, Add reaction ›
  * opening the picker beside it. Under its words a chip stands to each
  * reaction it was given (`@repo/ui`'s `ReactionChip`), its emoji and how
- * many gave it, lit where the reader did. Pressing a press, a chip, or an
+ * many gave it, lit where the reader did, hanging a card on hover of its
+ * emoji large and who gave it by name, the reader as "You". Pressing a press, a chip, or an
  * emoji picked takes the reader's own back where it stands, and gives it
  * where it does not, as Slack's do. An emoji picked is given by the name
  * Slack gives it (`reactionOfEmoji`), from Slack's names, loaded the first
@@ -38,6 +39,7 @@ import {
   CHAT_REACTION_PICKER_WORDS,
   CHAT_REACTION_REFUSED_WORDS,
   CHAT_REACTION_UNNAMED_WORDS,
+  chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
   MANAGER_CHAT_REACTION_FACES,
@@ -416,6 +418,7 @@ export function ChatReactions({
           emoji={chatReactionEmoji(reaction)}
           count={reaction.count}
           label={chatReactionWords(reaction)}
+          card={chatReactionCard(reaction)}
           reacted={reaction.reacted}
           onPress={() =>
             react({

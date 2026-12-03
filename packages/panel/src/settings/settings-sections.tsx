@@ -1,6 +1,7 @@
 import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -113,8 +114,18 @@ function workspaceShown(input: SettingsSearchInput): boolean {
   return input.workspace !== undefined;
 }
 
-/** Whether the workspace Settings shows has billing on and the reader manages it, as every Billing section needs. */
+/** Whether the workspace Settings shows has billing on and the reader manages it, as every Billing section but a member's own usage needs. */
 function billingShown(input: SettingsSearchInput): boolean {
+  return billingOn(input) && input.workspace !== undefined && managesWorkspace(input.workspace);
+}
+
+/** Whether the workspace Settings shows has billing on and the reader is a member who does not manage it, who reads their own usage alone. */
+function ownBillingShown(input: SettingsSearchInput): boolean {
+  return billingOn(input) && input.workspace !== undefined && !managesWorkspace(input.workspace);
+}
+
+/** Whether the workspace Settings shows has billing on, so its Billing page stands. */
+function billingOn(input: SettingsSearchInput): boolean {
   return workspaceShown(input) && input.billing === true;
 }
 
@@ -136,6 +147,8 @@ export const SECTION = {
   /** Workspace › Slack's channels, the bot's default repository and each channel's. */
   SLACK_CHANNELS: "workspace-slack-channels",
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
+  BILLING_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_MEMBERS,
+  BILLING_OWN: SETTINGS_SEARCH_ROW.BILLING_OWN,
   BILLING_STATUS: SETTINGS_SEARCH_ROW.BILLING_STATUS,
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
   ENVIRONMENT_VARIABLES: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES,
@@ -146,7 +159,7 @@ export const SECTION = {
   HOSTS: SETTINGS_SEARCH_ROW.HOSTS,
   MCP_CLIENTS: SETTINGS_SEARCH_ROW.MCP_CLIENTS,
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
-  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its Add skill. */
+  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its New skill. */
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
   /** Skills' group of the reader's own, under the workspace's in a workspace of several members. */
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
@@ -228,6 +241,20 @@ const SETTINGS_SECTIONS = {
     head: "Usage",
     words: "billing usage this month sandbox included free allowance owed cost spend",
     drawn: billingShown,
+  },
+  [SECTION.BILLING_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Usage by member",
+    words: "billing usage by member members people team who spend cost this month breakdown",
+    drawn: billingShown,
+  },
+  [SECTION.BILLING_OWN]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Your usage",
+    words: "billing usage my own this month cost spend cloud agents",
+    drawn: ownBillingShown,
   },
   [SECTION.BILLING_STATUS]: {
     found: SECTION_FOUND.HEAD,
@@ -335,8 +362,8 @@ const SETTINGS_SECTIONS = {
       workspace.personal === true
         ? { text: SKILLS_LINE.PERSONAL }
         : { text: workspaceGroupTitle(workspace), maskedFrom: 0 },
-    label: SKILLS_LINE.ADD_SKILL,
-    words: "skills skill install import github repository SKILL.md instructions agents",
+    label: SKILLS_LINE.NEW_SKILL,
+    words: "skills skill new create edit paste github SKILL.md instructions agents",
     drawn: workspaceShown,
   },
   [SECTION.SKILLS_PERSONAL]: {

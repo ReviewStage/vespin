@@ -71,6 +71,14 @@ export const TOPIC = {
    */
   WORKSPACE_AUTOMATIONS: "workspace-automations",
   /**
+   * A workspace's Manager chats, by organization id: narrower than the
+   * workspace's own topic, which every task, agent, turn, and sandbox write
+   * names, so a message written to any Manager's chat in it, a new
+   * Manager's first among them, wakes the open Manager thread reads of
+   * that workspace and no write of its work does.
+   */
+  WORKSPACE_MANAGER_CHATS: "workspace-manager-chats",
+  /**
    * A workspace's memories, by organization id: narrower than the
    * workspace's own topic, so an agent's `save_memory` wakes the open memory
    * reads of that workspace and never its members' task lists.
@@ -90,6 +98,13 @@ export const TOPIC = {
    * that workspace and never its members' task lists.
    */
   WORKSPACE_SKILLS: "workspace-skills",
+  /**
+   * A workspace's environment variables, by organization id: narrower than
+   * the workspace's own topic, so a variable added, changed, or deleted wakes
+   * the open environment reads of that workspace and never its members' task
+   * lists.
+   */
+  WORKSPACE_ENVIRONMENT: "workspace-environment",
   /**
    * A GitHub repository, by GitHub's own id for it, which a rename or a
    * transfer keeps: what GitHub's deliveries say moved of its pull requests,

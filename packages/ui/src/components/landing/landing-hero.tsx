@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { VERB } from "@repo/features/words";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
@@ -89,31 +90,8 @@ import { DemoPointer, usePointer } from "./landing-pointer.js";
 import { PullRequestCard } from "./landing-scenes.js";
 import { MINUTE, STORY_NOW, still, useTimeline, useTyping } from "./landing-story.js";
 
-/**
- * landing-hero.tsx -- the hero's app: our Mac app as it stands today, at its own size, playing a short story on a loop.
- *
- * It is a replica, drawn from the very `@repo/ui` components the panel
- * draws its shell with and laid out as the panel lays them
- * (`packages/panel/src/desktop/desktop-shell.tsx` and the pages under it,
- * whose geometry `landing.css`'s hero app restates): the frame and its
- * traffic lights, the sidebar's places and My tasks, the Inbox beside an
- * opened thread, and a task's tabs over its agent's transcript. It is drawn
- * at the web app's own surface, dark and compact, at one to one wherever
- * the page is wide enough, and scaled down whole on a phone.
- *
- * It is a picture, never a control: nothing in it takes a press, a key, or
- * a scroll. It plays one story on the scene clock (`useTimeline`), a
- * pointer pressing where the member would (`landing-pointer.tsx`): a task
- * typed and started from Home, its agent working through its calls and
- * asking a question in the Inbox, the answer sent there, and the agent
- * finishing and opening its pull request, the app back on Home as it
- * opened.
- */
-
-/** The surface the app draws at: the Mac app's own, dark. */
 const APP_SURFACE = surfaceAttributes(PROFILE.DESKTOP, THEME.DARK);
 
-/** The least width the app lays itself out at; a narrower stage scales it down whole. */
 const LEAST_WIDTH = 1040;
 
 type View =
@@ -121,7 +99,6 @@ type View =
   | { readonly place: typeof DESKTOP_PLACE.INBOX }
   | { readonly place: typeof DESKTOP_PLACE.TASK; readonly task: string };
 
-/** A line of an agent's transcript: the reader's bubble, the agent's words, its calls, how long it worked, or its working line. */
 const LINE = {
   YOU: "you",
   AGENT: "agent",
@@ -143,7 +120,6 @@ type Line =
       readonly id: string;
       readonly words: string;
       readonly at: string;
-      /** The thread the words answered, which stands over the bubble. */
       readonly answered?: string;
     }
   | { readonly kind: typeof LINE.AGENT; readonly id: string; readonly words: string }
@@ -151,7 +127,6 @@ type Line =
       readonly kind: typeof LINE.CALLS;
       readonly id: string;
       readonly calls: readonly Call[];
-      /** Whether its calls stand open, as a turn still running shows them. */
       readonly open?: boolean;
     }
   | {
@@ -163,7 +138,6 @@ type Line =
     }
   | { readonly kind: typeof LINE.WORKING; readonly id: string };
 
-/** A task as the app holds it: where it is listed, its status and marks, its agent, and that agent's transcript. */
 type Task = {
   readonly id: string;
   readonly name: string;
@@ -174,7 +148,6 @@ type Task = {
   readonly unread?: boolean;
   readonly progress?: { readonly done: number; readonly total: number };
   readonly agent: string;
-  /** How many of the agent's threads wait in the Inbox, which its tab counts. */
   readonly asks?: number;
   readonly lines: readonly Line[];
   readonly pullRequest?: {
@@ -184,13 +157,11 @@ type Task = {
   };
 };
 
-/** The sidebar's lists a task stands in. */
 const LIST = {
   PINNED: "pinned",
   MINE: "mine",
 } as const;
 
-/** The task the story starts, its id and name, which the Inbox's question belongs to. */
 const STORY_TASK = { ID: "reminders", NAME: "Invite reminders" } as const;
 
 const TASKS: readonly Task[] = [
@@ -306,7 +277,8 @@ const TASKS: readonly Task[] = [
       {
         kind: LINE.AGENT,
         id: "plan",
-        words: "I wrote a plan with seven sub-tasks. Approve it and I'll start on the first.",
+        words:
+          "I wrote the description with seven sub-tasks. Approve it and I'll start on the first.",
       },
       { kind: LINE.WORKED, id: "worked", seconds: 48, at: "Yesterday, 5:14 PM", last: true },
     ],
@@ -365,17 +337,15 @@ const TASKS: readonly Task[] = [
         kind: LINE.AGENT,
         id: "plan",
         words:
-          "Postgres full-text search covers it without a new service. The plan has six sub-tasks.",
+          "Postgres full-text search covers it without a new service. The description has six sub-tasks.",
       },
       { kind: LINE.WORKED, id: "worked", seconds: 41, at: "Wednesday, 9:43 AM", last: true },
     ],
   },
 ];
 
-/** How many tasks the member follows, which the sidebar's folded Following counts. */
 const FOLLOWING = 4;
 
-/** What an Inbox item asks: a decision, a to-do, a notice, or one that is settled. */
 const ASK = {
   DECIDE: "decide",
   DO: "do",
@@ -392,7 +362,6 @@ const ASK_GLYPH: Readonly<Record<Ask, ReactNode>> = {
   [ASK.SETTLED]: <CheckIcon />,
 };
 
-/** An Inbox item: its task, the agent that wrote, its title, its preview line, and its words. */
 type Item = {
   readonly id: string;
   readonly task: string;
@@ -406,7 +375,6 @@ type Item = {
 
 const QUESTION_ID = "question";
 
-/** The options of the question the reader can answer. */
 const OPTIONS = [
   {
     value: "sender",
@@ -479,10 +447,8 @@ const ITEMS: readonly Item[] = [
   },
 ];
 
-/** The reader's answer to the question: the option picked, the note, and whether it was sent. */
 type Answer = { readonly pick: string | null; readonly note: string; readonly sent: boolean };
 
-/** An agent's face: its name on Claude's square. */
 function agentFace(name: string): React.JSX.Element {
   return (
     <Avatar
@@ -495,19 +461,16 @@ function agentFace(name: string): React.JSX.Element {
   );
 }
 
-/** An agent as a comment's writer: its name on Claude's square. */
 function agentAuthor(name: string): CommentAuthor {
   return { name, outline: AVATAR_OUTLINE.SQUARE, glyph: <HarnessMark provider="anthropic" /> };
 }
 
-/** The app's scale: one where the stage is wide enough, less where it scales the app down whole. */
 function useAppFit() {
   const ref = useRef<HTMLElement>(null);
   const [scale, setScale] = useState(1);
   useEffect(() => {
     const box = ref.current;
 
-    // Note that a document with no layout, as jsdom's is, keeps the app unscaled, because it has no box to measure.
     if (!box || typeof ResizeObserver === "undefined") return undefined;
 
     const watch = new ResizeObserver(([entry]) => {
@@ -523,7 +486,6 @@ function useAppFit() {
   return { ref, scale, style: cssCustomProperties({ "--ui-hero-app-fit": scale }) };
 }
 
-/** A composer's field: its words, as they change, sent with Return. */
 function ComposerField({
   label,
   words,
@@ -537,7 +499,6 @@ function ComposerField({
   onWords: (words: string) => void;
   onSend?: (() => void) | undefined;
   rows?: number | undefined;
-  /** Whether the story is typing `words`, which a caret follows. */
   typing?: boolean | undefined;
 }): React.JSX.Element {
   return (
@@ -559,7 +520,6 @@ function ComposerField({
   );
 }
 
-/** The agent composer's card: `head` over the field, and its foot of attach, where it runs, its tools, the model, its context, dictate, and send, or stop while the agent works and nothing waits to be sent. */
 function AgentComposer({
   label,
   words,
@@ -579,7 +539,6 @@ function AgentComposer({
   working?: boolean | undefined;
   rows?: number | undefined;
   head?: ReactNode;
-  /** Whether the story is typing `words`, which a caret follows. */
   typing?: boolean | undefined;
 }): React.JSX.Element {
   const send = sendable ? onSend : undefined;
@@ -632,7 +591,6 @@ function AgentComposer({
   );
 }
 
-/** A task's row in the sidebar: its status, its name, bold while unread, and at its end its sub-tasks done, its working mark, and its age. */
 function SidebarTaskRow({
   task,
   current,
@@ -669,7 +627,6 @@ function SidebarTaskRow({
   );
 }
 
-/** The sidebar: the title bar's controls, the workspace, the places, Pinned, Following folded, and My tasks, over the account's foot. */
 function Sidebar({
   view,
   tasks,
@@ -777,7 +734,6 @@ function Sidebar({
   );
 }
 
-/** An Inbox item's row as the panel draws it: its task above, the ask's glyph before its last line, its age beside the title. */
 function InboxRow({
   item,
   task,
@@ -825,7 +781,6 @@ function InboxRow({
   );
 }
 
-/** The question's options, `pick` checked; numbered while they wait on the reader, a record once sent. */
 function QuestionChoices({
   pick,
   readOnly,
@@ -853,7 +808,6 @@ function QuestionChoices({
   );
 }
 
-/** What the answered question's row says: the option picked, and recommended where it was. */
 function answerLine(pick: string | null): string {
   const option = OPTIONS.find((each) => each.value === pick);
 
@@ -862,7 +816,6 @@ function answerLine(pick: string | null): string {
   return "badge" in option ? `${option.label} (recommended)` : option.label;
 }
 
-/** An opened Inbox item: its subject, its agent's words, the member's answer once sent, and the box under them. */
 function InboxThread({ item, answer }: { item: Item; answer: Answer }): React.JSX.Element {
   const member = useLandingMember();
   const question = item.id === QUESTION_ID;
@@ -932,7 +885,6 @@ function InboxThread({ item, answer }: { item: Item; answer: Answer }): React.JS
   );
 }
 
-/** One of an agent's calls in its log: its glyph, what it did, and to what. */
 function CallRow({ call }: { call: Call }): React.JSX.Element {
   return (
     <LineRow>
@@ -945,7 +897,6 @@ function CallRow({ call }: { call: Call }): React.JSX.Element {
   );
 }
 
-/** A turn's foot: how long the agent worked and when, and on the last turn the acts on it. */
 function WorkedLine({
   seconds,
   at,
@@ -982,7 +933,7 @@ function WorkedLine({
           />
           <IconButton
             icon={<GLYPH.RETRY />}
-            label="Retry"
+            label={VERB.TRY_AGAIN}
             size={BUTTON_SIZE.COMPACT}
             onClick={still}
           />
@@ -992,7 +943,6 @@ function WorkedLine({
   );
 }
 
-/** A line of the transcript, as the panel's conversation draws it. */
 function TranscriptLine({ line }: { line: Line }): React.JSX.Element {
   switch (line.kind) {
     case LINE.YOU:
@@ -1050,7 +1000,6 @@ function TranscriptLine({ line }: { line: Line }): React.JSX.Element {
   }
 }
 
-/** A task's page: its name on the frame, its agent's tab and the task's checks beside it, the transcript, the dock of its pull request and Inbox, and the follow-up box holding `followUp`. */
 function TaskPage({
   task,
   followUp,
@@ -1058,7 +1007,6 @@ function TaskPage({
 }: {
   task: Task;
   followUp: string;
-  /** Whether the story is typing `followUp`. */
   typing: boolean;
 }): React.JSX.Element {
   const started = task.lines.length > 0;
@@ -1151,16 +1099,6 @@ function TaskPage({
   );
 }
 
-/**
- * The story's beats, in order, each held its own while (`STORY_BEATS`).
- * It opens on Home and ends there: the pointer presses into Home's box and
- * the member types a task and starts it, the agent works and asks a
- * question, the pointer opens the Inbox, picks an answer and sends it,
- * goes back to the task, which finishes and opens its pull request, and
- * presses Home, where the finished task has left the list and the answered
- * question the Inbox, then comes to rest where it began, so the last frame
- * is the first and the loop never cuts.
- */
 const BEAT = {
   HOME: 0,
   AIM_FIELD: 1,
@@ -1185,13 +1123,11 @@ const BEAT = {
   SETTLE: 20,
 } as const;
 
-/** How long each beat holds, in milliseconds, by its place in `BEAT`: long enough for the pointer's move, the typing, or the reading it holds. */
 const STORY_BEATS: readonly number[] = [
   900, 700, 3300, 700, 900, 700, 700, 900, 1700, 900, 700, 600, 700, 900, 800, 900, 1100, 2800, 800,
   900, 1000,
 ];
 
-/** What the pointer aims at each beat, by a selector in the app's markup, or nothing to rest; a target gone keeps it where it pressed. */
 const POINTER_AIM = new Map<number, string | null>([
   [BEAT.HOME, null],
   [BEAT.AIM_FIELD, ".ui-hero-home textarea"],
@@ -1211,7 +1147,6 @@ const POINTER_AIM = new Map<number, string | null>([
   [BEAT.SETTLE, null],
 ]);
 
-/** The beats a press lands on: into the box, start, the Inbox, the answer, send, the task, and Home. */
 const PRESSES: ReadonlySet<number> = new Set([
   BEAT.TYPE,
   BEAT.START,
@@ -1222,7 +1157,6 @@ const PRESSES: ReadonlySet<number> = new Set([
   BEAT.HOME_AGAIN,
 ]);
 
-/** Where the pointer aims at `beat`: what the beat names, or where it pressed last while the screen answers. */
 function pointerTarget(beat: number): string | null {
   for (let at = beat; at >= 0; at -= 1) {
     const aim = POINTER_AIM.get(at);
@@ -1233,20 +1167,16 @@ function pointerTarget(beat: number): string | null {
   return null;
 }
 
-/** The task the member types on Home and starts. */
 const TASK_ASK = "Remind invitees after three days, and let invites be withdrawn.";
 
-/** The option the member picks in the Inbox. */
 const PICKED = "both";
 
-/** The first turn's calls, one more at each beat from reading to testing. */
 const REMINDER_CALLS: readonly Call[] = [
   { id: "read", icon: <GLYPH.FILE />, verb: "Read", subject: "server/mail/invite-email.tsx" },
   { id: "job", icon: <GLYPH.FILE />, verb: "Edited", subject: "server/jobs/invite-reminders.ts" },
   { id: "test", icon: <PlayIcon />, verb: "Ran", subject: "pnpm test invites" },
 ];
 
-/** The turn after the answer: its calls. */
 const WITHDRAW_CALLS: readonly Call[] = [
   {
     id: "route",
@@ -1257,7 +1187,6 @@ const WITHDRAW_CALLS: readonly Call[] = [
   { id: "test", icon: <PlayIcon />, verb: "Ran", subject: "pnpm test invites" },
 ];
 
-/** The story's task's transcript at `beat`: each line the story has reached. */
 function storyLines(beat: number): readonly Line[] {
   const lines: Line[] = [{ kind: LINE.YOU, id: "ask", words: TASK_ASK, at: "Today, 4:24 PM" }];
   const reached = (at: number) => beat >= at;
@@ -1306,7 +1235,6 @@ function storyLines(beat: number): readonly Line[] {
     lines.push({ kind: LINE.WORKED, id: "worked", seconds: 52, at: "Today, 4:27 PM", last: true });
   }
 
-  // Note that the agent works from its start to its question and again after the answer, so its working line stands at the foot then.
   const working =
     (reached(BEAT.START) && !reached(BEAT.ASK)) || (reached(BEAT.BACK) && !reached(BEAT.DONE));
 
@@ -1315,10 +1243,8 @@ function storyLines(beat: number): readonly Line[] {
   return lines;
 }
 
-/** A task the story is still writing, before it is handed to the page. */
 type StoryTask = { -readonly [Key in keyof Task]: Task[Key] };
 
-/** The story's task at `beat`: its transcript, whether its agent works, its Inbox count, and its pull request once ready. */
 function storyTask(beat: number): Task {
   const done = beat >= BEAT.DONE;
 
@@ -1333,7 +1259,6 @@ function storyTask(beat: number): Task {
     lines: storyLines(beat),
   };
 
-  // Note that the question counts on the agent's tab only while it waits on the member.
   if (beat >= BEAT.ASK && beat < BEAT.ANSWER) task.asks = 1;
 
   if (done)
@@ -1346,7 +1271,6 @@ function storyTask(beat: number): Task {
   return task;
 }
 
-/** Where the story stands the app at `beat`: Home, the new task, the Inbox while the member answers, the task again, and Home. */
 function storyView(beat: number): View {
   if (beat < BEAT.START || beat >= BEAT.HOME_AGAIN) return { place: DESKTOP_PLACE.HOME };
 
@@ -1355,14 +1279,12 @@ function storyView(beat: number): View {
   return { place: DESKTOP_PLACE.TASK, task: STORY_TASK.ID };
 }
 
-/** Home: the welcome over the new task's composer holding `draft`, and `inbox` under it. */
 function HomePage({
   draft,
   typing,
   inbox,
 }: {
   draft: string;
-  /** Whether the story is typing `draft`. */
   typing: boolean;
   inbox: ReactNode;
 }): React.JSX.Element {
@@ -1401,7 +1323,6 @@ function HomePage({
   );
 }
 
-/** The Mac app the hero shows, playing its story on a loop: a picture, inert. */
 export function LandingHeroApp(): React.JSX.Element {
   const fit = useAppFit();
   const app = useRef<HTMLDivElement>(null);
@@ -1409,7 +1330,6 @@ export function LandingHeroApp(): React.JSX.Element {
   const typed = useTyping(TASK_ASK, beat === BEAT.TYPE, false);
   const view = storyView(beat);
   const point = usePointer(fit.ref, pointerTarget(beat), beat);
-  // Note that the story's task stands in the list from its start until the app goes back to Home, as a finished task leaves it.
   const started = beat >= BEAT.START && beat < BEAT.HOME_AGAIN;
   const tasks = started ? [storyTask(beat), ...TASKS] : TASKS;
 
@@ -1419,7 +1339,6 @@ export function LandingHeroApp(): React.JSX.Element {
     sent: beat >= BEAT.ANSWER,
   };
 
-  // Note that the question reaches the Inbox when the agent asks it and is resolved out of it as the answer is sent.
   const asked = beat >= BEAT.ASK && beat < BEAT.ANSWER;
   const items = ITEMS.filter((item) => item.id !== QUESTION_ID || asked);
 
@@ -1446,7 +1365,6 @@ export function LandingHeroApp(): React.JSX.Element {
   );
 
   const inboxPage = (): ReactNode => {
-    // Note that the thread stays open on its answer once the question has left the list.
     const item = ITEMS.find((each) => each.id === QUESTION_ID);
     const task = tasks.find((each) => each.id === item?.task);
 

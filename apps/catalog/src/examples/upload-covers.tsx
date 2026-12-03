@@ -71,7 +71,7 @@ function UploadCovers(): React.JSX.Element {
               state={UPLOAD_COVER_STATE.FAILED}
               name="Screenshot"
               failure={UNREPORTED.INPUT}
-              onRetry={() => setPressed("Retry")}
+              onRetry={() => setPressed("Try again")}
               onRemove={() => setPressed("Remove")}
             >
               The image could not be uploaded.
@@ -103,7 +103,7 @@ function UploadCovers(): React.JSX.Element {
             image={PICTURE}
             state={ATTACHMENT_CHIP_STATE.FAILED}
             failure="The image could not be uploaded."
-            onRetry={() => setPressed("Retry")}
+            onRetry={() => setPressed("Try again")}
             onRemove={() => setPressed("Remove")}
           />
           <AttachmentChip
@@ -117,7 +117,7 @@ function UploadCovers(): React.JSX.Element {
             icon={<DocumentIcon />}
             state={ATTACHMENT_CHIP_STATE.FAILED}
             failure="The PDF could not be uploaded."
-            onRetry={() => setPressed("Retry")}
+            onRetry={() => setPressed("Try again")}
             onRemove={() => setPressed("Remove")}
           />
         </ul>

@@ -7,7 +7,9 @@ import {
 } from "@repo/features/inbox-ask-words";
 import {
   answeredDraft,
+  askNumberedPick,
   doDecision,
+  EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
@@ -23,6 +25,7 @@ import {
   ANSWER_TONE,
   type AnswerTone,
   decideButtons,
+  type InboxKnownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { askHasControls } from "@repo/features/inbox-settled-asks";
@@ -37,6 +40,8 @@ import {
   type InboxField,
   type InboxForm,
   type InboxItem,
+  type InboxPerson,
+  type InboxReadAsk,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
@@ -62,6 +67,7 @@ import {
   QuietWords,
   ReadableControls,
   Stack,
+  SteppedBack,
   TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
@@ -73,9 +79,11 @@ import {
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
 import { CheckIcon, GLYPH, Undo2Icon } from "@repo/ui/icons";
-import { Fragment, useCallback } from "react";
+import { createContext, Fragment, useCallback, useEffect, useRef } from "react";
+import { ActorRef } from "../actor-ref.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { MarkdownMessage } from "../markdown-message.js";
+import { usePerson } from "../member-directory.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { type FormTextDoors, type FormTextProps, InboxFormText } from "./inbox-form-text.js";
 import { OptionCardMedia } from "./inbox-option-media.js";
@@ -86,50 +94,19 @@ import { useMentionLink } from "./task-mentions.js";
 import { DraftFence } from "./transcript-markdown.js";
 import { useOpenLink } from "./use-open-link.js";
 
-/**
- * inbox-ask-controls.tsx -- what an ask asks for, drawn as the Inbox draws it: a `decide`'s options or its two presses, a `do`'s steps and presses, an `answer`'s fields, open or as an answer left them, and the words an ask stands at once it no longer waits.
- *
- * The pieces here are the Inbox's own (`inbox-pane.tsx`). An open ask's controls attach its answer to a draft as they
- * are pressed, picked, ticked, or filled, the box's Send sending it; an
- * answered ask's stand as the answer left them, read-only and at full
- * strength. Enter on an option or in a field sends the box the controls
- * stand in (`DraftQuestion`), a form of several fields too, where Space or
- * a press picks an option. An ask's words, its options, its steps, and its
- * fields' names, select and copy whether it is open or not
- * (`ReadableControls`), as do the presses an answer gave and the values it
- * filled in, a drag over them picking and ticking nothing, and stand Reply
- * over them as the words around them do (`reply-to-selection.tsx`), a
- * field's own typing aside.
- */
-
-/** An ask's box, in an Inbox thread, which gives way to its column. */
 export const INBOX_ASK_BOX = "inbox-ask min-w-0";
 
-/** An ask's kind at its head, in the label's weight. */
 export const INBOX_ASK_KIND = "inbox-ask-kind font-ui-medium text-foreground";
 
-/** Where an ask stands at its head, its glyph at the caption's glyph size before its words. */
 export const INBOX_ASK_STANDING =
   "inbox-ask-standing inline-flex min-w-0 items-center gap-tight-gap [&>svg]:size-ui-12 [&>svg]:flex-none";
 
-/** An ask's presses on one line, wrapping where the column is narrow. */
 const INBOX_ASK_PRESSES = "inbox-ask-presses flex flex-wrap gap-control-gap";
 
-/** The words a choice's open options are named by, for a reader that does not see the question over them. */
 const CHOICE_LEGEND = "Options";
 
-/**
- * The value None of these stands under among a choice's cards. Note that
- * it is no label an option could spell, since a label is words and this
- * opens with a character no one types.
- */
 const NONE_VALUE = "\u0000none";
 
-/**
- * Draws an option's words as a step's are drawn, its inline Markdown with
- * each link of ours as its chip, whose press opens it and picks nothing
- * (`ChoiceList`'s `words`).
- */
 function useAskWords(): WordsDrawer {
   const openLink = useOpenLink();
   const link = useMentionLink();
@@ -140,13 +117,11 @@ function useAskWords(): WordsDrawer {
   );
 }
 
-/** A choice's options as `@repo/ui`'s ChoiceList draws them, each the agent recommends wearing its badge, and each card its media. */
 function choiceOptions(
   options: readonly (InboxChoice["options"][number] & { recommended: boolean })[],
   cards: boolean,
   words: WordsDrawer,
 ): ChoiceOption<string>[] {
-  // Note that a card's detail would step it back as unavailable, so a card says its trade-off as its state.
   const drawn = options.map((option) => ({
     value: option.label,
     label: option.label,
@@ -162,16 +137,10 @@ function choiceOptions(
   return cards ? [...drawn, { value: NONE_VALUE, label: NONE_OF_THESE }] : drawn;
 }
 
-/** What a choice's cards hold picked: the options the draft picks, or None of these alone. */
 function cardValues(draft: InboxDraft): readonly string[] {
   return picksNone(draft) ? [NONE_VALUE] : draft.choices;
 }
 
-/**
- * The draft after a choice's cards change to `values`: None of these picked
- * where it is newly among them, letting every option go, and else the
- * options among them, letting None of these go.
- */
 function withCardValues(draft: InboxDraft, values: readonly string[]): InboxDraft {
   const none = values.includes(NONE_VALUE);
 
@@ -183,11 +152,9 @@ function withCardValues(draft: InboxDraft, values: readonly string[]): InboxDraf
   return withPicks(picksNone(draft) ? withNoneOfThese(draft) : draft, choices);
 }
 
-/** Where a choice's open options stand, which a number key and Enter's way to what is missing find them by. */
 const OPTIONS_ATTRIBUTE = "data-inbox-options";
 
-/** The options of the open item's choice, in their order. */
-export function optionRows(pane: HTMLElement): HTMLButtonElement[] {
+function optionRows(pane: HTMLElement): HTMLButtonElement[] {
   return [
     ...pane.querySelectorAll<HTMLButtonElement>(
       `[${OPTIONS_ATTRIBUTE}] [role="radio"], [${OPTIONS_ATTRIBUTE}] [role="checkbox"]`,
@@ -195,14 +162,6 @@ export function optionRows(pane: HTMLElement): HTMLButtonElement[] {
   ];
 }
 
-/**
- * A choice's options, a radio list where it takes one and a checkbox list
- * where it takes several, each pressed to pick it and pressed again to let
- * it go. Where `numbered`, each of the first nine wears the number that
- * picks it, which the Inbox's pane answers (`useOptionNumbers`). Read-only,
- * it is the choice as it was answered, the picks checked, which no press,
- * key, or number reaches, and which Enter's way to an option passes by.
- */
 function ChoiceOptions({
   choice,
   draft,
@@ -251,12 +210,10 @@ function ChoiceOptions({
   );
 }
 
-/** Whether a field may be left empty, since most must be filled. */
 function optionalField(field: InboxField): boolean {
   return field.required !== true;
 }
 
-/** A yes or no's name, and "Optional" after it where it may be left empty, in the muted caption `FormField` sets it in. */
 function CheckboxWords({ field }: { field: InboxField }): React.JSX.Element {
   return (
     <>
@@ -273,14 +230,8 @@ function CheckboxWords({ field }: { field: InboxField }): React.JSX.Element {
   );
 }
 
-/** How a form's text fields are drawn where the caller draws its own: the Inbox's composer field. */
 type FormText = (props: FormTextProps) => React.ReactNode;
 
-/**
- * The parts of a field a frame's attributes name, which Enter's way to an
- * empty field finds it by; a field filled in as answered is named apart,
- * so that way never lands on one.
- */
 function fieldFrame(field: InboxField, readOnly: boolean) {
   return readOnly
     ? ({
@@ -294,15 +245,6 @@ function fieldFrame(field: InboxField, readOnly: boolean) {
       } as const);
 }
 
-/**
- * A text or number field's value as an answer gave it, in the field's own
- * frame: drawn as the agent's tab draws a sent message, so a mention it
- * holds is its chip, and empty where the field was left empty. Note that
- * the composer's editor is not loaded for it, since nothing is written
- * here, and that a number is words here rather than a read-only field,
- * since a reply quotes no selection inside a field
- * (`reply-to-selection.tsx`).
- */
 function AnsweredText({
   control,
   words,
@@ -328,16 +270,6 @@ function AnsweredText({
   );
 }
 
-/**
- * One field of a form, its name over its control and left-aligned as every
- * field is, "Optional" after the name of one that may be left empty: a
- * text field the caller's own or `@repo/ui`'s, a number a short field, a
- * select its options as pills that wrap, the one the agent recommends
- * wearing its badge, its pick taken back by pressing it again, since a
- * field left empty, required or not, is sent without it, and a yes or no a
- * checkbox beside its name. Read-only, each
- * control stands as the answer filled it, which nothing changes.
- */
 function InboxFormField({
   field,
   draft,
@@ -459,7 +391,6 @@ function InboxFormField({
   }
 }
 
-/** A form's fields, stacked in the agent's order; its text fields drawn by `text` where it is given; read-only, as an answer filled them. */
 function FormFields({
   form,
   draft,
@@ -492,50 +423,32 @@ function FormFields({
   );
 }
 
-/** Answers no change, for the controls of an answer already given. */
 function heldStill(): void {}
 
-/** What an editor's own element matches, its words written in place, and a field of several lines. */
 const WRITES_LINES = 'textarea, [contenteditable]:not([contenteditable="false"])';
 
-/** Whether a key goes to whatever takes typing: a field, a select, or an editor. */
-export function takesTyping(target: EventTarget | null): boolean {
+function takesTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
 
   return target.isContentEditable || target.matches(`input, select, ${WRITES_LINES}`);
 }
 
-/** Whether a key goes to something written in lines, whose own Enter breaks one: an editor or a field of several lines. */
 function writesLines(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
 
   return target.isContentEditable || target.matches(WRITES_LINES);
 }
 
-/** Whether a key comes alone, with no modifier but perhaps Shift. */
-export function bareKey(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+function bareKey(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
   return !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
-/**
- * Sends the open item's answer from wherever in its pane the developer
- * pressed Enter, through its box's own send, so the box's checks stand: an
- * answer complete goes, and one that is not takes the keyboard to what it
- * lacks (`InboxAnswerBox`).
- */
 export function sendFromPane(pane: HTMLElement | null): void {
   pane?.querySelector<HTMLFormElement>("form.inbox-answer")?.requestSubmit();
 }
 
-/** What a field's own control matches, which takes the keyboard where the field is missing. */
 const FIELD_CONTROL = 'input, [contenteditable="true"], button:not([tabindex="-1"]):not(:disabled)';
 
-/**
- * Takes the keyboard, in the answer box `box`, to what its unfinished
- * answer lacks: the option a reader's Tab lands on, or the first of an
- * ask's two presses; the missing field's first control; or the note line
- * the box's words are written on, which stands outside the question's own.
- */
 export function focusMissing(box: HTMLElement | null, missing: InboxMissing): void {
   if (box === null) return;
 
@@ -570,17 +483,10 @@ export function focusMissing(box: HTMLElement | null, missing: InboxMissing): vo
   }
 }
 
-/** Whether a key goes to a link or a chip, in a step's say or an option's words, whose own Enter opens it. */
 function opensLink(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.matches("a[href], [role='button']");
 }
 
-/**
- * Enter in an open item's question, on an option or in a form's field,
- * sends the answer, and never presses the option it stands on, which Space
- * or a press picks. Shift+Enter is no send, and an editor's Enter and a
- * link's are their own to hand on.
- */
 function onResponseKey(
   pane: React.RefObject<HTMLElement | null>,
   event: React.KeyboardEvent,
@@ -588,15 +494,72 @@ function onResponseKey(
   if (event.key !== "Enter" || event.shiftKey || event.altKey || isComposingKey(event)) return;
 
   if (writesLines(event.target) || opensLink(event.target)) return;
-  // Note that the key is held back here, as it bubbles, which keeps a focused option's button from pressing it.
   event.preventDefault();
   sendFromPane(pane.current);
 }
 
-/** The keys 1 to 9, each the option of its number. */
-export const OPTION_NUMBER = /^[1-9]$/u;
+const OPTION_NUMBER = /^[1-9]$/u;
 
-/** What an open ask's presses send, and what they are drawn with. */
+export type OptionKeys = () => boolean;
+
+export const OptionKeysContext = createContext<OptionKeys | undefined>(undefined);
+
+export function useOptionKeysIn(page: React.RefObject<HTMLElement | null>): OptionKeys {
+  return useCallback(() => {
+    const focused = document.activeElement;
+
+    return (
+      focused === null || focused === document.body || page.current?.contains(focused) === true
+    );
+  }, [page]);
+}
+
+export function useOptionNumbers({
+  box,
+  ask,
+  draft,
+  onPicks,
+  hears,
+}: {
+  box: React.RefObject<HTMLElement | null>;
+  ask: InboxReadAsk | undefined;
+  draft: InboxDraft;
+  onPicks: (draft: InboxDraft) => void;
+  hears: (event: KeyboardEvent) => boolean;
+}): void {
+  const latest = useRef({ ask, draft, onPicks, hears });
+  latest.current = { ask, draft, onPicks, hears };
+  const numbered = ask !== undefined;
+  useEffect(() => {
+    if (!numbered) return;
+
+    const onKey = (event: KeyboardEvent) => {
+      const { ask, draft, onPicks, hears } = latest.current;
+      const shown = box.current;
+
+      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
+
+      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
+
+      if (shown === null || document.querySelector('[aria-modal="true"]') !== null) return;
+
+      if (ask === undefined || !hears(event)) return;
+      const number = Number(event.key);
+      const row = optionRows(shown)[number - 1];
+      const picked = askNumberedPick(ask, draft, number);
+
+      if (row === undefined || picked === undefined) return;
+      event.preventDefault();
+      onPicks(picked);
+      row.focus();
+    };
+
+    document.addEventListener("keydown", onKey);
+
+    return () => document.removeEventListener("keydown", onKey);
+  }, [numbered, box]);
+}
+
 interface AskDoors {
   readonly draft: InboxDraft;
   readonly disabled: boolean;
@@ -604,13 +567,6 @@ interface AskDoors {
   readonly onDraft: (draft: InboxDraft) => void;
 }
 
-/**
- * A press of a two-press ask, open or as an answer left it, wearing the
- * glyph of the way it goes (`ToneGlyph`) either way, so a press reads the
- * same before and after it is given. Open, it attaches its answer to the
- * reply while pressed and takes it off pressed again; with no `onPress`, it
- * records the press given and takes none.
- */
 function AskPress({
   label,
   variant = BUTTON_VARIANT.OUTLINE,
@@ -622,12 +578,10 @@ function AskPress({
 }: {
   label: string;
   variant?: typeof BUTTON_VARIANT.OUTLINE | typeof BUTTON_VARIANT.QUIET;
-  /** Whether the agent recommends it, which its badge says. */
   recommended?: boolean;
   tone: AnswerTone;
   pressed: boolean;
   disabled?: boolean;
-  /** Attaches or takes off its answer; none where it records an answer already given. */
   onPress?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
@@ -646,18 +600,8 @@ function AskPress({
   );
 }
 
-/** What a step's card is headed where its fence names no language. */
 const STEP_CODE_TITLE = "code";
 
-/**
- * A to-do's step as its box and the box's words: its inline Markdown drawn,
- * bold, code, and links among it, a list in it run into the line (`inline`),
- * and a link pressed opening its page without ticking the box (`TextLink`).
- * Each fence standing in the step draws under the words as the window's one
- * code card, its lines kept and its Copy taking them whole, or as a draft to
- * be sent elsewhere where it is fenced ```slack, ```email, or ```draft
- * (`DraftFence`), outside the box's press (`stepParts`); a step of a fence alone is named by its place.
- */
 function StepBox({
   step,
   at,
@@ -681,7 +625,6 @@ function StepBox({
     fences.length === 0 ? undefined : (
       <Stack gap={GAP.CONTROL}>
         {fences.map((fence, place) => (
-          // A step's fences have no key of their own, and are never reordered.
           <Fragment key={place}>
             {draftKindOf(fence.lang ?? "") === undefined ? (
               <CodeCard
@@ -714,7 +657,6 @@ function StepBox({
   );
 }
 
-/** An ask's controls, whose words select and copy, and a Reply quotes as the words around them. */
 function AskWords({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <div className="inbox-ask-words contents" {...{ [REPLY_SCOPE]: "" }}>
@@ -723,21 +665,11 @@ function AskWords({ children }: { children: React.ReactNode }): React.JSX.Elemen
   );
 }
 
-/**
- * An open ask's controls, each attaching its answer to the reply rather
- * than sending it, and each press taking it off again: a `decide`'s options
- * numbered for the keys, or its two small buttons where it is a yes or no
- * in other words; a `do`'s steps as
- * checkboxes, then Mark done, which ticks every one, and Couldn't do it;
- * an `answer`'s fields, whose values attach to the reply as they are
- * filled, with no press, a form filled in part sending what was filled;
- * nothing for an `answer` of words alone, whose reply's words are the answer.
- */
 export function AskControls(props: {
   ask: InboxAsk;
-  /** The item's title, which stands as the one step of a to-do that names none; none where nothing names that step. */
   title: string | undefined;
   doors: AskDoors;
+  numbered: boolean;
 }): React.JSX.Element {
   return (
     <AskWords>
@@ -746,15 +678,16 @@ export function AskControls(props: {
   );
 }
 
-/** An open ask's controls, as `AskControls` holds them. */
 function OpenControls({
   ask,
   title,
   doors,
+  numbered,
 }: {
   ask: InboxAsk;
   title: string | undefined;
   doors: AskDoors;
+  numbered: boolean;
 }): React.JSX.Element | null {
   const { draft, disabled, onDraft } = doors;
 
@@ -784,7 +717,7 @@ function OpenControls({
             choice={ask}
             draft={draft}
             disabled={disabled}
-            numbered
+            numbered={numbered}
             onDraft={onDraft}
           />
         </div>
@@ -799,7 +732,6 @@ function OpenControls({
           {steps.length === 0 ? null : (
             <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label="Steps">
               {steps.map((step, at) => (
-                // Steps have no key of their own, and are never reordered.
                 <li key={at} data-inbox-step="">
                   <StepBox
                     step={step}
@@ -812,7 +744,6 @@ function OpenControls({
               ))}
             </Stack>
           )}
-          {/* Note that the two presses are the to-do's options, which Enter's way to what is missing finds. */}
           <div className={INBOX_ASK_PRESSES} {...{ [OPTIONS_ATTRIBUTE]: "" }}>
             <AskPress
               label={ASK_PRESS.DONE}
@@ -835,7 +766,6 @@ function OpenControls({
     }
 
     case INBOX_ASK.ANSWER:
-      // An ask of words alone has no controls: the box's line is its answer.
       return ask.fields === undefined ? null : (
         <div className="inbox-ask-fields">
           <FormFields
@@ -850,12 +780,6 @@ function OpenControls({
   }
 }
 
-/**
- * The glyph a press wears for the way it goes, as the answer's stamp does:
- * a check going ahead, a turn back holding back. Only the press given spends
- * its answer's tone (`ANSWER_STATUS_TONE`), green or gray; the rest wear
- * their words' ink.
- */
 function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): React.JSX.Element {
   return (
     <span
@@ -871,17 +795,8 @@ function ToneGlyph({ tone, pressed }: { tone: AnswerTone; pressed: boolean }): R
   );
 }
 
-/**
- * An ask's controls as they were left, in the look they had while it
- * waited and taking nothing: a `decide`'s options with `draft`'s picks
- * checked, or its two small buttons with the one pressed marked; a `do`'s
- * steps ticked as `draft` holds them, over Mark done and Couldn't do it
- * with the one `draft` pressed marked; an `answer`'s fields, each holding
- * what `draft` gives it. An `answer` of no fields has none, and draws nothing.
- */
 export function HeldControls(props: {
   ask: InboxAsk;
-  /** The item's title, which stands as the one step of a to-do that names none; none where nothing names that step. */
   title: string | undefined;
   draft: InboxDraft;
 }): React.JSX.Element {
@@ -892,7 +807,6 @@ export function HeldControls(props: {
   );
 }
 
-/** An ask's controls as they were left, as `HeldControls` holds them. */
 function LeftControls({
   ask,
   title,
@@ -928,7 +842,6 @@ function LeftControls({
           {steps.length === 0 ? null : (
             <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label="Steps">
               {steps.map((step, at) => (
-                // Steps have no key of their own, and are never reordered.
                 <li key={at} data-inbox-step="">
                   <StepBox
                     step={step}
@@ -971,21 +884,12 @@ function LeftControls({
   }
 }
 
-/**
- * The open question's controls as the draft reply's card's body, over its
- * foot, with no card, border, or head of their own, since the agent's
- * message says what it asks: an Enter on an option or in a field sends the
- * card, a form of several fields too. Its × at the top end, where the item
- * can be closed, resolves it without answering, asked first
- * (`inbox-close.tsx`); its Enter presses the × rather than sending.
- */
 export function DraftQuestion({
   pane,
   close,
   children,
 }: {
   pane: React.RefObject<HTMLElement | null>;
-  /** The Resolve that settles the item without answering; none where it cannot be resolved. */
   close?: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -1006,14 +910,6 @@ export function DraftQuestion({
   );
 }
 
-/**
- * The open question's ×, at its card's top end: Resolve, as the item's ⋯
- * offers it, resolving at once with Undo (`inbox-close.tsx`), so Send only
- * ever sends an answer. Note that it wears ×, not Resolve's circle-check,
- * because on the card it turns down the very question it sits on, which
- * reads clearest as ×, and it takes no room from the options; its name and
- * tooltip say Resolve.
- */
 export function QuestionResolve({
   item,
   resolver,
@@ -1035,35 +931,24 @@ export function QuestionResolve({
   );
 }
 
-/** The steps a `do` ask shows: its own, or the one its title names where it names none; none where nothing names that step. */
 function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: string | undefined) {
   if (ask.steps.length > 0) return ask.steps;
 
   return title === undefined ? [] : [title];
 }
 
-/**
- * The ask a member's reply answered, at the head of that reply under their
- * face and name, in the reply's stamp's place: the ask's controls alone
- * (`HeldControls`), standing in the reply with no card around them, as the
- * answer left them, which say how it was answered. An `answer` of no fields
- * draws no card, its reply's words being the answer and the agent's message
- * saying it was answered (`AskBox`).
- */
 export function AnsweredCard({
   ask,
   title,
   answers,
 }: {
   ask: InboxAsk;
-  /** The item's title, which stands as the one step of a to-do that names none; none where nothing names that step. */
   title: string | undefined;
   answers: InboxAnswers;
 }): React.JSX.Element | null {
   if (!askHasControls(ask)) return null;
 
   return (
-    // Note that it is no `inbox-ask` card: the controls stand in the reply itself, at its words' left edge.
     <div
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
@@ -1073,10 +958,34 @@ export function AnsweredCard({
   );
 }
 
-/** What an ask's line says of one answered, where the answer itself is not drawn beside it. */
+export function HeldAsk({
+  ask,
+  title,
+}: {
+  ask: InboxKnownAsk;
+  title: string;
+}): React.JSX.Element | null {
+  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
+
+  return (
+    <div
+      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
+      data-inbox-replaced=""
+    >
+      <div
+        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
+        aria-disabled="true"
+      >
+        <SteppedBack>
+          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
+        </SteppedBack>
+      </div>
+    </div>
+  );
+}
+
 export const ANSWERED = "Answered";
 
-/** Why an ask was taken back, as a muted sentence under the line saying so; nothing where none was said. */
 export function WithdrawnWhy({ reason }: { reason: string | undefined }): React.JSX.Element | null {
   if (reason === undefined) return null;
 
@@ -1090,11 +999,14 @@ export function WithdrawnWhy({ reason }: { reason: string | undefined }): React.
   );
 }
 
-/** The quiet words an ask waiting on someone else ends its message with: "Waiting on" them. */
-export function WaitingMarker({ on }: { on: string }): React.JSX.Element {
+export function WaitingMarker({ on }: { on: InboxPerson }): React.JSX.Element {
+  const person = usePerson(on);
+
   return (
     <span data-inbox-marker="">
-      <QuietWords>Waiting on {on}</QuietWords>
+      <QuietWords>
+        Waiting on <ActorRef actor={person} sentence chip />
+      </QuietWords>
     </span>
   );
 }

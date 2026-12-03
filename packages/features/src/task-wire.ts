@@ -23,6 +23,7 @@ import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { DEVICE_KIND, DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
+import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { type ReadMark, readMarkSchema } from "./read-mark.js";
@@ -36,7 +37,8 @@ import { trimmedText } from "./text-schema.js";
  * Markdown text (`description-sections.ts`, `docs/TASKS.md`), answered as the
  * document's `body` with no title line, since the name is its own, and an
  * empty `assumptions` list, since its assumptions are a section of the text;
- * the list stays on the wire because a desktop through v0.11.0 requires it.
+ * the list stays on the wire because every released build, v0.37.0 among
+ * them, requires it.
  * The text is written by the task's coding agents through notes, and by the
  * developer whole. The service keeps every save as a
  * revision of the description under the writer who made it, and a task carries its
@@ -330,6 +332,70 @@ export function startRelationsOf(request: {
   return request.relation === undefined ? [] : [request.relation];
 }
 
+/** What a start names of what its defaults fill in; each left out is the default's. */
+export interface TaskStartAsked {
+  readonly name?: string | undefined;
+  readonly status?: TaskStatus | undefined;
+  readonly priority?: TaskPriority | undefined;
+  /** The repository named, null for none; left out for the tree's, or none at the top. */
+  readonly repository?: string | null | undefined;
+  /** The member it is assigned to, null for no one; left out for its parent's, or no one at the top. */
+  readonly assigneeId?: string | null | undefined;
+  /** The Manager it is under, null for none; left out for its parent's, or none at the top. */
+  readonly managerAgentId?: string | null | undefined;
+}
+
+/** The tree a start joins, as far as the start takes from it: the task it starts under, and a task it starts over. */
+export interface TaskStartTree {
+  readonly parent?:
+    | {
+        readonly repository: string | null;
+        readonly assigneeId: string | null;
+        readonly managerAgentId: string | null;
+      }
+    | undefined;
+  readonly child?: { readonly repository: string | null } | undefined;
+}
+
+/** A new task's standing as it starts, every default filled in. */
+export interface TaskStartDefaults {
+  readonly name: string;
+  readonly status: TaskStatus;
+  readonly priority: TaskPriority;
+  readonly repository: string | null;
+  readonly assigneeId: string | null;
+  /** The Manager the start names; null where it names none. */
+  readonly managerAgentId: string | null;
+  /** The parent's Manager, taken where the start names none, which the service gives the child only where it still admits it; null for none. */
+  readonly inheritedManagerAgentId: string | null;
+}
+
+/**
+ * The defaults of a new task, the one statement of them the service's write
+ * and the host's drawn row both read: its name trimmed, or Untitled; to do
+ * and unweighed; the tree's repository, its parent's before its child's, over
+ * the one named; and, where it names none, its parent's assignee and Manager.
+ */
+export function taskStartDefaults(
+  asked: TaskStartAsked,
+  tree: TaskStartTree = {},
+): TaskStartDefaults {
+  const { parent } = tree;
+  const joined = parent ?? tree.child;
+  const named = asked.name?.trim() ?? "";
+  const inherited = asked.managerAgentId === undefined ? parent?.managerAgentId : undefined;
+
+  return {
+    name: named.length > 0 ? named : UNTITLED_TASK_NAME,
+    status: asked.status ?? TASK_STATUS.TODO,
+    priority: asked.priority ?? TASK_PRIORITY.NONE,
+    repository: joined === undefined ? (asked.repository ?? null) : joined.repository,
+    assigneeId: (asked.assigneeId === undefined ? parent?.assigneeId : asked.assigneeId) ?? null,
+    managerAgentId: asked.managerAgentId ?? null,
+    inheritedManagerAgentId: inherited ?? null,
+  };
+}
+
 /** Whether a start names its relations through one door at most: `relations`, or the old door's `relation`, never both. */
 function relationsThroughOneDoor(request: {
   relation?: TaskCreateRelation;
@@ -380,7 +446,9 @@ function relationsEachOnce(request: {
  * is kept rather than refused, and goes unread until a call is opened on the
  * task, since that start opens none. A task starts to do and unweighed
  * unless `status` and `priority` say otherwise, and assigned to no one
- * unless `assigneeId` names a member of its workspace. A task holds no place
+ * unless `assigneeId` names a member of its workspace, and under no Manager
+ * unless `managerAgentId` names an unarchived Manager of its workspace, else
+ * refused as invalid. A task holds no place
  * to run: the agent the start asks for runs where its own `runsOn` names,
  * else where the start's `runsOn` names, which only a released desktop sends
  * and which is kept as the starter's last pick where no agent is asked for,
@@ -431,6 +499,8 @@ export const taskCreateRequestSchema = EffectSchema.Struct({
   status: EffectSchema.optionalKey(taskStatusSchema),
   priority: EffectSchema.optionalKey(taskPrioritySchema),
   assigneeId: EffectSchema.optionalKey(taskAssigneeIdSchema),
+  /** The Manager the task starts under; null, or none, for no Manager. */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
   parentTaskId: EffectSchema.optionalKey(wireUuidSchema),
   /** The old door, which released desktop builds send: one relation, read as `relations` of one. */
   relation: EffectSchema.optionalKey(taskCreateRelationSchema),
@@ -468,6 +538,7 @@ function updateNamesAChange(update: {
   status?: TaskStatus;
   priority?: TaskPriority;
   assigneeId?: string | null;
+  managerAgentId?: string | null;
   stopAgents?: boolean;
   runsOn?: TaskRunsOnRequest;
 }): boolean {
@@ -487,9 +558,13 @@ function positionIsPinned(update: { pinned?: boolean; pinPosition?: string }): b
  * whether it is archived, the workspace it moves to, where it stands, how
  * much it matters, who it is assigned to, or any of them at once. A rename is one of these; a repository is confirmed reachable by the
  * workspace before it is kept, and null clears it. An assignee is confirmed a
- * member of the task's workspace before it is kept, and null clears it. A move is the task's
+ * member of the task's workspace before it is kept, and null clears it. A
+ * Manager is confirmed an unarchived Manager of the task's workspace before
+ * it is kept, else refused as invalid, the one it is under already passing
+ * archived, and null clears it. A move is the task's
  * owner's alone, into a workspace they are a member of whose GitHub reaches
- * the task's repository, and lets its assignee go where they are no member there.
+ * the task's repository, and lets its assignee go where they are no member
+ * there, and its Manager go unless the move names one there.
  * A move to Done or Canceled archives the task's idle agents; with
  * `stopAgents`, which the member confirmed, it stops the running ones first
  * and archives them too, and a build from before it names none.
@@ -508,6 +583,8 @@ export const taskUpdateRequestSchema = EffectSchema.Struct({
   status: EffectSchema.optionalKey(taskStatusSchema),
   priority: EffectSchema.optionalKey(taskPrioritySchema),
   assigneeId: EffectSchema.optionalKey(EffectSchema.NullOr(taskAssigneeIdSchema)),
+  /** The Manager the task is under; null for none. */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
   /** With a move to Done or Canceled, whether the task's running agents are stopped and archived with it. */
   stopAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
   runsOn: EffectSchema.optionalKey(taskRunsOnRequestSchema),
@@ -515,8 +592,11 @@ export const taskUpdateRequestSchema = EffectSchema.Struct({
 
 export type TaskUpdateRequest = typeof taskUpdateRequestSchema.Type;
 
-/** What a change of where a task stands names: its status, its priority, who it is assigned to (null for no one), or any of them. */
-export type TaskStanding = Pick<TaskUpdateRequest, "status" | "priority" | "assigneeId">;
+/** What a change of where a task stands names: its status, its priority, who it is assigned to (null for no one), the Manager it is under (null for none), or any of them. */
+export type TaskStanding = Pick<
+  TaskUpdateRequest,
+  "status" | "priority" | "assigneeId" | "managerAgentId"
+>;
 
 /** Whether a block change adds the block or takes it away. */
 export const TASK_BLOCK_CHANGE = {
@@ -705,6 +785,15 @@ const taskRunsOnSchema = EffectSchema.Struct({
 
 export type TaskRunsOn = typeof taskRunsOnSchema.Type;
 
+/** The Manager a task is under, as a task names it: the Manager's agent id, its name, and its face. */
+export const taskManagerRefSchema = EffectSchema.Struct({
+  agentId: wireUuidSchema,
+  name: EffectSchema.String,
+  face: managerFaceSchema,
+});
+
+export type TaskManagerRef = typeof taskManagerRefSchema.Type;
+
 const taskSummaryFields = {
   id: wireUuidSchema,
   /** The workspace the task belongs to. */
@@ -716,14 +805,6 @@ const taskSummaryFields = {
   updatedAt: countedNumber,
   /** The GitHub repository the task is about, `owner/name`; null before one is chosen. */
   repository: repositoryChoiceSchema,
-  /**
-   * The start again, answered only for a desktop through v0.7.1, which
-   * refuses a summary without it; the list once ordered by the last open.
-   * Optional here so no later build needs it, and nothing reads it. It goes
-   * once a release that decodes it as optional has shipped and v0.7.1 is no
-   * longer supported.
-   */
-  openedAt: EffectSchema.optionalKey(countedNumber),
   /** Epoch milliseconds the task was pinned; absent while it is not, and from a service before pinning. */
   pinnedAt: EffectSchema.optionalKey(countedNumber),
   /** Where the reader's pin stands in the sidebar's Pinned section once they dragged it (`pin-order.ts`); absent while it stands by `pinnedAt`. */
@@ -768,6 +849,12 @@ const taskSummaryFields = {
    * be assigned.
    */
   assignee: EffectSchema.optionalKey(memberRefSchema),
+  /**
+   * The Manager the task is under, apart from its assignee: its agent id,
+   * its name, and its face, as they stand now; absent while it is under
+   * none, and from a service before tasks had Managers.
+   */
+  manager: EffectSchema.optionalKey(taskManagerRefSchema),
   /**
    * Where the task's newest agent runs (`taskRunsOnSchema`), kept for
    * released desktops alone: absent for the cloud, for a task with no agent,
@@ -820,9 +907,9 @@ const taskSummaryFields = {
 
 /**
  * The most agents and the most pull requests the held list (GET) names of
- * each task, kept for released clients only: a desktop through v0.27.0 and
- * the command line through cli-v0.2.0 require both lists and refuse a longer
- * one. Nothing in this build reads them; the window reads every agent and
+ * each task, kept for released clients only: every released desktop and
+ * command line, v0.37.0 and cli-v0.4.0 among them, requires both lists and
+ * refuses a longer one. Nothing in this build reads them; the window reads every agent and
  * pull request of a task from the list it follows live.
  */
 export const RELEASED_CLIENT_TASK_LINES = 3;
@@ -1212,7 +1299,7 @@ export const descriptionRevisionSeqSchema = EffectSchema.Int.check(
  * of an earlier revision, which one it brought back and that revision's
  * latest save.
  */
-const descriptionRevisionLineSchema = EffectSchema.Struct({
+export const descriptionRevisionLineSchema = EffectSchema.Struct({
   seq: descriptionRevisionSeqSchema,
   lastEdit: descriptionLastEditSchema,
   /** The coding agent that wrote it; absent for any other writer, once the agent's row is gone, and from a service before it. */
@@ -1558,3 +1645,28 @@ export const taskSkillsAnswerSchema = EffectSchema.Union([
 ]);
 
 export type TaskSkillsAnswer = typeof taskSkillsAnswerSchema.Type;
+
+/** Where a read of a description's history or of one of its versions stands. */
+export const HISTORY_READ = {
+  READING: "reading",
+  READY: "ready",
+  FAILED: "failed",
+} as const;
+
+/** The root of a version's read key, which a window lets go of with the account. */
+export const TASK_REVISION_KEY_ROOT = "task-revision";
+
+/**
+ * The key one description version's read is held under. A version never
+ * changes, but its content is formatted under the task's name and a save moves
+ * the plan it is drawn against, so the plan's last edit and its name are in the
+ * key, and a rename or an edit reads the version drawn again.
+ */
+export function taskRevisionKey(
+  taskId: string | undefined,
+  seq: number | undefined,
+  editedAt: number | undefined,
+  name: string | undefined,
+) {
+  return [TASK_REVISION_KEY_ROOT, taskId, seq, editedAt ?? null, name ?? null] as const;
+}

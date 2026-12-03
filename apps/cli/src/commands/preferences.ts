@@ -1,13 +1,3 @@
-/**
- * preferences.ts -- `vespin preferences` and `vespin preferences set`: the signed-in member's own preferences, their coding agents' default model, effort, and context window.
- *
- * The read is `account.preferences`, its coding-agent part decoded as
- * `vespin models` decodes it; the change is one `account.writePreferences`
- * naming that part alone, which the service checks as Settings' own write
- * (a choice the member is not offered, or one no credential of theirs pays
- * for, is refused) and answers with the snapshot as it then stands.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
@@ -19,7 +9,6 @@ import { askService, session } from "../session.js";
 
 const readModelChoice = Schema.decodeUnknownOption(modelChoiceSchema);
 
-/** The coding-agent default a snapshot carries, as the answer prints it, or a failure where the service answered none that reads as one. */
 const defaultOf = Effect.fnUntraced(function* (read: Option.Option<ModelChoice>) {
   if (Option.isSome(read)) return read.value;
 
@@ -29,7 +18,6 @@ const defaultOf = Effect.fnUntraced(function* (read: Option.Option<ModelChoice>)
   });
 });
 
-/** The default's answer: JSON with the choice, a line a person reads, and the model's id. */
 const answerDefault = Effect.fnUntraced(function* (choice: typeof modelChoiceSchema.Type) {
   const window = choice.contextWindow ?? CONTEXT_WINDOW.STANDARD;
   yield* answer({
@@ -87,7 +75,6 @@ const setCommand = Command.make(
   ]),
 );
 
-/** The preferences group: the read itself, and set. */
 export const preferencesCommand = Command.make("preferences", {}, () =>
   Effect.gen(function* () {
     const { hosted } = yield* session;

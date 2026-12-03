@@ -42,24 +42,19 @@ import { installCli } from "../native/cli-install";
 import { photoAsJpeg } from "../native/mac-photo";
 import { readMacResources } from "../native/mac-resources";
 import { spawnMacShell } from "../native/mac-shell";
-import { readThisMacSkills } from "../native/mac-skills";
 import { nativeHelperPath } from "../native/native-helper";
 import type { DesktopServices } from "../services/compose-desktop";
+import { endLaunchTrace } from "../services/launch-trace";
 import { windowPushes } from "../window/window-pushes";
 import { cliProcedures } from "./cli-acts";
 import { macAppProcedures } from "./mac-app-acts";
 import { macPhotoProcedures } from "./mac-photo-acts";
 import { macResourcesProcedures } from "./mac-resources-acts";
-import { macSkillsProcedures } from "./mac-skill-acts";
 import { macTerminalProcedures } from "./mac-terminal-acts";
 import { whenPageGone } from "./page-gone";
 import { updateProcedures } from "./update-acts";
 import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
 
-/**
- * Opens a fresh channel to a panel's page under `channel`: main keeps one end
- * and posts the other to the page with the ticket.
- */
 function portTo<Ticket, Outbound>(channel: string) {
   return (sender: WebContents, ticket: Ticket) => {
     const { port1, port2 } = new MessageChannelMain();
@@ -76,16 +71,6 @@ function portTo<Ticket, Outbound>(channel: string) {
   };
 }
 
-/**
- * Every channel the sandboxed renderers reach this process through, composed
- * once and attached between the composition and its start: a window that
- * loaded before its channels were registered would meet an unhandled invoke,
- * and the windows open in the window service's own start.
- *
- * What is composed here is the act port — the host's procedures, handed what
- * they reach of this process, beside the procedures only Electron can answer,
- * total by their type together — and the reports beside it. Nothing else registers IPC.
- */
 export function registerDesktopIpc(services: DesktopServices): void {
   const {
     config,
@@ -105,8 +90,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
   const { panels } = windows;
   const recordProductEvent = telemetry.recordProductEvent;
 
-  // The acts main answers itself on the act port: its windows', ports', and
-  // system's, the ones only it can answer.
   const platformProcedures: PlatformActProcedures<WebContents> = {
     ...browserLiveProcedures<WebContents>({
       host: operator.host,
@@ -120,10 +103,8 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ...cliProcedures({ install: () => installCli(config.hostedServiceBaseUrl) }),
     ...macPhotoProcedures({ toJpeg: photoAsJpeg }),
     ...macResourcesProcedures({ read: readMacResources }),
-    ...macSkillsProcedures({ read: readThisMacSkills }),
     ...macShellProcedures<WebContents>({
       mirror: (agentId) => operator.host.mirrorEnsure({ agentId }),
-      // A local agent's worktree, where the host has made it on this Mac (`mac-terminal-acts.ts` reads it the same way).
       checkout: (agentId) => {
         const folder = deviceAgentCheckoutPath(os.homedir(), agentId);
 
@@ -137,7 +118,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
       createId: randomUUID,
       sleep: Effect.sleep,
     }),
-    // Note that `open -b` brings a running app forward as the Dock does, at the window it was last in.
     ...macAppProcedures({
       showApp: async (bundleId) => {
         await promisify(execFile)("/usr/bin/open", ["-b", bundleId]);
@@ -167,12 +147,10 @@ export function registerDesktopIpc(services: DesktopServices): void {
       microphoneRouteWatcher: () => native.microphoneRouteWatcher(),
       recordProductEvent,
       openExternal: config.openExternal,
-      // The helper calls `SMAppService.openSystemSettingsLoginItems()`, which Electron does not wrap (`native/macos/OpenLoginItems.swift`); one that could not run refuses the act, which the press says.
       openLoginItems: async () => {
         await promisify(execFile)(nativeHelperPath("open-login-items"));
       },
       copyText: (words) => clipboard.writeText(words),
-      // Note that a PNG that draws no picture leaves the words to go alone, as they went before.
       copyRich: ({ html, text, png }) => {
         const image =
           png === undefined ? undefined : nativeImage.createFromBuffer(Buffer.from(png, "base64"));
@@ -215,6 +193,10 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
     notifyReady: async (context) => {
+      // Note that only a panel's first frame is heard: the call window shows itself on its own terms.
+      if (!panels.owns(context.sender)) return;
+      panels.drawn(context.sender);
+      endLaunchTrace();
       windows.panelReady();
 
       if (!launch.captureOutput) return;
@@ -255,8 +237,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
         settings: {
           host: operator.host,
           acts: operator.acts,
-          // The port names its window as an unknown sender; only a window of
-          // this process's own is one the reporter is minted for.
           reporterOf: (actor) => {
             const contents = webContents.getAllWebContents().find((open) => open === actor.sender);
 
@@ -277,14 +257,6 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ),
     services: effectServices,
     reports,
-    /**
-     * The document as one window stands, answered before anything is drawn
-     * over it: the host read once so no window is handed a state it never
-     * told, and the microphone taken afresh, because macOS's answer is its
-     * own to move and moves while the app runs. The task list's lists are
-     * answered beside it, never in it. Every later reading of the same
-     * document arrives on `app:state`.
-     */
     snapshotFor: async (sender): Promise<AppStateRead> => {
       await run(operator.readBootstrap());
       native.refreshMicrophoneStatus();

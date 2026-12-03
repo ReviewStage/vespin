@@ -1,5 +1,3 @@
-// share-screens.tsx -- the share page the app opens a kept share draft on, its words, pictures and places as the share sheet left them, sent through the app's own acts.
-
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
 import { shareSendsOf } from "@repo/features/ios-share-send";
 import { randomUUID } from "expo-crypto";
@@ -11,25 +9,13 @@ import { useShareDestinations } from "../share-sheet.js";
 import { useAttachedPictures } from "../use-attached-pictures.js";
 import { usePillField } from "../use-pill-field.js";
 
-/** A kept share draft, as its route hands it over. */
 export interface ShareDraftOpened {
   readonly prompt: string;
-  /** The places it ticked, by their ids. */
   readonly destinations: readonly string[];
-  /** Its pictures' files in the App Group. */
   readonly pictures: readonly string[] | undefined;
-  /** The repository New task starts in, as the sheet picked it. */
   readonly repository: string | undefined;
 }
 
-/**
- * The share page on a kept draft: the places it ticked ticked again, its
- * words and pictures in the field. Each place is sent under a key minted
- * once for the page, and New task's task id too, so Send pressed again after
- * a write that did not go sends the rest and never a second of one that
- * did. Every write gone, the sheet closes, where it still stands in front;
- * otherwise the page says how many did not go and keeps the words.
- */
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -50,7 +36,6 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
     return kept;
   };
 
-  // Note that the field keeps its words while the writes are out, so a send that did not go leaves them to send again.
   const onSend = (to: readonly string[], sent: string) => {
     if (destinations === undefined || sending || pictures.opening) return false;
 
@@ -68,7 +53,6 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
     void send(sends).then((failed) => {
       setSending(false);
 
-      // Note that the sheet closes only while it still stands in front, so a send that lands after the reader closed it, or opened something over it, moves nothing of theirs.
       if (failed.length === 0) {
         if (navigation.isFocused()) router.back();
 

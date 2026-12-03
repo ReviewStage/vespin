@@ -1,0 +1,25 @@
+{
+  "name": "@repo/strip-comments",
+  "version": "0.24.0",
+  "private": true,
+  "type": "module",
+  "description": "Strips code comments from the repository's files by the ranges each language's own parser reports, keeping the ones a tool reads",
+  "scripts": {
+    "strip": "node src/cli.ts",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@repomix/tree-sitter-wasms": "0.1.17",
+    "@vscode/tree-sitter-wasm": "0.3.1",
+    "jsonc-parser": "3.3.1",
+    "oxc-parser": "0.152.0",
+    "parse5": "8.0.1",
+    "postcss": "8.5.34",
+    "web-tree-sitter": "0.26.13",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

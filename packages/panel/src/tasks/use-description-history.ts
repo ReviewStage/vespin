@@ -1,8 +1,10 @@
 import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words";
-import type {
-  Description,
-  DescriptionRevisionLine,
-  DescriptionRevisionsAnswer,
+import {
+  type Description,
+  type DescriptionRevisionLine,
+  type DescriptionRevisionsAnswer,
+  HISTORY_READ,
+  taskRevisionKey,
 } from "@repo/features/task-wire";
 import type { TasksRevisionAnswer, TasksRevisionsAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
@@ -10,7 +12,6 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { queryOptions, skipToken, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { type ActedResult, askAct, askKept, type Kept } from "../act.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { useRegained } from "../use-regained.js";
 import { revisionOfSave } from "./description-history-model.js";
 
@@ -37,13 +38,6 @@ import { revisionOfSave } from "./description-history-model.js";
  * reads again on it. A restore is undone by restoring the version that stood
  * before it, which the caller is handed to offer.
  */
-
-/** Where a read of the history or of one version stands. */
-export const HISTORY_READ = {
-  READING: "reading",
-  READY: "ready",
-  FAILED: "failed",
-} as const;
 
 /** The description's revisions as read: reading the first page, its read failed, or the pages read, newest first, with where the next older page is read from. */
 type HistoryList =
@@ -175,7 +169,7 @@ function taskRevisionQueryOptions(
   name: string | undefined,
 ) {
   return queryOptions({
-    queryKey: [QUERY_ROOT.TASK_REVISION, taskId, seq, editedAt ?? null, name ?? null],
+    queryKey: taskRevisionKey(taskId, seq, editedAt, name),
     queryFn:
       taskId === undefined || seq === undefined
         ? skipToken

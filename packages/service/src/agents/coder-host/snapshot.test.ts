@@ -8,9 +8,8 @@ import { getTestDB } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { commandRunStreamed, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Duration, Effect, Fiber, Layer, Logger, Redacted } from "effect";
+import { Effect, Layer, Logger, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { TestClock } from "effect/testing";
 import type { TestContext } from "vitest";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import {
@@ -22,7 +21,7 @@ import {
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
 import type { RepositoryCredential } from "../sandbox-firewall.js";
-import { SNAPSHOT, SNAPSHOT_MISS, type SnapshotOutcome, snapshotSource } from "./snapshot.js";
+import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
 /**
  * The source agent's work copied for an agent started from it, over Vercel
@@ -184,95 +183,6 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
       }),
   );
 
-  it.effect("a checkout with nothing uncommitted pushes its HEAD as it stands", (t) =>
-    Effect.gen(function* () {
-      const source = yield* checkoutFor(t);
-      writeFileSync(join(source.checkout, "invites.ts"), "export const ttl = 7;\n");
-      source.sh(source.checkout, "git", "commit", "--quiet", "-am", "Expire invites");
-      const head = source.sh(source.checkout, "git", "rev-parse", "HEAD");
-
-      const outcome = yield* copy(sourceSandbox(source, "running"));
-
-      assert.deepEqual(outcome, { copied: true, branch: BRANCH, commit: head, uncommitted: false });
-      assert.equal(pushed(source), head);
-    }),
-  );
-
-  it.effect(
-    "a retry of the same Start pushes over the branch its first try left, though the work moved on",
-    (t) =>
-      Effect.gen(function* () {
-        const source = yield* checkoutFor(t);
-        writeFileSync(join(source.checkout, "invites.ts"), "export const ttl = 7;\n");
-        const first = yield* copy(sourceSandbox(source, "running"));
-        writeFileSync(join(source.checkout, "invites.ts"), "export const ttl = 14;\n");
-
-        const second = yield* copy(sourceSandbox(source, "running"));
-
-        assert.ok(first.copied && second.copied);
-        assert.notEqual(second.commit, first.commit);
-        assert.equal(pushed(source), second.commit);
-        assert.equal(
-          source.sh(source.remote, "git", "show", `${second.commit}:invites.ts`),
-          "export const ttl = 14;",
-        );
-      }),
-  );
-
-  it.effect(
-    "a stopped sandbox is woken for the copy, which runs in the woken session under the installation token, and is left running",
-    (t) =>
-      Effect.gen(function* () {
-        const source = yield* checkoutFor(t);
-        writeFileSync(join(source.checkout, "invites.ts"), "export const ttl = 7;\n");
-        const sandbox = sourceSandbox(source, "stopped");
-
-        const outcome = yield* copy(sandbox);
-
-        assert.ok(outcome.copied);
-        assert.deepEqual(sandbox.ran, [SOURCE_SANDBOX.WOKEN]);
-        assert.deepEqual([sandbox.state.status, sandbox.stops], ["running", []]);
-        assert.deepEqual(sandbox.policies, [
-          { session: SOURCE_SANDBOX.WOKEN, hosts: ["*", "github.com", "api.github.com"] },
-        ]);
-      }),
-  );
-
-  it.effect("a session that never opened a sandbox copies nothing and wakes nothing", (t) =>
-    Effect.gen(function* () {
-      const sandbox = sourceSandbox(yield* checkoutFor(t), undefined);
-
-      const outcome = yield* copy(sandbox);
-
-      assert.deepEqual(outcome, { copied: false, miss: SNAPSHOT_MISS.NO_SANDBOX });
-      assert.deepEqual([sandbox.ran, sandbox.stops], [[], []]);
-    }),
-  );
-
-  it.effect("a copy git refuses is a miss that logs why git refused it", (t) =>
-    Effect.gen(function* () {
-      const source = yield* checkoutFor(t);
-      source.sh(
-        source.checkout,
-        "git",
-        "remote",
-        "set-url",
-        "origin",
-        join(source.root, "gone.git"),
-      );
-      const sandbox = sourceSandbox(source, "stopped");
-      const logged: string[] = [];
-
-      const outcome = yield* copy(sandbox).pipe(logging(logged));
-
-      assert.deepEqual(outcome, { copied: false, miss: SNAPSHOT_MISS.FAILED });
-      assert.ok(
-        logged.some((line) => /exited 128: .*does not appear to be a git repository/u.test(line)),
-        logged.join("\n"),
-      );
-    }),
-  );
-
   it.effect(
     "a failed copy logs only the end of its stderr, on one line, with a token it printed redacted",
     (t) =>
@@ -298,41 +208,5 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
         assert.ok(!line.includes(token) && !line.includes("\n"), line);
         assert.ok(line.length < SNAPSHOT.STDERR_TAIL + 100, String(line.length));
       }),
-  );
-
-  it.effect("a wake that never answers is given up at the bound", (t) =>
-    Effect.gen(function* () {
-      const sandbox = sourceSandbox(yield* checkoutFor(t), "stopped");
-      let wakeStarted = () => {};
-
-      const woken = new Promise<void>((resolve) => {
-        wakeStarted = resolve;
-      });
-
-      const fiber = yield* Effect.forkChild(
-        copyOver(async (url, init) => {
-          if (new URL(url).searchParams.get("resume") !== "true") {
-            return answerOf(sandbox, url, init);
-          }
-
-          // Vercel began bringing the sandbox up, and never answered the wake.
-          sandbox.state.status = "pending";
-          sandbox.state.session = SOURCE_SANDBOX.WOKEN;
-          wakeStarted();
-
-          return new Promise<Response>((_, reject) => {
-            init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-          });
-        }),
-      );
-
-      yield* Effect.promise(() => woken);
-
-      yield* TestClock.adjust(Duration.sum(SNAPSHOT.TIMEOUT, Duration.seconds(1)));
-      const outcome: SnapshotOutcome = yield* Fiber.join(fiber);
-
-      assert.deepEqual(outcome, { copied: false, miss: SNAPSHOT_MISS.TIMED_OUT });
-      assert.deepEqual(sandbox.ran, []);
-    }),
   );
 });

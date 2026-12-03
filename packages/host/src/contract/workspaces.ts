@@ -1,10 +1,16 @@
-import { billingStatusAnswerSchema } from "@repo/features/billing-wire";
-import { workspaceTokenRepositorySchema } from "@repo/features/github-repositories-wire";
+import {
+  billingMemberUsageAnswerSchema,
+  billingStatusAnswerSchema,
+} from "@repo/features/billing-wire";
+import {
+  githubRepositoriesAnswerSchema,
+  workspaceTokenRepositorySchema,
+} from "@repo/features/github-repositories-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { mergeQueueAnswerSchema } from "@repo/features/merge-queue-wire";
 import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import { workspaceSlackBotAnswerSchema } from "@repo/features/slack-bot-wire";
 import {
+  tasksWorkspaceAppRepositorySetParamsSchema,
   tasksWorkspaceCreateParamsSchema,
   tasksWorkspaceDeleteParamsSchema,
   tasksWorkspaceExperimentSetParamsSchema,
@@ -55,24 +61,8 @@ import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * workspaces.ts -- the panel's asks of the host about the account's workspaces: its plain acts and live follows declared, and the procedures of the opened addresses beside them.
- *
- * Only a panel draws a workspace, so every act is the panel's alone. Each
- * plain act answers the value the panel reads, or is refused: a write the
- * account's role does not allow, an address already invited, or a slug
- * refused, each in words that say so, and anything else, the closed gate
- * among it, in the act's own sentence (`compose-workspaces.ts`'s
- * `workspaceAnswered`). A write that answers nothing the panel reads answers
- * `void`. A connection's handler answers the install address the service
- * named, which its procedure, written by hand, opens (`act-port/workspace-procedures.ts`),
- * answering the window nothing. Each per-workspace read is a live follow,
- * declared once (`live-follow.ts`).
- */
-
 const members = EffectSchema.Array(workspaceMemberSchema);
 
-/** The workspaces' plain acts, each answered by the tasks' composer. */
 export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_CREATE: hostAct({
     input: tasksWorkspaceCreateParamsSchema,
@@ -244,6 +234,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
   }),
+  WORKSPACE_APP_REPOSITORY_SET: hostAct({
+    input: tasksWorkspaceAppRepositorySetParamsSchema,
+    output: githubRepositoriesAnswerSchema,
+    refusal: "Could not change that workspace's repositories on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+  }),
   WORKSPACE_ENVIRONMENT_LIST: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: workspaceEnvironmentAnswerSchema,
@@ -321,6 +318,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
   }),
+  WORKSPACE_BILLING_MEMBERS: hostAct({
+    input: tasksWorkspaceParamsSchema,
+    output: billingMemberUsageAnswerSchema,
+    refusal: "Could not read that workspace's usage by member on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
   WORKSPACE_BILLING_SETUP: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,
@@ -339,13 +343,6 @@ export const WORKSPACE_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     byHand: true,
   }),
-  WORKSPACE_MERGE_QUEUE_READ: hostAct({
-    input: tasksWorkspaceParamsSchema,
-    output: mergeQueueAnswerSchema,
-    refusal: "Could not read that workspace's merge queues on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-  }),
   WORKSPACE_MACHINES_READ: hostAct({
     input: workspaceMachinesRequestSchema,
     output: workspaceMachinesAnswerSchema,
@@ -355,7 +352,12 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
 });
 
-/** A workspace's people, invitations, own integrations, Slack channels, and token repositories, each followed for the panel while it draws them. */
+/** A member's machines as their person page holds them: the workspace, whose Instant surfaces gates keeping them, and the member. */
+const personMachinesFollowSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  userId: EffectSchema.NonEmptyString,
+});
+
 export const WORKSPACE_FOLLOWS = liveFollows({
   WORKSPACE_MEMBERS_FOLLOW: liveFollow({
     slice: LIVE_READ.WORKSPACE_MEMBERS,
@@ -379,6 +381,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
       refusal: "Could not read that workspace's integrations again on this system.",
     },
   }),
+  WORKSPACE_ENVIRONMENT_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_ENVIRONMENT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's environment on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_ENVIRONMENT_RETRY",
+      refusal: "Could not read that workspace's environment again on this system.",
+    },
+  }),
   WORKSPACE_SLACK_CHANNELS_FOLLOW: liveFollow({
     slice: LIVE_READ.SLACK_CHANNELS,
     hold: HOLD.WINDOW,
@@ -399,6 +412,50 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_INVITATIONS_RETRY",
       refusal: "Could not read that workspace's invitations again on this system.",
+    },
+  }),
+  WORKSPACE_SANDBOX_SETUP_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_SANDBOX_SETUP,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's cloud setup on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_SANDBOX_SETUP_RETRY",
+      refusal: "Could not read that workspace's cloud setup again on this system.",
+    },
+  }),
+  WORKSPACE_SANDBOX_SIZE_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_SANDBOX_SIZE,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's sandbox size on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_SANDBOX_SIZE_RETRY",
+      refusal: "Could not read that workspace's sandbox size again on this system.",
+    },
+  }),
+  WORKSPACE_PERSON_MACHINES_FOLLOW: liveFollow({
+    slice: LIVE_READ.PERSON_MACHINES,
+    hold: HOLD.WINDOW,
+    key: personMachinesFollowSchema,
+    refusal: "Could not follow that member's machines on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_PERSON_MACHINES_RETRY",
+      refusal: "Could not read that member's machines again on this system.",
+    },
+  }),
+  WORKSPACE_BILLING_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_BILLING,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's billing on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_BILLING_RETRY",
+      refusal: "Could not read that workspace's billing again on this system.",
     },
   }),
   WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: liveFollow({

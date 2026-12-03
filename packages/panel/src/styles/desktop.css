@@ -2056,6 +2056,10 @@ body,
   /* A row of tabs under it: a control, its ring's room over it, and a
      tight gap under it, the hairline within that gap. */
   --frame-tabs-height: calc(var(--ui-control-height) + var(--ui-space-2) + var(--ui-tight-gap));
+  /* A conversation's head's row of tabs, under the hairline closing its
+     title's row: a control a tight gap under that hairline and a tight gap
+     over the one under it. */
+  --frame-head-tabs-height: calc(var(--ui-control-height) + 2 * var(--ui-tight-gap));
   --frame-radius: var(--ui-radius-10);
   /* The side panel's toggle stands in the work's top row, a column's inset
      in from the panel's end. */
@@ -2130,15 +2134,17 @@ body,
   grid-row: 2;
 }
 
-/* The panel's start: the sidebar, on its own ground, its edge the panel's. */
+/* The panel's start: the sidebar, on its own ground, its edge the panel's.
+   Note that the edge is drawn outside its box, as the work's ring is, so the
+   two meet on one line at the panel's top and foot rather than a hair apart. */
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-sidebar {
   margin-bottom: var(--sheet-gap);
   border-start-start-radius: var(--frame-radius);
   border-end-start-radius: var(--frame-radius);
   box-shadow:
-    inset 1px 0 0 var(--ui-color-card-edge),
-    inset 0 1px 0 var(--ui-color-card-edge),
-    inset 0 -1px 0 var(--ui-color-card-edge);
+    -1px 0 0 var(--ui-color-card-edge),
+    0 -1px 0 var(--ui-color-card-edge),
+    0 1px 0 var(--ui-color-card-edge);
   grid-column: 2;
   grid-row: 2;
 }
@@ -2203,6 +2209,10 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-sidebar-collapsed="true"]
   > .desktop-main {
+  /* No title bar button stands over the work, so a row heading it (a
+     Manager's title among them) starts where it does beside the open sidebar. */
+  --ui-toolbar-start-at: initial;
+
   margin-left: 0;
   border-radius: var(--frame-radius);
 }
@@ -2248,7 +2258,11 @@ body,
 }
 
 /* The pages' sheets lie flat in the panel, each parted from the row heading
-   it by a hairline. */
+   it by a hairline. Note that the sheet is then that hairline alone, so it
+   stands over the page rather than under it (shell.css), or whatever the page
+   scrolls up to the row (a card, a chip) paints across the line, and the
+   line reads as standing below it. It stays under a menu, a dialog, and
+   whatever else floats over the window. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell:not([data-task-page])
   > .desktop-main:not([data-inbox-shown="true"])::before,
@@ -2257,8 +2271,26 @@ body,
   > .desktop-main
   .desktop-task
   > :is(.desktop-task-main, .agent-page, .page-find, .side-panel)::before {
+  z-index: calc(var(--ui-z-menu) - 1);
   background: transparent;
   box-shadow: inset 0 1px 0 var(--ui-color-border);
+}
+
+/* A page's title row draws no hairline under it: the frame's edge over the
+   row is the one line at the page's top, so a page reads frame, title,
+   page. Only a row of tabs under the title (a task's agents, a Manager's
+   views) is closed by a hairline, the one its tabs are underlined on. So a
+   page whose sheet starts right under its title row (Tasks, Automations, a
+   task's details) draws its sheet with none. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell:not([data-task-page])
+  > .desktop-main:not([data-inbox-shown="true"])::before,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task[data-barless="true"]
+  > .desktop-task-main::before {
+  box-shadow: none;
 }
 
 /* A side panel is parted from the page beside it by a hairline down its
@@ -2377,8 +2409,8 @@ body,
   > .desktop-main
   > .desktop-task
   > .task-tabs {
-  --ui-toolbar-height: var(--frame-tabs-height);
-  --ui-toolbar-top-inset: var(--ui-space-2);
+  --ui-toolbar-height: var(--frame-head-tabs-height);
+  --ui-toolbar-top-inset: var(--ui-tight-gap);
   --ui-toolbar-block-inset: 0px;
   --ui-toolbar-start-at: var(--column-inset);
   /* The side panel's toggle stands on the title's row, so this one keeps it no room. */
@@ -2408,6 +2440,27 @@ body,
   > .desktop-main
   .task-topbar {
   --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+}
+
+/* While the panel stands beside the column, its hairline runs up through the
+   title's row, so the row's words end a column's inset short of that line,
+   its toggles standing over the panel past it. The panel is drawn as wide as
+   it was dragged (`TaskTopbarRow` carries that width) but no wider than the
+   task's grid leaves it beside the conversation's least (above), so the row
+   reads the same bound; the row is as wide as the grid, so `100%` here is
+   the grid's width. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room][data-side-panel]
+  > .desktop-main
+  .task-topbar[data-panel-beside="true"] {
+  --ui-toolbar-end-at: calc(
+    min(
+      var(--task-panel-beside),
+      100% -
+      max(0px, min(var(--document-reserve), calc(100% - 280px)))
+    ) +
+    var(--column-inset)
+  );
 }
 
 /* The foot's boxes: on the composer's edges, a block's gap apart and from
@@ -2484,6 +2537,77 @@ body,
   height: 100%;
 }
 
+/* A run's task's tag, the chip of the pull request that fired the run,
+   stands on the row's middle with the actions across from it and the
+   sidebar's head, as a detail does, rather than on the larger title's
+   baseline. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .task-topbar
+  > .ui-toolbar
+  .ui-toolbar-heading
+  > .ui-toolbar-tag {
+  align-self: center;
+}
+
+/* A row of tabs under the title (a task's agents, a Manager's views) is
+   parted from it by a hairline, so the head reads title, line, tabs, line. A
+   page with no such row draws none under its title, the frame's edge over it
+   being the one line at its top. A task's title row says it stands over the
+   agents' row (`TaskTopbarRow`'s `tabbed`); a Manager's views draw the line
+   along their own top, so a page with no views draws none. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .task-topbar[data-tabbed="true"]
+  > .ui-toolbar {
+  box-shadow: inset 0 -1px 0 var(--ui-color-border);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  + .ui-pane-bar {
+  box-shadow: inset 0 1px 0 var(--ui-color-border);
+}
+
+/* A Manager's views stand under that hairline as a task's agents do: a
+   tight gap under it and over their own, which is their bar's border, so it
+   stands on the line a task's sheet starts on. */
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .agent-page {
+  --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
+}
+
+/* The page's columns read across as one head, as a chat app's split view
+   does: the side panel beside it stands its rows on the views' row and the
+   thread's under it, so each hairline runs on through the columns. The line
+   naming a tab's task, under the strip, is as tall as the views' row, and
+   the tab's bar under it as tall as the thread's head (`PaneBar`), which is
+   that same height. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel {
+  --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
+  > .ui-tab-notice {
+  box-sizing: border-box;
+  min-height: var(--ui-pane-bar-height);
+  padding-block: 0;
+}
+
 /* A Manager's head is one block on one hairline, its views' bar's. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
@@ -2502,6 +2626,7 @@ body,
   .agent-page
   > .ui-pane-bar {
   padding-inline-start: var(--content-inset);
+  padding-top: var(--ui-tight-gap);
   padding-bottom: 0;
 }
 
@@ -2521,6 +2646,121 @@ body,
   > .desktop-task
   > .task-tabs {
   --ui-tabs-underline-drop: var(--ui-tight-gap);
+}
+
+/* An agent's side panel stands in the head beside its conversation: its tabs
+   share the agents' row, on the same top inset and over the same one
+   hairline, and the hairline parting the panel from the conversation starts
+   at that hairline rather than above it. So the agents' tabs keep to the
+   conversation's column, and the panel takes both rows of its own. Full
+   screen, it stays under the agents' row, which stays across the page
+   (`desktop-tasks.tsx` marks a panel beside the column). */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .task-tabs
+  > * {
+  grid-column: 1;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel {
+  grid-row: 1 / -1;
+  border-left: 0;
+  box-shadow: none;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::before {
+  top: var(--frame-head-tabs-height);
+  box-shadow: inset 0 1px 0 var(--ui-color-border);
+}
+
+/* The agents' row ends a column's inset short of the panel's hairline, as
+   the panel's tabs start a column's inset past it, rather than short of the
+   toggles the row once held at its end, which stand on the title's row now. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .task-tabs {
+  --ui-toolbar-end-at: var(--column-inset);
+}
+
+/* Note that the hairline down its start is drawn over its tab, as its own
+   box, because a tab paints its ground over the sheet's. It runs the sheet's
+   whole height, up through the title's row over the panel, which stands
+   outside the panel's box, so it starts that row's height above the box. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after {
+  position: absolute;
+  z-index: 1;
+  top: calc(-1 * var(--frame-row-height));
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--ui-color-border);
+  content: "";
+  pointer-events: none;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .ui-resize-edge {
+  top: var(--frame-head-tabs-height);
+}
+
+/* Its row is the agents' row: as tall, its tabs as far down it, underlined
+   on the sheet's hairline under them, the one the agents' tabs stand on,
+   and no hairline of its own. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar {
+  --ui-tabs-underline-drop: var(--ui-tight-gap);
+
+  min-height: var(--frame-head-tabs-height);
+  align-items: flex-start;
+  padding: var(--ui-tight-gap) var(--column-inset) 0;
+  border-bottom: 0;
+}
+
+/* The Inbox's panel, and a Manager's, stands beside its page as one sheet,
+   parted from it by a hairline alone, its row level with the page's head
+   and closed by the head's hairline. So the head ends a column's inset short
+   of that hairline, as it ends short of the panel's edge with the panel shut,
+   and the panel's tabs start a column's inset past it, underlined on the
+   head's hairline at the row's foot, as a task's panel's tabs are. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task[data-panel-open="true"]
+  > :is(.page-find, .agent-page) {
+  --ui-toolbar-end-at: var(--column-inset);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  .side-panel[data-holder="inbox"][data-full-screen="false"]
+  > .side-panel-bar {
+  --ui-tabs-underline-drop: var(--ui-row-inset);
+
+  padding-inline: var(--column-inset);
 }
 
 /* The thread ------------------------------------------------------------------

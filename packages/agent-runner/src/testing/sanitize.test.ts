@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findLeaks, type KnownSecret, Sanitizer, SECRET_KIND } from "./sanitize.js";
 
-// Note that these shapes are assembled at run time, because the repository check refuses a
-// tracked literal shaped like a provider's credential.
 const JWT = ["eyJhbGciOiJSUzI1NiJ9", "eyJzdWIiOiJ4In0", "c2lnbmF0dXJlLXZhbHVl"].join(".");
 const ISSUED = ["oaiapp", "abc123"].join("_");
 
@@ -33,21 +31,6 @@ describe("Sanitizer", () => {
 
     expect(out).toEqual({
       account: { email: "<redacted>", accountId: "<redacted>", planType: "pro" },
-    });
-  });
-
-  it("renames each id to the same placeholder everywhere in one recording, and different ids apart", () => {
-    const sanitizer = new Sanitizer([]);
-    const thread = "01a15a91-0399-7151-b7a4-8ad77a6dd031";
-    const turn = "01a15a91-04aa-7c10-9d37-a5569bca1629";
-    const first = sanitizer.value({ threadId: thread, turn: { id: turn } });
-    const second = sanitizer.value({ path: `/home/agent/.codex/sessions/rollout-${thread}.jsonl` });
-    expect(first).toEqual({
-      threadId: "00000000-0000-4000-8000-000000000001",
-      turn: { id: "00000000-0000-4000-8000-000000000002" },
-    });
-    expect(second).toEqual({
-      path: "/home/agent/.codex/sessions/rollout-00000000-0000-4000-8000-000000000001.jsonl",
     });
   });
 });

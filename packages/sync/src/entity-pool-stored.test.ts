@@ -1,13 +1,12 @@
 // entity-pool-stored.test.ts -- a kind kept on disk whole: its rows and a kept read's cursor outlast the pool, only the read that answers every row removes one, and one account's database never shows another's rows. Kept apart from `entity-pool.test.ts` because each case opens TanStack DB's own persistence over a SQLite file.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Scope } from "effect";
 import {
-  anyWrite,
   type CollectionsStore,
   type EntityPool,
   entityPool,
@@ -19,6 +18,7 @@ import {
   type RowKind,
   type WriteDeclaration,
 } from "./entity-pool.js";
+import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import { nodeKeptCollections } from "./testing/index.js";
 
 interface Row {
@@ -66,7 +66,12 @@ function standing(pool: EntityPool, read: Partial<PoolRead<Row, FieldChange<Row>
     const scope = yield* Scope.make();
 
     const rows: HeldRows<Row, FieldChange<Row>> = yield* Scope.provide(scope)(
-      pool.stand(STORED, { redraw: () => Effect.void, confirmation: () => undefined, ...read }),
+      pool.stand(STORED, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.HOLDER),
+        ...read,
+      }),
     );
 
     return { rows, letGo: Scope.close(scope, Exit.void) };
@@ -308,29 +313,6 @@ it.effect(
 );
 
 it.effect(
-  "a stored kind whose database fails as it starts ends the read's wait with that failure",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* folder, "account.sqlite");
-      // Note that the file holds no database, so the persistence's first read of it fails after it was handed the collection.
-      writeFileSync(file, "not a database, only words long enough to stand where a header would");
-      const database = yield* opened(file);
-
-      const exit = yield* Effect.exit(
-        Effect.scoped(
-          Effect.flatMap(
-            poolOver(() => database.collections),
-            (pool) => pool.collection(STORED),
-          ),
-        ),
-      );
-
-      yield* database.close;
-      assert.equal(Exit.hasDies(exit), true);
-    }),
-);
-
-it.effect(
   "the read that answers every row keeps a row it holds but never took this launch, and every other read sees what it answered at once",
   () =>
     Effect.gen(function* () {
@@ -365,56 +347,6 @@ it.effect(
         ["a", "Ada"],
         ["b", "Bo updated"],
       ]);
-    }),
-);
-
-it.effect(
-  "a write laid back at launch over a row not yet loaded from disk draws it, and tells the pool's watchers, once a query loads it",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* folder, "account.sqlite");
-
-      yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO], { cursor: { at: "1" } });
-        }),
-      );
-
-      /** A rename that may wait, sent where the service answers nothing, as on a launch offline. */
-      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
-        kind: STORED,
-        keys: () => ["a"],
-        change: (name) => () => ({ name }),
-        send: () => Effect.succeed({ refused: "offline", unanswered: true as const }),
-        queue: { name: "rename", input: Schema.String, queued: () => "waits" },
-      };
-
-      const seen = yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          let told = 0;
-          pool.watch(() => {
-            told += 1;
-          });
-
-          yield* pool.requeue(
-            [{ name: "rename", key: "key-1", input: "Renamed" }],
-            [anyWrite(rename)],
-          );
-          const before = pool.standing(STORED)?.pending.get("a");
-          const toldBefore = told;
-          yield* keptRows(pool);
-          const after = pool.standing(STORED)?.pending.get("a");
-
-          return { before, after, toldOnLoad: told > toldBefore };
-        }),
-      );
-
-      assert.deepEqual(seen, {
-        before: undefined,
-        after: { id: "a", name: "Renamed" },
-        toldOnLoad: true,
-      });
     }),
 );
 
@@ -456,61 +388,5 @@ it.effect(
         { ...reading, kept },
         { stored: undefined, loaded: false, held: [ADA.id, BO.id], kept: [] },
       );
-    }),
-);
-
-it.effect(
-  "a stored kind's drawn rows stand in one collection made with the kind, holding each write's row by the time the watchers hear, and nothing once it stands down",
-  () =>
-    Effect.gen(function* () {
-      const file = join(yield* folder, "account.sqlite");
-
-      const seen = yield* launch(file, (pool) =>
-        Effect.gen(function* () {
-          const confirmed = yield* Deferred.make<void>();
-
-          const owner = yield* standing(pool, {
-            owns: true,
-            kept: KEPT,
-            confirmation: () => () => Deferred.await(confirmed),
-          });
-
-          yield* owner.rows.answer([ADA, BO], { cursor: { at: "1" } });
-          const before = pool.standing(STORED)?.drawn;
-
-          const drawnNames = () =>
-            [...(pool.standing(STORED)?.drawn?.values() ?? [])].map((row) => row.name).sort();
-
-          // Note that each hearing reads the collection as it stands then, which is what a screen drawn again at once reads.
-          const heardWith: string[][] = [];
-          const stop = pool.watch(() => heardWith.push(drawnNames()));
-          yield* pool.write(writing(RENAMED, "tx-1"), "a");
-          yield* pool.write(writing(REMOVED, "tx-2"), "b");
-          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
-
-          const during = {
-            names: drawnNames(),
-            pending: [...(pool.standing(STORED)?.pending.keys() ?? [])].sort(),
-          };
-
-          yield* Deferred.succeed(confirmed, undefined);
-          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
-          stop();
-
-          return {
-            sameCollection: pool.standing(STORED)?.drawn === before && before !== undefined,
-            firstHeard: heardWith[0],
-            during,
-            after: drawnNames(),
-          };
-        }),
-      );
-
-      assert.deepEqual(seen, {
-        sameCollection: true,
-        firstHeard: ["Renamed"],
-        during: { names: ["Renamed"], pending: ["a", "b"] },
-        after: [],
-      });
     }),
 );

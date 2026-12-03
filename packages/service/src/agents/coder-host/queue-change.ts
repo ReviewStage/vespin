@@ -3,7 +3,9 @@
  *
  * Any member who may message the agent changes its queue, every message in
  * it whoever queued it, as they may steer it (`controlsAgent`): its starter
- * alone for one on the starter's own GitHub token or Mac. A message keeps
+ * alone for one on the starter's own GitHub token or Mac, or on a plan its
+ * starter alone writes to (`admitsPlanWriter`), since a message steered or
+ * handed on goes as the member who queued it. A message keeps
  * the member who queued it, whose message it goes as, whoever edits it. A change that leaves its first message free to go while the
  * agent stands idle hands it on here, since no turn's end is coming to: the
  * message is claimed before the queue is read back, so the answer never
@@ -35,8 +37,9 @@ import { DateTime, Effect, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
-import { controlsAgent } from "../agent-reach.js";
+import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { claimNext, sendClaimed, sendQueued, wireQueue } from "./agent-queue.js";
+import { MANAGER_INTRO_KEY } from "./manager-intro.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { spokenLineMetadata } from "./spoken-line.js";
 
@@ -48,6 +51,9 @@ const HANDS_ON: ReadonlySet<string> = new Set([
   QUEUE_CHANGE.RESUME,
   QUEUE_CHANGE.HOLD,
 ]);
+
+/** The keys of the messages no reader of a queue lists (`wireQueue`), which a reorder leaves where they stand: a Manager's kickoff. */
+const INTRO_UNLISTED: ReadonlySet<string> = new Set([MANAGER_INTRO_KEY]);
 
 /** What a queued message spoken on a call keeps beside its words, so it goes on as the developer's voice line on the caller's lines it names; nothing for a typed one. */
 function spokenLine(
@@ -155,7 +161,8 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
     }
 
     case QUEUE_CHANGE.REORDER:
-      if (!(yield* found(reorderAgentQueue(userId, agent.id, body.order)))) {
+      // Note that a Manager's kickoff is in no reader's order (`wireQueue`), so it keeps its place ahead of theirs.
+      if (!(yield* found(reorderAgentQueue(userId, agent.id, body.order, INTRO_UNLISTED)))) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
@@ -180,6 +187,7 @@ export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   body: AgentQueueChange,
 ) {
   if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  yield* admitsPlanWriter(userId, agent);
   yield* applyChange(userId, agent, body);
 
   const claimed = HANDS_ON.has(body.change)

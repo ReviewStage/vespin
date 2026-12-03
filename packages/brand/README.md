@@ -13,7 +13,11 @@ the word.
 The colors are the brand's: `scripts/brand-palette.mjs` is the one table
 both generators read, so `@repo/ui`'s palette (`tokens/brand.css`) and the
 artwork here are cut from the same values. A rebrand, or a second theme, is a
-change of that table.
+change of that table. One accent means the same everywhere it is drawn, with
+one exception for contrast: a fill the system draws white words on, an iPad
+sidebar's selected row (`SELECTION_FILL`), is the light theme's darker accent
+in both themes, since white reads on the dark theme's accent at about 2:1.
+Copper's attention fill took the light copper for the same reason.
 
 Everything here is generated. Do not hand-edit the SVGs; change the constants in
 `scripts/generate-brand-assets.mjs` (the mark, the wordmark, the layouts) or
@@ -97,9 +101,13 @@ The packaged macOS app's icon is `ios/Vespin.icon`, the iOS app's Icon
 Composer bundle, which electron-builder compiles with Xcode's `actool` into the
 `Assets.car` macOS 26 and later draw in each icon appearance (Default, Dark,
 Clear, Tinted), and into the `.icns` an earlier macOS reads. Before macOS 26,
-and in a development run, `icon/icon-{light,dark}-512.png` are copied into
-`dist/icon/` and handed to `app.dock.setIcon`, the Dock tile swapped between
-the two mode icons as the theme changes.
+and in a development run, the desktop's build draws the same bundle's Default
+and Dark renditions with Icon Composer's `ictool` into `dist/icon/`
+(`apps/desktop/scripts/dock-icons.mjs`), and they are handed to
+`app.dock.setIcon`, the Dock tile swapped between the two as the theme changes,
+so a development run's Dock wears the production icon. Where Icon Composer is
+not installed (Xcode 26 or later), the build copies
+`icon/icon-{light,dark}-512.png` there instead.
 
 The window draws the mark itself, with `@repo/ui`'s `ProductMark`, rather than
 loading these SVGs, so it takes its holder's ink through `currentColor`. Its

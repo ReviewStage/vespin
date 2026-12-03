@@ -235,7 +235,7 @@ function copyToClipboard(text: string): Promise<void> {
 /** The details a failure toast copies, through the browser's clipboard. */
 const FAILURE_COPY: ToastCopy = { text: FAILURE_DETAILS, what: "details", copy: copyToClipboard };
 
-/** Failure toasts, each offering its details to copy: one with nothing else to press, and one beside its Retry. */
+/** Failure toasts, each offering its details to copy: one with nothing else to press, and one beside its Try again. */
 const FAILED: readonly CatalogNotice[] = [
   {
     id: "unstopped",
@@ -247,7 +247,7 @@ const FAILED: readonly CatalogNotice[] = [
     id: "unsaved",
     tone: STATUS_TONE.DANGER,
     words: "Your description edits could not be saved.",
-    action: { label: "Retry" },
+    action: { label: "Try again" },
     copy: FAILURE_COPY,
   },
 ];

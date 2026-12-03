@@ -3,17 +3,17 @@
  *
  * A Manager is an agent of kind `manager` on no task (`WorkspaceWhere`),
  * started by the account that asks, which owns it: it stands in the
- * workspace the request names, which that account must be a member of, and
- * works in the repositories it names, the first its checkout. Its name is
+ * workspace the request names, which that account must be a member of. It
+ * is made in no repository, whatever an older client's request still
+ * names, since every Manager works in its workspace's repositories, read as
+ * its machine starts. Its name is
  * its title from the start, so no model is asked to name it. It starts
- * blank, handed nothing, so making it opens no session and sends no line:
- * its creator's first words open its first turn, and its instructions
- * (`managerInstructions`) have it introduce itself in that first reply. It
+ * blank, handed no prompt, and is then sent its kickoff (`manager-intro.ts`),
+ * which opens its first turn on its own introduction; a kickoff not sent never
+ * fails the make. It
  * wears the face the request picks, or else the store's pick
- * (`manager-faces.ts`). A workspace the
- * account is not in reads as none before its experiments are read, so no
- * outsider learns whether one has Managers on; one with the experiment off
- * is refused as not permitted. Everything else, the retry under its key
+ * (`manager-faces.ts`), and keeps the instructions it writes, if any. A workspace the
+ * account is not in reads as none. Everything else, the retry under its key
  * among it, refuses and answers as any Start does (`startAgent`).
  */
 
@@ -21,7 +21,6 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import {
@@ -30,7 +29,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
-import { experimentOnIn } from "../workspace-experiment-on.js";
+import { introduceMadeManager } from "./manager-intro.js";
 import { type RequestedStart, type StartServices, startAgent } from "./start.js";
 import { summaryOf } from "./stop.js";
 
@@ -50,17 +49,11 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }
 
-  if (!(yield* experimentOnIn(workspaceId, EXPERIMENT.MANAGERS))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
-  const [repository, ...extraRepositories] = request.repositories;
-
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     taskId: null,
     workspaceId,
-    repository,
-    extraRepositories,
+    repository: null,
+    extraRepositories: [],
     prompt: undefined,
     blank: true,
     idempotencyKey: request.idempotencyKey,
@@ -69,7 +62,11 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     title: request.name,
     kind: AGENT_KIND.MANAGER,
     face: request.face,
+    // Note that empty instructions are none, so the Manager is made without them.
+    instructions: request.instructions === "" ? undefined : request.instructions,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
+
+  if (created) yield* introduceMadeManager(agentSessions, agent.id, userId);
 
   const summary = yield* summaryOf(userId, agent);
 

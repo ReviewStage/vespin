@@ -1,4 +1,4 @@
-import type { WorkspaceExperiment } from "@repo/settings";
+import type { GraduatedWorkspaceExperiment, WorkspaceExperiment } from "@repo/settings";
 import { boolean, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
@@ -22,7 +22,10 @@ export const workspaceExperiment = pgTable(
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    experiment: text("experiment").$type<WorkspaceExperiment>().notNull(),
+    // Note that a graduated experiment's rows stay as an older build wrote them, and one is still read (`graduatedOnSince`).
+    experiment: text("experiment")
+      .$type<WorkspaceExperiment | GraduatedWorkspaceExperiment>()
+      .notNull(),
     on: boolean("on").notNull(),
     changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
     changedAt: timestamptz("changed_at").notNull(),

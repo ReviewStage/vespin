@@ -9,6 +9,12 @@ import {
   chatGptDeviceWaitParamsSchema,
   dictationTranscribeAnswerViewSchema,
   dictationTranscribeParamsSchema,
+  geminiPlanCodeParamsSchema,
+  geminiPlanLoginParamsSchema,
+  geminiPlanPollAnswerViewSchema,
+  geminiPlanStartAnswerViewSchema,
+  geminiPlanStartParamsSchema,
+  geminiPlanWaitParamsSchema,
   githubTokenAnswerViewSchema,
   githubTokenSaveParamsSchema,
   liveActivityEndedAnswerViewSchema,
@@ -53,22 +59,8 @@ import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * account-asks.ts -- the account's own asks of the host from Settings and a dictating box, declared, and the live follows beside them.
- *
- * Only a panel draws Settings or records a clip, so every ask is the
- * panel's alone. A kind that carries nothing takes `undefined` alone, so a
- * window calls it with no payload and one sent anything is refused. A save's
- * key, a dictated clip, and a sound of the account's own each pass through to the host once
- * and are noted nowhere, and a refusal or a defect of the host's is drawn as the
- * coding-agent calls' unanswered failure. A workspace's memories, the account's provider keys, and its
- * GitHub token are live follows, each declared once (`live-follow.ts`).
- */
-
-/** What the window draws for an ask the host could not answer. */
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** The account's plain asks, each answered by the agents' composer. */
 export const ACCOUNT_ASK_ACTS = declaredActs({
   PROVIDER_KEYS_SAVE: hostAct({
     input: providerKeySaveParamsSchema,
@@ -146,6 +138,38 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     input: chatGptDeviceLoginParamsSchema,
     output: chatGptDevicePollAnswerViewSchema,
     refusal: "Couldn't stop connecting Codex on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  GEMINI_PLAN_START: hostAct({
+    input: geminiPlanStartParamsSchema,
+    output: geminiPlanStartAnswerViewSchema,
+    refusal: "Couldn't start connecting Gemini on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  GEMINI_PLAN_WAIT: hostAct({
+    input: geminiPlanWaitParamsSchema,
+    output: geminiPlanPollAnswerViewSchema,
+    refusal: "Couldn't wait for Gemini on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  GEMINI_PLAN_CODE: hostAct({
+    input: geminiPlanCodeParamsSchema,
+    output: geminiPlanPollAnswerViewSchema,
+    refusal: "Couldn't hand Gemini the code on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  GEMINI_PLAN_CANCEL: hostAct({
+    input: geminiPlanLoginParamsSchema,
+    output: geminiPlanPollAnswerViewSchema,
+    refusal: "Couldn't stop connecting Gemini on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
@@ -320,7 +344,6 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
   }),
 });
 
-/** A workspace's memories, followed for Settings › Memory while it holds them, and the account's provider keys, GitHub token, and always-allowed commands, each held once for the account signed in while Settings draws them. */
 export const ACCOUNT_ASK_FOLLOWS = liveFollows({
   VIEW_CHOICES_FOLLOW: liveFollow({
     slice: LIVE_READ.VIEW_CHOICES,

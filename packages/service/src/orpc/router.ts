@@ -1,10 +1,3 @@
-/**
- * router.ts -- every implemented hosted resource, merged into the one router the web route serves.
- *
- * The seams are the deployment's: the resolvers a caller middleware reads,
- * handed in by the route so a test can hand in its own.
- */
-
 import { type AccountProcedureSeams, accountProcedures } from "../accounts/account-procedures.js";
 import { type ModelsProcedureSeams, modelsProcedures } from "../accounts/models-procedures.js";
 import {
@@ -57,10 +50,6 @@ import {
 } from "../agents/machine-commands-procedures.js";
 import { type MessagesProcedureSeams, messagesProcedures } from "../agents/messages-procedures.js";
 import {
-  type WorkspaceMachinesProcedureSeams,
-  workspaceMachinesProcedures,
-} from "../agents/workspace-machines-procedures.js";
-import {
   type AutomationsProcedureSeams,
   automationsProcedures,
 } from "../automations/automations-procedures.js";
@@ -79,10 +68,6 @@ import {
   type GitHubTokenProcedureSeams,
   githubTokenProcedures,
 } from "../github/github-token-procedures.js";
-import {
-  type MergeQueueProcedureSeams,
-  mergeQueueProcedures,
-} from "../github/merge-queue-procedures.js";
 import {
   type RepositoryPinsProcedureSeams,
   repositoryPinsProcedures,
@@ -155,7 +140,6 @@ import {
 import { hostedRoot } from "./base.js";
 import type { HostedRouter } from "./handler.js";
 
-/** What the resources ask of the deployment: one line per resource, in alphabetical order. */
 export type HostedRouterSeams = AccountProcedureSeams &
   AdminProcedureSeams &
   AgentBrowserTabsProcedureSeams &
@@ -170,7 +154,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   GitHubProcedureSeams &
   GitHubTokenProcedureSeams &
   HostsProcedureSeams &
-  WorkspaceMachinesProcedureSeams &
   InboxProcedureSeams &
   InstalledSkillsProcedureSeams &
   IntegrationsProcedureSeams &
@@ -179,7 +162,6 @@ export type HostedRouterSeams = AccountProcedureSeams &
   DeviceAgentsProcedureSeams &
   MachineCommandsProcedureSeams &
   McpClientsProcedureSeams &
-  MergeQueueProcedureSeams &
   MessagesProcedureSeams &
   ModelsProcedureSeams &
   DescriptionCommentsProcedureSeams &
@@ -203,9 +185,7 @@ export type HostedRouterSeams = AccountProcedureSeams &
   SlackBotProcedureSeams &
   WorkspacesProcedureSeams;
 
-/** The hosted router: one line per resource, in alphabetical order. Note that it answers as `hostedFetch` takes it, because its inferred type is past the length declarations will hold. */
 export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
-  // One cache of the kept published answers for every resource that reads them or lets them go.
   const published = { ...seams, published: instancePublishedCache() };
 
   return hostedRoot.router({
@@ -249,10 +229,8 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),
     workspaceSandboxSize: workspaceSandboxSizeProcedures(seams),
-    workspaceMachines: workspaceMachinesProcedures(seams),
     workspaceGithub: workspaceGithubProcedures(seams),
     workspaceInvitations: workspaceInvitationsProcedures(seams),
-    workspaceMergeQueue: mergeQueueProcedures(seams),
     workspaceSentry: sentryInstallProcedures(seams),
     workspaceSlackBot: slackBotProcedures(seams),
     workspaces: workspacesProcedures(seams),

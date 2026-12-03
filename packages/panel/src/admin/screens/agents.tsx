@@ -13,6 +13,7 @@ import type { AdminHarnessReliability } from "@repo/features/admin-answer-wire";
 import type { AdminCost, AdminCostHarness } from "@repo/features/admin-cost-wire";
 import { ADMIN_RELIABILITY_WINDOWS } from "@repo/features/admin-wire";
 import { AGENT_RUNTIME, type AgentRuntime } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { readFailedWords } from "@repo/features/words";
 import { Card, QuietWords, TEXT_TONE, Text } from "@repo/ui";
@@ -50,9 +51,10 @@ const AGENTS_NOTE =
 
 /** A harness by name; a conversation from before the column records none. */
 const RUNTIME_LABEL = {
-  [AGENT_RUNTIME.CLAUDE_CODE]: "Claude Code",
-  [AGENT_RUNTIME.CODEX]: "Codex",
-  [AGENT_RUNTIME.CURSOR]: "Cursor",
+  [AGENT_RUNTIME.CLAUDE_CODE]: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].name,
+  [AGENT_RUNTIME.CODEX]: HARNESS_SPEC[AGENT_RUNTIME.CODEX].name,
+  [AGENT_RUNTIME.CURSOR]: HARNESS_SPEC[AGENT_RUNTIME.CURSOR].name,
+  [AGENT_RUNTIME.GEMINI]: HARNESS_SPEC[AGENT_RUNTIME.GEMINI].name,
   [AGENT_RUNTIME.RETIRED]: "Retired runtime",
 } as const satisfies Record<AgentRuntime, string>;
 

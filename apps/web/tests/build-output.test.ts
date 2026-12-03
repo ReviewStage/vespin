@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { build } from "esbuild";
 import { test } from "vitest";
 import {
@@ -38,7 +39,12 @@ const LOAD_MODULE = "await import(process.argv[1]);";
 
 /** Loads a function and answers one request through its default export, printing the status and the body. */
 const ANSWER_REQUEST =
-  "const fn = await import(process.argv[1]); const answer = await fn.default.fetch(new Request(process.argv[2])); console.log(answer.status, await answer.text()); process.exit(0);";
+  "const fn = await import(process.argv[1]); const answer = await fn.default.fetch(new Request(process.argv[2], { headers: JSON.parse(process.argv[3]) })); console.log(answer.status, await answer.text()); process.exit(0);";
+
+/** The headers the request names a current build by, since the hosted router refuses a procedure to one that names none. */
+const CLIENT = JSON.stringify(
+  clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "0.0.0-test" }),
+);
 
 /** A database URL that connects to nothing, which the web runtime's layer names and no answer here dials. */
 const PLACEHOLDER_DATABASE_URL = "postgresql://isolation:load@127.0.0.1:5432/app";
@@ -191,6 +197,7 @@ test("the default .func, loaded alone, lands the fallback's requests on the host
         ANSWER_REQUEST,
         functionEntryPath(outputDirectory, path),
         `https://app.test/${path}?${query}`,
+        CLIENT,
       ],
       {
         cwd: functionDirectory(outputDirectory, path),

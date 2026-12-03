@@ -1,17 +1,3 @@
-/**
- * task.ts -- `vespin task list`, `view`, `create`, `update`, `relate`, `delete`, `follow`, `unfollow`, `cat`, and `ls`: the workspace's tasks, one task with its agents, pull requests, and open asks, a new task, a task changed, a relation between two tasks moved, a task deleted, its followers added and removed, and its repository's files read.
- *
- * Each reads the workspace a command acts in (`../workspace.js`) and names a
- * task by its id, its number, or its key (`../tasks.js`). `create` takes its
- * repository from the working folder's `origin` unless `-R` names one, and
- * with `--start` or `--prompt` starts an agent on the new task, the one-shot
- * every peer leads with: in the create's own request where there is no plan
- * to write first, else created, then planned through `tasks.editDescription`, then
- * started, so the agent reads the plan it was given. `cat` and `ls` read the
- * task's repository as its File tab does, on GitHub at the default branch's
- * head or a commit, never from an agent's sandbox.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { TASK_FILE_QUERY_FLAG } from "@repo/features/contract";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
@@ -46,13 +32,10 @@ import { agentLines, startAgent, startedLines } from "./agent.js";
 import { writeDescription } from "./description.js";
 import { resolveSection } from "./section.js";
 
-/** What `--assignee` takes to assign the task to nobody, and to the signed-in member. */
 const ASSIGNEE_WORD = { NONE: "none", ME: "me" } as const;
 
-/** What `--parent` and `--section` take to take the task out from under its parent, or out of its section. */
 const NONE_WORD = "none";
 
-/** The fields of a task every answer prints, its key beside them where it has a number. */
 function taskJson(task: Omit<TaskSummary, "agents">, workspaceName: string | undefined) {
   const { id, number, name, status, priority, repository, assignee, workspaceId } = task;
 
@@ -72,12 +55,10 @@ function taskJson(task: Omit<TaskSummary, "agents">, workspaceName: string | und
   };
 }
 
-/** How a task is named to a person: its key where it has one, else its id. */
 function taskLabel(task: ReturnType<typeof taskJson>): string {
   return task.key ?? task.id;
 }
 
-/** A pull request's line: its number, where it stands, its checks, and its title and address. */
 function pullRequestLine(pullRequest: TaskPullRequestLine): string[] {
   return [
     `#${pullRequest.number}`,
@@ -87,7 +68,6 @@ function pullRequestLine(pullRequest: TaskPullRequestLine): string[] {
   ];
 }
 
-/** An open ask's line: the thread's title and the words that ask, on their first line. */
 function askLine(item: InboxItem): string | undefined {
   const asking = openAskOf(item.thread ?? []);
 
@@ -97,7 +77,6 @@ function askLine(item: InboxItem): string | undefined {
   return `  ${item.title}${words.length === 0 ? "" : `: ${words}`}  (${item.id})`;
 }
 
-/** The workspace of the member's a task belongs to, by its id, for its key. */
 function workspaceNamed(workspaces: readonly Workspace[], id: string): string | undefined {
   return workspaces.find((workspace) => workspace.id === id)?.name;
 }
@@ -288,7 +267,6 @@ const createCommand = Command.make(
       const repository = Option.isSome(repo) ? repo.value : yield* originRepository;
       const { workspace } = yield* resolveWorkspace;
       const { hosted } = yield* session;
-      // Note that an agent goes in the create's own request only where no plan is written first, since it would read the plan empty.
       const together = starting && descriptionText === undefined;
 
       const created = yield* askService(
@@ -357,12 +335,10 @@ const createCommand = Command.make(
   ]),
 );
 
-/** A task flag that may be given again, once for each task it names. */
 function taskFlags(name: string, description: string) {
   return Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description));
 }
 
-/** The blocks `--blocked-by`, `--blocks`, and their `--remove-` forms name, each as `tasks.block` takes it, the tasks resolved to ids. */
 function blockChangesOf(named: {
   readonly blockedBy: readonly string[];
   readonly blocks: readonly string[];
@@ -458,7 +434,6 @@ const updateCommand = Command.make(
         ...(Option.isSome(name) ? { name: name.value } : undefined),
       };
 
-      // Note that each change is its own request, as the task menu's are, and the task as the last one answers is the one printed.
       let plan: Task | undefined;
 
       if (Object.keys(fields).length > 0) {
@@ -581,7 +556,6 @@ const deleteCommand = Command.make(
   ]),
 );
 
-/** The kind each kind is the other side of, which a relation can never stand in beside it, so a move from it turns the relation around. */
 const INVERSE_RELATION_KIND = {
   [TASK_RELATION_KIND.BLOCKED_BY]: TASK_RELATION_KIND.BLOCKS,
   [TASK_RELATION_KIND.BLOCKS]: TASK_RELATION_KIND.BLOCKED_BY,
@@ -589,7 +563,6 @@ const INVERSE_RELATION_KIND = {
   [TASK_RELATION_KIND.PARENT]: TASK_RELATION_KIND.SUB_TASK,
 } as const satisfies Record<TaskRelationKind, TaskRelationKind>;
 
-/** How a relation reads with the task first and the other task after it. */
 const RELATION_WORDS = {
   [TASK_RELATION_KIND.BLOCKED_BY]: "blocked by",
   [TASK_RELATION_KIND.BLOCKS]: "blocks",
@@ -597,7 +570,6 @@ const RELATION_WORDS = {
   [TASK_RELATION_KIND.PARENT]: "sub-task of",
 } as const satisfies Record<TaskRelationKind, string>;
 
-/** A flag naming the other task in one kind of relation. */
 const relatedFlag = (kind: TaskRelationKind, words: string) =>
   Flag.String(kind).pipe(Flag.optional, Flag.withDescription(words));
 
@@ -680,7 +652,6 @@ const relateCommand = Command.make(
   ]),
 );
 
-/** The task's workspace's members, as `--assignee` and `--member` name them among. */
 function taskMembersOf(taskId: string) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -694,7 +665,6 @@ function taskMembersOf(taskId: string) {
   });
 }
 
-/** The account id `--assignee` names among the task's workspace's members: none for nobody, or a usage failure where it names no one, or several. */
 function memberIdOf(taskId: string, named: string) {
   return Effect.gen(function* () {
     if (named === ASSIGNEE_WORD.NONE) return null;
@@ -706,7 +676,6 @@ function memberIdOf(taskId: string, named: string) {
   });
 }
 
-/** The account id one member is named by among `members`, by id, email, or name: a usage failure where it names no one, or several. */
 function memberNamed(members: readonly WorkspaceMember[], named: string) {
   return Effect.gen(function* () {
     const lowered = named.toLowerCase();
@@ -736,10 +705,8 @@ function memberNamed(members: readonly WorkspaceMember[], named: string) {
   });
 }
 
-/** What a follower write answers: the task's followers as they then stand. */
 type FollowersAnswer = Pick<TaskFollowersAnswer, "followers">;
 
-/** The members `--member` names, each by account id, the signed-in member for `me`; none where it names no one. */
 function membersNamed(taskId: string, named: readonly string[]) {
   return Effect.gen(function* () {
     const { plan, members } = yield* taskMembersOf(taskId);
@@ -753,7 +720,6 @@ function membersNamed(taskId: string, named: readonly string[]) {
   });
 }
 
-/** Prints the task's followers as the last write left them, each by name, the assignee and whose machines its agents may use marked. */
 function followersAnswer(
   taskId: string,
   written: FollowersAnswer,
@@ -784,7 +750,6 @@ function followersAnswer(
   });
 }
 
-/** A member a follower command names, again for each; none names the signed-in member. */
 const memberFlags = (description: string) =>
   Flag.String("member").pipe(Flag.atLeast(0), Flag.withDescription(description));
 
@@ -801,7 +766,6 @@ const followCommand = Command.make(
       const id = yield* resolveTaskId(task);
       const { hosted } = yield* session;
       const { members, readerId, ids } = yield* membersNamed(id, member);
-      // Note that each follower is its own request, as the popover's are, and the followers the last one answers are the ones printed.
       let written: FollowersAnswer = { followers: [] };
 
       for (const userId of ids.length === 0 ? [readerId] : ids) {
@@ -863,7 +827,6 @@ const unfollowCommand = Command.make(
   ]),
 );
 
-/** A file or folder named by its task, as `cat` and `ls` take it. */
 const taskArgument = Argument.String("task").pipe(
   Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
 );
@@ -889,7 +852,6 @@ const catCommand = Command.make(
       const id = yield* resolveTaskId(task);
       const { hosted } = yield* session;
 
-      // Note that a raw read carries the whole text, so its window stands for nothing.
       const read = yield* askService(hosted.taskFiles.file, {
         id,
         path,
@@ -967,7 +929,6 @@ const lsCommand = Command.make(
   ]),
 );
 
-/** The task group: list, view, create, update, relate, delete, follow, unfollow, cat, and ls. */
 export const taskCommand = Command.make("task").pipe(
   Command.withDescription(
     "List, view, create, change, follow, and delete tasks, and read their repository's files",

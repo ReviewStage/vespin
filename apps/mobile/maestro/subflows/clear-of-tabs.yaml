@@ -13,6 +13,8 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
+      visible:
+        id: "search-tab"
       notVisible:
         text: "${ROW}"
         above:
@@ -22,4 +24,49 @@ env:
           start: "50%, 60%"
           end: "50%, 35%"
           duration: 800
+# Note that the row is held above the New task round too where the list
+# floats one, since Maestro's `above` compares top edges: the iPhone's
+# Search stands a point higher than the tabs beside it, so a row whose top
+# stood one point over Search's counted as clear while its middle lay on the
+# DMs tab, which took the press (#12015's run 46893965353, light). The
+# round stands a row over the bar, so a row over its top is clear of the
+# bar; where the check above already moved the row, it stands over the
+# round and this one moves nothing.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      visible:
+        id: "new-task-floating"
+      notVisible:
+        text: "${ROW}"
+        above:
+          id: "new-task-floating"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 800
+# Note that a list scrolled down collapses the bar to its current tab
+# alone, heard as "Collapsed" and with no tab's id (`tab.yaml`), so there the
+# row is measured against that tab, and a bar with neither moves nothing:
+# measured against an id no longer standing, a row near the top was moved
+# up under the title, where its long press opened no menu (inbox.yaml's
+# Remind me, vjnotif, Nov 30).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      visible: "Collapsed"
+      notVisible:
+        id: "search-tab"
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              text: "${ROW}"
+              above: "Collapsed"
+          commands:
+            - swipe:
+                start: "50%, 60%"
+                end: "50%, 35%"
+                duration: 800
 - waitForAnimationToEnd

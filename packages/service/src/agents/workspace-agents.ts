@@ -1,8 +1,10 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
+  listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
   readAgent,
+  readMessageableAgent,
   readVisibleAgent,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
@@ -16,31 +18,8 @@ import { isRecord, type UnparsedWireValue, wireUuidSchema } from "../core.js";
 import { assigneeIdOf, memberLinkWrittenSchema } from "./task-assignee.js";
 import { TASK_REF_INPUT } from "./task-ref.js";
 
-/**
- * workspace-agents.ts -- the coding agents of one workspace as an agent's tools read them: on any task, by any member, one task's alone where asked, each with its task's name.
- *
- * The agent tools every coding agent is offered
- * (`agent-tools.ts`) list and find the agents here. A list names the archived
- * agents too, each marked, since an agent may need to know one stands, and
- * names each agent's task by its name, read once
- * for the lot; it is narrowed to one task by the id a listed agent's task
- * answered or the caller's own, searched by words of an agent's title
- * or its task's name, and narrowed by whether an agent is archived, who
- * started it, whether it is a Manager, whether an automation (or which) started it, and where its
- * task stands, each in the query so a page is never cut short. The agents the caller works beside come first,
- * the agent that started it and the agents it started, then those on its
- * task, as the store orders them (`agent-store.ts`'s `around`), and the
- * rest newest first, a page at a time: a list cut at its bound says so with
- * the offset of the next page, so a caller is never left with a silent cut.
- * Every read is on the account's own
- * standing: a workspace it is not in has no agents, and an agent of another
- * workspace, even one the account is also in, is none of these.
- */
-
-/** The most agents a list answers at once, the caller's own first and then the newest started first. */
 export const WORKSPACE_AGENTS_LIST_LIMIT = 50;
 
-/** Why a list's filter read as nothing to list by, in words the model can act on. */
 export const AGENT_LIST_FILTER_REFUSAL = {
   UNREADABLE:
     "Not run: narrow the list by a taskId, by words of an agent's title or its " +
@@ -58,7 +37,6 @@ export const AGENT_LIST_FILTER_REFUSAL = {
     "`[@Name](…/person/<id>)`, or its address alone.",
 } as const;
 
-/** The filters a list takes: one task by its id, words to search by, and the page to read. */
 export const AGENT_LIST_INPUT = Schema.Struct({
   taskId: Schema.optionalKey(
     describeWire(
@@ -129,20 +107,17 @@ export const AGENT_LIST_INPUT = Schema.Struct({
 
 const readFilter = Schema.decodeUnknownResult(AGENT_LIST_INPUT);
 
-/** An agent's task as a list names it; null for a task the reader cannot read. */
 export interface AgentTask {
   readonly id: string;
   readonly name: string;
 }
 
-/** A page of a workspace's agents, the task each stands on, and the offset of the next page where the list was cut. */
 export interface WorkspaceAgents {
   readonly agents: readonly Agent[];
   readonly taskOf: (agent: Agent) => AgentTask | null;
   readonly nextOffset: number | null;
 }
 
-/** What a list's input narrows it to: one task where it names one, words to search by, the agents' archive, starter (by their account's id), kind (Managers or coding agents), automation, task's status, and pull request where named, and the page to read. */
 export interface AgentListFilter {
   readonly taskId: string | undefined;
   readonly words: string | undefined;
@@ -156,18 +131,11 @@ export interface AgentListFilter {
   readonly offset: number;
 }
 
-/** The keys the tool's earlier words taught, each refused with the one that replaced it. */
 const RETIRED_LIST_KEYS = [
   { key: "thisTask", refusal: AGENT_LIST_FILTER_REFUSAL.THIS_TASK_KEY },
   { key: "mine", refusal: AGENT_LIST_FILTER_REFUSAL.MINE_KEY },
 ] as const;
 
-/**
- * What a list's input narrows it to: the whole workspace where it names
- * nothing, or a refusal where the input does not read, names a key the
- * tool's earlier words taught (`RETIRED_LIST_KEYS`), or names a starter by
- * a link that is no person's.
- */
 export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListFilter, string> {
   const retired = isRecord(input)
     ? RETIRED_LIST_KEYS.find(({ key }) => input[key] !== undefined)
@@ -198,13 +166,11 @@ export function listedFilter(input: UnparsedWireValue): Result.Result<AgentListF
   });
 }
 
-/** The store's narrowing for a list's archive, starter, kind, automation, task's status, and pull request, each left out where the filter names none. */
 function storeNarrowingOf(filter: AgentListFilter) {
   const { archived, startedBy, manager, automation, automationId, taskStatus, pullRequest } =
     filter;
 
   return {
-    // An archived agent is listed unless the filter asks for only those not archived.
     includeArchived: archived !== false,
     ...(archived === true ? { archivedOnly: true } : undefined),
     ...(startedBy === undefined ? undefined : { startedBy }),
@@ -216,17 +182,11 @@ function storeNarrowingOf(filter: AgentListFilter) {
   };
 }
 
-/** A page cut from a list read one past its bound, and the next page's offset where that one past stood; null where the list ended. */
 export interface ListedPage<A> {
   readonly page: readonly A[];
   readonly nextOffset: number | null;
 }
 
-/**
- * A page of a list the store read from `offset` at one past `bound`, so a
- * next page is known to stand without a count of its own: the agent tools'
- * list and the hosted list (`agents-procedures.ts`) cut their pages here.
- */
 export function listedPage<A>(listed: readonly A[], offset: number, bound: number): ListedPage<A> {
   return {
     page: listed.slice(0, bound),
@@ -234,14 +194,6 @@ export function listedPage<A>(listed: readonly A[], offset: number, bound: numbe
   };
 }
 
-/**
- * A page of the workspace's agents, archived ones among them unless the
- * filter leaves them out, narrowed as the filter asks, the calling agent left out: its starter and the agents
- * it started first, then those on its task, then the rest, each newest
- * first, at most the list's bound from the filter's offset, and the next
- * page's offset where more stand. A caller that is no agent, a member,
- * leaves no one out and reads the whole list newest first.
- */
 export const workspaceAgentsOf = (
   userId: string,
   workspaceId: string,
@@ -264,7 +216,6 @@ export const workspaceAgentsOf = (
             },
           }),
       offset: filter.offset,
-      // One past the bound tells whether a next page stands, without a count of its own.
       limit: WORKSPACE_AGENTS_LIST_LIMIT + 1,
     });
 
@@ -288,15 +239,6 @@ export const workspaceAgentsOf = (
     return { agents, taskOf, nextOffset };
   });
 
-/**
- * The agent under the id where it is one of the workspace's, archived or
- * not, as the caller's tools name it; nothing for an agent of another
- * workspace or none. Another agent is read as a member may read it
- * (`readVisibleAgent`), and a calling agent itself as it reads itself
- * (`readAgent`), so its own tools never lose it when its starter
- * loses sight of its task; a caller that is no agent, a member, names no
- * `callerId`.
- */
 export const workspaceAgent = (
   userId: string,
   workspaceId: string,
@@ -308,7 +250,23 @@ export const workspaceAgent = (
     (found) => Option.filter(found, (agent) => agent.organizationId === workspaceId),
   );
 
-/** The task one agent stands on, read as the account; null for one the account cannot read. */
+export const workspaceMessageableAgent = (
+  userId: string,
+  workspaceId: string,
+  agentId: string,
+): Effect.Effect<Option.Option<Agent>, StoreFailure, DatabaseServices> =>
+  Effect.map(readMessageableAgent(userId, agentId), (found) =>
+    Option.filter(found, (agent) => agent.organizationId === workspaceId),
+  );
+
+export const workspaceAgentsByIdPrefix = (
+  userId: string,
+  workspaceId: string,
+  prefix: string,
+  limit: number,
+): Effect.Effect<readonly Agent[], StoreFailure, DatabaseServices> =>
+  listVisibleAgentsByIdPrefix(userId, workspaceId, prefix, limit);
+
 export const agentTaskOf = (
   userId: string,
   agent: Agent,
@@ -322,13 +280,11 @@ export const agentTaskOf = (
     return named === undefined ? null : { id: taskId, ...named };
   });
 
-/** One agent's task as the model reads it, and whether it is the task of whoever is asking. */
 export interface AgentTaskReading {
   readonly task: AgentTask | null;
   readonly onYourTask: boolean;
 }
 
-/** One agent's task as the model reads it, beside the task of whoever is asking. */
 export function taskReading(task: AgentTask | null, ownTask: string | null): AgentTaskReading {
   return { task, onYourTask: task !== null && task.id === ownTask };
 }

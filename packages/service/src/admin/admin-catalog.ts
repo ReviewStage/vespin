@@ -1,16 +1,9 @@
-/**
- * admin-catalog.ts -- the admin catalog: the coding agent's tools, the prompts, the service's own limits, and the turn pipeline, measured from the modules that hold them.
- *
- * It reads no database and counts no use: every figure is the running
- * deploy's code, so the answer says what an agent is offered, never what it
- * called. The coding agent's instructions are built as a sandbox agent on a
- * repository is handed them, with a placeholder repository and task and
- * every workspace experiment off, so their size is the template's and no
- * member's. Only prompts a module exports are listed; the title writer's
- * and the replay summary's stay private to their modules.
- */
-
-import { RUNNER_HEARTBEAT, RUNNER_RECONNECT } from "@repo/agent-runner/protocol";
+import {
+  type Harness,
+  RUNNER_HARNESS,
+  RUNNER_HEARTBEAT,
+  RUNNER_RECONNECT,
+} from "@repo/agent-runner/protocol";
 import {
   ADMIN_LIMIT_UNIT,
   ADMIN_TOOL_LOADING,
@@ -23,16 +16,12 @@ import {
   type AdminTurnPipeline,
 } from "@repo/features/admin-catalog-wire";
 import { AGENT_BRIEF, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import { SANDBOX_IDLE } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { AGENT_WAKEUP } from "../agents/coder-host/agent-wakeup-bounds.js";
 import { CODER } from "../agents/coder-host/bounds.js";
-import {
-  CODER_HARNESS,
-  type CoderHarness,
-  coderInstructions,
-  managerInstructions,
-} from "../agents/coder-host/instructions.js";
+import { coderInstructions, managerInstructions } from "../agents/coder-host/instructions.js";
 import { REPLAY_FIT } from "../agents/coder-host/replay-summary.js";
 import { TURN_DELIVERY } from "../agents/coder-host/turn-delivery-bounds.js";
 import { WAKEUP_DELAY } from "../agents/coder-host/wakeup-tool.js";
@@ -44,10 +33,8 @@ import { CHAPTERS_BOUNDS } from "../chapters/chapters-generator.js";
 import { CHAPTERS_INSTRUCTIONS, REPAIR_INSTRUCTIONS } from "../chapters/chapters-prompt.js";
 import { MAINTENANCE_SWEEP } from "../maintenance/maintenance-bounds.js";
 
-/** The repository and task the instructions are built for, which stand in for any member's. */
 const PLACEHOLDER_REPOSITORY = "acme/app";
 
-/** The Manager the Manager lines are built for, which stands in for any workspace's. */
 const PLACEHOLDER_MANAGER = "Frontend";
 
 const PLACEHOLDER_TASK = {
@@ -62,24 +49,16 @@ const PLACEHOLDER_AGENT = {
   startedByAgent: false,
 } as const;
 
-/**
- * A sandbox agent on a task and a repository in a workspace with Task descriptions on,
- * the settings' default, whose starter keeps an Inbox, and every other gated experiment off. Note that it
- * names no agent's row, because the instructions read the gates it opens alone.
- */
 const PLACEHOLDER_STANDING: AgentStanding = {
   agent: Option.none(),
   open: new Set([
     TOOL_GATE.TASK,
     TOOL_GATE.REPOSITORY,
     TOOL_GATE.SANDBOX,
-    TOOL_GATE.DESCRIPTIONS,
     TOOL_GATE.INBOX,
     TOOL_GATE.UNMANAGED,
   ]),
   experiments: {
-    descriptionsOn: true,
-    memoryOn: false,
     replyButtonsOn: false,
     computerUseOn: false,
     inboxOn: true,
@@ -88,20 +67,15 @@ const PLACEHOLDER_STANDING: AgentStanding = {
 
 const HEADING_MARK = "## ";
 
-/** How far a schema's levels are indented where it is printed for reading; its size is measured unprinted. */
 const SCHEMA_INDENT = 2;
 
-/** The environments whose turns ride Vercel Queues, as `turn-delivery.ts` decides it. */
 const QUEUED_ENVIRONMENTS: ReadonlySet<string> = new Set([
   DEPLOYMENT_ENVIRONMENT.PRODUCTION,
   DEPLOYMENT_ENVIRONMENT.PREVIEW,
 ]);
 
-const HARNESS_LABEL = {
-  [CODER_HARNESS.CLAUDE_CODE]: "Coding agent instructions, Claude Code",
-  [CODER_HARNESS.CODEX]: "Coding agent instructions, Codex",
-  [CODER_HARNESS.CURSOR]: "Coding agent instructions, Cursor",
-} as const satisfies Record<CoderHarness, string>;
+const harnessLabel = (harness: Harness): string =>
+  `Coding agent instructions, ${HARNESS_SPEC[harness].name}`;
 
 const ms = (duration: Duration.Duration) => Duration.toMillis(duration);
 
@@ -133,7 +107,6 @@ const count = (
 
 const SECOND_MS = 1000;
 
-/** The limits only the service holds, grouped as the Limits page draws them. */
 function serviceLimits(): AdminCatalogLimit[] {
   const runners = "Runners";
   const sandboxes = "Sandboxes";
@@ -212,7 +185,6 @@ function serviceLimits(): AdminCatalogLimit[] {
   ];
 }
 
-/** A prompt's `## ` sections, the text before its first heading standing first under none. */
 function sectionsOf(text: string): AdminPromptSection[] {
   const sections: AdminPromptSection[] = [];
 
@@ -229,7 +201,6 @@ function sectionsOf(text: string): AdminPromptSection[] {
     chars += line.length + 1;
   }
 
-  // Note that the last line carries no newline of its own, so the sections add up to the text.
   sections.push({ heading, chars: Math.max(0, chars - 1) });
 
   return sections;
@@ -240,9 +211,9 @@ function prompt(label: string, source: string, text: string): AdminCatalogPrompt
 }
 
 function prompts(): AdminCatalogPrompt[] {
-  const instructions = Object.values(CODER_HARNESS).map((harness) =>
+  const instructions = Object.values(RUNNER_HARNESS).map((harness) =>
     prompt(
-      HARNESS_LABEL[harness],
+      harnessLabel(harness),
       "coderInstructions",
       coderInstructions(
         PLACEHOLDER_REPOSITORY,
@@ -280,19 +251,16 @@ function tools(): AdminCatalogTool[] {
     inputSchema: JSON.stringify(tool.inputSchema, null, SCHEMA_INDENT),
     definitionChars: tool.description.length + JSON.stringify(tool.inputSchema).length,
     loading: tool.alwaysLoad ? ADMIN_TOOL_LOADING.FIRST_TURN : ADMIN_TOOL_LOADING.SEARCH,
-    // Note that a tool behind several gates names them together, so the wire keeps its one name.
     gate: tool.gates?.join(", ") ?? null,
   }));
 }
 
-/** The queue this deployment's turns ride, as its `VERCEL_ENV` decides it; undefined runs them in process. */
 function turnPipelineOf(environment: string | undefined): AdminTurnPipeline {
   return environment !== undefined && QUEUED_ENVIRONMENTS.has(environment)
     ? ADMIN_TURN_PIPELINE.VERCEL_QUEUES
     : ADMIN_TURN_PIPELINE.IN_PROCESS;
 }
 
-/** The catalog as this deploy's code holds it, stamped `now`, its pipeline the one `environment` picks. */
 export function buildAdminCatalog(now: number, environment: string | undefined): AdminCatalog {
   return {
     generatedAt: now,
@@ -304,11 +272,9 @@ export function buildAdminCatalog(now: number, environment: string | undefined):
 }
 
 export interface AdminCatalogOptions {
-  /** The catalog stamped at the instant given, read from the deploy's code alone. */
   readCatalog: (now: number) => Effect.Effect<AdminCatalog>;
 }
 
-/** The catalog read, which takes no query and is refused nothing past the gate. */
 export function handleAdminCatalog(options: AdminCatalogOptions): Effect.Effect<AdminCatalog> {
   return Effect.flatMap(Clock.currentTimeMillis, options.readCatalog);
 }

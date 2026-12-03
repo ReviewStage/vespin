@@ -26,7 +26,7 @@ import type { TaskStoreEffect } from "./task-store.js";
  */
 
 /** How long a Mac's request to connect GitHub stands before the browser must have claimed it. */
-export const GITHUB_CONNECT_INTENT_LIFETIME = Duration.minutes(10);
+const GITHUB_CONNECT_INTENT_LIFETIME = Duration.minutes(10);
 
 /** Better Auth's provider id for GitHub on an account row. */
 const GITHUB_PROVIDER_ID = "github";

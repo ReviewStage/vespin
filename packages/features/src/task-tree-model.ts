@@ -53,10 +53,10 @@ import type { TaskListParts, TasksView } from "./tasks-view.js";
 import { taskKey } from "./workspace-key.js";
 
 /** What heads the reader's pinned tasks, as the sidebar's section is called. */
-export const PINNED_HEAD = "Pinned";
+const PINNED_HEAD = "Pinned";
 
 /** What heads the tasks the reader follows that no other list holds, as the sidebar's group is called. */
-export const FOLLOWING_HEAD = "Following";
+const FOLLOWING_HEAD = "Following";
 
 /** What a group of the tree stands for: Pinned, Following, one of the member's sections, a repository under the reader's tasks, or all of them in one where the view groups none. */
 export const TASK_TREE_GROUP = {
@@ -316,18 +316,23 @@ export function searchedTasks(input: {
   return orderTasks(found);
 }
 
-/** What a task's row says beyond its status and name: whether it reads unread, whether a thread of it waits on the reader, what its agents say, and when it last moved. */
+/** What a task's row says beyond its status and name: whether it reads unread, how many threads of it wait on the reader, what its agents say, and when it last moved. */
 export interface TaskRowLook {
   readonly unread: boolean;
-  readonly needsYou: boolean;
+  readonly waiting: number;
   readonly agents: TaskAgentsStatus;
   readonly at: number;
 }
 
+/** Whether a task reads unread for the reader (`read-mark.ts`): marked so by hand, or changed since they read it through, as its row draws it and Home's Unread gathers it. */
+export function taskReadsUnread(task: TaskSummary): boolean {
+  return readsUnread(task, taskTime(task, TASK_ORDER.UPDATED));
+}
+
 /**
  * A task's row as the sidebar draws it (`SidebarTask`): unread where it was
- * marked so or moved since it was read, the needs-you mark where any thread
- * of it waits on the reader, its agents' status with its pull requests, and
+ * marked so or moved since it was read, how many threads of it wait on the
+ * reader, which its needs-you count says, its agents' status with its pull requests, and
  * its newest change, its agents' among them.
  */
 export function taskRowLook(
@@ -338,8 +343,8 @@ export function taskRowLook(
   const at = taskTime(task, TASK_ORDER.UPDATED);
 
   return {
-    unread: readsUnread(task, at),
-    needsYou: waiting > 0,
+    unread: taskReadsUnread(task),
+    waiting,
     agents: taskAgentsStatus(task.agents, pullRequestsOfTask(taskPullRequests, task.id)),
     at,
   };

@@ -1,4 +1,4 @@
-// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, a machine's device and whether it is online, the app's own mark, an app on a Mac's icon.
+// chip-mark.tsx -- the mark a chip in a line of words leads with for the entity it names, as the panel's `entity-mark.tsx` draws it: a task's status, an agent's harness or a Manager's face, a person's face, a thread's ask, a workspace's tile, an MCP server's provider, what fires an automation, a machine's device and whether it is online, a file's type, the app's own mark, an app on a Mac's icon.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { FIRING_MARK } from "@repo/features/automation-firing-mark";
@@ -19,9 +19,12 @@ import {
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, TILE_ROUNDING } from "./mark-look.js";
 import { WorkingMark } from "./marks.js";
@@ -304,8 +307,19 @@ export function ChipMarkView({
           accessibilityElementsHidden
         />
       );
-    case CHIP_MARK.MANAGER:
+    case CHIP_MARK.MANAGER: {
+      const glyph = managerFaceGlyph(mark.face);
+
       // Note that among words a face is too small to hold the working disc, so its mood alone says it works, as the panel's face among words does.
+      if (glyph !== undefined)
+        return (
+          <ChipSymbol
+            glyph={glyph}
+            size={size * MANAGER_FACE_GLYPH_SCALE}
+            color={managerFaceInk(mark.face, dark, colors.TEXT)}
+          />
+        );
+
       if (mark.face.emoji !== undefined)
         return (
           <PictureOverLetters
@@ -328,6 +342,8 @@ export function ChipMarkView({
           accessibilityElementsHidden
         />
       );
+    }
+
     case CHIP_MARK.PROVIDER:
       return (
         <ProviderMarkImage
@@ -365,6 +381,15 @@ export function ChipMarkView({
         />
       ) : (
         <ChipSymbol glyph={firingLook(mark.firing).symbol} size={size} color={colors.TEXT_MUTED} />
+      );
+    case CHIP_MARK.FILE:
+      return (
+        <Photo
+          source={{ uri: mark.asset }}
+          style={{ width: size, height: size }}
+          resizeMode="contain"
+          accessibilityElementsHidden
+        />
       );
     case CHIP_MARK.MACHINE:
       return (

@@ -28,6 +28,10 @@ import {
   MessageNotSent,
   MetaReason,
   NewMessagesRule,
+  REMINDER_MARK_TONE,
+  ReminderDue,
+  ReminderGlyph,
+  ReminderMark,
   RetryIcon,
   STATUS_TONE,
   SUBJECT_FIT,
@@ -163,7 +167,7 @@ function Messages(): React.JSX.Element {
               <MessageFailedMark
                 label="Not delivered"
                 reason="No answer came back."
-                groups={[[{ label: "Retry", icon: <RetryIcon />, onSelect: () => {} }]]}
+                groups={[[{ label: "Try again", icon: <RetryIcon />, onSelect: () => {} }]]}
                 failure={CATALOG_FAILURE}
               />
             </div>
@@ -274,7 +278,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-reminded"
-        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder over its name"
+        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder after its time with when it was for, or the clock alone in the gutter where it continues its sender's run, so it adds no line"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -282,8 +286,19 @@ function Messages(): React.JSX.Element {
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
             reminded
+            remindedAt={SENT_AT}
           >
             <Text>The release notes are drafted; want me to cut the tag tomorrow?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            continues
+            reminded
+            remindedAt={SENT_AT}
+          >
+            <Text>Or I can wait for the changelog.</Text>
           </ChannelMessage>
           <ChannelMessage
             avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
@@ -295,8 +310,20 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="reminder-mark"
+        title="A reminder as every surface says it: the clock alone in a run's gutter; the mark after a message's time, muted; at a card's head, in the attention ink; without a known time; and the Inbox row's time it comes back at, in the accent's ink"
+      >
+        <div className="catalog-frame catalog-stack">
+          <ReminderGlyph />
+          <ReminderMark at={SENT_AT} />
+          <ReminderMark at={SENT_AT} tone={REMINDER_MARK_TONE.ATTENTION} />
+          <ReminderMark />
+          <ReminderDue at={SENT_AT} />
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="channel-message-not-sent"
-        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+        title="A channel's message that did not go: its words faded, and under them Not sent with Try again and Delete in words, why on Try again's hint"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -309,7 +336,7 @@ function Messages(): React.JSX.Element {
                 label="Not sent"
                 reason="No answer came back."
                 acts={[
-                  { label: "Retry", onPress: () => {} },
+                  { label: "Try again", onPress: () => {} },
                   { label: "Delete", onPress: () => {} },
                 ]}
                 failure={CATALOG_FAILURE}

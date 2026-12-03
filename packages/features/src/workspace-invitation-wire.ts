@@ -72,23 +72,17 @@ const INVITATION_BOUNDS = {
 } as const;
 
 /**
- * Whether an address's domain is dotted: a dot after its first character
- * and before its last. Note that this is read by hand beside a pattern that
- * only splits the address at its one `@`, because the single pattern that
- * says both backtracks on a long domain with no dot, and what is checked
- * here is pasted text.
+ * What the service invites: ASCII letters, digits, and `_'+.-` before the
+ * `@`, with no leading dot, no doubled dot, and no trailing dot; a domain of
+ * dotted labels ending in a top-level domain of two letters or more.
  */
-function dottedDomain(address: string): boolean {
-  const domain = address.slice(address.indexOf("@") + 1);
+const INVITABLE_EMAIL_PATTERN =
+  /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+.-]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/u;
 
-  return domain.slice(1, -1).includes(".");
-}
-
-/** One address, its ends trimmed: something before an `@` and a dotted domain after it. */
+/** One address, its ends trimmed, that the service invites. */
 const invitedEmailSchema = EffectSchema.Trim.check(
   EffectSchema.isMaxLength(INVITATION_BOUNDS.MAX_EMAIL_CHARS),
-  EffectSchema.isPattern(/^[^\s@]+@[^\s@]+$/u),
-  EffectSchema.makeFilter(dottedDomain),
+  EffectSchema.isPattern(INVITABLE_EMAIL_PATTERN),
 );
 
 const invitationRoleSchema = EffectSchema.Literals(Object.values(INVITATION_ROLE));
@@ -102,10 +96,11 @@ const invitationRoleReadSchema = literalsReadingUnknown(
 const readInvitedEmail = EffectSchema.decodeUnknownOption(invitedEmailSchema);
 
 /**
- * Whether typed words are an address the service invites, read as it reads
- * them, so a form says what is wrong before it asks.
+ * Whether typed words are an address that can be invited: the one rule the
+ * invite form and the service both read, so a form says what is wrong before
+ * it asks.
  */
-function isInvitableEmail(typed: string): boolean {
+export function isInvitableEmail(typed: string): boolean {
   return Option.isSome(readInvitedEmail(typed));
 }
 
@@ -255,6 +250,9 @@ export function inviteesOf(text: string): readonly TypedInvitee[] {
  * when, and the accept link to copy, which only the invited address's
  * account accepts.
  */
+/** How long an invitation is accepted for, from when it was made. */
+export const INVITATION_EXPIRES_IN_MS = 48 * 60 * 60 * 1_000;
+
 export const workspaceInvitationSchema = EffectSchema.Struct({
   id: EffectSchema.String.check(EffectSchema.isNonEmpty()),
   email: EffectSchema.String,

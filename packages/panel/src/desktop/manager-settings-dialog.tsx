@@ -1,53 +1,14 @@
-/**
- * manager-settings-dialog.tsx -- a Manager's Settings: the sectioned settings dialog its Settings button and its menu's Settings… open, its General section changing the Manager as it stands, each row saving itself.
- *
- * The dialog is `@repo/ui`'s `SettingsDialog`, named by the Manager and
- * listing its sections down its start: General; People
- * (`manager-people-section.tsx`), who follows it and may lend it their
- * machines; and Automations, the automations that send it work
- * (`AutomationsSection`). General
- * reads as the rest of Settings does, each row saving itself, so the card has
- * no Save. It opens as workspace Settings opens on its workspace: one row
- * leading with the Manager's face, picked from the face itself
- * (`ManagerFaceWell`, saved through `AgentsControl.onFace`), and its name,
- * renamed by pressing it (`RenamableName`), as a workspace's name and a
- * machine's are, through the agent's own rename. Under it every row is what
- * a coding agent shows of the same thing: its repositories, on the chip
- * New Manager picks them with (`RepositoriesChip`), its checkout named and
- * the rest counted after it, held, since an agent's repositories are fixed
- * once it starts, whatever its kind, its card listing every one; and,
- * read off its own message box (`useAgentBox`), so they cannot drift from
- * it, where it runs, the box's place chip, moving it where a coder's moves,
- * and its model, the box's model chip with its permission mode and the
- * models its machine runs. A refusal is said under its row.
- *
- * Its second card holds what a Manager's menu offers beside Settings: its
- * Archive, or its Unarchive once archived, which puts the dialog away as it
- * acts, since the Manager it changes leaves the sidebar, and its Permanently
- * delete, whose question stands over the dialog, both through the same acts
- * the menu's items run (`agent-archive.tsx`, `agent-delete.tsx`). Anyone in
- * the workspace may delete a Manager, as with any agent.
- *
- * Memory lists the Manager's own memories, those it alone recalls, with
- * workspace Settings › Memory's own section at the Manager's scope
- * (`MemorySection`), so a memory added there is kept for it alone.
- *
- * Every section reads the Manager's workspace as the dialog reads it once,
- * by the Manager's own read by id, whichever surface opened it, since only
- * the Manager's own page knows it beside the agent; none reads it on its own.
- * While that read is out each section stands on its own skeleton, and where
- * it failed every section but General offers Try again.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, type AgentPage, type AgentSummary } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_VARIANT,
@@ -57,6 +18,7 @@ import {
   EmptyState,
   ErrorState,
   RenamableName,
+  SavedTick,
   SETTINGS_ROW_LEAD,
   SETTINGS_SECTION_FRAME,
   SettingsDialog,
@@ -64,15 +26,17 @@ import {
   SettingsRow,
   SettingsSection,
   Spinner,
+  TextArea,
 } from "@repo/ui";
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { refusedShown, unreadShown } from "../failure-report.js";
+import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
@@ -80,10 +44,8 @@ import { usePhoneRoom } from "../stage-room.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
-import { agentPageQueryOptions } from "../tasks/agent-reads.js";
+import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
-import { CHIP_PLACE, RepositoriesChip } from "../tasks/repository-chip.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useWorkspaceExperiment } from "../workspace-experiments.js";
@@ -93,7 +55,6 @@ import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerPeopleSection } from "./manager-people-section.js";
 import { useAutomations } from "./use-automations.js";
 
-/** The sections a Manager's Settings list. */
 const SECTION = {
   GENERAL: "general",
   PEOPLE: "people",
@@ -114,16 +75,18 @@ const SECTIONS: readonly SettingsDialogSection<Section>[] = [
   { id: SECTION.MEMORY, title: "Memory", icon: <GLYPH.MEMORY /> },
 ];
 
-/** What the dialog is named for a Manager drawn with no name. */
 const UNNAMED = "Manager settings";
 
-/** What the rows say. */
 const WORDS = {
   NAME: "Manager name",
-  REPOSITORIES: "Repositories",
-  REPOSITORIES_HELD: "Set when this Manager was made.",
   MACHINE: "Machine",
   MODEL: "Model",
+  INSTRUCTIONS: "Instructions",
+  INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
+  INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
+  INSTRUCTIONS_FAILED: "The instructions were not saved.",
+  INSTRUCTIONS_UNCONFIRMED:
+    "The latest instructions could not be read, so these can't be edited yet.",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
   READING: "Reading",
@@ -144,54 +107,40 @@ const WORDS = {
   STARTS_ON_YOURS: " Agents it starts for you run on yours.",
 } as const;
 
-/** What a Manager's Settings is handed of it by the surface that opens it. */
 export type ManagerSettingsSubject = AgentSummary & {
-  /** Its checkout, the first repository it works in; none where the surface does not know it. */
-  readonly repository?: string | null | undefined;
+  readonly workspaceId?: string | undefined;
 };
 
-/**
- * The Manager as every section reads it: what the surface handed, and the
- * workspace it stands in, read once by the dialog by the Manager's own read
- * by id, none until that read answers; and every repository it works in, its
- * checkout first, which that read names whole and the surface only by its
- * checkout until then.
- */
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
-  readonly repositories: readonly string[];
+  readonly instructions: string | undefined;
+  /** Whether the instructions drawn are a copy kept from an earlier launch the service has not yet answered over, which draw but take no edit, since a draft typed over them would replace a teammate's later save whole. */
+  readonly instructionsKept: boolean;
+  /** Where the read that would confirm the kept instructions failed: what failed beneath it and how to ask it again, offered beside them; none while it stands or answered. */
+  readonly instructionsUnconfirmed:
+    | { readonly cause: FailureFacts | undefined; readonly retry: () => void }
+    | undefined;
 };
 
-/** What a Manager's Settings saves through: the control its agent is listed in, as its box reads it. */
 type ManagerSettingsDoors = AgentsControl;
 
-/** What a Manager's Settings acts through beyond its own rows: its menu's Archive or Unarchive, and its Permanently delete. */
 export interface ManagerSettingsActs {
-  /** Its Archive, or its Unarchive once archived, as its menu offers it. */
   readonly archive: MenuAction;
-  /** Whether its Archive is reading the Manager again before it acts, which holds the button busy. */
   readonly archiving: boolean;
   readonly deletion: MenuAction;
 }
 
-/** A Manager's Settings: the press that opens the dialog, and the dialog. */
 export interface ManagerSettingsAsk {
   readonly ask: () => void;
   readonly dialog: React.JSX.Element;
 }
 
-/** The name a rename ends on, or none where it keeps the one standing: an Escape, an emptied name, or the same one. */
 function renamedTo(typed: string | undefined, standing: string): string | undefined {
   const name = typed?.trim();
 
   return name === undefined || name === "" || name === standing ? undefined : name;
 }
 
-/**
- * The Manager's own row, as workspace Settings heads its page with its
- * workspace: its face, picked from the face, and its name, renamed by
- * pressing it. A refused rename or face is said under the row.
- */
 function IdentityRow({
   agent,
   agents,
@@ -210,7 +159,6 @@ function IdentityRow({
     void agents.onFace(agent.id, face).then((answer) => setFaceRefused("failure" in answer));
   };
 
-  // Note that a rename's refusal is the rename's own, so a face picked meanwhile does not erase it.
   const refusal = rename.refused ? RENAME_FAILED : faceRefused ? MANAGER_FACE_FAILED : undefined;
 
   return (
@@ -243,13 +191,6 @@ function IdentityRow({
   );
 }
 
-/**
- * Who pays for the Manager's turns, said under its Model: its starter's
- * subscriptions, named as the reader's own where they started it. What it
- * starts for a reader who is not its starter runs on that reader's, since a
- * Manager acts for whoever asked; its starter hears nothing more, since
- * everything already runs on theirs.
- */
 function PayerLine({
   agent,
   me,
@@ -271,7 +212,6 @@ function PayerLine({
   );
 }
 
-/** The Model row: the agent box's own model chip, as the box draws it, over who pays for the Manager's turns. */
 function ModelRow({
   agent,
   me,
@@ -309,59 +249,119 @@ function ModelRow({
   );
 }
 
-/** Takes no pick, since the chip is held. */
-function heldPick(): void {}
+function InstructionsRow({
+  agent,
+  agents,
+  onSaved,
+}: {
+  agent: SettingsManager;
+  agents: Pick<AgentsControl, "onInstructions">;
+  onSaved: () => void;
+}): React.JSX.Element | null {
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const [saved, setSaved] = useState<string | undefined>(undefined);
+  const [saves, setSaves] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const sending = useRef<string | undefined>(undefined);
 
-/**
- * The Repositories row: the chip New Manager picks them with, its checkout
- * named and the rest counted after it, held, its card listing every one in
- * order and saying why it is held; none for a Manager with none.
- */
-function RepositoriesRow({ agent }: { agent: SettingsManager }): React.JSX.Element | null {
-  const { repositories } = agent;
-  const chooser = useRepositoryChooser(agent.workspaceId);
+  if (agent.instructions === undefined) return null;
+  const standing = saved ?? agent.instructions;
 
-  if (repositories.length === 0) return null;
+  const save = () => {
+    const next = typed?.trim();
+
+    if (next === undefined || next === (sending.current ?? standing)) {
+      setTyped(undefined);
+
+      return;
+    }
+
+    sending.current = next;
+    setRefused(false);
+    void agents.onInstructions(agent.id, next).then((answer) => {
+      if (sending.current !== next) return;
+      sending.current = undefined;
+
+      if ("failure" in answer) {
+        setRefused(true);
+
+        return;
+      }
+
+      setSaved(next);
+      setTyped((current) => (current?.trim() === next ? undefined : current));
+      setSaves((count) => count + 1);
+      onSaved();
+    });
+  };
 
   return (
-    <SettingsRow label={WORDS.REPOSITORIES}>
-      {() => (
-        <RepositoriesChip
-          place={CHIP_PLACE.FIELD}
-          width={CHIP_WIDTH.FIELD}
-          values={repositories}
-          chooser={chooser}
-          onToggle={heldPick}
-          held={WORDS.REPOSITORIES_HELD}
-        />
+    <SettingsRow
+      label={WORDS.INSTRUCTIONS}
+      description={WORDS.INSTRUCTIONS_LINE}
+      adornment={<SavedTick saves={saves} />}
+      error={refusedShown(
+        refused ? WORDS.INSTRUCTIONS_FAILED : undefined,
+        FAILURE_SURFACE.MANAGER_SETTINGS,
+        { agentId: agent.id },
       )}
-    </SettingsRow>
+      below={(control) => (
+        <>
+          <ReplayMask>
+            <TextArea
+              label={WORDS.INSTRUCTIONS}
+              describedBy={control["aria-describedby"]}
+              invalid={control["aria-invalid"]}
+              value={typed ?? standing}
+              onChange={setTyped}
+              onBlur={save}
+              readOnly={agent.instructionsKept}
+              placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+              maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+              rows={4}
+              grow
+            />
+          </ReplayMask>
+          {agent.instructionsUnconfirmed === undefined ? null : (
+            <ErrorState
+              failure={readFailedShown(
+                FAILURE_SURFACE.AGENTS_READ,
+                agent.instructionsUnconfirmed.cause,
+              )}
+              onRetry={agent.instructionsUnconfirmed.retry}
+            >
+              {WORDS.INSTRUCTIONS_UNCONFIRMED}
+            </ErrorState>
+          )}
+        </>
+      )}
+    />
   );
 }
 
-/** General: the Manager's own rows, then its Archive and its Permanently delete. */
 function GeneralSection({
   agent,
   agents,
   acts,
   onClose,
+  onInstructionsSaved,
 }: {
   agent: SettingsManager;
   agents: ManagerSettingsDoors;
   acts: ManagerSettingsActs;
   onClose: () => void;
+  onInstructionsSaved: () => void;
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
-  // Note that the rows draw the agent's own box's chips, so they cannot drift from its box.
   const box = useAgentBox({ agentId: agent.id, agent, agents });
 
   return (
     <>
       <SettingsSection>
         <IdentityRow agent={agent} agents={agents} />
-        <RepositoriesRow agent={agent} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
+        <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
       </SettingsSection>
       <SettingsSection>
         <SettingsRow
@@ -374,7 +374,6 @@ function GeneralSection({
               busy={acts.archiving}
               busyLabel={WORDS.READING}
               onClick={() => {
-                // Note that the dialog goes as the Manager leaves the sidebar, so a question its stop asks stands alone.
                 onClose();
                 acts.archive.onSelect();
               }}
@@ -395,22 +394,12 @@ function GeneralSection({
   );
 }
 
-/** Whether an automation sends every run to the agent `agentId`. */
 function aimedAt(automation: AutomationSummary, agentId: string): boolean {
   const { target } = automation;
 
   return target?.kind === AUTOMATION_TARGET.SAME_AGENT && target.agentId === agentId;
 }
 
-/**
- * Automations: the workspace's automations that send every run to this
- * Manager, whoever made them, drawn by the Automations page's own rows
- * (`AutomationRows`), each opening its page there, and Add automation, which
- * opens a new automation's page aimed at the Manager; each puts the dialog
- * away as it opens the page. Note that the list is the reader's, as the
- * Automations page's is, so a teammate's own automation stands only for a
- * reader who may read it there.
- */
 function AutomationsSection({
   agent,
   onClose,
@@ -419,7 +408,6 @@ function AutomationsSection({
   onClose: () => void;
 }): React.JSX.Element {
   const automations = useAutomations(agent.workspaceId);
-  // Note that the rows answer the room as the Automations page's do, the dialog then taking the phone's whole width.
   const phone = usePhoneRoom();
   const { onOpen } = useAutomationsOpen();
   const workspaces = useAppStateSlice(selectWorkspaces);
@@ -428,7 +416,6 @@ function AutomationsSection({
   const listed = read !== undefined && "automations" in read ? read.automations : [];
   const aimed = listed.filter((automation) => aimedAt(automation, agent.id));
 
-  // Opens one of the workspace's Automations pages, putting the dialog away, since the page stands where the Manager's did.
   const open = (place: AutomationsPlace) => {
     if (workspace === undefined) return;
     onClose();
@@ -466,7 +453,6 @@ function AutomationsSection({
               {WORDS.NO_AUTOMATIONS}
             </EmptyState>
           ) : null}
-          {/* Note that the rows stand while none is listed, since a deletion's question and its refusal are theirs. */}
           <AutomationRows
             listed={aimed}
             order={DEFAULT_AUTOMATIONS_ORDER}
@@ -484,12 +470,10 @@ function AutomationsSection({
   );
 }
 
-/** Memory: the Manager's own memories, in the workspace it stands in, as workspace Settings › Memory lists the workspace's. */
 function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Element {
   const account = useAppStateSlice(selectAccount);
   const workspaces = useAppStateSlice(selectWorkspaces);
   const readerId = signedInAccountId(account);
-  // Note that Memory stands on its skeleton until the Manager's own read names its workspace.
   const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
 
   return (
@@ -504,7 +488,65 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
-/** The Settings dialog for `agent`, a Manager, saved through `agents` and archived or deleted through `acts`; it stands only while `shown`. */
+/** The Manager's page as its Settings reads it: its agent where read, whether the read failed and why, and how to ask it again. */
+interface ManagerPage {
+  readonly agent: AgentPage | undefined;
+  /** Whether the agent drawn is a copy kept from an earlier launch, which the one-shot read of its page has not yet confirmed. */
+  readonly kept: boolean;
+  /** Whether the one-shot read that would confirm a kept copy failed, so a Try again stands beside it. */
+  readonly confirmFailed: boolean;
+  readonly failed: boolean;
+  readonly cause: FailureFacts | undefined;
+  readonly retry: () => void;
+}
+
+/**
+ * The Manager's page, read while `reading` on the one-shot read of its page,
+ * as before. Under Instant surfaces in its workspace, the shown agent's held
+ * read, kept across a launch, stands beside it, so its instructions draw at
+ * once, but `kept` until the one-shot read answers. Note that the held read
+ * alone never confirms them, since a model chosen meanwhile lays the kept
+ * page back as answered and drops the ask that was out (`choiceShown`), so a
+ * draft typed over it would replace a teammate's later save whole.
+ */
+function useManagerPage(agentId: string, reading: boolean, instant: boolean): ManagerPage {
+  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
+  const held = useHeld(shownAgentQuery(reading && instant ? agentId : undefined));
+  const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
+  const answer = read.data;
+  const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
+  const readFailed = read.isError || (answer !== undefined && "failure" in answer);
+
+  if (instant && answered === undefined) {
+    const standing = heldValue(held);
+    const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
+
+    return {
+      agent: standing,
+      kept: standing !== undefined,
+      confirmFailed: standing !== undefined && readFailed,
+      failed: standing === undefined && (heldFailed || readFailed),
+      cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
+      retry: () => {
+        retryHeld({ agentId });
+        void read.refetch();
+      },
+    };
+  }
+
+  return {
+    agent: answered,
+    kept: false,
+    confirmFailed: false,
+    failed: readFailed,
+    cause: agentPageFailure(read),
+    retry: () => {
+      if (instant) retryHeld({ agentId });
+      void read.refetch();
+    },
+  };
+}
+
 export function useManagerSettingsDialog(
   agent: ManagerSettingsSubject,
   agents: ManagerSettingsDoors,
@@ -512,49 +554,52 @@ export function useManagerSettingsDialog(
   shown: boolean,
 ): ManagerSettingsAsk {
   const [open, setOpen] = useState(false);
-  const [chosen, setSection] = useState<Section>(SECTION.GENERAL);
+  const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
-  // Note that the Manager's workspace is read once, by its own read by id, which answers for every Manager, an archived one's included, and is already held on its page, whichever surface opened the dialog; it is handed to every section, so none reads it on its own.
-  const read = useQuery({ ...agentPageQueryOptions(agent.id), enabled: open && shown });
-  const answer = read.data;
+  const instant = useWorkspaceExperiment(agent.workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const page = useManagerPage(agent.id, open && shown, instant);
+  const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
+  const unread = workspaceId === undefined && page.failed;
 
-  const page = answer === undefined || "failure" in answer ? undefined : answer.agent;
-  const workspaceId = page?.workspaceId;
-  // Note that a service before the page named them all names its checkout alone, as the surface does until the read answers.
-  const checkout = page === undefined ? agent.repository : page.repository;
+  const instructions = page.agent === undefined ? undefined : (page.agent.instructions ?? "");
 
-  const repositories =
-    page?.repositories ?? (checkout === null || checkout === undefined ? [] : [checkout]);
-
-  const unread = read.isError || (answer !== undefined && "failure" in answer);
-
-  const manager: SettingsManager = { ...agent, workspaceId, repositories };
-  // Memory stands only where the workspace has Memory on, as workspace Settings lists it.
-  const memoryOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.MEMORY);
-  const sections = memoryOn ? SECTIONS : SECTIONS.filter((each) => each.id !== SECTION.MEMORY);
-  const section = chosen === SECTION.MEMORY && !memoryOn ? SECTION.GENERAL : chosen;
+  const manager: SettingsManager = {
+    ...agent,
+    workspaceId,
+    instructions,
+    instructionsKept: page.kept,
+    instructionsUnconfirmed: page.confirmFailed
+      ? { cause: page.cause, retry: page.retry }
+      : undefined,
+  };
 
   const dialog = (
     <SettingsDialog
       open={open && shown}
       title={agent.title ?? UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={sections}
+      sections={SECTIONS}
       current={section}
       onChoose={setSection}
       onDismiss={close}
     >
       {section !== SECTION.GENERAL && unread ? (
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.AGENTS_READ)}
-          onRetry={() => void read.refetch()}
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, page.cause)}
+          onRetry={page.retry}
         >
           {WORDS.MANAGER_UNREAD}
         </ErrorState>
       ) : null}
       {section === SECTION.GENERAL ? (
-        <GeneralSection agent={manager} agents={agents} acts={acts} onClose={close} />
+        <GeneralSection
+          agent={manager}
+          agents={agents}
+          acts={acts}
+          onClose={close}
+          onInstructionsSaved={page.retry}
+        />
       ) : null}
       {section === SECTION.PEOPLE && !unread ? (
         <ManagerPeopleSection agentId={agent.id} workspaceId={workspaceId} />
@@ -569,7 +614,6 @@ export function useManagerSettingsDialog(
   return {
     ask: () => {
       setSection(SECTION.GENERAL);
-      // Note that the catalog is read as the dialog opens, so Model lists it as it stands.
       agents.readModels();
       setOpen(true);
     },

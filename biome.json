@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.8/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -12,12 +12,11 @@
       "!!**/pnpm-lock.yaml",
       "!!**/.agents",
       "!.claude/settings.json",
-      "!apps/web/fixtures",
       "!packages/agent-runner/src/codex-protocol",
+      "!packages/brand/src/generated/file-type-icon-art.ts",
       "!packages/features/fixtures",
       "!packages/features/scripts/strict-read-sets.json",
       "!packages/features/src/generated/emoji-data.ts",
-      "!packages/service/fixtures",
       "!packages/wire/fixtures",
       "!tools/oxlint/anti-slop"
     ]

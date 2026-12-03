@@ -1,5 +1,5 @@
 /**
- * fixture-stage.ts -- what a fixture run's profiles stage on the host's side: the page the fixture's agent showed.
+ * fixture-stage.ts -- what a fixture run's profiles stage on the host's side: the pages the fixture's agents showed.
  *
  * A fixture run reads no service, so the page the page profile opens is
  * staged here, as the answer main's page frames read in place of the
@@ -15,6 +15,7 @@ import {
   type TasksPageAnswer,
   type TasksPageParams,
 } from "@repo/features/tasks-view";
+import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
 /** The fixture's workspace, its task, the task's coding agent, and the page that agent showed on it, by the ids every window names them by. */
 export const FIXTURE_IDS = {
@@ -27,7 +28,13 @@ export const FIXTURE_IDS = {
 /** The fixture's task by name, which the panel's list says. */
 export const FIXTURE_TASK_NAME = "Teammate invitations";
 
-/** One version of the funnel page: the steps it counts, in a self-contained document. */
+/**
+ * One version of the funnel page: the steps it counts, in a self-contained
+ * document. Note that it opens on its words, with no heading of its own,
+ * because `show_page` tells an agent to draw no banner title, since every
+ * client names a shown page itself, in its bar, its tab, or its row, so a
+ * heading here stood its name twice on an iPad's page (STAG-7984's T5).
+ */
 function funnelPage(version: number, at: string, steps: readonly (readonly [string, number])[]) {
   const rows = steps.map(([step, invites]) => `<tr><td>${step}</td><td>${invites}</td></tr>`);
 
@@ -43,7 +50,6 @@ function funnelPage(version: number, at: string, steps: readonly (readonly [stri
       "table{border-collapse:collapse;margin-top:12px}td,th{padding:6px 12px;border-bottom:1px solid var(--app-border);text-align:left}",
       "td:last-child{text-align:right;font-variant-numeric:tabular-nums}",
       "</style></head><body>",
-      "<h1>Invite funnel</h1>",
       "<p>Invites sent in the staging workspace over seven days, and how far each got.</p>",
       "<table><tr><th>Step</th><th>Invites</th></tr>",
       ...rows,
@@ -67,9 +73,14 @@ export const FIXTURE_PAGE: PageVersion = funnelPage(2, "2026-10-07T16:51:00Z", [
   ["Expired", 9],
 ]);
 
-const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [FIXTURE_PAGE_FIRST, FIXTURE_PAGE];
+/** Every version of every page a fixture run's frames read: the funnel's, and the settings page the fallbacks agent showed. */
+const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
+  FIXTURE_PAGE_FIRST,
+  FIXTURE_PAGE,
+  FIXTURE_FALLBACKS_PAGE,
+];
 
-/** One version of the fixture's page as a page frame and its source read it, by its id and version; that the service did not answer for any other. */
+/** One version of a fixture page as a page frame and its source read it, by its id and version; that the service did not answer for any other. */
 export function fixturePage(page: TasksPageParams): TasksPageAnswer {
   const version = FIXTURE_PAGE_VERSIONS.find(
     (each) => each.id === page.pageId && each.version === page.version,
@@ -78,9 +89,9 @@ export function fixturePage(page: TasksPageParams): TasksPageAnswer {
   return version === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page: version };
 }
 
-/** The fixture's page at its newest version, as a link opens it, by its id; that the service did not answer for any other. */
+/** A fixture page at its newest version, as a link opens it, by its id; that the service did not answer for any other. */
 export function fixtureNewestPage(pageId: string): TasksPageAnswer {
-  return pageId === FIXTURE_PAGE.id
-    ? { page: FIXTURE_PAGE }
-    : { failure: TASK_CALL_FAILURE.UNANSWERED };
+  const newest = FIXTURE_PAGE_VERSIONS.filter(({ id }) => id === pageId).at(-1);
+
+  return newest === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page: newest };
 }

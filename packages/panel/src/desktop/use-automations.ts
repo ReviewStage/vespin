@@ -11,15 +11,18 @@ import type { AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_DELETE_REFUSAL_WORDS } from "@repo/features/automation-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useConfirmDialog } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { sendAct, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { automationsQuery, automationsRetryMutation } from "../live-reads.js";
+import { automationsQuery, automationsRetryMutation, useHeld } from "../live-reads.js";
+import { useRoutedMemory } from "../places/routed-exits.js";
+import { useInstantWorkspaceWrites, useRefusalToast } from "../settings/instant-writes.js";
 
 /**
  * use-automations.ts -- the Automations pages' list: one workspace's automations, held while a page stands, and the writes that make, change, and delete one.
@@ -65,30 +68,64 @@ const AUTOMATION_DELETE_MUTATION = mutationOptions({
 /**
  * The question a Delete asks, from the list's row or the automation's own
  * page alike: it stands only while `automationId` names one, and once the
- * service took the deletion, `onDeleted` hears which.
+ * service took the deletion, `onDeleted` hears which. Under Instant
+ * surfaces in `workspaceId`, the host draws the automation gone the moment
+ * Delete is pressed, so the question goes and `onDeleted` hears it at once;
+ * a refusal, the automation back, is said in a toast.
  */
 export function useAutomationDeletion(
   automationId: string | undefined,
+  workspaceId: string | undefined,
   onDeleted: (automationId: string) => void,
 ) {
   const removing = useMutation(AUTOMATION_DELETE_MUTATION);
+  const atOnce = useInstantWorkspaceWrites(workspaceId);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AUTOMATION_DELETE);
+  const seenDeleted = useRoutedMemory().deletedAutomations;
 
-  const confirmAct = useConfirmAct(removing, {
-    send: () => {
-      if (automationId === undefined) return Promise.resolve();
+  const unseen = (automationId: string) =>
+    seenDeleted.setState((held) => {
+      const left = new Map(held);
+      left.delete(automationId);
 
-      return removing.mutateAsync(automationId).then((answer) => {
-        if (!("failure" in answer)) onDeleted(automationId);
-      });
+      return left;
+    });
+
+  const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
+    "failure" in answer
+      ? {
+          status: ACTION_RESULT_STATUS.REJECTED,
+          reason: AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure],
+        }
+      : ACCEPTED;
+
+  const confirmAct = useConfirmAct(
+    removing,
+    {
+      send: () => {
+        if (automationId === undefined) return Promise.resolve();
+
+        if (atOnce) onDeleted(automationId);
+
+        return removing.mutateAsync(automationId).then((answer) => {
+          const refused = "failure" in answer;
+
+          if (!atOnce && !refused) onDeleted(automationId);
+
+          // Note that a deletion drawn at once and refused brings the automation back, so the window's history stops passing over its page.
+          if (atOnce && refused) unseen(automationId);
+
+          return answer;
+        });
+      },
+      answered,
     },
-    answered: (answer): ActionResult =>
-      "failure" in answer
-        ? {
-            status: ACTION_RESULT_STATUS.REJECTED,
-            reason: AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure],
-          }
-        : ACCEPTED,
-  });
+    {
+      on: atOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : answered(sent)),
+      said: refusalToast,
+    },
+  );
 
   return useConfirmDialog(
     { subject: automationId !== undefined, surfaceOpen: true },
@@ -108,11 +145,11 @@ export const WEBHOOK_SECRET_MUTATION = mutationOptions({
 export function useAutomations(workspaceId: string | undefined) {
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CREATE));
   const { mutateAsync: sendChange } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CHANGE));
-  const held = useQuery(automationsQuery(workspaceId));
+  const held = useHeld(automationsQuery(workspaceId));
   const { mutateAsync: retry } = useMutation(automationsRetryMutation());
   // Note that the read keeps one identity while its rows do, so a page memoized on it draws again only as they move.
-  const rows = held.data;
-  const failed = held.isError;
+  const rows = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   const read = useMemo<AutomationsRead>(() => {
     if (workspaceId === undefined) return undefined;

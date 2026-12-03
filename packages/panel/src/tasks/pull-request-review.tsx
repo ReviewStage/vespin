@@ -1,4 +1,9 @@
-import { REVIEW_EVENT_WORDS, REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
+import {
+  DISCARD_REVIEW_WORDS,
+  REVIEW_EVENT_WORDS,
+  REVIEW_SUBMIT_WORDS,
+  reviewSubmitLead,
+} from "@repo/features/pull-request-model";
 import {
   PULL_REQUEST_ACTION,
   PULL_REQUEST_WRITE_BOUNDS,
@@ -6,7 +11,6 @@ import {
   type ReviewEvent,
 } from "@repo/features/pull-request-write-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { IRREVERSIBLE_WORDS } from "@repo/features/words";
 import {
   ChoiceList,
   type ChoiceOption,
@@ -50,18 +54,14 @@ import { TaskMentions } from "./task-mentions.js";
  * question over the window leaves the panel open.
  */
 
-/** What submitting says, where GitHub publishes the review. */
-const LEAD = REVIEW_SUBMIT_WORDS.LEAD;
-
 /** The press's and the panel's words on a pull request. */
 const REVIEW_WORDS: ReviewWords = {
   open: REVIEW_SUBMIT_WORDS.REVIEW,
   openWith: (count) => `Review, ${REVIEW_PANEL_WORDS.pending(count)}`,
   title: REVIEW_PANEL_WORDS.TITLE,
-  lead: (count) =>
-    count === 0 ? LEAD : `${LEAD} ${REVIEW_PANEL_WORDS.pending(count)} will be published.`,
+  lead: reviewSubmitLead,
   body: REVIEW_PANEL_WORDS.BODY,
-  placeholder: "Leave a summary comment (optional)",
+  placeholder: REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER,
   send: "Submit review",
   sending: "Submitting review",
 };
@@ -71,9 +71,9 @@ const EVENTS_LEGEND = "What the review says";
 
 /** What Discard asks before it throws the member's pending review away. */
 const DISCARD_QUESTION: DialogQuestion = {
-  title: "Discard your pending review?",
-  body: `This deletes every pending comment you added to it. ${IRREVERSIBLE_WORDS}`,
-  verb: "Discard review",
+  title: DISCARD_REVIEW_WORDS.QUESTION,
+  body: DISCARD_REVIEW_WORDS.MESSAGE,
+  verb: DISCARD_REVIEW_WORDS.ACT,
   running: "Discarding",
   loss: CONFIRM_LOSS.IRREVERSIBLE,
   replayUnmasked: true,
@@ -93,7 +93,7 @@ const EVENT_OPTIONS = [
 function placeholderOf(event: ReviewEvent): string {
   return event === REVIEW_EVENT.REQUEST_CHANGES
     ? REVIEW_SUBMIT_WORDS.CHANGES_PLACEHOLDER
-    : "Leave a summary comment (optional)";
+    : REVIEW_SUBMIT_WORDS.OPTIONAL_PLACEHOLDER;
 }
 
 /**

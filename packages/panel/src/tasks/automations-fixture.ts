@@ -1,20 +1,3 @@
-/**
- * automations-fixture.ts -- the synthetic automations a fixture run's Automations profiles open, and the follows their pages hold in place of the service's.
- *
- * Under an Automations profile (`RUN_PROFILE.AUTOMATIONS*`) the account
- * signed in (`settings-fixture.ts`) holds three automations in the listed
- * workspace, one on a schedule, one on its pull requests, and one called by
- * a webhook, each with a history of runs, the webhook's newest run failed,
- * and two one-time automations that ran, which stand under Finished, the
- * workspace's smoke test and the account's own DNS check. The window opens on their list, on the first one's editor, or on
- * the failed one's with that run marked. The sweep and the reviews hand
- * every run to one of the workspace's two Managers, which the list carries
- * as the live task list would, Managers turned on for the workspace. Each read their pages hold is
- * laid here on main's document (`use-app-state.ts`), the list and the runs
- * as they stand, as the host lays them; nothing moves after. Every name,
- * repository, and prompt here is invented; nothing is read from an account.
- */
-
 import {
   AGENT_KIND,
   AGENT_RUNTIME,
@@ -43,16 +26,13 @@ import {
 } from "@repo/features/manager-face";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import { type AppAutomationReads, type AppStateSnapshot, RUN_PROFILE } from "@repo/host/app-state";
-import { EXPERIMENT } from "@repo/settings";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./automations-place.js";
 
-/** When the fixture stands, from which every instant here is counted: a fixed one, never the clock. */
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The account signed in, as `settings-fixture.ts` names it, which created two of the three. */
 const ACCOUNT_ID = "user-ada";
 
 function uuid(series: string, n: number): string {
@@ -67,24 +47,20 @@ const AUTOMATION_ID = {
   CUTOVER: uuid("3f0e6f5c-7d1a-4f6e-9a55", 5),
 } as const;
 
-/** A one-time schedule `agoDays` before the fixture stands, on the hour, as it is spelled in UTC and as its run was due. */
 function onceAgo(agoDays: number) {
   const dueAt = Math.floor((NOW - agoDays * DAY) / HOUR) * HOUR;
 
   return { at: new Date(dueAt).toISOString().slice(0, 16), dueAt };
 }
 
-/** When the two one-time automations ran: the launch's smoke test four days back, the DNS cutover's check nine. */
 const SMOKE_ONCE = onceAgo(4);
 const CUTOVER_ONCE = onceAgo(9);
 
-/** The workspace's two Managers, whose ids the automations aimed at them name. */
 const MANAGER_ID = {
   RELEASE: uuid("6b1f0c2d-4e3a-4b5c-9d6e", 1),
   REVIEW: uuid("6b1f0c2d-4e3a-4b5c-9d6e", 2),
 } as const;
 
-/** A Manager of `workspaceId`, started `agoDays` before the fixture stands, its face picked as the service picks one. */
 function manager(
   id: string,
   title: string,
@@ -112,7 +88,6 @@ function manager(
   };
 }
 
-/** One run, fired `agoHours` before the fixture stands and settled a few minutes after. */
 function run(
   n: number,
   agoHours: number,
@@ -142,7 +117,6 @@ const SCHEDULED = (agoHours: number) => ({
   dueAt: NOW - agoHours * HOUR,
 });
 
-/** The sweep's runs, every weeknight, the newest still at work. */
 const SWEEP_RUNS: readonly AutomationRunSummary[] = [
   run(1, 7, SCHEDULED(7), {
     agent: {
@@ -173,7 +147,6 @@ const SWEEP_RUNS: readonly AutomationRunSummary[] = [
   }),
 ];
 
-/** The reviews' runs, one per pull request pushed to. */
 const REVIEW_RUNS: readonly AutomationRunSummary[] = [
   run(
     5,
@@ -213,7 +186,6 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
   ),
 ];
 
-/** The deploy check's runs, the newest of which could not start its agent. */
 const FAILED_RUN_ID = uuid("1c2d3e4f-5a6b-4c7d-8e9f", 7);
 
 const DEPLOY_RUNS: readonly AutomationRunSummary[] = [
@@ -254,7 +226,6 @@ const DEPLOY_RUNS: readonly AutomationRunSummary[] = [
   ),
 ];
 
-/** The one-time automations' runs, each the one its schedule fired, which started an agent. */
 const SMOKE_RUNS: readonly AutomationRunSummary[] = [
   run(
     10,
@@ -293,7 +264,6 @@ const RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = new Map([
   [AUTOMATION_ID.DEPLOY, DEPLOY_RUNS],
 ]);
 
-/** The automations of a workspace, newest first, as its list reads them: three that run, and two one-time ones that ran, under Finished. */
 function automations(workspaceId: string): readonly AutomationSummary[] {
   const common = {
     taskId: null,
@@ -413,7 +383,6 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
   ];
 }
 
-/** Every run of the workspace's automations, newest first, each with the automation it is a run of, as the Runs tab reads them. */
 function workspaceRuns(workspaceId: string): readonly AutomationWorkspaceRun[] {
   return automations(workspaceId)
     .flatMap((automation) =>
@@ -425,7 +394,6 @@ function workspaceRuns(workspaceId: string): readonly AutomationWorkspaceRun[] {
     .toSorted((one, other) => other.firedAt - one.firedAt);
 }
 
-/** The page each Automations profile opens on. */
 const AUTOMATIONS_PLACES: ReadonlyMap<string, AutomationsPlace> = new Map<string, AutomationsPlace>(
   [
     [RUN_PROFILE.AUTOMATIONS, { kind: AUTOMATIONS_PAGE.LIST }],
@@ -440,36 +408,16 @@ const AUTOMATIONS_PLACES: ReadonlyMap<string, AutomationsPlace> = new Map<string
   ],
 );
 
-/** The staged lists, one for each list the tasks fixture hands, so a list handed again draws nothing again. */
 const MANAGED_LISTS = new WeakMap<ListedTasksView, ListedTasksView>();
 
-/**
- * The list as an Automations profile draws it: `list` with Managers turned
- * on in its first workspace, the one the page opens on, and that
- * workspace's two Managers among the agents it carries, as the live list
- * carries a Manager on no task. The same list under any other profile.
- */
 export function automationsTasksView(profile: string, list: ListedTasksView): ListedTasksView {
   if (!AUTOMATIONS_PLACES.has(profile)) return list;
   const kept = MANAGED_LISTS.get(list);
 
   if (kept !== undefined) return kept;
-  const [first, ...rest] = list.workspaces;
+  const [first] = list.workspaces;
 
   if (first === undefined) return list;
-
-  const managed = {
-    ...first,
-    experiments: [
-      ...(first.experiments ?? []).filter((each) => each.experiment !== EXPERIMENT.MANAGERS),
-      {
-        experiment: EXPERIMENT.MANAGERS,
-        on: true,
-        changedBy: { id: ACCOUNT_ID, name: "Ada Lovelace" },
-        changedAt: NOW - 30 * DAY,
-      },
-    ],
-  };
 
   const managers = [
     manager(
@@ -490,7 +438,6 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
 
   const staged = {
     ...list,
-    workspaces: [managed, ...rest],
     taskAgents: [...(list.taskAgents ?? []), ...managers],
   };
 
@@ -499,12 +446,10 @@ export function automationsTasksView(profile: string, list: ListedTasksView): Li
   return staged;
 }
 
-/** The page an Automations profile opens at launch; none under any other. */
 export function automationsLaunchPlace(profile: string): AutomationsPlace | undefined {
   return AUTOMATIONS_PLACES.get(profile);
 }
 
-/** Each of `workspaceIds`' automations and runs, and each automation's runs, as the host lays them once read. */
 function stagedReads(workspaceIds: readonly string[]): AppAutomationReads {
   const ofEach = <Rows>(ids: readonly string[], rows: (id: string) => Rows) =>
     Object.fromEntries(ids.map((id) => [id, { rows: rows(id) }]));
@@ -516,21 +461,14 @@ function stagedReads(workspaceIds: readonly string[]): AppAutomationReads {
   };
 }
 
-/** The staged reads, one object for each list of workspaces, so a delivery that moves none of them draws none again. */
 const STAGED_READS = new WeakMap<readonly string[], AppAutomationReads>();
 
-/**
- * Main's held reads with the staged ones laid over them, by the read and
- * then main's own, one object for each of main's. Note that each read has
- * its own, since main's reads may each be the one empty value.
- */
 const LAID_OVER = {
   [LIVE_READ.AUTOMATIONS]: new WeakMap<object, object>(),
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: new WeakMap<object, object>(),
   [LIVE_READ.AUTOMATION_RUNS]: new WeakMap<object, object>(),
 } as const satisfies Record<keyof AppAutomationReads, WeakMap<object, object>>;
 
-/** Main's `read` with its staged one laid over it, one object for each of main's. */
 function laidOver<Read extends keyof AppAutomationReads>(
   read: Read,
   held: AppAutomationReads[Read],
@@ -550,12 +488,6 @@ function laidOver<Read extends keyof AppAutomationReads>(
   return next;
 }
 
-/**
- * Main's document as an Automations profile draws it: each of
- * `workspaceIds`' automations and runs, and each automation's runs, held
- * as the windows' reads of them hold them (`LIVE_READ.AUTOMATIONS` and its
- * runs). The same document, the very object, under any other profile.
- */
 export function automationsAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],

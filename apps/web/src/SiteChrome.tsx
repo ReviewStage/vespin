@@ -148,7 +148,7 @@ export function SiteDownload(): React.JSX.Element {
       endIcon={<DownloadIcon />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
-      Download for macOS
+      Download for Mac
     </ButtonLink>
   );
 }
@@ -165,7 +165,7 @@ export function SiteBarDownload(): React.JSX.Element {
       variant={BUTTON_VARIANT.PRIMARY}
       corners={BUTTON_CORNERS.ROUND}
       href={DMG_URL}
-      label="Download for macOS"
+      label="Download for Mac"
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
       Download

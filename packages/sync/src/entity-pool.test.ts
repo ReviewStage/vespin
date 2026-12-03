@@ -12,13 +12,15 @@ import {
   type KeptLoad,
   type KeptRead,
   type PoolStore,
+  QUEUE_BOUND,
   type WriteDeclaration,
 } from "./entity-pool.js";
+import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 
 /**
- * The pool: a row lives once however many reads hold it, and leaves once
- * the last lets it go; and a write stands over the rows without holding back
- * what the reads answer meanwhile. Synthetic rows.
+ * The pool: a write stands over the rows without holding back what the reads
+ * answer meanwhile, is kept until the service takes it, and lands once, in
+ * order on its keys, as the account that asked it. Synthetic rows.
  */
 
 interface Row {
@@ -44,6 +46,7 @@ function standing(pool: EntityPool, adopts = false) {
             drawn.times += 1;
           }),
         confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.HOLDER),
         ...(adopts ? { adopts: () => true } : undefined),
       }),
     );
@@ -73,85 +76,6 @@ function shownOver(pool: EntityPool, row: Row) {
     return shown;
   });
 }
-
-it.effect(
-  "a read that adopts and stands after a write laid back from the store shows what it made, and none of a write asked before it stood",
-  () =>
-    Effect.gen(function* () {
-      const make: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
-        kind: ROW,
-        keys: (row) => [row.id],
-        change: (row) => ({ made: row }),
-        send: () => Effect.succeed({ refused: "unreachable", unanswered: true as const }),
-        queue: {
-          name: "make",
-          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
-          queued: () => "waits",
-        },
-      };
-
-      const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
-      const laid = { id: "1", name: "Made offline", runs: 0 };
-      yield* pool.requeue([{ name: "make", key: "key-0", input: laid }], [anyWrite(make)]);
-
-      const asked = yield* Effect.forkChild(
-        pool.write(MAKES, { id: "2", name: "Made now", runs: 0 }),
-      );
-
-      yield* settled;
-
-      const late = yield* standing(pool, true);
-
-      assert.deepEqual(late.rows.rows(), [laid]);
-      yield* Fiber.interrupt(asked);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "a kind held in memory draws its writes in a collection of its own too, holding a write's row by the time the watchers hear",
-  () =>
-    Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
-      yield* standing(pool);
-
-      // Note that the phone reads a kind from memory where its database would not open, laying the writes over it from this collection as it does over one kept on disk.
-      const names = () => [...(pool.standing(ROW)?.drawn.values() ?? [])].map((row) => row.name);
-      const heard: string[][] = [];
-      const stop = pool.watch(() => heard.push(names()));
-      const write = yield* Effect.forkChild(pool.write(MAKES, { id: "1", name: "Made", runs: 0 }));
-      yield* settled;
-      stop();
-
-      assert.deepEqual(heard[0], ["Made"]);
-      yield* Fiber.interrupt(write);
-    }).pipe(Effect.scoped),
-);
-
-it.effect("two reads hold one row, which leaves the pool only once the last lets it go", () =>
-  Effect.gen(function* () {
-    const pool = yield* entityPool();
-    const feed = yield* standing(pool);
-    const inbox = yield* standing(pool);
-    yield* feed.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
-    yield* inbox.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
-
-    yield* feed.rows.answer([{ id: "1", name: "Triage issues", runs: 1 }]);
-
-    assert.deepEqual(inbox.rows.rows(), [{ id: "1", name: "Triage issues", runs: 1 }]);
-    assert.equal(inbox.drawn.times, 1, "the other read is drawn again");
-
-    yield* feed.letGo;
-    const made = { id: "1", name: "Made", runs: 0 };
-    assert.deepEqual(yield* shownOver(pool, made), [{ id: "1", name: "Triage issues", runs: 1 }]);
-
-    yield* inbox.letGo;
-    assert.deepEqual(
-      yield* shownOver(pool, made),
-      [made],
-      "nothing of a row every read let go is left",
-    );
-  }).pipe(Effect.scoped),
-);
 
 it.effect(
   "an answer of only what moved keeps every row the read held, takes up its own, and lets go those it names gone, but one another read holds",
@@ -212,6 +136,56 @@ it.effect(
       ]);
       yield* Deferred.succeed(answered, undefined);
       assert.equal(yield* Fiber.join(write), "renamed");
+    }).pipe(Effect.scoped),
+);
+
+/** A read whose wait for a write's transaction never settles, as one whose follow can never show it. */
+function waitingForever(pool: EntityPool, adopts = false) {
+  return pool.stand(ROW, {
+    redraw: () => Effect.void,
+    confirmation: () => () => Effect.never,
+    kept: ephemeral(NOT_KEPT.HOLDER),
+    ...(adopts ? { adopts: () => true } : undefined),
+  });
+}
+
+/** A rename the service takes at once, in transaction 7. */
+const RENAMES: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+  kind: ROW,
+  keys: (row) => [row.id],
+  change: (row) => () => ({ name: row.name }),
+  send: () => Effect.succeed({ answer: "renamed", txid: "7" }),
+};
+
+it.effect(
+  "a write that leaves the row as the read holding it shows it stands down at once, since that read could never show it",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const list = yield* waitingForever(pool);
+      const triage = { id: "1", name: "Triage", runs: 0 };
+      yield* list.answer([triage]);
+
+      yield* pool.write(RENAMES, triage);
+      yield* settled;
+
+      assert.equal(pool.standing(ROW)?.pending.has("1"), false);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a read that shows every row a write makes waits on no write to a row another read holds",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const elsewhere = yield* standing(pool);
+      yield* waitingForever(pool, true);
+      yield* elsewhere.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+
+      yield* pool.write(RENAMES, { id: "1", name: "Triage issues", runs: 0 });
+      yield* settled;
+
+      assert.equal(pool.standing(ROW)?.pending.has("1"), false);
     }).pipe(Effect.scoped),
 );
 
@@ -281,35 +255,43 @@ it.effect(
 );
 
 it.effect(
-  "a write that may wait asked while others wait is drawn and answered at once, never held behind the network",
+  "writes laid back from the store wait to be sent again however many there are, so laying them back sends none, and a newer write on their row waits behind them",
   () =>
     Effect.gen(function* () {
-      const network = yield* Deferred.make<void>();
-      const reachable = { now: false };
+      const sent: string[] = [];
 
       const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
         kind: ROW,
         keys: () => ["1"],
         change: (name) => () => ({ name }),
-        send: () =>
-          reachable.now
-            ? Effect.as(Deferred.await(network), { answer: "renamed", txid: undefined })
-            : Effect.succeed({ refused: "not renamed", unanswered: true as const }),
+        send: (name) =>
+          Effect.sync(() => {
+            sent.push(name);
+
+            return { refused: "not renamed", unanswered: true as const };
+          }),
         queue: { name: "rename", input: Schema.String, queued: () => "waits" },
       };
 
-      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
-      const list = yield* standing(pool);
-      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
-      yield* pool.write(rename, "Triage issues");
-      reachable.now = true;
+      const pool = yield* entityPool({ mintKey: () => "key-new", replayRefused: Effect.void });
 
-      const answered = yield* pool.write(rename, "Triage bugs");
+      // Note that a store may hold more than the bound, since a write is kept before it is first sent and a quit leaves one in flight kept.
+      const kept = Array.from({ length: QUEUE_BOUND + 1 }, (_, at) => ({
+        name: "rename",
+        key: `key-${at}`,
+        input: `Triage ${at}`,
+      }));
 
+      yield* pool.requeue(kept, [anyWrite(rename)]);
+      const sentLayingBack = [...sent];
+      // A newer rename of the same row, asked past the bound, waits behind them, so the oldest is sent again first rather than the newest ahead of it.
+      const answered = yield* pool.write(rename, "Triage newest");
+      yield* settled;
+
+      assert.deepEqual(sentLayingBack, []);
       assert.equal(answered, "waits");
-      assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Triage bugs", runs: 0 }]);
-      assert.equal(pool.queued().length, 2, "both wait while the service holds the first");
-      yield* Deferred.succeed(network, undefined);
+      assert.deepEqual(sent, ["Triage 0"]);
+      assert.equal(pool.queued().length, QUEUE_BOUND + 2);
     }).pipe(Effect.scoped),
 );
 
@@ -442,6 +424,7 @@ it.effect(
       const other = yield* pool.stand(ROW, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.HOLDER),
       });
 
       yield* other.answer([{ ...ship, runs: 2 }]);
@@ -592,47 +575,182 @@ it.effect.each(OUTBOX_CASES)(
 );
 
 it.effect(
-  "a kept read draws what the store held at once, under the writes standing, until the service's first answer replaces it",
+  "a waiting write sent again goes only once the earlier writes on its keys still out are answered, and after them where they come back unanswered",
   () =>
     Effect.gen(function* () {
-      const triage = { id: "1", name: "Triage", runs: 0 };
-      const deploy = { id: "2", name: "Deploy", runs: 0 };
+      const sent: string[] = [];
+      const gate = yield* Deferred.make<void>();
+      const unanswered = new Set(["Deploy 0", "Triage unread"]);
 
-      const { rows, told } = yield* keptStanding(
-        { name: "feed", kind: "row" },
-        { rows: [triage, deploy], cursor: { syncId: 7 } },
-        (pool) =>
+      const rename: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
           Effect.gen(function* () {
-            yield* Effect.forkChild(
-              pool.write({ ...MAKES, change: () => () => ({ name: "Renamed" }) }, deploy),
-            );
-            yield* settled;
+            sent.push(row.name);
+
+            if (row.name === "Triage unread") yield* Deferred.await(gate);
+
+            if (unanswered.delete(row.name)) {
+              return { refused: "not renamed", unanswered: true as const };
+            }
+
+            return { answer: "renamed", txid: undefined };
           }),
+        queue: {
+          name: "rename",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+
+      // The first write on row 1 is sent and held in flight, the second waits on it to be sent; one on row 2 then waits, so the third on row 1 is laid behind it and sent again from there.
+      const inFlight = yield* Effect.forkChild(
+        pool.write(rename, { id: "1", name: "Triage unread", runs: 0 }),
       );
 
-      assert.deepEqual(rows.rows(), [triage, { ...deploy, name: "Renamed" }]);
-      assert.deepEqual(rows.stored, { syncId: 7 });
-      assert.equal(rows.loaded, true);
-      assert.deepEqual(told, [], "what the store held is not handed back to it");
-
-      const ship = { id: "3", name: "Ship", runs: 0 };
-      yield* rows.answer([deploy, ship], { cursor: { syncId: 8 } });
-
-      assert.deepEqual(rows.rows(), [{ ...deploy, name: "Renamed" }, ship]);
-      assert.deepEqual(
-        told.map(({ upserted, deleted }) => ({ upserted, deleted })),
-        [{ upserted: [{ key: "3", row: ship }], deleted: ["1"] }],
-        "the store is told only what moved since what it held",
+      const second = yield* Effect.forkChild(
+        pool.write(rename, { id: "1", name: "Triage starred", runs: 0 }),
       );
+
+      yield* settled;
+      yield* pool.write(rename, { id: "2", name: "Deploy 0", runs: 0 });
+      yield* pool.write(rename, { id: "1", name: "Triage read", runs: 0 });
+      yield* settled;
+      const whileInFlight = [...sent];
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(inFlight);
+      yield* Fiber.join(second);
+      yield* pool.resend;
+      yield* settled;
+
+      assert.deepEqual(whileInFlight, ["Triage unread", "Deploy 0", "Deploy 0"]);
+      assert.deepEqual(sent.slice(whileInFlight.length), [
+        "Triage unread",
+        "Triage starred",
+        "Triage read",
+      ]);
+      assert.deepEqual(pool.queued(), []);
     }).pipe(Effect.scoped),
 );
 
-it.effect("a kept read the store holds nothing of stands empty, with no cursor", () =>
-  Effect.gen(function* () {
-    const { rows } = yield* keptStanding({ name: "feed", kind: "row" });
+it.effect(
+  "a write that cannot wait, asked behind a write on its keys still waiting, goes only once that one reaches the service",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const reachable = { now: false };
 
-    assert.deepEqual(rows.rows(), []);
-    assert.equal(rows.stored, undefined);
-    assert.equal(rows.loaded, false);
-  }),
+      const resolve: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return reachable.now
+              ? { answer: "resolved", txid: undefined }
+              : { refused: "not resolved", unanswered: true as const };
+          }),
+        queue: {
+          name: "resolve",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      // As an Undo of an Inbox Resolve is: sent at once, never kept to wait.
+      const takeBack: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.sync(() => {
+            sent.push(row.name);
+
+            return { answer: "taken back", txid: undefined };
+          }),
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+      yield* pool.write(resolve, { id: "2", name: "Deploy resolved", runs: 0 });
+      yield* pool.write(resolve, { id: "1", name: "Triage resolved", runs: 0 });
+      yield* settled;
+
+      const undo = yield* Effect.forkChild(
+        pool.write(takeBack, { id: "1", name: "Triage open", runs: 0 }),
+      );
+
+      yield* settled;
+      const whileWaiting = [...sent];
+      reachable.now = true;
+      yield* pool.resend;
+      yield* Fiber.join(undo);
+      yield* settled;
+
+      assert.ok(!whileWaiting.includes("Triage open"), `sent ${whileWaiting.join(", ")}`);
+      assert.deepEqual(sent.slice(whileWaiting.length), [
+        "Deploy resolved",
+        "Triage resolved",
+        "Triage open",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a write asked while an earlier one on its keys is in flight is sent behind it, with no resend asked, where that one comes back unanswered",
+  () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      const gate = yield* Deferred.make<void>();
+      const unanswered = new Set(["Triage unread"]);
+
+      const mark: WriteDeclaration<Row, FieldChange<Row>, Row, string> = {
+        kind: ROW,
+        keys: (row) => [row.id],
+        change: (row) => () => ({ name: row.name }),
+        send: (row) =>
+          Effect.gen(function* () {
+            sent.push(row.name);
+
+            if (row.name === "Triage unread" && unanswered.has(row.name)) {
+              yield* Deferred.await(gate);
+            }
+
+            if (unanswered.delete(row.name)) {
+              return { refused: "not marked", unanswered: true as const };
+            }
+
+            return { answer: "marked", txid: undefined };
+          }),
+        queue: {
+          name: "mark",
+          input: Schema.Struct({ id: Schema.String, name: Schema.String, runs: Schema.Number }),
+          queued: () => "waits",
+        },
+      };
+
+      const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+
+      const first = yield* Effect.forkChild(
+        pool.write(mark, { id: "1", name: "Triage unread", runs: 0 }),
+      );
+
+      const second = yield* Effect.forkChild(
+        pool.write(mark, { id: "1", name: "Triage read", runs: 0 }),
+      );
+
+      yield* settled;
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+      yield* settled;
+
+      assert.deepEqual(sent, ["Triage unread", "Triage unread", "Triage read"]);
+      assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.scoped),
 );

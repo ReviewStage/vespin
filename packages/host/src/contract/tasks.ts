@@ -1,19 +1,3 @@
-/**
- * tasks.ts -- the Tasks tab's asks of the host about the task list, the open task, and what a task holds, declared, and the procedures of the holds and the opens beside them.
- *
- * Only a panel draws the Tasks tab, so every ask is the panel's alone. A
- * kind that carries nothing takes `undefined` alone, so a window calls it
- * with no payload and one sent anything is refused. A write that answers
- * whether the service took it answers a boolean, and one the panel reads
- * nothing of answers `void`; a refusal or a defect of the host's is drawn as
- * its answer: `false`, nothing, or the
- * task calls' unanswered failure. Each live read the tab holds is a live
- * follow (`live-follow.ts`), relayed by `act-port/live-follows.ts`; each
- * address opened in the browser stays a procedure of its own
- * (`act-port/tasks-procedures.ts`), as does Connect GitHub, whose page the
- * window opens.
- */
-
 import {
   ADMIN_UNANSWERED,
   adminFavoriteParamsSchema,
@@ -29,6 +13,9 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import {
   codeLinesSchema,
   heldTaskFollowSchema,
+  repositoryFileFollowSchema,
+  repositoryFolderFollowSchema,
+  repositoryPathsFollowSchema,
   TASK_CALL_FAILURE,
   taskBrowserTabsFollowSchema,
   taskHistoryFollowSchema,
@@ -46,8 +33,6 @@ import {
   tasksCommentsFollowSchema,
   tasksEditAnswerSchema,
   tasksEditParamsSchema,
-  tasksFileAnswerSchema,
-  tasksFileParamsSchema,
   tasksFindAnswerSchema,
   tasksFindParamsSchema,
   tasksFollowersAnswerSchema,
@@ -73,6 +58,7 @@ import {
   tasksRemoveFollowerParamsSchema,
   tasksRenameParamsSchema,
   tasksRepositoriesParamsSchema,
+  tasksRestoreAnswerSchema,
   tasksRevisionAnswerSchema,
   tasksRevisionParamsSchema,
   tasksRevisionsAnswerSchema,
@@ -111,13 +97,12 @@ import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.
 const takesNothing = exactInput(EffectSchema.Undefined);
 const taskIdParamsSchema = EffectSchema.Struct({ taskId: exactId });
 
-/** What the window draws for a task ask the host could not answer. */
 const UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
-/** What the admin dashboard draws for a read the host could not answer. */
+const NOT_RESTORED = { restored: false } as const;
+
 const ADMIN_READ_UNANSWERED = { refused: ADMIN_UNANSWERED } as const;
 
-/** A text admitted as written, refused where it carries nothing or runs past `max`. */
 function exactText(max: number) {
   return EffectSchema.String.check(
     EffectSchema.makeFilter((value) => value.trim().length > 0),
@@ -125,13 +110,11 @@ function exactText(max: number) {
   );
 }
 
-/** A fenced block to color: its fence's language and its code, each bounded. */
 const colorCodeParamsSchema = EffectSchema.Struct({
   language: exactText(FENCE_LANGUAGE_MAX_CHARS),
   code: exactText(COLORED_CODE_MAX_CHARS),
 });
 
-/** The Tasks tab's plain asks, each answered by the tasks composer. */
 export const TASKS_ACTS = declaredActs({
   TASKS_REFRESH: hostAct({
     input: EffectSchema.Undefined,
@@ -335,7 +318,6 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: ADMIN_READ_UNANSWERED,
   }),
-  // Note that no held read carries the admin pages' rows, so their star has none to draw over.
   ADMIN_FAVORITE: hostAct({
     input: adminFavoriteParamsSchema,
     output: EffectSchema.Boolean,
@@ -358,14 +340,6 @@ export const TASKS_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: false,
-  }),
-  TASKS_FILE: hostAct({
-    input: tasksFileParamsSchema,
-    output: tasksFileAnswerSchema,
-    refusal: "Could not read that file on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: UNANSWERED,
   }),
   TASKS_TREE: hostAct({
     input: tasksTreeParamsSchema,
@@ -465,11 +439,11 @@ export const TASKS_ACTS = declaredActs({
   }),
   TASKS_RESTORE: hostAct({
     input: tasksRevisionParamsSchema,
-    output: EffectSchema.Boolean,
+    output: tasksRestoreAnswerSchema,
     refusal: "Could not restore that version on this system.",
     panelOnly: true,
     door: ACT.DOCUMENT,
-    unanswered: false,
+    unanswered: NOT_RESTORED,
   }),
   TASKS_PAGE_SOURCE: hostAct({
     input: tasksPageParamsSchema,
@@ -521,12 +495,6 @@ export const TASKS_ACTS = declaredActs({
   }),
 });
 
-/**
- * The Tasks tab's live reads the host follows for the windows, each held by
- * a key a window names: a workspace's repositories, a link's standing,
- * Browser tabs, pages, a description, its history, and comments. A link's
- * standing, Browser tabs, and pages have no Try again.
- */
 export const TASKS_FOLLOWS = liveFollows({
   TASKS_REPOSITORIES_FOLLOW: liveFollow({
     slice: LIVE_READ.REPOSITORY_LISTS,
@@ -537,6 +505,17 @@ export const TASKS_FOLLOWS = liveFollows({
     retry: {
       name: "TASKS_REPOSITORIES_RETRY",
       refusal: "Could not read your GitHub repositories again on this system.",
+    },
+  }),
+  TASKS_PERSON_PAGE_FOLLOW: liveFollow({
+    slice: LIVE_READ.PERSON_PAGE,
+    hold: HOLD.WINDOW,
+    key: tasksPersonPageParamsSchema,
+    refusal: "Could not follow that person's tasks on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_PERSON_PAGE_RETRY",
+      refusal: "Could not read that person's tasks again on this system.",
     },
   }),
   TASKS_LINK_STANDING_FOLLOW: liveFollow({
@@ -552,6 +531,39 @@ export const TASKS_FOLLOWS = liveFollows({
     key: taskBrowserTabsFollowSchema,
     refusal: "Could not follow the task's Browser tabs on this system.",
     panelOnly: true,
+  }),
+  TASKS_FILE_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPOSITORY_FILE,
+    hold: HOLD.WINDOW,
+    key: repositoryFileFollowSchema,
+    refusal: "Could not read that file on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_FILE_RETRY",
+      refusal: "Could not read that file again on this system.",
+    },
+  }),
+  TASKS_FOLDER_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPOSITORY_FOLDER,
+    hold: HOLD.WINDOW,
+    key: repositoryFolderFollowSchema,
+    refusal: "Could not list that folder on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_FOLDER_RETRY",
+      refusal: "Could not list that folder again on this system.",
+    },
+  }),
+  TASKS_PATHS_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPOSITORY_PATHS,
+    hold: HOLD.WINDOW,
+    key: repositoryPathsFollowSchema,
+    refusal: "Could not list that repository's files on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_PATHS_RETRY",
+      refusal: "Could not list that repository's files again on this system.",
+    },
   }),
   TASKS_PAGES_FOLLOW: liveFollow({
     slice: LIVE_READ.PAGES,

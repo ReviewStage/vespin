@@ -23,8 +23,7 @@ import { githubInstallation } from "../schemas/github-installation.js";
  * owns, made the first time it is asked for. The rows are written straight
  * over the plugin's tables, as the plugin would leave them, since a test
  * stands no Better Auth, and `fakeWorkspaceSeams` is the plugin's
- * server-only create over the same tables; a test of the plugin's own write
- * is `workspace-store.test.ts`.
+ * server-only create over the same tables.
  */
 
 /** A task to start in the account's test workspace: what `createTask` takes, without the workspace. */

@@ -49,6 +49,11 @@ private enum MenuNodeKind: String, Decodable {
   case act, choice, menu
 }
 
+/// How a menu node stands: the system's palette row, each item its icon alone side by side, rather than a menu of its own (`SUBMENU_LOOK`).
+private enum MenuLook: String, Decodable {
+  case quickRow
+}
+
 /// One node of a row's menu or swipes (`MenuNode`).
 private struct MenuNodeData: Decodable {
   let kind: MenuNodeKind
@@ -61,6 +66,7 @@ private struct MenuNodeData: Decodable {
   let on: Bool?
   let nodes: [MenuNodeData]?
   let heard: String?
+  let look: MenuLook?
 }
 
 /// A row's menu: what heads it, where anything does, its groups, set apart by dividers, and the preview it lifts, where it has one.
@@ -259,7 +265,7 @@ private func nodeLabel(_ node: MenuNodeData) -> some View {
   }
 }
 
-/// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; or a menu of its nodes, in its tint. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
+/// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; a menu of its nodes, in its tint; or a quick row of them, the system's palette of icons side by side. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
 private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
   switch node.kind {
   case .act:
@@ -280,6 +286,17 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
         nodeLabel(node)
       }
     )
+  case .menu where node.look == .quickRow:
+    // Note that the control group stands as a palette, each item's icon alone with its words kept for VoiceOver, because a control group's own style in a menu stood medium, each icon over its words (seen on the iOS 27.2 simulator), and `.controlSize(.small)` did not reach it.
+    let nodes = node.nodes ?? []
+    return AnyView(
+      ControlGroup {
+        ForEach(Array(nodes.enumerated()), id: \.offset) { index, inner in
+          menuNode(inner, at: place + [index], press: press)
+        }
+      }
+      .controlGroupStyle(.palette)
+    )
   case .menu:
     let nodes = node.nodes ?? []
     return AnyView(
@@ -295,12 +312,15 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
   }
 }
 
-/// A row's menu items, read from its tree as the menu opens: each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
+/// A row's menu items, read from its tree as the menu opens, which marks the menu built for `menu:shown` (`InputWatch.menuBuilt`): each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
 private struct RowMenuItems: View {
   let json: String
   let press: PressPlace
+  /// Whether opening these items counts as a row's menu shown (`menu:shown`), which a section header's menu, opened by a tap, never does.
+  var timesMenu = false
 
   var body: some View {
+    let _ = timesMenu ? InputWatch.menuBuilt() : ()
     let tree = readTree(json, as: RowMenuData.self)
     if let title = tree?.title {
       Section(title) { groupItems(tree?.groups ?? []) }
@@ -324,6 +344,7 @@ private struct RowMenuPreview: View {
   let json: String
 
   var body: some View {
+    let _ = InputWatch.menuBuilt()
     if let tree = readTree(json, as: RowMenuData.self)?.preview {
       PreviewCard(tree: tree)
     }
@@ -332,7 +353,7 @@ private struct RowMenuPreview: View {
 
 // MARK: - UIKit's menu
 
-/// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; or a menu of its nodes. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
+/// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; a menu of its nodes; or a quick row of them, inline as a palette. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
 private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> UIMenuElement {
   let image = iconUIImage(node.icon)
   switch node.kind {
@@ -344,7 +365,9 @@ private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping
     return action
   case .menu:
     let nodes = (node.nodes ?? []).enumerated().map { index, inner in menuElement(inner, at: place + [index], press: press) }
-    return UIMenu(title: node.label, image: image, children: nodes)
+    guard node.look == .quickRow else { return UIMenu(title: node.label, image: image, children: nodes) }
+    // Note that a quick row stands inline as a palette, each item its icon alone, as `menuNode`'s control group stands it.
+    return UIMenu(title: "", options: [.displayInline, .displayAsPalette], children: nodes)
   }
 }
 
@@ -357,9 +380,53 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
   return UIMenu(title: tree.title ?? "", children: groups)
 }
 
+// MARK: - The lifted card
+
+/// The share of the window's height, inside its safe area, a held card lifts at most, so the menu stands beside it with room to spare however many items it holds.
+private let liftShare: CGFloat = 0.5
+
+/// The least a held card lifts at, in points, however short the window, so a held message still shows its first lines.
+private let liftLeast: CGFloat = 160
+
+/// How tall a held card lifts at most in the key window now: half its height inside the safe area.
+private func liftRoom() -> CGFloat {
+  let window = UIApplication.shared.connectedScenes
+    .compactMap { $0 as? UIWindowScene }
+    .flatMap { $0.windows }
+    .first { $0.isKeyWindow }
+  guard let window else { return .greatestFiniteMagnitude }
+  let inside = window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom
+  return max(inside * liftShare, liftLeast)
+}
+
+/// A held thing's card, rounded, from its top down to its foot or `cap`, whichever comes first.
+private struct LiftedCard: Shape {
+  let cornerRadius: CGFloat
+  let cap: CGFloat
+
+  func path(in rect: CGRect) -> Path {
+    let shown = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.height, cap))
+    return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: shown)
+  }
+}
+
+/// The shape a held thing lifts as where `card` names its corners: its rounded card, capped to half the window's height, so a long message lifts its first lines with the menu beside them, as Messages lifts a long bubble, rather than standing taller than the room and the menu's glass over its foot; its own bounds where `card` is 0.
+private struct LiftedCardShape: ViewModifier {
+  let card: Double
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if card > 0 {
+      content.contentShape(.contextMenuPreview, LiftedCard(cornerRadius: card, cap: liftRoom()))
+    } else {
+      content
+    }
+  }
+}
+
 // MARK: - Modifiers
 
-/// A row's long press menu, SwiftUI's own, built from its tree only as a long press opens it, and the preview it lifts where `previewed`; a press sends the place of the item pressed (`rowMenu` in `interactions.ts`).
+/// A row's long press menu, SwiftUI's own, built from its tree only as a long press opens it, and the preview it lifts where `previewed`, or else the content itself, as a card of `card`'s corners capped to the room beside the menu where `card` names them; a press sends the place of the item pressed (`rowMenu` in `interactions.ts`).
 ///
 /// Note that the tree is read inside the menu's closures, never as the row
 /// draws, so a row that's drawn and redrawn pays for one string, and nothing
@@ -369,6 +436,7 @@ internal struct RowMenuModifier: ViewModifier, Record {
 
   @Field var menu: String = ""
   @Field var previewed: Bool = false
+  @Field var card: Double = 0
   var eventDispatcher: EventDispatcher?
 
   init() {}
@@ -384,13 +452,13 @@ internal struct RowMenuModifier: ViewModifier, Record {
     let press: PressPlace = { place in dispatcher?([Self.name: ["path": place]]) }
     if previewed {
       content.contextMenu {
-        RowMenuItems(json: json, press: press)
+        RowMenuItems(json: json, press: press, timesMenu: true)
       } preview: {
         RowMenuPreview(json: json)
       }
     } else {
-      content.contextMenu {
-        RowMenuItems(json: json, press: press)
+      content.modifier(LiftedCardShape(card: card)).contextMenu {
+        RowMenuItems(json: json, press: press, timesMenu: true)
       }
     }
   }
@@ -572,7 +640,7 @@ private struct PreviewNodeData: Decodable {
   let kind: PreviewNodeKind
   let spacing: Double?
   let nodes: [PreviewNodeData]?
-  let words: String?
+  let words: PreviewWords?
   let style: String?
   let weight: String?
   let ink: String?
@@ -703,7 +771,8 @@ private struct PreviewNode: View {
 
   @ViewBuilder
   private var words: some View {
-    let text = Text(node.words ?? "")
+    // Note that a moment among the words is said from now, as the menu opens, since the row handed its tree over only as it last drew (`PreviewWords`).
+    let text = Text(node.words?.said(at: Date()) ?? "")
       .font(Font.system(previewTextStyle(node.style)).weight(previewWeight(node.weight)))
     let digits = node.digits == true ? text.monospacedDigit() : text
     let drawn = digits

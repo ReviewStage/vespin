@@ -39,7 +39,8 @@ export const LIVE_ANSWER_ATTRIBUTE = {
  * a host asks around a sync id that stalled (`SYNC_STALL`); its id stood
  * past the settled one, or below the oldest the log kept, or more than the
  * log carries in one answer behind; its admission to the rows moved; or it
- * may hold a first page taken for the whole answer.
+ * may hold a first page taken for the whole answer, or a row its read
+ * withholds from it since.
  */
 export const WHOLE_REASON = {
   NO_SYNC: "no_sync",
@@ -49,6 +50,7 @@ export const WHOLE_REASON = {
   TOO_FAR_BEHIND: "too_far_behind",
   ADMISSION_MOVED: "admission_moved",
   FIRST_PAGE_HELD: "first_page_held",
+  WITHHELD_HELD: "withheld_held",
 } as const;
 
 export type WholeReason = (typeof WHOLE_REASON)[keyof typeof WHOLE_REASON];

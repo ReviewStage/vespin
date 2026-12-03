@@ -14,6 +14,7 @@
  * runs an Effect only through a runtime edge.
  */
 
+import { TASK_REVISION_KEY_ROOT } from "@repo/features/task-wire";
 import type { QueryClient } from "@tanstack/react-query";
 
 /** The first element of every panel query key, one per read. */
@@ -33,12 +34,18 @@ export const QUERY_ROOT = {
   WORKSPACE_SANDBOX_SIZE: "workspace-sandbox-size",
   /** A workspace's billing as its owners and admins read it (`billing.ts`). */
   WORKSPACE_BILLING: "workspace-billing",
-  /** The Merge queue page: every pull request a workspace's merge queues hold (`desktop/merge-queue-page.tsx`). */
-  MERGE_QUEUE: "merge-queue",
+  /** A workspace's usage this month by member: every member's to its owners and admins, the reader's own to a member (`billing.ts`). */
+  WORKSPACE_BILLING_MEMBERS: "workspace-billing-members",
   /** The machines of a workspace's members, as the `@` list offers them and a machine's chip names its owner (`tasks/workspace-machines.tsx`). */
   WORKSPACE_MACHINES: "workspace-machines",
   /** Settings › This Mac's computer use: the Mac's grants and the apps agents use without asking, as the host reads them through the helper. */
   COMPUTER_USE_STATUS: "computer-use-status",
+  /** Under Instant surfaces, the schedule that asks the host's held computer use again every second while Settings shows it, by the account; it answers nothing drawn (`settings/computer-use-section.tsx`). */
+  COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
+  /** Under Instant surfaces, the schedule that asks the host's held billing again while setup is awaited, by the workspace; it answers nothing drawn (`settings/billing-page.tsx`). */
+  WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
+  /** The workspace's agents the composer's `@` list offers for the word typed, by the reader that reads them, where the word stands, and the words (`tasks/mention-picker.tsx`); held only while the list is drawn. */
+  MENTION_AGENTS: "mention-agents",
   /** The apps on this Mac the composer's `@` list offers (`tasks/mac-apps.ts`). */
   COMPUTER_USE_APPS: "computer-use-apps",
   /** One app's icon on this Mac, by its bundle id or its name (`tasks/mac-apps.ts`). */
@@ -56,7 +63,7 @@ export const QUERY_ROOT = {
   /** The place New task's Runs on picked in this window over the account's last pick, until the account's moves (`tasks/runs-on.tsx`). */
   RUNS_ON_PICK: "runs-on-pick",
   INSTALLED_SKILL: "installed-skill",
-  INSTALLED_SKILL_PREVIEW: "installed-skill-preview",
+  INSTALLED_SKILL_DRAFT: "installed-skill-draft",
   TASK_NEWEST_REVISION: "task-newest-revision",
   WORKSPACE_AGENTS: "workspace-agents",
   REPOSITORY_PATHS: "repository-paths",
@@ -67,8 +74,6 @@ export const QUERY_ROOT = {
   LINK_PREVIEW: "link-preview",
   /** A button an agent put in its reply, by the agent and the button (`tasks/reply-button-link.tsx`). */
   REPLY_BUTTON: "reply-button",
-  TASK_FILE: "task-file",
-  TASK_TREE: "task-tree",
   PAGE_SOURCE: "page-source",
   CODE_COLORING: "code-coloring",
   /** The one-off reads asked as a reader acts (`tasks/agent-reads.ts`). */
@@ -88,9 +93,8 @@ export const QUERY_ROOT = {
   MAC_RUN_ACTIONS: "mac-run-actions",
   /** What this Mac spends on the app, read every few seconds while the Resources popover stands open (`desktop/mac-resources.tsx`). */
   MAC_RESOURCES: "mac-resources",
-  MAC_SKILLS: "mac-skills",
   /** One version of a plan, as its version history draws it (`tasks/use-description-history.ts`). */
-  TASK_REVISION: "task-revision",
+  TASK_REVISION: TASK_REVISION_KEY_ROOT,
   /** A picture the window reads (`picture-query.ts`'s `pictureQuery`), by what it belongs to and its id there. */
   PICTURE: "picture",
   /** Slack's names for every emoji, loaded as a Manager chat message's reaction picker first picks one (`tasks/manager-chat-reactions.tsx`). */
@@ -107,9 +111,7 @@ export const QUERY_ROOT = {
  * this list in the PR that adds it, because nothing else lets go of it.
  */
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
-  QUERY_ROOT.TASK_TREE,
   QUERY_ROOT.WORKSPACE_AGENTS,
-  QUERY_ROOT.TASK_FILE,
   QUERY_ROOT.PAGE_SOURCE,
   QUERY_ROOT.REPOSITORY_PATHS,
   QUERY_ROOT.AGENT_PART,
@@ -117,13 +119,13 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.PULL_REQUEST_CHANGES,
   QUERY_ROOT.TASK_REVISION,
   QUERY_ROOT.INSTALLED_SKILL,
-  QUERY_ROOT.INSTALLED_SKILL_PREVIEW,
+  QUERY_ROOT.INSTALLED_SKILL_DRAFT,
   QUERY_ROOT.HOST_PAIRING,
   QUERY_ROOT.WORKSPACE_ENVIRONMENT,
   QUERY_ROOT.WORKSPACE_SANDBOX_SETUP,
   QUERY_ROOT.WORKSPACE_SANDBOX_SIZE,
   QUERY_ROOT.WORKSPACE_BILLING,
-  QUERY_ROOT.MERGE_QUEUE,
+  QUERY_ROOT.WORKSPACE_BILLING_MEMBERS,
   QUERY_ROOT.MACHINE_ALLOWED_APPS,
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,

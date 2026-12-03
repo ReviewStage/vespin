@@ -1,26 +1,3 @@
-/**
- * workspace-invitation-operations.ts -- a workspace's pending invitations read, one made, and one canceled by an owner or an admin, as the hosted procedures make them.
- *
- * Each is the one operation its doors run: `workspaceInvitations.list`,
- * `invite`, and `cancel` (`workspace-invitations-procedures.ts`) for the
- * desktop, the web app, and the command-line tool, under the account's
- * OAuth token. An owner or an admin reads, makes, and cancels a workspace's
- * invitations, the owner alone inviting an admin. Each invitation is
- * answered with its accept link on the origin the door names, and one made
- * is emailed to its address where the deployment names a sender
- * (`invitation-mail.ts`).
- *
- * The rows are the organization plugin's own, written by the store
- * (`invitation-store.ts`), since the plugin's invitation calls take only a
- * session. What the plugin's `createInvitation` checked beyond who asks is
- * checked here the same way, each value mirroring Better Auth 1.7.7's
- * organization plugin: the address lowercased and held to the plugin's
- * pattern for one, one already a member's or already invited and pending
- * refused as already invited, a workspace
- * holding its cap of pending invitations refused as not permitted, and an
- * invitation made to expire when the plugin's would.
- */
-
 import {
   cancelWorkspaceInvitation,
   createWorkspaceInvitation,
@@ -33,12 +10,14 @@ import {
 import { workspaceGitHubAccountId } from "@repo/database/models/workspace-store";
 import { githubAccountAvatarUrl } from "@repo/features/account-picture";
 import {
+  INVITATION_EXPIRES_IN_MS,
   INVITATION_ROLE,
   invitationAcceptUrl,
+  isInvitableEmail,
   type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option } from "effect";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -50,39 +29,14 @@ import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
 
-/** How long an invitation stands before it expires: Better Auth 1.7.7's organization plugin's default `invitationExpiresIn`, 48 hours. */
-const INVITATION_EXPIRES_IN_MS = 48 * 60 * 60 * 1_000;
-
-/** How many pending invitations a workspace holds before another is refused: Better Auth 1.7.7's organization plugin's default `invitationLimit`. */
 const PENDING_INVITATION_LIMIT = 100;
 
-/**
- * Whether a lowercased address is one Better Auth 1.7.7's organization
- * plugin invites: zod's `z.email()` pattern, which its `createInvitation`
- * checks the address against, stricter than the wire's own
- * (`workspace-invitation-wire.ts`), refusing a dot at the local part's start
- * or two in a row, and a top-level domain of one letter or none.
- */
-const isPluginInvitableEmail = Schema.is(
-  Schema.String.check(
-    Schema.isPattern(
-      /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+.-]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/,
-    ),
-  ),
-);
-
-/** Who an invitation's email says invited them where the inviter's account cannot be read. */
 const INVITER_UNKNOWN = "A teammate";
 
-/** The role an invitation carries, where it is one an invitation may; anything else is no invitation of ours. */
 function invitationRoleOf(role: string | null): WorkspaceInvitation["role"] | undefined {
   return Object.values(INVITATION_ROLE).find((one) => one === role);
 }
 
-/**
- * The invitations as a member reads them: pending and unexpired alone,
- * soonest to expire first, each with its accept link on the origin given.
- */
 function pendingInvitations(
   invitations: readonly InvitationRow[],
   origin: string,
@@ -108,7 +62,6 @@ function pendingInvitations(
     });
 }
 
-/** The workspace's pending invitations as they stand, read for its owner or an admin. */
 const pendingOf = Effect.fn("web/workspacePendingInvitations")(function* (
   organizationId: string,
   origin: string,
@@ -118,19 +71,6 @@ const pendingOf = Effect.fn("web/workspacePendingInvitations")(function* (
   return pendingInvitations(listed, origin, yield* Clock.currentTimeMillis);
 });
 
-/**
- * The invitation made, emailed to its address from the deployment's sender
- * (`invitation-mail.ts`), naming the inviter by their name, or their address
- * where their account has none. A runtime without a sender
- * emails nothing, and an inviter whose row cannot be read is "A teammate",
- * since the invitation already stands.
- *
- * The letter shows pictures a mail client loads by address alone: the
- * workspace's connected GitHub account's avatar, else, on the inviter's own
- * first workspace, their sign-in picture, else the letter draws its tile; and
- * the inviter's sign-in picture, else their initial. Note that a photo
- * uploaded in Settings is not shown, because it is served to members alone.
- */
 const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
   invitation: WorkspaceInvitation,
   workspace: Workspace,
@@ -172,7 +112,6 @@ const emailInvitation = Effect.fn("web/emailWorkspaceInvitation")(function* (
   });
 });
 
-/** A workspace's pending invitations, to its owner or an admin, each with its accept link on `origin`. */
 export const workspaceInvitationsRead = Effect.fn("web/workspaceInvitationsRead")(function* (
   userId: string,
   workspaceId: string,
@@ -183,11 +122,6 @@ export const workspaceInvitationsRead = Effect.fn("web/workspaceInvitationsRead"
   return { invitations: yield* pendingOf(workspace.id, origin) };
 });
 
-/**
- * An owner's or an admin's invitation of an address to the workspace, the
- * owner alone inviting an admin, answered with the invitation and its
- * accept link on `origin`, and emailed to the address.
- */
 export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
   userId: string,
   input: {
@@ -205,8 +139,7 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
 
   const email = input.email.toLowerCase();
 
-  // Note that an address the plugin would not invite is not permitted, as the plugin's refusal was answered.
-  if (!isPluginInvitableEmail(email)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!isInvitableEmail(email)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const now = yield* Clock.currentTimeMillis;
 
   if (yield* hostedStoreOrUnavailable(isWorkspaceMemberAddress(workspace.id, email))) {
@@ -249,7 +182,6 @@ export const workspaceInvite = Effect.fn("web/workspaceInvite")(function* (
   return { invitation };
 });
 
-/** An owner's or an admin's cancel of one of the workspace's pending invitations, answered with those still pending; any other is not found. */
 export const workspaceInvitationCancel = Effect.fn("web/workspaceInvitationCancel")(function* (
   userId: string,
   workspaceId: string,

@@ -5,7 +5,12 @@ import { PILL_KIND, type Pill } from "@repo/features/pill-words";
 import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH, type Glyph } from "./glyph.js";
-import { managerFaceAsset, managerFaceEdge, managerFaceFill } from "./manager-face-look.js";
+import {
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+} from "./manager-face-look.js";
 import {
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
@@ -31,18 +36,22 @@ interface PillLook {
 /** The glyph a mention leads with where its link reads as no chip of ours. */
 const LINK_GLYPH = GLYPH.GLOBE;
 
-/** What leads a chip's words in a pill: a Manager's face, at rest, since a field's words stand still, where the app holds one, its emoji on its disc where it wears one; else its kind's glyph. */
+/** What leads a chip's words in a pill: a file's type icon; a Manager's face, at rest, since a field's words stand still, where the app holds one, its emoji on its disc where it wears one; else its kind's glyph. */
 function chipLead(
   chip: MarkdownChip,
   markOf: ChipMarkOf | undefined,
 ): Pick<PillLook, "glyph" | "emoji" | "emojiFill" | "emojiFillDark" | "emojiEdge"> {
   const mark = chip.of === undefined ? undefined : markOf?.(chip.of);
 
+  // Note that a file's type icon is the asset catalog's picture in its ink, which the pill draws as it stands, as it draws a Manager's face.
+  if (mark?.kind === CHIP_MARK.FILE) return { glyph: mark.asset };
+
   if (mark?.kind !== CHIP_MARK.MANAGER) return { glyph: ENTITY_GLYPH[chip.entity] };
 
-  const glyph = managerFaceAsset(mark.face, false);
+  // Note that a Lucide face leads the pill as its glyph, in the pill's own ink, since a pill's glyph takes no color of its own.
+  const glyph = managerFaceGlyph(mark.face) ?? managerFaceAsset(mark.face, false);
 
-  if (mark.face.emoji === undefined) return { glyph };
+  if (mark.face.emoji === undefined || mark.face.glyph !== undefined) return { glyph };
 
   return {
     glyph,

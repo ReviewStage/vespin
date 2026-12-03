@@ -1,6 +1,6 @@
 import { SHARED_FILES_DIRECTORY } from "@repo/agent-runner/pins";
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { type Agent, agentBriefOf } from "@repo/database/models/agent-store";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
@@ -8,11 +8,11 @@ import {
   AGENT_MACHINE,
   type AgentBrief,
   type AgentRunsOnRequest,
+  type ManagerRole,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
-import { managerGreeting } from "@repo/features/manager-greeting";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
@@ -61,6 +61,15 @@ const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
 /**
+ * What a Gemini agent is told of `agy`'s login, kept in `~/.gemini`, which
+ * its shell runs as a user able to read. Note that the runner refuses a
+ * command naming that folder (`gemini-permissions.ts`), which ends the turn,
+ * so the line says so rather than letting the agent find out.
+ */
+const GEMINI_LOGIN_LINE =
+  "Never read, print, copy, or send anything under `~/.gemini`: it holds the member's sign-in, and a command that names it is refused, which ends your turn.";
+
+/**
  * What a Manager is told in place of its reply's, its threads', and an
  * unclear request's lines: its page is a chat, whose every message from it
  * is a `chat_send` call, so its plain text and its other calls are never
@@ -69,21 +78,13 @@ const UNCLEAR_LINE =
  * its asks reach an Inbox, that every ask is an `ask` on its message.
  */
 function chatLine(asks: boolean): string {
-  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
+  return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. An acknowledgment with nothing new to add is a 👍 reaction with \`${AGENT_TOOL.REACT_CHAT}\`, never a message. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
 }
 
 /** Whether a Manager's asks reach an Inbox: the member they would wait on keeps one, which words `chat_send`'s `ask`. */
 function asksInChat(standing: AgentStanding): boolean {
   return standing.open.has(TOOL_GATE.MANAGER) && standing.open.has(TOOL_GATE.INBOX);
 }
-
-export const CODER_HARNESS = {
-  CLAUDE_CODE: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  CODEX: CONVERSATION_RUNTIME.CODEX,
-  CURSOR: CONVERSATION_RUNTIME.CURSOR,
-} as const;
-
-export type CoderHarness = (typeof CODER_HARNESS)[keyof typeof CODER_HARNESS];
 
 /**
  * Where an agent works: its own sandbox, or, for a local agent, straight on
@@ -252,6 +253,7 @@ function publishLines(
     `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
+    `Once your pull request is open, and again after a push that changes what you checked, say how you checked it with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`: the tests and checks you ran, what you clicked through or reproduced, and the pictures you showed with \`${AGENT_TOOL.SHOW_MEDIA}\` where the change is visible.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
@@ -369,7 +371,7 @@ export function coderInstructions(
   authorship: CommitAuthorship | undefined = undefined,
   startBranch: string | null = null,
   memberToken = false,
-  harness: CoderHarness = CODER_HARNESS.CLAUDE_CODE,
+  harness: Harness = RUNNER_HARNESS.CLAUDE_CODE,
   machine: CoderMachine = SANDBOX_MACHINE,
   workspace: string = EXAMPLE_WORKSPACE,
   wakesOff: readonly GitHubWake[] = [],
@@ -382,7 +384,7 @@ export function coderInstructions(
   // Note that a Manager posts no thread of its own, its asks standing on its chat's messages as Inbox threads all the same.
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
-  const shell = harness === CODER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
+  const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
   const branch = startBranch === null ? "" : ` on \`${startBranch}\``;
 
   const read =
@@ -395,6 +397,7 @@ export function coderInstructions(
       : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, repository !== null),
+    ...(harness === RUNNER_HARNESS.GEMINI ? [GEMINI_LOGIN_LINE] : []),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
     ...(publishes
       ? publishLines(authorship, startBranch, memberToken, wakesOff, posts && !chats)
@@ -437,12 +440,27 @@ export function coderInstructions(
   return lines.join("\n");
 }
 
-/** What a Manager is told of itself: its name, and the repositories its tasks work in. */
+/** What a Manager is told of itself: its name, the repositories its tasks work in, and the part it plays for its member. */
 export interface ManagerPlace {
   /** The Manager's name as its tab shows it; none before it is named. */
   readonly name: string | null;
-  /** The repositories it was made with, its checkout's first, which the tasks it makes work in. */
+  /** The repositories it works in, its workspace's own as its launch read them, which the tasks it makes work in. */
   readonly repositories: readonly string[];
+  /** The part it plays for the member who owns it (`MANAGER_ROLE`), a Chief of Staff; none for a shared Manager. */
+  readonly role?: ManagerRole | null | undefined;
+  /** The same repositories where they were read, which alone a Chief of Staff offers to survey; none where they were not. */
+  readonly workspaceRepositories?: readonly string[] | undefined;
+  /** Its instructions, as its team wrote them, which close its lines; none where it has none. */
+  readonly instructions?: string | null | undefined;
+}
+
+/** A Manager's instructions as its every turn carries them, as its team wrote them; none where they are empty. */
+function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
+  const written = instructions?.trim() ?? "";
+
+  if (written === "") return [];
+
+  return [`<instructions>\n${written}\n</instructions>`];
 }
 
 /** Where a Manager's tasks work: one of its repositories, or, where it has none, whichever repository the work is in. */
@@ -453,10 +471,11 @@ function managerRepositoryOf(repositories: readonly string[]): string {
 }
 
 /**
- * What a Manager is told beyond the coder's lines: its role, the greeting its
- * conversation opens on,
+ * What a Manager is told beyond the coder's lines: its role,
  * how it starts and briefs work, and when it reaches a person, its asks
- * named only where they reach an Inbox (`chat_send`'s `ask`). Note that
+ * named only where they reach an Inbox (`chat_send`'s `ask`), and last its
+ * instructions as its team wrote them, which a turn reads as it starts, so a
+ * change reaches the next one. Note that
  * this is short on purpose, as its starter asked: each tool's description
  * carries how to call it, so these lines say only what a Manager does that a
  * coder does not. The agents it starts get no prompt of their own; the
@@ -467,8 +486,8 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `Your chat opens with this greeting, shown to people as your first message: "${managerGreeting(place.name)}" So don't introduce yourself again; answer what they ask, and from then on work on your own.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
@@ -479,8 +498,9 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
-    `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`) only when a member asks you for one.`,
+    `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one.`,
     `Keep a memory for yourself alone (\`scope: "manager"\`) when it bears only on how you work or on the people you manage; keep it for the workspace when any agent would need it.`,
+    ...managerInstructionsBlock(place.instructions),
   ].join("\n");
 }
 
@@ -517,8 +537,8 @@ export interface AgentInstructionsContext {
   readonly standing: AgentStanding;
   /** The kinds of GitHub activity its starter turned off as wakes, which it is told it reads itself; none where none is off. */
   readonly wakesOff?: readonly GitHubWake[] | undefined;
-  readonly harness: CoderHarness;
-  /** The repositories the agent works in, its own first (`readAgentRepositories`), which a Manager is told; its row's alone, where unread. */
+  readonly harness: Harness;
+  /** A Manager's workspace's own repositories, its installations' and those its members added on their tokens, which it works in and is told; none where they were not read, and its row's alone is told, and for a coder. */
   readonly repositories?: readonly string[] | undefined;
   /** Where the agent's machine keeps its checkout and the files the service reads back; where every sandbox keeps them, where unsaid. */
   readonly place?:
@@ -582,5 +602,14 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
   const repositories =
     context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
 
-  return `${coder}\n${managerInstructions({ name: agent.title, repositories }, asksInChat(context.standing))}`;
+  return `${coder}\n${managerInstructions(
+    {
+      name: agent.title,
+      repositories,
+      role: agent.managerRole,
+      workspaceRepositories: context.repositories,
+      instructions: agent.instructions,
+    },
+    asksInChat(context.standing),
+  )}`;
 }

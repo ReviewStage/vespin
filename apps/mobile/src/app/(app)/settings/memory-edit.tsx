@@ -9,6 +9,7 @@ import {
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaceMemories, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUZZ,
   ConfirmAsk,
@@ -19,6 +20,7 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
+  TRY_AGAIN_WORDS,
   useColors,
   useFailureNotices,
   WordsField,
@@ -31,6 +33,7 @@ import { useCloseSheet } from "../../../close-sheet.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useHeld } from "../../../host/use-held.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { DISCARD_WORDS, useKeptWords } from "../../../use-kept-words.js";
 import { useWrite } from "../../../use-write.js";
@@ -119,12 +122,9 @@ function MemoryEditor({
   const write = useWrite();
   const notices = useFailureNotices();
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectWorkspaceMemories(workspaceId), [workspaceId]),
-  });
-
-  const rows = held?.rows;
+  const held = useHeld(useMemo(() => selectWorkspaceMemories(workspaceId), [workspaceId]));
+  // Note that an edit starts only from the service's answer, never from memories the phone kept from an earlier launch, since a save sends its words whole and would write over a correction made meanwhile.
+  const rows = held.standing === HELD_STANDING.LIVE ? held.value : undefined;
   const live = memoryId === undefined ? undefined : rows?.find((each) => each.id === memoryId);
   // Note that the memory is kept as it was first read, since a save is drawn over the list the moment it is sent, and the words it held must not change under the field.
   const [memory, setMemory] = useState(live);
@@ -134,10 +134,10 @@ function MemoryEditor({
   // Whether a save is out, or went and the page is leaving.
   const [saving, setSaving] = useState(false);
 
-  // An edit waits on the memories' read, which the page follows itself, since it may be opened before Memory read them.
+  // An edit waits on the memories' live read, which the page follows itself, since it may be opened before Memory read them, or on what the phone kept.
   const reading = memoryId !== undefined && rows === undefined;
   // A read that failed before any rows came says so, with Try again, as Memory does, rather than reading forever.
-  const failed = reading && held?.failed === true;
+  const failed = reading && held.standing === HELD_STANDING.NEVER_FAILED;
 
   const gone =
     memoryId !== undefined &&
@@ -173,7 +173,7 @@ function MemoryEditor({
         refused: memorySaveRefusal,
         unanswered: MEMORY_SAVE_FAILED,
         // Note that a refusal's Try again opens the page again holding the words and why, since the page went back as the save was sent, and a person whose save was refused wants to change it rather than send it again.
-        inPlace: (refusal) =>
+        inPlace: (refusal) => {
           notices.say({
             kind: NOTICE_KIND.REFUSED,
             words: refusal,
@@ -187,7 +187,8 @@ function MemoryEditor({
                   refused: refusal,
                 },
               }),
-          }),
+          });
+        },
         went: BUZZ.SUCCESS,
       },
     ).then((went) => {
@@ -231,6 +232,16 @@ function MemoryEditor({
             symbol={GLYPH.FAILED}
             readFailed
             retry={() => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost)}
+          />
+        ) : reading && held.standing === HELD_STANDING.KEPT ? (
+          // Note that an edit waiting on the live read over memories the phone kept offers to read them again, since a refresh that fails leaves the kept memories standing and says nothing, and the edit would otherwise wait on it for good.
+          <EmptyState
+            title={MEMORY_PAGE_WORDS.READING}
+            symbol={MEMORY_SYMBOL}
+            action={{
+              label: TRY_AGAIN_WORDS,
+              onPress: () => void acts[ACT_KIND.MEMORIES_RETRY]({ workspaceId }).catch(retryLost),
+            }}
           />
         ) : reading ? (
           <EmptyState title={MEMORY_PAGE_WORDS.READING} symbol={MEMORY_SYMBOL} loading />

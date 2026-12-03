@@ -99,7 +99,7 @@ export function soundClipOfDataUrl(text: string): SoundClip | undefined {
 }
 
 /** A clip to keep, as the `data:` URL it is sent as: one `soundClipOfDataUrl` reads, within `SOUND_CLIP_BOUNDS.MAX_BYTES`. */
-export const soundClipDataUrlSchema = EffectSchema.String.check(
+const soundClipDataUrlSchema = EffectSchema.String.check(
   EffectSchema.makeFilter((text: string) => {
     const clip = soundClipOfDataUrl(text);
 
@@ -115,6 +115,14 @@ const soundSchema = EffectSchema.Struct({
 });
 
 export type Sound = typeof soundSchema.Type;
+
+/** The hash a sound drawn while its add is still out stands with, before the service has kept it and named it; never one the service answers. */
+export const UNSAVED_SOUND_SHA256 = "";
+
+/** Whether the service has kept `sound` under its own id, which anything that names the sound by its id waits on. */
+export function soundSaved(sound: Sound): boolean {
+  return sound.sha256 !== UNSAVED_SOUND_SHA256;
+}
 
 /** A sound added to the account's own (POST): its name, its clip, and, where the press that added it was a sound's, the sound to play it as at once. */
 export const soundAddRequestSchema = EffectSchema.Struct({

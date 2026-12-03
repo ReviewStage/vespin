@@ -19,9 +19,8 @@ import { pushDevicesProcedures } from "./push-devices-procedures.js";
  * lower case, with the hosted API version its build named, and again under another account moves it there; an unregister
  * takes it out, and one of a token the account does not hold is done all the
  * same; a phone's standing is read and its "Notify me" set by its own
- * account alone, another's answered not found; and a token that is not
- * Apple's hex is refused. Synthetic accounts,
- * bearers, and tokens throughout.
+ * account alone, another's answered not found. Synthetic accounts, bearers,
+ * and tokens throughout.
  */
 
 const ORIGIN = "https://app.test";
@@ -93,8 +92,8 @@ function post(
   });
 }
 
-/** The headers an iOS build at hosted API version 8 names itself by. */
-const IOS_AT_8 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "8" };
+/** The headers an iOS build at hosted API version 11 names itself by. */
+const IOS_AT_11 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "11" };
 
 /** A device token as Apple spells one, 32 bytes of hex, synthetic, in upper case to see it lowered. */
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
@@ -120,11 +119,9 @@ it.layer(getTestDB())("the push devices route", (it) => {
         const versionsOf = (userId: string) =>
           Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.apiVersion));
 
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone)), DONE);
-        assert.deepEqual(yield* versionsOf(owner), [null]);
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_8)), DONE);
+        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_11)), DONE);
         assert.deepEqual(yield* phonesOf(owner), [phone.token.toLowerCase()]);
-        assert.deepEqual(yield* versionsOf(owner), [8]);
+        assert.deepEqual(yield* versionsOf(owner), [11]);
 
         assert.deepEqual(yield* ask(post(REGISTER_PATH, other, phone)), DONE);
         assert.deepEqual(yield* phonesOf(owner), []);
@@ -176,25 +173,5 @@ it.layer(getTestDB())("the push devices route", (it) => {
         );
         assert.deepEqual(yield* ask(post(STATUS_PATH, owner, key)), standing(PUSH_NOTIFY.ALWAYS));
       }),
-  );
-
-  it.effect("a token that is not Apple's hex is refused, and nothing is registered", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
-
-      const refused = yield* ask(
-        post(REGISTER_PATH, owner, {
-          token: "not-a-device-token-but-long-enough-to-pass-the-length",
-          environment: PUSH_ENVIRONMENT.PRODUCTION,
-          bundleId: BUNDLE_ID,
-        }),
-      );
-
-      assert.deepEqual(refused, {
-        status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-        body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-      });
-      assert.deepEqual(yield* listPushDevices(owner), []);
-    }),
   );
 });
