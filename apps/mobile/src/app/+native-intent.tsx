@@ -9,6 +9,7 @@ import {
 import { readShownLink } from "@repo/features/link-grammar";
 import { openURL } from "expo-linking";
 import { askLandTasksRead, landsTasksRead } from "../host/land-tasks-read-link.js";
+import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { handHostConnect } from "../host-connect-link.js";
 import { inboxShownKept, standingWithoutInbox } from "../inbox/inbox-shown.js";
 
@@ -60,7 +61,7 @@ export function redirectSystemPath({
 }): string | null {
   try {
     // Note that the fixture's land link lands Home's held task read and leaves the app where it stood, on a launch that holds one alone.
-    if (landsTasksRead(path)) {
+    if (launchHoldsTasksRead() && landsTasksRead(path)) {
       askLandTasksRead();
 
       return initial ? HOME : null;

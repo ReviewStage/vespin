@@ -1,7 +1,5 @@
 // land-tasks-read-link.ts -- the fixture's link (`vespin://fixture/land-tasks-read`) that lands Home's held task read (`-holdTasksRead`), handed from the link to the fixture host, so a flow lands the read where it stands rather than on a clock.
 
-import { launchHoldsTasksRead } from "./launch-arguments.js";
-
 /** The link's path, its scheme and leading slashes cut. */
 const LAND_TASKS_READ_PATH = "fixture/land-tasks-read";
 
@@ -16,15 +14,13 @@ let asked = false;
 
 /**
  * Whether `path`, the whole address that opened the app, is the fixture's
- * land link on a launch that holds the read. Note that any other launch
- * reads it as it would any route, so the link means nothing outside the
- * flow that holds the read.
+ * land link. Note that its caller reads it only on a launch that holds the
+ * read (`launchHoldsTasksRead`), so the link means nothing outside the flow
+ * that holds it; that check stays with the caller, since this module is
+ * the host's too, which loads no React Native.
  */
 export function landsTasksRead(path: string): boolean {
-  return (
-    launchHoldsTasksRead() &&
-    path.replace(SCHEME_PREFIX, "").replace(/\/+$/u, "") === LAND_TASKS_READ_PATH
-  );
+  return path.replace(SCHEME_PREFIX, "").replace(/\/+$/u, "") === LAND_TASKS_READ_PATH;
 }
 
 /** Lands the held read, now or as the fixture host holds it. */
