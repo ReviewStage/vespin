@@ -121,14 +121,18 @@ const WORDS = {
   OPENING: "Opening GitHub",
   WAITING: "Waiting for GitHub",
   OPEN_AGAIN: "Open GitHub again",
-  /** Another workspace's GitHub accounts, said as "acme-org is connected to Acme". */
-  HELD: { ONE: " is connected to ", MANY: " are connected to " },
-  HELD_LINE: "A GitHub account connects to one workspace, so work there to reach its repositories.",
+  /** Another workspace's GitHub accounts, said as "acme-org is already connected to Acme". */
+  HELD: { ONE: " is already connected to ", MANY: " are already connected to " },
+  /** Around the workspace's name: "… To work in its repositories, use Acme." */
+  HELD_LINE: {
+    LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
+    TAIL: ".",
+  },
   /** The wait's hint, around the workspaces it names, or "another workspace" where the window knows none. */
   STUCK: {
-    LEAD: "If GitHub shows an account as already installed, it is connected to ",
+    LEAD: "Don't see your account? If GitHub shows it as already installed, it's connected to ",
     ANOTHER: "another workspace",
-    TAIL: ". Pick another account or organization on GitHub.",
+    TAIL: ". Choose another account or organization on GitHub.",
   },
   LIST: "Repositories agents reach",
   SEARCH: "Search repositories",
@@ -453,7 +457,13 @@ function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX
           <ReplayMask>{held.name}</ReplayMask>
         </>
       }
-      line={WORDS.HELD_LINE}
+      line={
+        <>
+          {WORDS.HELD_LINE.LEAD}
+          <ReplayMask>{held.name}</ReplayMask>
+          {WORDS.HELD_LINE.TAIL}
+        </>
+      }
     />
   );
 }
