@@ -220,6 +220,19 @@ const PULL_REQUEST_WORDS = {
   BRANCHES: (base: string, head: string) => `${base} \u2190 ${head}`,
 } as const;
 
+/** What a pull request's preview is heard as, its card's lines in order, where VoiceOver reads the lifted card as one element. */
+const PULL_REQUEST_HEARD = {
+  CHECKS: (checks: CheckSummary) => `checks ${CHECK_SUMMARY_WORDS[checks]}`,
+  LINES: (additions: number, deletions: number) =>
+    `${additions} ${additions === 1 ? "addition" : "additions"}, ${deletions} ${deletions === 1 ? "deletion" : "deletions"}`,
+  ACROSS: (files: number) => `across ${filesWords(files)}`,
+  OPENED_BY: (login: string) => `opened by ${login}`,
+  BRANCHES: (base: string, head: string) => `${head} into ${base}`,
+} as const;
+
+/** What parts the pieces of what a preview is heard as. */
+const HEARD_PART = ", ";
+
 /** What a Manager's preview says of where it stands and who started it, as the panel's card says them. */
 const MANAGER_WORDS = {
   ARCHIVED: "Archived",
@@ -442,11 +455,17 @@ const PREVIEW_NODE = {
  * menu opens, from the moment it opens (`SinceWords` in `RowTime.swift`, the
  * same words as `@repo/features/time-format`'s): a row's few letters, "5m"
  * (`sinceText`), a line's words, "5m ago" (`agoText`), or how long a run has
- * gone, "1m 12s" (`workingTime`). Note that the tree carries the moment
+ * gone, "1m 12s" (`workingTime`), or as VoiceOver hears an age, "3 hours
+ * ago" (`sinceHeard`). Note that the tree carries the moment
  * rather than its words, because a row hands its tree over only as it draws,
  * and a row no longer draws again as the minute turns.
  */
-const PREVIEW_TIME = { SINCE: "since", AGO: "ago", RUNNING: "running" } as const;
+const PREVIEW_TIME = {
+  SINCE: "since",
+  AGO: "ago",
+  RUNNING: "running",
+  HEARD: "heard",
+} as const;
 
 /** A piece of a preview's words: words as they stand, or a moment said as `time` says it. */
 type PreviewPiece =
@@ -533,12 +552,14 @@ export type PreviewNode =
     }
   | { readonly kind: typeof PREVIEW_NODE.RULE; readonly ink: string };
 
-/** A preview's tree: its width, its inset, its ground, and its nodes in a column. */
+/** A preview's tree: its width, its inset, its ground, its nodes in a column, and what it is heard as where its card stands as one element. */
 export type PreviewTree = {
   readonly width: number;
   readonly padding: number;
   readonly ground: string;
   readonly root: PreviewNode;
+  /** Its card's lines in order, as VoiceOver hears it where the lifted card is one element, such as a held chip's (`ContextMenuView`); none where each line is heard on its own. */
+  readonly heard?: PreviewWords | undefined;
 };
 
 /** What a preview is drawn in: the theme's inks, a status tone's, the reader's text scale for marks drawn at a size of their own (`useScaledSize`), whether the theme is dark, and the screen's pixel ratio a photo is asked for at. */
@@ -1085,6 +1106,63 @@ function pullRequestNodes(
   ];
 }
 
+/** The pieces of what a preview is heard as that say something, each part set apart by a comma, a moment among them kept for the native module to say. */
+function heardOf(parts: readonly (readonly PreviewPiece[] | undefined)[]): readonly PreviewPiece[] {
+  return parts
+    .filter((part) => part !== undefined)
+    .flatMap((part, index) => (index === 0 ? part : [{ words: HEARD_PART }, ...part]));
+}
+
+/**
+ * What a pull request's preview is heard as, its card's lines in order:
+ * "relay#128, Open, Invite a teammate by email, checks passing, 412
+ * additions, 37 deletions across 14 files, opened by ada 3 hours ago,
+ * agent/invite-by-email into main", each part only where its line stands.
+ */
+function pullRequestHeard(facts: PullRequestPreviewFacts): readonly PreviewPiece[] {
+  const { standing, checks, lines, files, opener, branches } = facts;
+
+  const open =
+    standing?.state === PULL_REQUEST_STATE.OPEN || standing?.state === PULL_REQUEST_STATE.DRAFT;
+
+  const changed =
+    lines === undefined
+      ? files === undefined
+        ? undefined
+        : filesWords(files)
+      : [
+          PULL_REQUEST_HEARD.LINES(lines.additions, lines.deletions),
+          files === undefined ? undefined : PULL_REQUEST_HEARD.ACROSS(files),
+        ]
+          .filter((part) => part !== undefined)
+          .join(" ");
+
+  return heardOf([
+    said(facts.key),
+    said(standing === undefined ? undefined : pullRequestMarkLabel(standing)),
+    said(facts.title),
+    said(
+      !open || checks === undefined || checks === CHECK_SUMMARY.NONE
+        ? undefined
+        : PULL_REQUEST_HEARD.CHECKS(checks),
+    ),
+    said(changed),
+    opener === undefined
+      ? undefined
+      : [
+          { words: PULL_REQUEST_HEARD.OPENED_BY(opener) },
+          ...(open && facts.openedAt !== undefined
+            ? [{ words: " " }, { time: PREVIEW_TIME.HEARD, at: facts.openedAt }]
+            : []),
+        ],
+    said(
+      branches === undefined
+        ? undefined
+        : PULL_REQUEST_HEARD.BRANCHES(branches.base, branches.head),
+    ),
+  ]);
+}
+
 /** A preview's nodes, by the kind of row it glances at. */
 function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode | undefined)[] {
   switch (preview.kind) {
@@ -1115,6 +1193,7 @@ export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree
     padding: SPACE.EDGE,
     ground: look.colors.GROUND,
     root: column(SPACE.ROW, nodes),
+    heard: preview.kind === ROW_PREVIEW.PULL_REQUEST ? pullRequestHeard(preview) : undefined,
   };
 }
 

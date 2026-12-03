@@ -380,10 +380,43 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
   return UIMenu(title: tree.title ?? "", children: groups)
 }
 
-/// A menu tree's preview as UIKit lifts it over a held view's menu (`ContextMenuView`): the same `PreviewCard` a row's SwiftUI menu lifts, hosted in a controller sized to the card, standing on the card's ground to its edge so the platter UIKit rounds it in shows nothing else; nothing where the tree holds no preview.
+/// A held view's preview as UIKit lifts it, heard as its card's lines in order where its tree says them.
+///
+/// Note that UIKit lifts a preview inside a platter it makes one
+/// accessibility element, "Preview", which hides the card's words from
+/// VoiceOver and XCTest alike (as every row preview reads), so the card
+/// is one element heard as its tree says, and names the nearest element
+/// holding it the same once it stands in the platter.
+private final class HeardPreviewController: UIHostingController<PreviewCard> {
+  var heard: String?
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    nameHolder()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    nameHolder()
+  }
+
+  private func nameHolder() {
+    guard let heard else { return }
+    var holder = view.superview
+    while let each = holder, !each.isAccessibilityElement { holder = each.superview }
+    holder?.accessibilityLabel = heard
+  }
+}
+
+/// A menu tree's preview as UIKit lifts it over a held view's menu (`ContextMenuView`): the same `PreviewCard` a row's SwiftUI menu lifts, hosted in a controller sized to the card, standing on the card's ground to its edge so the platter UIKit rounds it in shows nothing else, and heard as its tree says where it says; nothing where the tree holds no preview.
 func treePreviewController(_ json: String) -> UIViewController? {
   guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
-  let controller = UIHostingController(rootView: PreviewCard(tree: tree))
+  let controller = HeardPreviewController(rootView: PreviewCard(tree: tree))
+  if let heard = tree.heard?.said(at: Date()) {
+    controller.heard = heard
+    controller.view.isAccessibilityElement = true
+    controller.view.accessibilityLabel = heard
+  }
   controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
   controller.sizingOptions = .preferredContentSize
   controller.preferredContentSize = controller.sizeThatFits(
@@ -707,12 +740,13 @@ private struct PreviewNodeData: Decodable {
   }
 }
 
-/// A preview's tree: its width, its inset, its ground, and its root column (`PreviewTree`).
+/// A preview's tree: its width, its inset, its ground, its root column, and what it is heard as where its card stands as one element (`PreviewTree`).
 private struct PreviewTreeData: Decodable {
   let width: Double
   let padding: Double
   let ground: String
   let root: PreviewNodeData
+  let heard: PreviewWords?
 }
 
 /// A text style by the name `@expo/ui`'s `font` reads.
