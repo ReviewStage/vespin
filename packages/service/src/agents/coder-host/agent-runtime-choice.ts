@@ -580,9 +580,15 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  // Note that a plan's room is read from its usage, so a stale reading is asked afresh before the choice reads it.
-  yield* refreshStalePlanUsage(userId, (yield* payersOf(userId, provider)).plans);
-  const { rows, plans, ordered, environment, now } = yield* payersOf(userId, provider);
+  // Note that a plan's room is read from its usage, so a stale reading of a plan the choice may take is asked afresh first, and read again where it was.
+  const stood = yield* payersOf(userId, provider);
+  const choosable = stood.plans.filter((row) => !UNUSABLE_SIGN_IN.has(row.status));
+  const asked = yield* refreshStalePlanUsage(userId, choosable);
+
+  const { rows, plans, ordered, environment, now } = asked
+    ? yield* payersOf(userId, provider)
+    : stood;
+
   const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
 
   if (first !== undefined) {

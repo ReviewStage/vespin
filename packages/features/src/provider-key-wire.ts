@@ -101,9 +101,10 @@ export const PROVIDER_KEY_STATUS = {
 
 export type ProviderKeyStatus = (typeof PROVIDER_KEY_STATUS)[keyof typeof PROVIDER_KEY_STATUS];
 
-/** One usage window of a plan as its provider last reported it. */
+/** One usage window of a plan as its provider last reported it, on every model or on the one it names. */
 interface PlanWindowReading {
   readonly usedPercent: number;
+  readonly model?: string | undefined;
   readonly resetsAt?: number | undefined;
 }
 
@@ -139,15 +140,18 @@ function millisOf(at: Date | number | null | undefined): number | undefined {
 
 /**
  * Until when a plan is at its usage limit at `now`, in epoch milliseconds;
- * none where it has room. Its usage as last read decides: a window used up
- * whose reset is still ahead. A limit a turn wrote stands beside it, to its
+ * none where it has room. Its usage as last read decides: a window on
+ * every model used up whose reset is still ahead, never one a single model
+ * is counted in, which leaves the plan its other models. A limit a turn wrote stands beside it, to its
  * named reset, only until a reading heard after it says otherwise.
  * Note that a limit with no reset named never stands, because nothing would
  * lift it: the plan's next reading, or its next turn, finds it.
  */
 function limitedUntil(plan: WrittenPlanStatus, now: number): number | undefined {
   const ends = (plan.usageWindows ?? []).flatMap((window) =>
-    window.usedPercent >= WINDOW_FULL_PERCENT && window.resetsAt !== undefined
+    window.model === undefined &&
+    window.usedPercent >= WINDOW_FULL_PERCENT &&
+    window.resetsAt !== undefined
       ? [window.resetsAt]
       : [],
   );
