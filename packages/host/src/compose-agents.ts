@@ -1487,17 +1487,22 @@ function composed(
           change,
           // Note that a write the service took is laid on the threads held before it stands down, since a thread below the newest page is never carried again by the read.
           send: (input: Input, { key }) =>
-            Effect.flatMap(
-              send(input, key),
-              (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
-                took(answer)
-                  ? Effect.as(managerThreads.taken(change(input)), {
-                      answer,
-                      txid: undefined,
-                      carried: managerThreads.carried,
-                    })
-                  : Effect.succeed({ refused: answer }),
-            ),
+            Effect.suspend(() => {
+              // Note that the account is read as the write is sent, which `heldToAccount` holds to the one that asked it.
+              const askedAs = dependencies.accountId();
+
+              return Effect.flatMap(
+                send(input, key),
+                (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
+                  took(answer)
+                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
+                        answer,
+                        txid: undefined,
+                        carried: managerThreads.carried,
+                      })
+                    : Effect.succeed({ refused: answer }),
+              );
+            }),
         },
         dependencies.accountId,
         elsewhere,

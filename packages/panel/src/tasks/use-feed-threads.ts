@@ -8,7 +8,7 @@ import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useManagerWorkspaces } from "../task-list-collections.js";
@@ -28,6 +28,8 @@ export interface FeedThreads {
   /** Whether the host draws a thread's mark and reminder at once as writes over the threads, which a refusal takes back: where Instant surfaces is on in any workspace, as the host holds the account's threads, every workspace's. */
   readonly marksDrawn: boolean;
   readonly older: (() => void) | undefined;
+  /** Whether the last read of the page older than the threads failed, which `older` asks again. */
+  readonly olderFailed: boolean;
 }
 
 /**
@@ -75,11 +77,15 @@ export function useFeedThreads(
 
   // Note that each cursor is asked once, whatever its answer, so a page that failed is asked again only once the reader scrolls to it anew, and a callback that is the same until the cursor moves never asks it again as the read settles.
   const asked = useRef<number | undefined>(undefined);
+  const [olderFailed, setOlderFailed] = useState(false);
 
   const { mutate: readOlder } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
     onSettled: (answer) => {
-      if (answer === undefined || "failure" in answer) asked.current = undefined;
+      const failed = answer === undefined || "failure" in answer;
+
+      if (failed) asked.current = undefined;
+      setOlderFailed(failed);
     },
   });
 
@@ -102,5 +108,6 @@ export function useFeedThreads(
     pending,
     marksDrawn: instantAnywhere,
     older: before === undefined ? undefined : readBefore,
+    olderFailed: before !== undefined && olderFailed,
   };
 }

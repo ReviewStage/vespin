@@ -231,6 +231,7 @@ export const FEED_WORDS = {
   READING: "Reading your inbox…",
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
+  OLDER_NOT_READ: "Couldn't read your earlier Manager threads.",
 } as const;
 
 function showUnreadWords(count: number): string {
@@ -2187,6 +2188,7 @@ function OpenedFeed({
     pending: threadsPending,
     marksDrawn,
     older: olderThreads,
+    olderFailed,
   } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
 
   const allFailed = useFailedAgents();
@@ -2458,7 +2460,7 @@ function OpenedFeed({
                       {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
                     </EmptyState>
                   )}
-                  {landed && olderThreads !== undefined ? (
+                  {landed && olderThreads !== undefined && !olderFailed ? (
                     <OlderThreadsReach onNear={olderThreads} />
                   ) : null}
                 </>
@@ -2494,6 +2496,17 @@ function OpenedFeed({
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}
+            {olderFailed && olderThreads !== undefined ? (
+              <ReplayUnmask>
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                  onRetry={olderThreads}
+                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                >
+                  {FEED_WORDS.OLDER_NOT_READ}
+                </ErrorState>
+              </ReplayUnmask>
+            ) : null}
           </div>
         </div>
       </div>
