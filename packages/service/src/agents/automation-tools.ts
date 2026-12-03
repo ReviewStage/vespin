@@ -196,11 +196,16 @@ const permissionRefusal = (caller: AgentCaller, actingUserId: string, rest: stri
     const names = yield* readAccountNames([actingUserId, starter]);
 
     return (
-      `Not run: on this turn you act for ${names.get(actingUserId) ?? "another member"}, whose ` +
-      `message opened it, not for ${names.get(starter) ?? "the developer"} who started you, and ` +
+      `Not run: on this turn you act for ${names.get(actingUserId) ?? "another member"}, ` +
+      `who opened it, not for ${names.get(starter) ?? "the developer"} who started you, and ` +
       `that member ${rest}`
     );
   });
+
+const refusalWordsAs = (caller: AgentCaller, actingUserId: string, refusal: HostedRefusal) =>
+  refusal.error === HOSTED_API_ERROR.NOT_PERMITTED
+    ? permissionRefusal(caller, actingUserId, NOT_PERMITTED_REST)
+    : Effect.succeed(refusalWords(refusal));
 
 const AUTOMATION_ID = describeWire(
   wireUuidSchema,
@@ -451,7 +456,7 @@ export const LIST_AUTOMATIONS_TOOL = {
     "first: each with its id, name, whether it is on, its trigger, the start of its prompt, the " +
     "model and effort its runs take, its repositories, where its runs land, its scope, " +
     "when it is next due, its newest run, and whether the member this turn acts for made it " +
-    "(madeByYourDeveloper; the developer you work for, unless a teammate's message opened the turn). Name an " +
+    "(madeByYourDeveloper; the developer you work for, unless the turn was opened by another member's message, automation, or agent). Name an " +
     "automationId to read that one whole, its prompt in full and its newest runs, each with why " +
     "it was skipped or failed and the agent it started, or an agentId to list only those whose " +
     "runs land on that agent. An automation fires on a schedule, a " +
@@ -1142,7 +1147,7 @@ export function runUpdateAutomation(
           return agentToolRejected(AUTOMATION_TOOL_REFUSAL.WORKSPACE_SCOPE);
         }
 
-        return agentToolRejected(refusalWords(refusal));
+        return agentToolRejected(yield* refusalWordsAs(call.caller, userId, refusal));
       }
 
       return {
@@ -1189,7 +1194,7 @@ export function runDeleteAutomation(
 
       return Result.isSuccess(deleted)
         ? deleted.success
-        : agentToolRejected(refusalWords(deleted.failure));
+        : agentToolRejected(yield* refusalWordsAs(call.caller, userId, deleted.failure));
     }),
   );
 }
