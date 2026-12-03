@@ -10,9 +10,11 @@ import {
   recordAgentPayer,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
+import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { readTask, updateTask } from "@repo/database/models/task-store";
 import {
+  automationLineMetadata,
   type SettledTurnListener,
   type StartedTurnListener,
   storeWriter,
@@ -22,6 +24,7 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -45,6 +48,7 @@ import {
 import type { AfterResponse } from "../../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { writeManagerSaid } from "../coder-host/manager-chat-row.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
@@ -705,5 +709,215 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
           ],
         );
       }),
+  );
+});
+
+/** Who sent the line a Manager's turn takes: a member, in the chat, or an automation's run. */
+const OPENED_BY = { MEMBER: "member", AUTOMATION: "automation" } as const;
+
+/** How the turn ended: having sent a chat message, in words alone, or on a call with no words. */
+const ENDING = { SENT: "sent", WORDS: "words", SILENT: "silent" } as const;
+
+const SILENT_CASES = [
+  {
+    name: "a Manager that sent a chat message posts nothing more",
+    kind: AGENT_KIND.MANAGER,
+    openedBy: OPENED_BY.MEMBER,
+    ending: ENDING.SENT,
+    expected: { said: ["On it."], status: TURN_STATUS.SETTLED, failure: null },
+  },
+  {
+    name: "a Manager that answered in words alone has them posted to its chat",
+    kind: AGENT_KIND.MANAGER,
+    openedBy: OPENED_BY.MEMBER,
+    ending: ENDING.WORDS,
+    expected: { said: ["The invite flow is ready."], status: TURN_STATUS.SETTLED, failure: null },
+  },
+  {
+    name: "a Manager that said nothing fails its turn",
+    kind: AGENT_KIND.MANAGER,
+    openedBy: OPENED_BY.MEMBER,
+    ending: ENDING.SILENT,
+    expected: {
+      said: [],
+      status: TURN_STATUS.FAILED,
+      failure: { word: "no_reply", detail: "The Manager ended without replying" },
+    },
+  },
+  {
+    name: "a Manager's turn an automation opened is left as it ended",
+    kind: AGENT_KIND.MANAGER,
+    openedBy: OPENED_BY.AUTOMATION,
+    ending: ENDING.WORDS,
+    expected: { said: [], status: TURN_STATUS.SETTLED, failure: null },
+  },
+  {
+    name: "a coding agent's silent turn is left as it ended",
+    kind: AGENT_KIND.CODER,
+    openedBy: OPENED_BY.MEMBER,
+    ending: ENDING.SILENT,
+    expected: { said: [], status: TURN_STATUS.SETTLED, failure: null },
+  },
+] as const;
+
+/** A Claude Code turn taking the line, calling `chat_send` where it sent, and ending in words or on a call, cut where the call's message is written. */
+function chattingTurn(
+  lineId: string,
+  ending: (typeof ENDING)[keyof typeof ENDING],
+): readonly (readonly RunnerEvent[])[] {
+  const envelope = { parent_tool_use_id: null, session_id: SESSION, uuid: randomUUID() };
+
+  const called = (id: string, name: string, input: WireRecord, answer: string) => [
+    {
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id, name, input }] },
+      ...envelope,
+    },
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: id, content: [{ type: "text", text: answer }] },
+        ],
+      },
+      ...envelope,
+    },
+  ];
+
+  const opening = [
+    { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
+    { type: "system", subtype: "init", ...envelope },
+    ...(ending === ENDING.SENT
+      ? called(
+          "toolu_send",
+          "mcp__workspace__chat_send",
+          { text: "On it." },
+          '{"status":"accepted"}',
+        )
+      : []),
+  ];
+
+  const closing = [
+    ...(ending === ENDING.SILENT
+      ? called("toolu_Read", "Read", { file_path: "README.md" }, "# Relay")
+      : [
+          {
+            type: "assistant",
+            message: { content: [{ type: "text", text: "The invite flow is ready." }] },
+            ...envelope,
+          },
+        ]),
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      usage: { input_tokens: 3, output_tokens: 2 },
+      ...envelope,
+    },
+    { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
+  ];
+
+  // SAFETY: each message above is one the pinned SDK or the runner emits, written in its JSON shape.
+  const numbered = [...opening, ...closing].map(
+    (message, sequence) => ({ sequence, message }) as RunnerEvent,
+  );
+
+  return [numbered.slice(0, opening.length), numbered.slice(opening.length)];
+}
+
+it.layer(SUITE)("the runner events route, at a Manager's turn's end", (it) => {
+  it.effect.each(SILENT_CASES)("$name", ({ kind, openedBy, ending, expected }) =>
+    Effect.gen(function* () {
+      const post = yield* standing;
+      const db = yield* Database;
+      const userId = `user-${randomUUID()}`;
+      yield* db.insert(user).values({ id: userId, name: "Ada", email: `${userId}@app.test` });
+      const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+      const started = yield* createAgent(userId, {
+        taskId: task.id,
+        idempotencyKey: randomUUID(),
+        model: HARNESS.CLAUDE_CODE.model,
+        effort: "high",
+        repository: "acme/relay",
+        descriptionSnapshot: "# Teammate invitations\n",
+        prompt: null,
+        runtime: HARNESS.CLAUDE_CODE.runtime,
+        payer: HARNESS.CLAUDE_CODE.payer,
+        kind,
+      });
+
+      const agent = Option.getOrThrow(started).agent;
+      const bearer = randomBytes(32).toString("base64url");
+      yield* recordAgentRunnerToken(userId, agent.id, runnerTokenDigest(bearer));
+      const target = { userId, conversationId: agent.conversationId };
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const clientKey = randomUUID();
+
+      yield* writer.writeAwaitingLine(
+        target,
+        openedBy === OPENED_BY.MEMBER
+          ? {
+              text: "Is the invite flow ready?",
+              clientKey,
+              sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+              ...(kind === AGENT_KIND.MANAGER
+                ? {
+                    chat: {
+                      agentId: agent.id,
+                      userId,
+                      authorName: "Ada",
+                      id: "a1b2c3d4",
+                      inReplyTo: null,
+                    },
+                  }
+                : undefined),
+            }
+          : {
+              text: "Check the invite flow.",
+              clientKey,
+              sender: { kind: MESSAGE_SENDER.AUTOMATION, automationId: undefined, name: "Nightly" },
+              metadata: automationLineMetadata({ kind: AUTOMATION_FIRING.MANUAL }),
+            },
+        Effect.succeed(true),
+      );
+
+      const [opening = [], closing = []] = chattingTurn(sentLineId(clientKey), ending);
+      yield* post(bearer, opening);
+
+      // Note that `chat_send` writes its message as its call runs, through the workspace's tools rather than the runner's events.
+      if (ending === ENDING.SENT) {
+        yield* writeManagerSaid(agent, {
+          clientKey: "toolu_send",
+          text: "On it.",
+          attachments: [],
+        });
+      }
+
+      yield* post(bearer, closing);
+
+      const said =
+        kind === AGENT_KIND.MANAGER
+          ? yield* queryManagerChat(userId, agent.id, { from: { manager: true }, limit: 10 })
+          : [];
+
+      const [turn] = yield* db
+        .select({ status: turns.status, failure: turns.failure, detail: turns.failureDetail })
+        .from(turns)
+        .where(eq(turns.conversationId, agent.conversationId));
+
+      assert.deepEqual(
+        {
+          said: said.map((message) => message.text),
+          status: turn?.status,
+          failure:
+            turn?.failure === null || turn?.failure === undefined
+              ? null
+              : { word: turn.failure, detail: turn.detail },
+        },
+        expected,
+      );
+    }),
   );
 });
