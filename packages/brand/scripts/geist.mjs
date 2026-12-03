@@ -115,7 +115,6 @@ export const GEIST = {
   },
 };
 
-export const GEIST_BLACK = "#000000";
 export const GEIST_WHITE = "#ffffff";
 
 export function geistTheme(theme) {
