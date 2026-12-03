@@ -578,8 +578,8 @@ export interface ManagerChatGap {
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
 
-/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its root and newest replies, newest first, with the asks standing on them. */
-export type AppManagerChatThread = ManagerChatPageView;
+/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its root and replies, newest first, the older pages read past its newest, any run not read between them a gap, as a chat's, with the asks standing on them. */
+export type AppManagerChatThread = Omit<AppManagerChat, "sending">;
 
 /** The threads of Managers' chats the windows hold, by the agent, then by the message each stands on. */
 export type AppManagerChatThreads = Readonly<

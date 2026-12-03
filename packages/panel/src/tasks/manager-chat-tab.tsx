@@ -78,6 +78,7 @@ import {
   managerWorkingLine,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import {
   type NewLineMark,
@@ -88,7 +89,7 @@ import {
 } from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { ManagerChatGap } from "@repo/host/app-state";
+import type { AppManagerChatThread, ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ChannelMessage,
@@ -821,6 +822,32 @@ function ChatGap({ agentId, gap }: { agentId: string; gap: ManagerChatGap }): Re
   );
 }
 
+/** A gap of a thread, read before the oldest reply held over it as the reader reaches it (`LogGap`), which the host lays inside it. */
+function ThreadGap({
+  agentId,
+  root,
+  gap,
+}: {
+  agentId: string;
+  root: string;
+  gap: ManagerChatGap;
+}): ReactNode {
+  const { mutate, isPending, isError, data } = useMutation(
+    actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER),
+  );
+
+  const unanswered = data !== undefined && "failure" in data;
+
+  return (
+    <LogGap
+      at={String(gap.above)}
+      onRead={() => mutate({ agentId, root, before: gap.above })}
+      reading={isPending}
+      failed={isError || unanswered}
+    />
+  );
+}
+
 /** Each message's row key by the message's id, as a log keeps its rows (`messageRowOf`), but for `but`, a thread's own root. */
 function rowKeysById(rows: readonly ChatRow[], but?: string): ReadonlyMap<string, string> {
   return new Map(
@@ -859,6 +886,7 @@ function threadRowsOf(
   replies: readonly ManagerChatLine[],
   asks: ManagerAsks | undefined,
   sent: readonly ChatRow[],
+  gaps: readonly ManagerChatGap[],
 ): readonly ChatRow[] {
   const lines = [root, ...replies];
   const byId = new Map(lines.map((line) => [line.message.id, line] as const));
@@ -909,9 +937,28 @@ function threadRowsOf(
   return [
     messageRowOf(root),
     { kind: CHAT_ROW.RULE, key: RULE_KEY, count: laid.length },
-    ...laid,
+    ...withGapRows(laid, gaps),
     ...going,
   ];
+}
+
+/** A thread's rows, oldest first, each gap of its read laid before the first reply newer than it, and one with no reply newer than it after them all. */
+function withGapRows(
+  rows: readonly ChatRow[],
+  gaps: readonly ManagerChatGap[],
+): readonly ChatRow[] {
+  if (gaps.length === 0) return rows;
+  const waiting = gaps.toSorted((one, other) => one.below - other.below);
+
+  const laid = rows.flatMap((row): readonly ChatRow[] => {
+    if (row.kind !== CHAT_ROW.MESSAGE) return [row];
+    const under = waiting.filter((gap) => gap.below < row.line.message.seq);
+    waiting.splice(0, under.length);
+
+    return [...under.map(gapRowOf), row];
+  });
+
+  return [...laid, ...waiting.map(gapRowOf)];
 }
 
 /**
@@ -1025,6 +1072,27 @@ interface ManagerChatTabDoors {
   readonly cards?: DelegationDoors["cards"];
   /** The threads the Manager posted that wait on the reader (`ThreadsDock`). */
   readonly threads?: AgentThreads | undefined;
+}
+
+/** The message `messageId`'s thread stands on, where the reader's threads hold it among a thread's latest replies; none otherwise. */
+function threadRootOf(
+  threads: readonly ManagerThreadView[] | undefined,
+  agentId: string,
+  messageId: string,
+): string | undefined {
+  return threads?.find(
+    (each) => each.agentId === agentId && each.replies.some((reply) => reply.id === messageId),
+  )?.rootId;
+}
+
+/** The message a thread's read stands on, as its replies name it, or its root where it holds no reply; none before it answers. */
+function rootOfThreadRead(thread: AppManagerChatThread | undefined): string | undefined {
+  if (thread === undefined) return undefined;
+
+  return (
+    thread.messages.find((message) => message.threadRoot !== null)?.threadRoot ??
+    thread.messages.find((message) => message.threadRoot === null)?.id
+  );
 }
 
 /** No messages held, as a chat not read yet holds. */
@@ -1443,13 +1511,27 @@ export function ManagerChatTab({
   // Note that a reply the chat's own page does not hold is found in its thread by the reader's threads, which hold each one's root and latest replies.
   const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
 
+  // Note that a message the chat cannot place, as a link to an old reply names one alone, is read for through the thread it stands in, which the service finds by the message (`MANAGER_CHAT_THREAD_READ`), so the chat beside it reads none of its own pages for a reply it never holds.
+  const sought = asked?.messageId;
+
+  const unplaced =
+    sought !== undefined &&
+    chatMessageLanding(view, sought, (id) => threadRootOf(readerThreads, agent.id, id)).kind ===
+      CHAT_LANDING.UNREAD;
+
+  const soughtRead = useHeld(managerChatThreadQuery(agent.id, unplaced ? sought : undefined));
+  const soughtRoot = unplaced ? rootOfThreadRead(heldValue(soughtRead)) : undefined;
+
   const rootOf = useCallback(
     (messageId: string) =>
-      readerThreads?.find(
-        (each) => each.agentId === agent.id && each.replies.some((reply) => reply.id === messageId),
-      )?.rootId,
-    [readerThreads, agent.id],
+      threadRootOf(readerThreads, agent.id, messageId) ??
+      (messageId === sought && soughtRoot !== sought ? soughtRoot : undefined),
+    [readerThreads, agent.id, sought, soughtRoot],
   );
+
+  // Note that the chat's older pages are read for a message only once its thread's read says it stands in the chat itself, or could not say.
+  const seeksInChat =
+    !unplaced || soughtRoot === sought || soughtRead.standing === HELD_STANDING.NEVER_FAILED;
 
   const askedLanding =
     asked?.thread === true ? chatMessageLanding(view, asked.messageId, rootOf) : undefined;
@@ -1477,7 +1559,7 @@ export function ManagerChatTab({
     caughtUp: chat !== undefined,
     whole: before === undefined,
     olderFailed,
-    loadOlder: () => onNearTop?.(),
+    loadOlder: () => (seeksInChat ? onNearTop?.() : undefined),
     pages: chat?.messages.length ?? 0,
     // Note that the chat is followed as it is written, so a message read whole and not found is gone.
     settled: true,
@@ -1850,7 +1932,7 @@ export function ManagerThreadTab({
     mutate: readOlder,
     isError: olderErred,
     data: olderAnswer,
-  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
 
   // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same.
   const olderFailed = olderErred || (olderAnswer !== undefined && "failure" in olderAnswer);
@@ -1862,26 +1944,36 @@ export function ManagerThreadTab({
   // The Manager's asks, whose answers given in the Inbox stand among the thread's lines.
   const asks = useChatAsks();
 
-  // The message the thread stands on, among the chat's messages read: a reply's root never stands among its replies.
+  // The message the thread stands on, as the chat or the thread's own read holds it: a reply's root never stands among its replies.
   const rootLine = view.top.find(
     (line) => line.message.id === root && line.message.threadRoot === null,
   );
 
-  // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read, and then inside each gap, which may hold it too.
-  const before = chat?.before ?? chat?.gaps?.[0]?.above;
-  const lacksRoot = chat !== undefined && rootLine === undefined && before !== undefined;
-  useEffect(() => {
-    if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, before });
-  }, [lacksRoot, before, readOlder, agent.id]);
+  // Note that the thread is drawn once its own read reaches its root, its older pages read for it a page at a time before any of it is drawn, so no reply lands above one drawn and the chat beside it reads nothing for it; where that read never answered, a chat holding the root and its replies, as one read with its replies among its messages does, draws it.
+  const thread = heldValue(threadRead);
+  const before = thread?.before;
 
-  // Note that a root read for to the chat's start and not found is gone, which a holder that lets the thread go hears once.
-  const gone = chat !== undefined && !lacksRoot && rootLine === undefined;
+  const reached =
+    thread !== undefined &&
+    (before === undefined || thread.messages.some((message) => message.id === root));
+
+  const lacksRoot = thread !== undefined && !reached && before !== undefined;
+  useEffect(() => {
+    if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, root, before });
+  }, [lacksRoot, before, readOlder, agent.id, root]);
+
+  const threadFailed = threadRead.standing === HELD_STANDING.NEVER_FAILED;
+  const ready = reached || (threadFailed && rootLine !== undefined);
+
+  // Note that a thread read to its start without its root is gone, which a holder that lets the thread go hears once.
+  const gone = chat !== undefined && ready && rootLine === undefined;
   useEffect(() => {
     if (gone) onGone?.();
   }, [gone]);
 
   /** Asks the page the root may stand in again, where the last ask did not answer. */
-  const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
+  const onOlder =
+    before === undefined ? undefined : () => readOlder({ agentId: agent.id, root, before });
 
   const rows = useMemo(
     () =>
@@ -1893,8 +1985,9 @@ export function ManagerThreadTab({
             view.threads.get(root) ?? NO_LINES,
             asks,
             sendingRowsOf(composer.sent, view.sending.channel),
+            thread?.gaps ?? NO_GAPS,
           ),
-    [rootLine, view.threads, root, asks, composer.sent, view.sending],
+    [rootLine, view.threads, root, asks, composer.sent, view.sending, thread?.gaps],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1965,8 +2058,11 @@ export function ManagerThreadTab({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    // Note that a thread's log lays neither the chat's setup nor its gaps.
-    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.GAP) return null;
+    // Note that a thread's log lays no setup, and its gaps are its own read's.
+    if (row.kind === CHAT_ROW.SETUP) return null;
+
+    if (row.kind === CHAT_ROW.GAP)
+      return <ThreadGap agentId={agent.id} root={root} gap={row.gap} />;
 
     if (row.kind === CHAT_ROW.ANSWER) {
       return asks === undefined ? null : (
@@ -1996,9 +2092,8 @@ export function ManagerThreadTab({
     );
   };
 
-  // Note that the thread is read off the chat's own read, so it fails and stands as the chat does.
-  // Note that the thread's words stand once its chat and root are read, and Reply mounts over them only then.
-  const logDrawn = chat !== undefined && !lacksRoot && rootLine !== undefined;
+  // Note that the thread's words stand once its chat is read and its own read reached its root, and Reply mounts over them only then.
+  const logDrawn = chat !== undefined && ready && rootLine !== undefined;
   // Note that the ask's box stays drawn as the log lands, so the words it quotes from are a scope of their own once the log stands, which its Reply binds to anew.
   const askScope = logDrawn ? list : NO_SCOPE;
 
@@ -2010,7 +2105,7 @@ export function ManagerThreadTab({
         onRetry={() => retryChat({ agentId: agent.id })}
         centered
       />
-    ) : threadRead.standing === HELD_STANDING.NEVER_FAILED ? (
+    ) : threadFailed && !ready ? (
       // Note that a thread read apart from its chat that never answered says so with Retry, as the chat does.
       <TranscriptReadFailed
         failedWith={threadRead.cause}
@@ -2023,7 +2118,7 @@ export function ManagerThreadTab({
       <Conversation list={list}>
         <OlderReadFailed onRetry={onOlder} />
       </Conversation>
-    ) : chat === undefined || lacksRoot ? (
+    ) : chat === undefined || !ready ? (
       <ManagerThreadSkeleton />
     ) : rootLine === undefined ? (
       // A root gone from the chat, as a rewind drops one, takes its thread with it.

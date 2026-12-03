@@ -798,11 +798,16 @@ export function composeAgents(
       held: dependencies.held,
       drawsGaps: dependencies.drawsGaps === true,
       threadsApart: dependencies.threadsApart === true,
-      sealThread: ({ agentId, root, userId }, poll, after) =>
+      sealThread: ({ agentId, root, userId, before }, poll, after) =>
         asked(
           client.liveRead(
             MANAGER_CHAT_THREAD_READ,
-            { id: agentId, root, userId },
+            {
+              id: agentId,
+              root,
+              userId,
+              ...(before === undefined ? undefined : { before: String(before) }),
+            },
             poll ? { after } : undefined,
           ),
         ),
@@ -2044,6 +2049,8 @@ function composed(
         return { landed: rows !== undefined };
       }),
     AGENTS_MANAGER_CHAT_OLDER: ({ agentId, before }) => managerChats.older(agentId, before),
+    AGENTS_MANAGER_CHAT_THREAD_OLDER: ({ agentId, root, before }) =>
+      managerChats.threads.older(new ManagerChatThreadKey({ agentId, root }), before),
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (read) =>
         Effect.tap(

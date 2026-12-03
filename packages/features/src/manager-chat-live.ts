@@ -298,6 +298,9 @@ export const MANAGER_CHAT_READ = liveRead({
  * replies, newest first, `MANAGER_CHAT_THREAD_PAGE` a page before the `seq`
  * the read names, the root on the oldest page, with the asks standing on
  * them, as the chat's own read carries its messages' (`MANAGER_CHAT_READ`).
+ * Note that `root` may name any message of the thread, a reply among them,
+ * as a link to a reply names it alone, and the thread read is the one it
+ * stands in, each reply naming its root.
  */
 export const MANAGER_CHAT_THREAD_READ = liveRead({
   name: "managerChatThread",

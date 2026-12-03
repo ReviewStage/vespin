@@ -333,6 +333,13 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           [...replies.toReversed(), second].map((message) => message.id),
           "a thread's read holds its replies, newest first, then its root",
         );
+        assert.deepEqual(
+          (yield* liveThreadOf(teammate, agentId, replies[0]?.id ?? "")).messages.map(
+            (message) => message.id,
+          ),
+          [...replies.toReversed(), second].map((message) => message.id),
+          "a thread's read named by one of its replies, as a link to it names it, reads the thread it stands in",
+        );
         assert.deepEqual((yield* liveThreadOf(outsider, agentId, second.id)).messages, []);
       }),
   );

@@ -834,6 +834,13 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });
 
+/** The page of one thread of a Manager's chat before the `seq` named, by the agent and the message the thread stands on. */
+export const managerChatThreadOlderParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  root: EffectSchema.NonEmptyString,
+  before: countedNumber,
+});
+
 export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });

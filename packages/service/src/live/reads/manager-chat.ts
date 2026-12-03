@@ -47,6 +47,7 @@ import {
   MANAGER_CHAT_TOP_PAGE,
 } from "@repo/features/manager-chat-live";
 import { and, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { chatAskLiveStatements } from "../../inbox/inbox-store.js";
@@ -83,8 +84,20 @@ function chatSpan(before: string, paging: string): PageSpan {
     : { from: beforeOf(before), limit: MANAGER_CHAT_PAGE + 1, summarized: false };
 }
 
-/** A page of the thread under `root` before `before`: the root and its replies. */
-function threadSpan(root: string, before: string): PageSpan {
+/**
+ * A page of the thread `message` stands in, before `before`: its root and
+ * its replies. Note that the read may name any message of the thread, the
+ * root or a reply, as a link to a reply names it alone, so the thread is the
+ * one the message stands in, read from the chat itself.
+ */
+function threadSpan(agentId: string, message: string, before: string): PageSpan {
+  const named = alias(managerChatMessage, "named");
+
+  const root = sql`coalesce((
+    select coalesce(${named.threadRoot}, ${named.id}) from ${managerChatMessage} as ${sql.identifier("named")}
+    where ${named.agentId} = ${agentId} and ${named.id} = ${message}
+  ), ${message})`;
+
   return {
     from: and(
       or(eq(managerChatMessage.id, root), eq(managerChatMessage.threadRoot, root)),
@@ -208,7 +221,7 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     [TOPIC.ACCOUNT, userId],
   ],
   statements: ({ userId, id, root, before }) => {
-    const span = threadSpan(root, before);
+    const span = threadSpan(id, root, before);
 
     return { messages: messagesStatement(userId, id, span), ...asksStatements(userId, id, span) };
   },

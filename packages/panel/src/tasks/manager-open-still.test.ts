@@ -282,7 +282,11 @@ const roots: Root[] = [];
  * launch before kept them, each frame its chat draws kept in `frames`, and
  * each older page asked for, by where it was asked before, in `older`.
  */
-async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
+async function openKept(
+  chat: AppManagerChat,
+  asks: readonly InboxItem[],
+  beside?: { readonly root: string; readonly thread?: AppManagerChat | undefined },
+) {
   const frames: Frame[] = [];
   const older: number[] = [];
 
@@ -309,6 +313,13 @@ async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
       tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
       [LIVE_READ.MANAGER_CHAT]: chatSlice(chat, true),
       [LIVE_READ.INBOX_ITEMS]: itemsSlice(asks, true),
+      ...(beside?.thread === undefined
+        ? undefined
+        : {
+            [LIVE_READ.MANAGER_CHAT_THREAD]: {
+              [MANAGER.id]: { [beside.root]: { rows: beside.thread, kept: true } },
+            },
+          }),
     },
   );
 
@@ -320,6 +331,8 @@ async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
   });
 
   const held = new ManagerPagesHeld();
+
+  if (beside !== undefined) held.of(MANAGER.id).besideThread.setState(() => beside.root);
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const root = createRootRoute();
   const places = createRoute({ getParentRoute: () => root, id: "places" });
@@ -975,4 +988,41 @@ test("a Chief of Staff's chat, read by its own messages, opens on a full screen 
   await settleQueries();
 
   assertStill(frames);
+});
+
+test("a thread opened beside the chat, its root older than the chat's pages read, takes its root from the thread's own read and reads no page above the chat's drawn rows", async () => {
+  standLong();
+  const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
+  const root = said(50);
+  const replies = [said(52), said(51)].map((reply) => ({ ...reply, threadRoot: root.id }));
+
+  const { container, older } = await openKept({ messages: top, before: 110 }, [], {
+    root: root.id,
+    thread: { messages: [...replies, root] },
+  });
+
+  assert.match(container.textContent ?? "", /Step 50\./u, "the thread's root stands in its pane");
+  assert.deepEqual(older, [], "no page of the chat is read above its drawn rows to find the root");
+});
+
+test("a thread never opened before, its root older than the chat's pages read, reads no page above the chat's drawn rows while its own read answers", async () => {
+  standLong();
+  const top = Array.from({ length: 30 }, (_, at) => said(400 - at * 10));
+  const root = said(50);
+  const replies = [said(52), said(51)].map((reply) => ({ ...reply, threadRoot: root.id }));
+
+  const { container, older } = await openKept({ messages: top, before: 110 }, [], {
+    root: root.id,
+  });
+
+  // The thread's own read answers a moment later, its root on its oldest page.
+  lay(() => ({
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      [MANAGER.id]: { [root.id]: { rows: { messages: [...replies, root] } } },
+    },
+  }));
+  await settleQueries();
+
+  assert.match(container.textContent ?? "", /Step 50\./u, "the thread's root stands in its pane");
+  assert.deepEqual(older, [], "no page of the chat is read above its drawn rows to find the root");
 });
