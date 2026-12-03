@@ -719,7 +719,7 @@ function servedAnswer<Read extends LiveReadName>(
  * an observer of its query as `useHeld` holds one, so its follow opens, and
  * let go once it answers, the host keeping it among those let go lately,
  * so the next read of it answers at once while the host asks it again.
- * Note that a read standing failed is asked again first, by its Try again
+ * Note that a read standing failed, with nothing or only a kept copy to show, is asked again first, by its Try again
  * (`LIVE_RETRIES`), since nothing reads a failed read again of its own
  * (`retryOnMount`). Fails as the query does where the host cannot answer.
  */
@@ -740,7 +740,12 @@ export async function readHeld<Read extends LiveReadName>(
 
     const retry = live === undefined ? undefined : LIVE_RETRIES[live.read];
 
-    if (live !== undefined && held?.failed === true && held.rows === undefined) {
+    // Note that a kept copy whose read failed is asked again too, since that failure may be a launch's old, and the callback reads once.
+    if (
+      live !== undefined &&
+      held?.failed === true &&
+      (held.rows === undefined || held.kept === true)
+    ) {
       await retry?.(live.ids, query.meta);
     }
 

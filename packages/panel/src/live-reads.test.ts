@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskTreeAnswer } from "@repo/features/task-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { NO_REPOSITORY } from "@repo/host/app-state";
 import { afterEach, test, vi } from "vitest";
 import { readHeld, repositoryPathsQuery } from "./live-reads.js";
@@ -32,7 +33,11 @@ function listing(...names: string[]): TaskTreeAnswer {
 }
 
 /** The document with the task's paths standing as `held`. */
-function withPaths(held: { readonly rows: TaskTreeAnswer; readonly kept?: true }) {
+function withPaths(held: {
+  readonly rows: TaskTreeAnswer;
+  readonly kept?: true;
+  readonly failed?: true;
+}) {
   return { ...document, [LIVE_READ.REPOSITORY_PATHS]: { [TASK_ID]: { [NO_REPOSITORY]: held } } };
 }
 
@@ -59,5 +64,20 @@ test("a callback's read of paths kept from an earlier launch answers the host's 
   await reading;
 
   assert.equal(beforeAnswer, undefined, "the kept listing alone answers nothing");
+  assert.deepEqual(read, listing("README.md", "src/seats.ts"));
+});
+
+test("a callback's read of a kept path list whose last read failed asks it again and answers the new listing, rather than the failure a launch left", async () => {
+  fakeActPort({
+    [ACT_KIND.TASKS_PATHS_RETRY]: () => {
+      writeAppState(withPaths({ rows: listing("README.md", "src/seats.ts") }));
+
+      return Promise.resolve();
+    },
+  });
+  writeAppState(withPaths({ rows: listing("README.md"), kept: true, failed: true }));
+
+  const read = await readHeld(testQueryClientNow(), repositoryPathsQuery({ taskId: TASK_ID }));
+
   assert.deepEqual(read, listing("README.md", "src/seats.ts"));
 });
