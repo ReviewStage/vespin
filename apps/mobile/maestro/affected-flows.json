@@ -742,6 +742,10 @@
       ]
     },
     {
+      "paths": ["apps/mobile/modules/text-storage-observers/"],
+      "flows": ["portrait-detail", "tasks-search-open", "sender", "navigation"]
+    },
+    {
       "paths": [
         "packages/ui-native/src/accessibility.ts",
         "packages/ui-native/src/column-width-model.ts",
