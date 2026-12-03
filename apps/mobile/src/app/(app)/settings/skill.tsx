@@ -1,5 +1,3 @@
-// skill.tsx -- one installed skill's page under Settings' Skills, as the panel's Open shows it: its SKILL.md's frontmatter keys, then its body as Markdown, and the files beside it, read each time the page comes into view, with Edit in the bar where the reader may change it.
-
 import type { InstalledSkillContent } from "@repo/features/installed-skill-route-wire";
 import { formatBytes } from "@repo/features/number-format";
 import { readSkillFile, SKILL_KEY } from "@repo/features/skill-file";
@@ -15,7 +13,6 @@ import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** Where the read of the skill stands: out, answered, or not read. */
 const SKILL_READ = {
   READING: "reading",
   READ: "read",
@@ -27,12 +24,6 @@ type SkillRead =
   | { readonly kind: typeof SKILL_READ.READ; readonly content: InstalledSkillContent }
   | { readonly kind: typeof SKILL_READ.FAILED };
 
-/**
- * A frontmatter value as one span of inline code: its lines folded to one,
- * and fenced by more backticks than any run inside it, so a block scalar's
- * blank line, a `#`, a `-`, or a fence it holds stays words in its list item
- * rather than breaking out into a heading or a paragraph of its own.
- */
 function inlineCode(value: string): string {
   const line = value.replace(/\s*\n\s*/gu, " ").trim();
 
@@ -45,15 +36,6 @@ function inlineCode(value: string): string {
   return `${fence}${pad}${line}${pad}${fence}`;
 }
 
-/**
- * The skill's words, then its files by path and size, as the panel's Open
- * lists them. Note that the frontmatter's keys stand as a list, each key in
- * code beside its value in code, then the body under them as the Markdown it is, so
- * both wrap to the phone's width rather than standing as one block of code
- * a reader scrolls sideways through. The name is left out, since the page's
- * heading says it. A file with no frontmatter to read, or none but its
- * frontmatter, stands as written.
- */
 function skillWords(content: InstalledSkillContent): string {
   const files = content.files.map((file) => `- \`${file.path}\` · ${formatBytes(file.bytes)}`);
   const read = readSkillFile(content.skillFile);
@@ -73,10 +55,8 @@ function skillWords(content: InstalledSkillContent): string {
   return [...words, `**${SKILLS_LINE.FILES}**`, ...files].join("\n\n");
 }
 
-/** What the page says while it reads a skill it was opened on with no name. */
 const READING_UNNAMED = readingWords("the skill");
 
-/** The bar's title over a skill's page: none, since the page's own heading names the skill. */
 const NO_BAR_TITLE = "";
 
 export default function SkillScreen() {
@@ -93,7 +73,6 @@ export default function SkillScreen() {
   const [read, setRead] = useState<SkillRead>({ kind: SKILL_READ.READING });
   const [round, setRound] = useState(0);
 
-  // Note that the page reads the skill each time it comes into view, so one saved from its Edit draws as saved on the way back, and again on Try again.
   useFocusEffect(
     useCallback(() => {
       let held = true;
@@ -118,7 +97,6 @@ export default function SkillScreen() {
     }, [acts, skill, round]),
   );
 
-  // Note that the page is headed by the name its file says, so a skill renamed from Edit is headed by its new one.
   const shownName =
     read.kind === SKILL_READ.READ
       ? readSkillFile(read.content.skillFile)?.keys.get(SKILL_KEY.NAME)?.trim() || name
