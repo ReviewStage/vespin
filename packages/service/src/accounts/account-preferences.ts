@@ -6,7 +6,6 @@ import type {
   AccountSeamEffect,
 } from "@repo/database/models/account-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
-import { memberOfWorkspaceNotOwned } from "@repo/database/models/workspace-store";
 import type { accountPreferencesWriteSchema } from "@repo/features/account-wire";
 import { contextWindowSchema } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL_DEFAULT, isChaptersModel } from "@repo/features/chapters-model-choice";
@@ -153,24 +152,14 @@ function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey):
   return one !== undefined && onboardingSurveyStored(one) === onboardingSurveyStored(other);
 }
 
-const withInvitedSetupFinished = /* @__PURE__ */ Effect.fnUntraced(function* <
-  Snapshot extends object,
->(userId: string, row: AccountPreferencesRow | undefined, snapshot: Snapshot) {
-  if (row?.preferences.setupFinished !== undefined) return snapshot;
-  const invited = yield* hostedStoreOrUnavailable(memberOfWorkspaceNotOwned(userId));
-
-  return invited ? { ...snapshot, setupFinished: true } : snapshot;
-});
-
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
 ) {
   const row = yield* hostedStoreOrUnavailable(seams.readPreferences(userId));
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
-  const snapshot = snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
 
-  return yield* withInvitedSetupFinished(userId, row, snapshot);
+  return snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
 });
 
 export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -412,7 +401,8 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
 
-  const snapshot = snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
-
-  return { ...(yield* withInvitedSetupFinished(userId, row, snapshot)), txid: row.txid };
+  return {
+    ...snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt),
+    txid: row.txid,
+  };
 });

@@ -214,68 +214,79 @@ describe("latestStep", () => {
 });
 
 /** A node of a preview's tree as far as its words go. */
+/** A piece of a preview's words, as the native module reads it to say as the menu opens: words, or a moment and how it is said. */
+type DrawnPiece = { readonly words: string } | { readonly time: string; readonly at: number };
+
 type Drawn = {
   readonly kind: string;
-  readonly words?: string | undefined;
+  readonly words?: string | readonly DrawnPiece[] | undefined;
   readonly nodes?: readonly Drawn[] | undefined;
 };
 
 /** Every word a preview's tree draws, in the order it draws them. */
-function wordsOf(node: Drawn): string[] {
+function wordsOf(node: Drawn): Drawn["words"][] {
   if (node.words !== undefined) return [node.words];
 
   return (node.nodes ?? []).flatMap(wordsOf);
 }
 
 describe("managerPreview", () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = 100 * HOUR;
+
   it.each([
-    { counts: [], standing: "Idle · 2h · Opus 5.5", figures: [] },
+    {
+      counts: [],
+      standing: "Idle",
+      elapsed: [{ words: " · " }, { time: "since", at: now - 2 * HOUR }],
+      figures: [],
+    },
     {
       counts: [{ label: "Agents at work", count: 3 }],
-      standing: "Working · Opus 5.5",
+      standing: "Working",
+      elapsed: [],
       figures: ["3", "Agents at work"],
     },
-  ])("says $standing after the Manager's own turn ends", ({ counts, standing, figures }) => {
-    const HOUR = 60 * 60 * 1000;
-    const now = 100 * HOUR;
+  ])(
+    "says $standing after the Manager's own turn ends",
+    ({ counts, standing, elapsed, figures }) => {
+      const look = {
+        colors: {
+          GROUND: "g",
+          TEXT: "t",
+          TEXT_BODY: "b",
+          TEXT_MUTED: "m",
+          ACCENT_TEXT: "a",
+          CHIP_EDGE: "e",
+          WELL: "w",
+          DANGER: "d",
+        },
+        tone: () => "tone",
+        scale: 1,
+        dark: false,
+        pixelRatio: 2,
+      };
 
-    const look = {
-      colors: {
-        GROUND: "g",
-        TEXT: "t",
-        TEXT_BODY: "b",
-        TEXT_MUTED: "m",
-        ACCENT_TEXT: "a",
-        CHIP_EDGE: "e",
-        WELL: "w",
-        DANGER: "d",
-      },
-      tone: () => "tone",
-      scale: 1,
-      dark: false,
-      pixelRatio: 2,
-      now,
-    };
+      const tree = previewTree(
+        managerPreview({
+          name: "Frontend Manager",
+          face: FACE,
+          status: AGENT_STATUS.COMPLETED,
+          archived: false,
+          movedAt: now - 2 * HOUR,
+          model: "Opus 5.5",
+          startedBy: { name: "Ada Lovelace", you: true, at: now - 48 * HOUR },
+          counts,
+        }),
+        look,
+      );
 
-    const tree = previewTree(
-      managerPreview({
-        name: "Frontend Manager",
-        face: FACE,
-        status: AGENT_STATUS.COMPLETED,
-        archived: false,
-        movedAt: now - 2 * HOUR,
-        model: "Opus 5.5",
-        startedBy: { name: "Ada Lovelace", you: true, at: now - 48 * HOUR },
-        counts,
-      }),
-      look,
-    );
-
-    expect(wordsOf(tree.root)).toEqual([
-      "Frontend Manager",
-      standing,
-      "Started by you · 2d ago",
-      ...figures,
-    ]);
-  });
+      expect(wordsOf(tree.root)).toEqual([
+        "Frontend Manager",
+        [{ words: standing }, ...elapsed, { words: " · " }, { words: "Opus 5.5" }],
+        [{ words: "Started by you" }, { words: " · " }, { time: "ago", at: now - 48 * HOUR }],
+        ...figures,
+      ]);
+    },
+  );
 });
