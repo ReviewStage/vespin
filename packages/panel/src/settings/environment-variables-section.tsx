@@ -191,8 +191,7 @@ const WORDS = {
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
   MASKED: "••••••••",
-  /** Under a variable a save drew at once, until the service takes it. */
-  SAVING: "Saving…",
+  SAVING: VARIABLE_WORDS.SAVING,
 } as const;
 
 /** The one toast saves stand under, so saves one after another take its place rather than stack. */

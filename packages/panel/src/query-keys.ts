@@ -41,6 +41,8 @@ export const QUERY_ROOT = {
   COMPUTER_USE_STATUS_ASKED: "computer-use-status-asked",
   /** Under Instant surfaces, the schedule that asks the host's held billing again while setup is awaited, by the workspace; it answers nothing drawn (`settings/billing-page.tsx`). */
   WORKSPACE_BILLING_SETUP_AWAITED: "workspace-billing-setup-awaited",
+  /** The workspace's agents the composer's `@` list offers for the word typed, by the reader that reads them, where the word stands, and the words (`tasks/mention-picker.tsx`); held only while the list is drawn. */
+  MENTION_AGENTS: "mention-agents",
   /** The apps on this Mac the composer's `@` list offers (`tasks/mac-apps.ts`). */
   COMPUTER_USE_APPS: "computer-use-apps",
   /** One app's icon on this Mac, by its bundle id or its name (`tasks/mac-apps.ts`). */

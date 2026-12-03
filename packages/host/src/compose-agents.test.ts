@@ -24,6 +24,7 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   LIVE_POLL_URL,
+  LIVE_READ,
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
@@ -33,6 +34,12 @@ import type {
   RepositoryPullRequestParams,
 } from "@repo/features/pull-request-view";
 import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
+import {
+  FILE_VIEWED_STATE,
+  type FileViewedState,
+  PULL_REQUEST_ACTION,
+  PULL_REQUEST_WRITE_OUTCOME,
+} from "@repo/features/pull-request-write-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -1276,9 +1283,9 @@ it.effect(
           const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
           const heldNow = () => {
-            const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.[
-              "acme/relay"
-            ]?.["42"]?.rows;
+            const held = harness
+              .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+              .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
             return held === undefined || "failure" in held ? undefined : held.pullRequest;
           };
@@ -1375,9 +1382,9 @@ it.effect(
       const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
 
       const heldNow = () => {
-        const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-          "42"
-        ]?.rows;
+        const held = harness
+          .pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION)
+          .at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
 
         return held === undefined || "failure" in held ? undefined : held.pullRequest;
       };
@@ -1416,9 +1423,9 @@ const NEWEST_PAGE = {
 
 /** The conversation `harness` holds of the relay pull request, where it answered. */
 function relayConversation(harness: Effect.Success<ReturnType<typeof subject>>) {
-  const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-    "42"
-  ]?.rows;
+  const held = harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).at(-1)?.[
+    WORKSPACE_ID
+  ]?.["acme/relay"]?.["42"]?.rows;
 
   return held === undefined || "failure" in held ? undefined : held.pullRequest;
 }
@@ -1586,6 +1593,188 @@ it.effect(
       }));
 
       assert.equal(asked[0], undefined);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a pull request's viewed marks kept on one launch draw on the next before the service answers; with it off, none are kept",
+  () =>
+    Effect.gen(function* () {
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
+
+      const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
+
+      // One launch holds the marks and lets them go; the next holds them while the service never answers, and reads what is drawn.
+      const relaunched = (instant: boolean) =>
+        Effect.gen(function* () {
+          const store = memoryKept();
+          const instantIn = (workspaceId: string) => instant && workspaceId === WORKSPACE_ID;
+
+          const first = yield* subject({
+            instantIn,
+            keptPullRequests: store,
+            pullRequests: { viewed: () => Effect.succeed(marks) },
+          });
+
+          yield* Effect.scoped(
+            Effect.andThen(first.acts.PULL_REQUESTS_PART_FOLLOW.hold(part), settled),
+          );
+          yield* settled;
+
+          const next = yield* subject({
+            instantIn,
+            keptPullRequests: store,
+            pullRequests: { viewed: () => Effect.never },
+          });
+
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* next.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+              yield* settled;
+
+              const told = next.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1);
+
+              return told?.[WORKSPACE_ID]?.["acme/relay"]?.["42"]?.rows;
+            }),
+          );
+        });
+
+      assert.deepEqual(yield* relaunched(true), marks);
+      assert.equal(yield* relaunched(false), undefined);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a viewed mark GitHub took answers once the marks were read again, so the mark drawn and kept across a launch is the one changed",
+  () =>
+    Effect.gen(function* () {
+      let state: FileViewedState = FILE_VIEWED_STATE.VIEWED;
+      const part = { part: PULL_REQUEST_PART.VIEWED, ...RELAY_PULL_REQUEST };
+
+      const harness = yield* subject({
+        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+        keptPullRequests: memoryKept(),
+        pullRequests: {
+          viewed: () =>
+            Effect.sync(() => ({
+              outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+              files: [{ path: "src/relay.ts", state }],
+            })),
+          action: () =>
+            Effect.sync(() => {
+              state = FILE_VIEWED_STATE.UNVIEWED;
+
+              return { outcome: PULL_REQUEST_WRITE_OUTCOME.DONE };
+            }),
+        },
+      });
+
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_ACTION({
+            ...RELAY_PULL_REQUEST,
+            request: { action: PULL_REQUEST_ACTION.UNMARK_FILE_VIEWED, path: "src/relay.ts" },
+          });
+
+          return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+            WORKSPACE_ID
+          ]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
+
+      assert.deepEqual(drawn, {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.UNVIEWED }],
+      });
+    }),
+);
+
+it.effect(
+  "under Instant surfaces the read a viewed mark GitHub took asks keeps the marks drawn where it fails",
+  () =>
+    Effect.gen(function* () {
+      let reads = 0;
+
+      const marks = {
+        outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
+        files: [{ path: "src/relay.ts", state: FILE_VIEWED_STATE.VIEWED }],
+      };
+
+      const harness = yield* subject({
+        instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+        pullRequests: {
+          viewed: () =>
+            Effect.sync(() => {
+              reads += 1;
+
+              return reads === 1 ? marks : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+            }),
+          action: () => Effect.succeed({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
+        },
+      });
+
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold({
+            part: PULL_REQUEST_PART.VIEWED,
+            ...RELAY_PULL_REQUEST,
+          });
+          yield* settled;
+          yield* harness.acts.PULL_REQUESTS_ACTION({
+            ...RELAY_PULL_REQUEST,
+            request: { action: PULL_REQUEST_ACTION.MARK_FILE_VIEWED, path: "src/other.ts" },
+          });
+          yield* settled;
+
+          return harness.pullRequestParts(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED).at(-1)?.[
+            WORKSPACE_ID
+          ]?.["acme/relay"]?.["42"]?.rows;
+        }),
+      );
+
+      assert.deepEqual(drawn, marks);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces an agent's published pull request kept on one launch gives way to the service refusing the agent on the next",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+
+      const launch = (agentClient?: NonNullable<Parameters<typeof subject>[0]>["agentClient"]) =>
+        Effect.gen(function* () {
+          const harness = yield* subject({
+            ...LISTED,
+            instantIn: () => true,
+            held: store,
+            ...(agentClient === undefined ? undefined : { agentClient }),
+          });
+
+          return yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* harness.acts.AGENTS_PULL_REQUEST_FOLLOW.hold({ agentId: AGENT_ID });
+              yield* settled;
+
+              return harness.pullRequestParts(LIVE_READ.PULL_REQUEST_PUBLISHED).at(-1)?.[AGENT_ID]
+                ?.rows;
+            }),
+          );
+        });
+
+      yield* launch();
+      yield* settled;
+
+      const drawn = yield* launch({
+        pullRequest: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+      });
+
+      assert.deepEqual(drawn, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
     }),
 );
 

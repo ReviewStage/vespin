@@ -48,6 +48,13 @@ export interface NativeMedia {
   readonly elsewhere?: boolean | undefined;
 }
 
+/** The count of a block's open comment threads: the block of the document as read, how many, and how VoiceOver hears the count. */
+export interface NativeCommentMark {
+  readonly block: number;
+  readonly count: number;
+  readonly heard: string;
+}
+
 /** A run of a table's cell: words with their looks and the address they link to. */
 export interface NativeTableRun {
   readonly text: string;
@@ -195,11 +202,25 @@ interface NativeDocumentFieldProps {
   readonly look: NativeLook;
   /** What each picture the lines name holds, handed apart from the words, since a picture lands after them. */
   readonly media?: readonly NativeMedia[] | undefined;
+  /** The count of each block's open comment threads, by the block of the document as read its lines came from. */
+  readonly comments?: readonly NativeCommentMark[] | undefined;
+  /** A block's count pressed, by the block of the document as read. */
+  readonly onCommentOpen?:
+    | ((event: NativeSyntheticEvent<{ readonly block: number }>) => void)
+    | undefined;
   readonly placeholder?: string | undefined;
   readonly editable?: boolean | undefined;
   readonly formats?: NativeFormats | undefined;
   /** The edit menu's Comment on the words selected; none where the document takes no comments. */
   readonly comment?: NativeCommentAct | undefined;
+  /** Comment on the caret's block, offered from the ⋯ at the block's trailing edge while the field holds the keyboard; none where no thread can be placed on a block. */
+  readonly blockComment?: NativeCommentAct | undefined;
+  /** The blocks of the document as read a thread can be started on, whose words the comment sheet can quote; the ⋯ stands on these alone. */
+  readonly commentableBlocks?: readonly number[] | undefined;
+  /** Comment pressed in the caret's block's ⋯, by the block of the document as read. */
+  readonly onBlockComment?:
+    | ((event: NativeSyntheticEvent<{ readonly block: number }>) => void)
+    | undefined;
   /** Whether the field grows to its words inside the page that holds it, rather than scrolling them itself, telling the height they ask for. */
   readonly fitsWords?: boolean | undefined;
   /** How far over the keyboard the caret's line keeps clear while something stands over the field's foot; none while nothing does. */

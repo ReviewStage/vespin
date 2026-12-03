@@ -71,6 +71,8 @@ export const READING_INBOX = "Reading your inbox…";
 
 export const READING_OLDER_INBOX = "Reading older items…";
 
+export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
+
 export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";

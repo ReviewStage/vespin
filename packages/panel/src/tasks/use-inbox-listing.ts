@@ -368,6 +368,7 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
     tasks.me,
     listsOlder && inbox.open && tasks.shown,
     instantAnywhere && holdsAnyItem(olderHeld),
+    instantAnywhere,
   );
 
   // The list's search, which narrows what it lists, never what it counts, and asks the service for what it finds past what the host holds.
@@ -633,8 +634,13 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
   // Note that the account's feed is waited on though no task holds an item, since it may hold threads on no task, while an account is signed in to read it.
   const feedUnread = tasks.signedIn && tasklessFeed.pending;
 
+  // Note that with Instant surfaces on anywhere, as the Inbox lists every workspace's items, a task list the device kept is drawn, so its read still out says nothing of reading beside rows it holds; `missing` still waits on the read itself.
+  const listDrawn = instantAnywhere && tasks.listKept;
+
   const reading =
-    listUnread || feedUnread || holdings.some((holding) => !read.items.has(holding.taskId));
+    (listUnread && !listDrawn) ||
+    feedUnread ||
+    holdings.some((holding) => !read.items.has(holding.taskId));
 
   // An item asked for by a link or a notification that no read holds once every read has landed is
   // not there for the reader, whether it was deleted or is of a task they cannot read, and its pane

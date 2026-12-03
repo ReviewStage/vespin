@@ -87,7 +87,7 @@ export type SwitcherAccount = {
 };
 
 /** What the account's row is named: where it goes, ahead of whose it is, so it never reads as a third workspace; one line, its address heading its section. */
-const SETTINGS = "Settings";
+export const SWITCHER_SETTINGS = "Settings";
 
 /** An act under the list's workspaces, such as New workspace. */
 export type SwitcherAction = {
@@ -114,8 +114,8 @@ type WorkspaceSwitcherProps = {
   readonly waitingElsewhere?: boolean | undefined;
 };
 
-/** What the switcher is heard as: the workspace and who shares it, as the panel's head says it, then that a thread waits in another where one does. */
-function heardAs(chosen: SwitcherWorkspace, waitingElsewhere: boolean): string {
+/** What the switcher is heard as, whichever bar draws it: the workspace and who shares it, as the panel's head says it, then that a thread waits in another where one does. */
+export function switcherHeard(chosen: SwitcherWorkspace, waitingElsewhere: boolean): string {
   return [
     `Workspace: ${chosen.name}`,
     chosen.line,
@@ -169,18 +169,20 @@ function MarkedTile({
   );
 }
 
+/** A workspace's letter in the system's filled square, which a menu leads it with where it has no photo, as Notion's switcher leads each workspace with its icon. */
+export function switcherLetterGlyph(workspace: SwitcherWorkspace): Glyph {
+  return letterTileGlyph(identityLetter(workspace.name));
+}
+
 /**
  * A workspace as the menu holds it: its name over who shares it and what waits there, led by its
- * photo, or else its letter in the system's filled square in its tile's hue,
- * as Notion's switcher leads each workspace with its icon.
+ * photo, or else its letter tile in its tile's hue.
  */
 function workspaceChoice(workspace: SwitcherWorkspace, dark: boolean) {
   // Note that a row whose photo is still on its way stands with no image rather than its letter, so the letter never shows where a photo is coming.
   return menuActContent(
     workspace.name,
-    workspace.menuPhotoComing === true
-      ? undefined
-      : letterTileGlyph(identityLetter(workspace.name)),
+    workspace.menuPhotoComing === true ? undefined : switcherLetterGlyph(workspace),
     workspace.line,
     tileHue(workspace.id, dark),
     workspace.menuPhoto,
@@ -281,7 +283,7 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
         menuStyle("button"),
         buttonStyle("plain"),
         menuIndicator("hidden"),
-        accessibilityLabel(heardAs(chosen, waitingElsewhere)),
+        accessibilityLabel(switcherHeard(chosen, waitingElsewhere)),
         accessibilityIdentifier(SWITCHER_ID),
       ]}
     >
@@ -309,7 +311,13 @@ export const WorkspaceSwitcherItem = memo(function WorkspaceSwitcherItem(
       {account === undefined ? null : (
         <Section {...(account.signedInAs === undefined ? {} : { title: account.signedInAs })}>
           <SwiftUIButton
-            {...menuActContent(SETTINGS, GLYPH.SETTINGS, undefined, undefined, account.menuPhoto)}
+            {...menuActContent(
+              SWITCHER_SETTINGS,
+              GLYPH.SETTINGS,
+              undefined,
+              undefined,
+              account.menuPhoto,
+            )}
             onPress={account.onPress}
           />
         </Section>
