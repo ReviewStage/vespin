@@ -381,9 +381,13 @@ function threadsJoined(
  * its latest message places it, among those held: below them where no gap
  * stands, inside the newest gap where one does, and those under a gap the
  * page reached through after them. Note that a thread held as a launch
- * before kept it, under a gap, that moved into the gap since is laid where
- * the page places it, its old copy let go, as the service moved it; one held
- * as the page holds it, or more lately, stands as it is.
+ * before kept it, under a gap, is the page's word where the page carries it:
+ * one that moved into the gap since is laid where the page places it, its
+ * old copy let go, as the service moved it; one last active as held takes
+ * the page's copy in its place, as a mark written elsewhere changes it; and
+ * one the page reaches past without carrying is let go, since the page holds
+ * every thread last active from its oldest up to `before`, so it was deleted
+ * since. One held more lately than the page holds it stands as it is.
  */
 function olderThreadsLaid(
   held: AppManagerThreadsPage | undefined,
@@ -392,6 +396,8 @@ function olderThreadsLaid(
 ): AppManagerThreadsPage | undefined {
   if (held === undefined || held.before !== before) return undefined;
   const was = threadsByRoot(held);
+  const carried = threadsByRoot(page);
+  const floor = page.before;
 
   const fresh = page.threads.filter((thread) => {
     const stood = was.get(thread.agentId)?.get(thread.rootId);
@@ -401,11 +407,24 @@ function olderThreadsLaid(
 
   const moved = threadsByRoot({ threads: fresh });
 
-  const standing = held.threads.filter(
-    (thread) => moved.get(thread.agentId)?.get(thread.rootId) === undefined,
-  );
+  const standing = held.threads.flatMap((thread): readonly ThreadView[] => {
+    if (moved.get(thread.agentId)?.get(thread.rootId) !== undefined) return [];
+    const answered = carried.get(thread.agentId)?.get(thread.rootId);
 
-  const reached = reachedTo(held, page.before);
+    if (answered !== undefined) {
+      const changed =
+        answered.latestSeq === thread.latestSeq &&
+        JSON.stringify(answered) !== JSON.stringify(thread);
+
+      return [changed ? answered : thread];
+    }
+
+    const covered = thread.latestSeq < before && (floor === undefined || thread.latestSeq >= floor);
+
+    return covered ? [] : [thread];
+  });
+
+  const reached = reachedTo(held, floor);
 
   return heldOf(mergedByActivity(standing, fresh), reached.before, reached.gaps);
 }

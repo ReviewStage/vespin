@@ -2033,22 +2033,40 @@ it.effect(
       const keptRoots = kept?.["user-dana"]?.rows?.threads.map((thread) => thread.rootId);
       const joined = toldThreads(after);
 
-      after.live.managerThreadsOlder.set(
-        threadsRows([...threadsDown(210, 200), ...threadsDown(151, 112)]),
-      );
+      // Note that since the relaunch before, the thread rooted at 140 was read on another device and the one rooted at 120 was deleted, so the gap's page reads the first anew and skips the second.
+      const gapRows = threadsRows([...threadsDown(210, 200), ...threadsDown(151, 111)]);
+
+      after.live.managerThreadsOlder.set({
+        threads: gapRows.threads
+          .filter((thread) => thread.rootId !== "root-120")
+          .map((thread) => (thread.rootId === "root-140" ? { ...thread, unread: false } : thread)),
+        messages: gapRows.messages.filter((message) => message.id !== "root-120"),
+      });
 
       const gap = yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
 
       const roots = (from: number, to: number) =>
         threadsDown(from, to).map(([root]) => `root-${root}`);
 
+      const filled = after.managerThreads().at(-1)?.["user-dana"]?.rows?.threads;
+
       assert.deepEqual(
-        { keptRoots, joined, gap, filled: toldThreads(after) },
+        {
+          keptRoots,
+          joined,
+          gap,
+          filled: toldThreads(after),
+          unread: filled?.find((thread) => thread.rootId === "root-140")?.unread,
+        },
         {
           keptRoots: roots(151, 52),
           joined: { roots: [...roots(260, 211), ...roots(151, 52)], before: 211 },
           gap: { landed: true },
-          filled: { roots: [...roots(260, 200), ...roots(151, 52)], before: 52 },
+          filled: {
+            roots: [...roots(260, 200), ...roots(151, 52).filter((root) => root !== "root-120")],
+            before: 52,
+          },
+          unread: false,
         },
       );
     }).pipe(Effect.provide(localPlatform)),
@@ -2111,6 +2129,44 @@ it.effect(
         { kept: true, seqs: steps(52, 151).toReversed() },
       );
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "with Instant surfaces on in a Manager's workspace, a message on its way whose row lands in a gap of its chat is let go as the gap is read",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({
+        agentListed: () => ({ ...AGENT, workspaceId: "workspace-managers" }),
+        instantIn: (workspaceId) => workspaceId === "workspace-managers",
+      });
+
+      harness.live.managerChat.set(chatRows(151, 101));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      harness.answerChat({ agent: AGENT, messageId: "message-180" }, Effect.never);
+
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_SEND({
+          agentId: AGENT_ID,
+          clientKey: "key-message-180",
+          text: "Cut the release?",
+        }),
+      );
+
+      // The message lands at 180, but the chat's newest page next read starts past it, so it stands in a gap.
+      harness.live.managerChat.set(chatRows(260, 210));
+      yield* nextPoll;
+      const sent = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending?.length;
+      harness.live.managerChatOlder.set(chatRows(210, 160));
+      yield* harness.acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 211 });
+      const chat = harness.managerChats().at(-1)?.[AGENT_ID]?.rows;
+
+      assert.deepEqual(
+        { sent, sending: chat?.sending, landed: chat?.messages.some((each) => each.seq === 180) },
+        { sent: 1, sending: undefined, landed: true },
+      );
+    }),
 );
 
 it.effect(

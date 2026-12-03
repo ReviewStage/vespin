@@ -1038,7 +1038,7 @@ export function heldManagerChats(
             : withOlderPage(held, before, page.value, apart);
         };
 
-        // Note that behind Instant surfaces the page is laid as the service's own answer too (`paged`), so the chat keeps it across a launch, the messages on their way standing on what is drawn alone.
+        // Note that behind Instant surfaces the page is laid as the service's own answer too (`paged`), so the chat keeps it across a launch, the messages on their way standing on what is drawn alone, each whose row the page holds let go (`redraw`), as a send that landed while the chat was not read may stand in a gap.
         if (instant(agentId)) {
           const landed = slice.paged(agentId, (held) => {
             const laid = laidOn(held);
@@ -1047,6 +1047,8 @@ export function heldManagerChats(
               ? laid
               : { ...laid, sending: held.sending };
           });
+
+          if (landed) redraw(agentId);
 
           return { landed };
         }
