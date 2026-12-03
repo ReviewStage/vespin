@@ -35,6 +35,7 @@ import {
   Time,
   Tooltip,
   useMinute,
+  useNearView,
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -212,12 +213,30 @@ export function RunsSkeleton(): React.JSX.Element {
   );
 }
 
+/**
+ * The foot of a run history that reads its older runs as it comes within a
+ * screenful of the reader. Note that it stands under the oldest run drawn,
+ * keyed by it, so each page laid under it places a foot anew, and a foot
+ * still near once a page lands asks for the next.
+ */
+function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
+  useEffect(() => {
+    if (near) onNear();
+  }, [near, onNear]);
+
+  return <div ref={place} className="automation-runs-foot" aria-hidden />;
+}
+
 interface RunsShown {
   mine: boolean;
   created: boolean;
   automationId: string | undefined;
   linkedRun?: string | undefined;
   runs: RunsRead;
+  /** Reads the runs older than those drawn, none where the history is not paged. */
+  onOlder?: (() => void) | undefined;
   onRetry: () => void;
   onOpenAgent: (agentId: string) => void;
   onOpenSetup: () => void;
@@ -230,6 +249,7 @@ function RunsBody({
   automationId,
   linkedRun,
   runs,
+  onOlder,
   onRetry,
   onOpenAgent,
   onOpenSetup,
@@ -261,20 +281,25 @@ function RunsBody({
         ) : runs.runs.length === 0 ? (
           <EmptyState icon={<ClockIcon />}>{NO_RUNS_LINE}</EmptyState>
         ) : (
-          <List label="Runs">
-            {runs.runs.map((run) => (
-              <RunRow
-                key={run.id}
-                run={run}
-                keyHolder={mine ? undefined : CREATOR}
-                automationId={runs.starting?.has(run.id) === true ? undefined : automationId}
-                linked={run.id === linkedRun}
-                now={now}
-                onOpenAgent={onOpenAgent}
-                onOpenAutomation={onOpenSetup}
-              />
-            ))}
-          </List>
+          <>
+            <List label="Runs">
+              {runs.runs.map((run) => (
+                <RunRow
+                  key={run.id}
+                  run={run}
+                  keyHolder={mine ? undefined : CREATOR}
+                  automationId={runs.starting?.has(run.id) === true ? undefined : automationId}
+                  linked={run.id === linkedRun}
+                  now={now}
+                  onOpenAgent={onOpenAgent}
+                  onOpenAutomation={onOpenSetup}
+                />
+              ))}
+            </List>
+            {onOlder === undefined ? null : (
+              <OlderRunsFoot key={runs.runs.at(-1)?.id} onNear={onOlder} />
+            )}
+          </>
         )}
       </div>
     </ScrollArea>

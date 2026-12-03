@@ -134,7 +134,45 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
       });
   }, [runAutomation, automationId, instant]);
 
-  return { read, reload: held.reload, runNow };
+  const drawn = held.read !== undefined && "runs" in held.read ? held.read.runs : NO_RUNS;
+  const loadOlder = useOlderRuns(automationId, instant ? workspaceId : undefined, drawn.at(-1)?.id);
+
+  return { read, reload: held.reload, runNow, loadOlder };
+}
+
+/**
+ * The door that reads an automation's runs older than those drawn, laid on
+ * its held runs by the host (`automations.runsOlder`), one page out at a
+ * time; none unless Instant surfaces is on in `workspaceId`, so a page drawn
+ * without it pages nothing. Note that once the host says no older run
+ * stands, or the page is not read, it stops at the oldest run drawn, so a
+ * foot left near asks nothing more until another run is drawn oldest.
+ */
+function useOlderRuns(
+  automationId: string | undefined,
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+): (() => void) | undefined {
+  const { mutate, isPending } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUNS_OLDER));
+  const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+  // Note that runs drawn while none is held, a Run now's alone, page nothing, as no page of the history stands under them.
+  const stopped = oldest === undefined || oldest === stoppedAt;
+
+  const loadOlder = useCallback(() => {
+    if (automationId === undefined || workspaceId === undefined || isPending || stopped) return;
+
+    mutate(
+      { automationId, workspaceId },
+      {
+        onSuccess: (answer) => {
+          if (!("more" in answer) || !answer.more) setStoppedAt(oldest);
+        },
+        onError: () => setStoppedAt(oldest),
+      },
+    );
+  }, [mutate, isPending, stopped, automationId, workspaceId, oldest]);
+
+  return automationId === undefined || workspaceId === undefined || stopped ? undefined : loadOlder;
 }
 
 /** A workspace's runs as the Runs tab draws them: read, failed, or not yet read. */

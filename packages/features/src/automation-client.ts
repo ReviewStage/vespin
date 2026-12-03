@@ -128,12 +128,15 @@ export class HostedAutomationClient {
     );
   }
 
+  /** The automation's newest runs, or the page of them fired before the run `before` names. */
   runs(
-    params: AutomationIdParams,
+    params: AutomationIdParams & { readonly before?: string },
   ): Effect.Effect<AutomationRunsView, never, HttpClient.HttpClient> {
     return hostedCall(
       this.#hosted.automations.runs,
-      { id: params.automationId },
+      params.before === undefined
+        ? { id: params.automationId }
+        : { id: params.automationId, before: params.before },
       { as: AUTOMATION_RENAMES },
     );
   }
