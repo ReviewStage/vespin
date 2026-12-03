@@ -64,12 +64,10 @@ export const LIMIT_RESET = {
   MIDNIGHT: "midnight",
 } as const;
 
-/** When a limit an API key reached resets, by the rule its provider documents: after a span, or at the next midnight in a zone. */
 export type LimitReset =
   | { readonly kind: typeof LIMIT_RESET.AFTER; readonly after: Duration.Duration }
   | { readonly kind: typeof LIMIT_RESET.MIDNIGHT; readonly timeZone: DateTime.TimeZone };
 
-/** When `reset` falls for a limit reached at `now`, in epoch milliseconds. */
 export function limitResetAt(reset: LimitReset, now: number): number {
   switch (reset.kind) {
     case LIMIT_RESET.AFTER:
@@ -160,7 +158,6 @@ export type NativeMoment =
   | {
       readonly kind: typeof NATIVE_MOMENT.PLAN;
       readonly status: PlanStatus;
-      /** When a limit a key or a plan reached resets, where the harness's words name no time but its provider documents one. */
       readonly keyResets?: LimitReset;
     }
   | { readonly kind: typeof NATIVE_MOMENT.WAITING }
