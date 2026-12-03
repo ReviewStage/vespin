@@ -26,20 +26,23 @@
    spends (a terminal's sixteen inks, a file icon's) stays in that app's
    stylesheet.
 
-   The window is drawn as a sheet on a frame: the work column's ground
-   (`--ui-color-ground`) is the lightest in the light theme and a step
-   above the frame in the dark, and the frame the sidebar stands on is the
-   sidebar's ground (`--ui-color-sidebar`), so the sheet reads as lifted
-   off it in either theme.
+   The window is drawn as a sheet on a frame, in near steps of Geist's
+   grays so it reads soft rather than stark. In the dark the sidebar and the
+   frame it stands on are gray-100, the work column's ground
+   (`--ui-color-ground`) gray-200, and a raised card or menu gray-300, so
+   nothing is drawn on pure black. In the light the ground is the lightest,
+   the sidebar Geist's background-200 a breath under it (no grayer, since
+   the accent's link on its current row must still read at 4.5:1), and the
+   frame gray-100.
 
    A role names a step of Geist's (`geist.css`, generated from `@repo/brand`'s
    `geist.mjs`) wherever Geist has one: the fills and edges are its
    gray-alpha steps (100 a hover, 200 a strong fill, 300 a chosen one, 500 a
    press; 500 the strong edge, 600 the chosen edge, the strong edge 400 in
-   the dark), the border Geist's solid gray-400 in the light and
-   gray-300 in the dark, two steps off a card's own gray-100, so a card
-   stands off the ground by its fill under a soft edge that still parts a
-   card set inside another, the same on every ground it is drawn over, and the web's fields its background-100. A literal here is a color Geist has no
+   the dark), the border Geist's solid gray-400 in either theme, a
+   step off the dark card's own gray-300, so a card stands off the ground by
+   its fill under a soft edge that still parts a card set inside another,
+   the same on every ground it is drawn over, and the web's fields its background-100. A literal here is a color Geist has no
    step for: a shadow, a scrim, a veil, the tooltip's pill, find's yellows,
    the code's own words, and the switch's and scrollbar's alphas; and the
    chart's series, Geist's light teal, purple, green, pink, and gray held in
@@ -79,10 +82,10 @@
      or chosen in a set. */
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
   --ui-color-fill-pressed: var(--geist-gray-alpha-500);
-  /* The strong edge is a step softer in the dark than the light's, the same
-     as the border, where a white hairline reads stronger on near-black than a
-     black one on white. */
-  --ui-color-border: light-dark(var(--geist-gray-400), var(--geist-gray-300));
+  /* The strong edge is a step softer in the dark than the light's, where a
+     white hairline reads stronger on a dark ground than a black one on
+     white. */
+  --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: light-dark(var(--geist-gray-alpha-500), var(--geist-gray-alpha-400));
   --ui-color-border-selected: var(--geist-gray-alpha-600);
   /* The hairline round a row whose menu stands open, so the menu is plainly
@@ -249,7 +252,7 @@
      or chosen in a set. */
   --ui-color-fill-current: color-mix(in srgb, var(--ui-color-accent-text) 12%, transparent);
   --ui-color-fill-pressed: var(--geist-gray-alpha-500);
-  --ui-color-border: var(--geist-gray-300);
+  --ui-color-border: var(--geist-gray-400);
   --ui-color-border-strong: var(--geist-gray-alpha-400);
   --ui-color-border-selected: var(--geist-gray-1000);
   /* Note that a row's open-menu ring is the desktop's soft one, not the
@@ -314,15 +317,12 @@
 }
 
 /* The window's frame round its one panel (`@repo/panel`'s title bar and the
-   workspaces' column beside the sidebar and the work): a step darker than
-   the sidebar on the light ground, so the panel reads as laid on it, and the
-   sidebar's own black on the dark, where the panel's ground already stands a
-   step up from it. */
+   workspaces' column beside the sidebar and the work): Geist's gray-100 in
+   either theme, a step darker than the sidebar on the light ground, so the
+   panel reads as laid on it, and the sidebar's own gray in the dark, where
+   the panel's ground already stands a step up from it. */
 [data-ui-profile] {
-  --ui-color-frame: light-dark(
-    color-mix(in srgb, var(--ui-color-text) 8%, var(--ui-color-sidebar)),
-    var(--ui-color-sidebar)
-  );
+  --ui-color-frame: var(--geist-gray-100);
 }
 
 /* The open row of a column of rows (`NavItem`'s current place, `ListRow`'s
