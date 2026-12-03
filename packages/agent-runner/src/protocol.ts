@@ -56,7 +56,7 @@ export const INSTALLED_SKILLS = {
 export const MCP_SERVER = "team";
 
 /** How Claude Code and Cursor name a tool of an MCP server: `mcp__<server>__<tool>`. */
-export const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
+const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
 
 /** The permission rule that covers every tool of one MCP server: `mcp__<server>`. */
 export function mcpServerRule(server: string): string {
@@ -70,6 +70,26 @@ export function mcpToolPrefix(server: string): string {
 
 export function mcpToolName(server: string, tool: string): string {
   return `${mcpToolPrefix(server)}${tool}`;
+}
+
+/**
+ * A tool name `mcpToolName` wrote split back into its server and its tool,
+ * the server up to the first `__` after its first character, as
+ * `/^mcp__(.+?)__(.+)$/` would split it, but read in one pass, since that
+ * pattern backtracks for a long while over a name of many `__`; none for any
+ * other name.
+ */
+export function parseMcpToolName(
+  name: string,
+): { readonly server: string; readonly tool: string } | undefined {
+  const { LEAD, SEPARATOR } = MCP_TOOL_NAME;
+
+  if (!name.startsWith(LEAD)) return undefined;
+  const rest = name.slice(LEAD.length);
+  const at = rest.indexOf(SEPARATOR, 1);
+  const tool = at === -1 ? "" : rest.slice(at + SEPARATOR.length);
+
+  return tool === "" ? undefined : { server: rest.slice(0, at), tool };
 }
 
 export const CLAUDE_CODE_TOOL = {
