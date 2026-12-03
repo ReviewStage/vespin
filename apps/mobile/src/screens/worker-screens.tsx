@@ -31,6 +31,7 @@ import {
   useHeldTranscript,
   useOlderPages,
   useShownAgent,
+  useTranscriptGaps,
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -75,6 +76,7 @@ export function WorkerScreen() {
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const retry = useTranscriptRetry(id, call);
   const older = useOlderPages(id, transcript?.before, call);
+  const gaps = useTranscriptGaps(id, call);
 
   const failed = held?.failed === true || transcript?.failure !== undefined;
 
@@ -88,6 +90,7 @@ export function WorkerScreen() {
         pullRequests: NO_PULL_REQUESTS,
         wholePart: whole.read,
         placeAddress,
+        gaps: transcript?.gaps,
       }),
     [transcript, delegated?.task, failed, writing, readerId, toggles, whole.read, placeAddress],
   );
@@ -133,6 +136,7 @@ export function WorkerScreen() {
               : undefined,
           }}
           older={older}
+          gaps={gaps}
           repository={agent?.repository}
           onOpenLink={openLink}
           onToggle={(item) => setToggles((was) => toggledAt(was, item))}

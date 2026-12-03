@@ -683,6 +683,9 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  GAP_STANDING,
+  type GapReads,
+  type GapStanding,
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
@@ -697,10 +700,12 @@ export {
   delegatedWorker,
   drawnCallIds,
   type EndPress,
+  type GapCursor,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   rowsNear,
   type SaidFile,
   type ShownFile,
