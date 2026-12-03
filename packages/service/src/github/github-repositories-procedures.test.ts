@@ -19,6 +19,7 @@ import {
 } from "@repo/features";
 import {
   GITHUB_ACCESS,
+  type GitHubRepository,
   workspaceTokenRepositoriesAnswerSchema,
 } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
@@ -815,6 +816,60 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         assert.deepEqual(
           (yield* listWorkspaceTokenRepositories(member, workspace)).map((row) => row.repository),
           ["octo-member/side"],
+        );
+      }),
+  );
+});
+
+/** The App repositories route asked as the account given: a check or an uncheck. */
+const askAppRepository = (
+  bearers: ReadonlyMap<string, string>,
+  github: FakeGitHub,
+  userId: string,
+  workspaceId: string,
+  change: { readonly repository: string; readonly checked: boolean },
+) =>
+  answer(
+    bearers,
+    github,
+    new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES, ORIGIN), {
+      method: "PUT",
+      headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+      body: JSON.stringify({ workspaceId, ...change }),
+    }),
+  );
+
+it.layer(getTestDB())("the App repositories route", (it) => {
+  it.effect(
+    "a workspace's owner unchecks one of the App's repositories, which the listing moves out of those a task may start on, a plain member may not, a name the App does not list is not found, and a check moves it back",
+    () =>
+      Effect.gen(function* () {
+        const github = tokenGitHub(7331);
+        const { bearers, owner, member, workspace } = yield* openTokenWorkspace(github, 7331);
+
+        const ask = (userId: string, checked: boolean, repository = "ACME/relay") =>
+          askAppRepository(bearers, github, userId, workspace, { repository, checked });
+
+        const names = (repositories: readonly GitHubRepository[] | undefined) =>
+          (repositories ?? []).map((one) => [one.fullName, one.access, one.checked]);
+
+        const unchecked = listed(yield* ask(owner, false));
+        const byMember = yield* ask(member, true);
+        const stale = yield* ask(owner, false, "acme/relay-renamed");
+        const checked = listed(yield* ask(owner, true));
+
+        assert.deepEqual(
+          [names(unchecked.repositories), names(unchecked.unchecked)],
+          [[], [["acme/relay", GITHUB_ACCESS.APP, false]]],
+        );
+        assert.deepEqual(
+          byMember,
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(stale, refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND));
+        assert.deepEqual(
+          [names(checked.repositories), names(checked.unchecked)],
+          [[["acme/relay", GITHUB_ACCESS.APP, true]], []],
         );
       }),
   );

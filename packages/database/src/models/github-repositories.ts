@@ -13,6 +13,7 @@ import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { task } from "../schemas/task.js";
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
+import { workspaceUncheckedAppRepository } from "../schemas/workspace-unchecked-app-repository.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
 /**
@@ -345,6 +346,53 @@ const relabelTokenRepositories = SqlSchema.void({
     ),
 });
 
+const otherUncheckedRepository = alias(
+  workspaceUncheckedAppRepository,
+  "other_unchecked_repository",
+);
+
+/** A workspace's unchecked repository under the old name where it already holds the new one: the new one stands, and the table holds one per name in any case. */
+const deleteDuplicateUncheckedRepositories = SqlSchema.void({
+  Request: RelabelSchema,
+  execute: ({ from, to }) =>
+    Database.use((db) =>
+      db.delete(workspaceUncheckedAppRepository).where(
+        and(
+          namedAs(workspaceUncheckedAppRepository.repository, from),
+          sql`exists ${queryBuilder
+            .select({ one: otherUncheckedRepository.id })
+            .from(otherUncheckedRepository)
+            .where(
+              and(
+                eq(
+                  otherUncheckedRepository.organizationId,
+                  workspaceUncheckedAppRepository.organizationId,
+                ),
+                namedAs(otherUncheckedRepository.repository, to),
+                ne(otherUncheckedRepository.id, workspaceUncheckedAppRepository.id),
+              ),
+            )}`,
+        ),
+      ),
+    ),
+});
+
+const relabelUncheckedRepositories = SqlSchema.void({
+  Request: RelabelSchema,
+  execute: ({ from, to }) =>
+    Database.use((db) =>
+      db
+        .update(workspaceUncheckedAppRepository)
+        .set({ repository: to })
+        .where(
+          and(
+            namedAs(workspaceUncheckedAppRepository.repository, from),
+            ne(workspaceUncheckedAppRepository.repository, to),
+          ),
+        ),
+    ),
+});
+
 /** Every stored name of the repository moved from the old name to the new one, in any case, each table keeping one row where it holds one per name. */
 function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
   return Effect.gen(function* () {
@@ -366,6 +414,8 @@ function relabel(move: typeof RelabelSchema.Type): TaskStoreEffect<void> {
     yield* relabelChapters(move);
     yield* deleteDuplicateTokenRepositories(move);
     yield* relabelTokenRepositories(move);
+    yield* deleteDuplicateUncheckedRepositories(move);
+    yield* relabelUncheckedRepositories(move);
   });
 }
 

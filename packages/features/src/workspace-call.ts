@@ -49,6 +49,7 @@ const WORKSPACE_CALLS = {
   workspaceSlackBot: workspaceSlackBotContract,
   tokenRepositories: githubContract.tokenRepositories,
   setTokenRepository: githubContract.setTokenRepository,
+  setAppRepository: githubContract.setAppRepository,
 };
 
 /** Why a workspace call did not happen: a refusal one of its procedures declares, or no answer (`unanswered`). */

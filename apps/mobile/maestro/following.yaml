@@ -32,6 +32,13 @@ appId: dev.vespin.ios
 - takeScreenshot: following-chip
 - tapOn:
     id: "following-chip"
+# Note that a sheet opened at half height is drawn up first, since on the
+# folded Duo its Unfollow row, and the assignee's words on it, stood below
+# the window (run 46871980527, light and dark).
+- runFlow:
+    when:
+      notVisible: "You're the assignee"
+    file: subflows/full-sheet.yaml
 - assertVisible: "Let agents here use my machines"
 - assertVisible: "You're the assignee"
 - waitForAnimationToEnd
@@ -46,6 +53,10 @@ appId: dev.vespin.ios
 - tapOn: "Billing export"
 - tapOn:
     id: "following-chip"
+- runFlow:
+    when:
+      notVisible: "Unfollow"
+    file: subflows/full-sheet.yaml
 - assertVisible: "Unfollow"
 - assertNotVisible: "You're the assignee"
 - waitForAnimationToEnd

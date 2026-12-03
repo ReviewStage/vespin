@@ -29,22 +29,33 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-", "tasks-search-open", "sender"],
+        "flows": ["duo-", "tasks-search-open", "sender", "description-edit"],
         "paths": [
+          "apps/mobile/maestro/accessibility-ax3.yaml",
           "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-ports.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/answer.yaml",
+          "apps/mobile/maestro/automations.yaml",
+          "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/description-comment.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
+          "apps/mobile/maestro/feedback.yaml",
+          "apps/mobile/maestro/following.yaml",
+          "apps/mobile/maestro/github-line.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/search.yaml",
+          "apps/mobile/maestro/select.yaml",
+          "apps/mobile/maestro/sender.yaml",
+          "apps/mobile/maestro/settings-memory.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
@@ -73,13 +84,19 @@
         "paths": [
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/description-blank.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/lists-new-above.yaml",
+          "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/managers.yaml",
+          "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
@@ -103,6 +120,7 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/host/src/fixture-stage.ts",
           "packages/ui-native/src/ask-acts-fit-model.ts",
           "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
@@ -119,6 +137,10 @@
     ]
   },
   "areas": [
+    {
+      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
+      "flows": ["agent", "page-comment"]
+    },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
@@ -141,7 +163,15 @@
     },
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification", "tasks-search-open", "sender"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sign-in",
+        "notification",
+        "tasks-search-open",
+        "sender"
+      ]
     },
     {
       "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
@@ -350,6 +380,7 @@
       "paths": [
         "apps/mobile/src/tasks/use-description-",
         "apps/mobile/src/tasks/use-inline-description.ts",
+        "apps/mobile/src/use-document-mentions.ts",
         "apps/mobile/src/screens/description-edit-screens.tsx",
         "apps/mobile/src/app/(app)/edit-description/",
         "packages/ui-native/src/document-"
@@ -520,6 +551,17 @@
         "packages/ui-native/src/pill-"
       ],
       "flows": ["pill-field"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/use-mention-offer.ts",
+        "apps/mobile/src/use-mention-pills.ts",
+        "apps/mobile/src/mention-source.tsx",
+        "packages/ui-native/src/offer-tree.ts",
+        "packages/ui-native/src/mention-source-model.ts",
+        "apps/mobile/modules/pill-field/ios/OfferList.swift"
+      ],
+      "flows": ["compose", "inbox-feed", "mention-list", "pill-field"]
     },
     {
       "paths": [

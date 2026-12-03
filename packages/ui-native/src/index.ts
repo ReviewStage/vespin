@@ -142,7 +142,9 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { DiffView } from "./diff-view.js";
+export { type DiffLineTarget, DiffView } from "./diff-view.js";
+
+export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
@@ -371,6 +373,14 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
+
+export {
+  type FieldOffer,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  useOfferTrees,
+} from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 

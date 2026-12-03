@@ -83,7 +83,6 @@ import {
   ComposerInCard,
   GLYPH,
   HeldAsk,
-  MentionSuggestions,
   type MessageParts,
   OpenAskCard,
   type PictureRef,
@@ -116,9 +115,8 @@ import {
   takePastedText,
   takePictures,
 } from "../use-attached-pictures.js";
+import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
-import { useMentionOffer } from "../use-mention-offer.js";
-import { usePillField } from "../use-pill-field.js";
 import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
 
@@ -785,7 +783,6 @@ export function ThreadComposer({
 
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
   const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
-  const pillField = usePillField(draft.note, onNote, { attached: pictures, detach });
   const dictated = useDictation(draft.note, onNote);
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
@@ -795,16 +792,18 @@ export function ThreadComposer({
     place.taskId === undefined ? undefined : { taskId: place.taskId },
   );
 
-  const offered = useMentionOffer({ ...place, agentId: item.agentId }, pillField.mentions);
-  const mentions = skills === undefined ? offered : undefined;
+  const pills = useComposerPills(
+    { words: draft.note, onWords: onNote, pictures: { attached: pictures, detach } },
+    { ...place, agentId: item.agentId },
+    skills === undefined,
+  );
 
-  const asks = mentions === undefined && skills === undefined && controlsStand(item) && !asNew;
+  const asks = skills === undefined && controlsStand(item) && !asNew;
 
   const head =
     !asks &&
     onUnarchive === undefined &&
     skills === undefined &&
-    mentions === undefined &&
     said === undefined &&
     replies === undefined ? undefined : (
       <>
@@ -813,14 +812,6 @@ export function ThreadComposer({
         {asks ? <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} /> : null}
         {skills === undefined ? null : (
           <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
-        )}
-        {mentions === undefined ? null : (
-          <MentionSuggestions
-            groups={mentions.groups}
-            empty={mentions.empty}
-            crumb={mentions.crumb}
-            onPick={mentions.pick}
-          />
         )}
         {said === undefined ? null : <AskNote words={said} />}
       </>
@@ -836,7 +827,7 @@ export function ThreadComposer({
     placeholder,
     words: draft.note,
     onWords: onNote,
-    pills: pillField.pills,
+    pills,
     sendable: !asNew && (answerReady || nods) && reads === 0,
     onSend: (typed: string) => reads === 0 && sendTyped(typed),
     sendAs: nods ? GOT_IT_SEND : undefined,

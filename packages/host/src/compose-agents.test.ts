@@ -49,7 +49,6 @@ import {
   type AppTranscript,
   OWN_TRANSCRIPT,
 } from "./app-state.js";
-import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -73,6 +72,7 @@ import {
   WORKSPACE_ID,
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
+import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 /** The transcript's statements as they stand: `seq` its newest message, `turns` how many it has opened. */
@@ -187,6 +187,56 @@ function followersIn(told: WireValue | undefined): AppAgentFollowers[string][str
   // SAFETY: the held followers are the host's own, told as built.
   return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
 }
+
+/** The ids of the thread the account's items last told of the held item, in the order told. */
+function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+  // SAFETY: the account's items are told as wire values.
+  const account = accountItems().at(-1) as WireValue | undefined;
+
+  const tasks =
+    isRecord(account) && isRecord(account.rows) ? account.rows[INBOX_SCOPE_KIND.TASK] : undefined;
+
+  const items = isRecord(tasks) ? tasks[TASK_ID] : undefined;
+  // SAFETY: a telling's items are inbox items, as the window is told them.
+  const item = Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
+
+  return item?.thread?.map((message) => message.id);
+}
+
+it.effect(
+  "a reply under Instant surfaces, answered as the new message alone, is laid over the thread held, which stands whole and in order",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ instantSurfaces: true });
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+
+      const ids = [
+        "1a2b3c4d-0001-4e5f-8a9b-0c1d2e3f4a5b",
+        "1a2b3c4d-0002-4e5f-8a9b-0c1d2e3f4a5b",
+        "1a2b3c4d-0003-4e5f-8a9b-0c1d2e3f4a5b",
+        "1a2b3c4d-0004-4e5f-8a9b-0c1d2e3f4a5b",
+      ];
+
+      const thread = (item: InboxItem, count: number) => ({
+        stamps: [stampOf(item, TASK_ID, { messages: count })],
+        items: [{ ...ITEM_ROW, ...item }],
+        messages: ids.slice(0, count).map((id, at) => messageRowOf(item, id, at + 1)),
+        files: [],
+      });
+
+      harness.live.items.set(thread(HELD_ITEM, 3));
+      yield* toldTimes(harness.accountItems, 1);
+      assert.deepEqual(heldThreadTold(harness.accountItems), ids.slice(0, 3));
+
+      harness.live.items.set(thread({ ...HELD_ITEM, updatedAt: HELD_ITEM.updatedAt + 1 }, 4));
+      yield* nextPoll;
+
+      assert.ok(harness.itemsPaged.at(-1), "the reply was asked with its threads paged");
+      assert.deepEqual(heldThreadTold(harness.accountItems), ids);
+    }),
+);
 
 /** The Manager's followers told last, as its Settings draws them. */
 function followersTold(told: readonly WireValue[]): AppAgentFollowers[string][string] | undefined {
@@ -1472,25 +1522,6 @@ it.effect(
       assert.equal(relayConversation(harness)?.earlier, 2);
     }),
 );
-
-/** A store that keeps each read's last answer in memory, as the device's would across a launch. */
-function memoryKept(): HeldKeptStore {
-  /** Each read's kept answers, by the read, then its key. */
-  const kept = new Map<string, Map<string, string>>();
-
-  const readOf = (read: string) => {
-    const keys = kept.get(read) ?? new Map<string, string>();
-    kept.set(read, keys);
-
-    return keys;
-  };
-
-  return {
-    loaded: (name) => Effect.sync(() => kept.get(name.read)?.get(name.key)),
-    kept: (name, json) => Effect.sync(() => void readOf(name.read).set(name.key, json)),
-    forgotten: (name) => Effect.sync(() => void kept.get(name.read)?.delete(name.key)),
-  };
-}
 
 it.effect(
   "under Instant surfaces a conversation kept trimmed to fewer entries than its cursor vouches for is asked whole on the next launch, so its earlier count stands",

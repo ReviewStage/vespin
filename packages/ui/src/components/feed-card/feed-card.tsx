@@ -37,7 +37,7 @@ function FeedCardFrame({
         aria-current={current ? "true" : undefined}
       >
         <div
-          className={`ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap rounded-t-card border-b border-card-edge px-card-head-inline py-ui-6 ${washed ? "bg-attention-tint" : "bg-well"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap rounded-t-card border-b border-card-edge px-card-head-inline py-ui-6 ${washed ? "bg-attention-tint" : "bg-muted"}`}
         >
           {head}
         </div>

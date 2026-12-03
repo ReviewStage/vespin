@@ -67,6 +67,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedViews } from "./hosted-views.js";
 import { dropPictures } from "./interactions.js";
+import type { FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
@@ -262,6 +263,8 @@ export interface ComposerPills {
   readonly thumbnails?: ReadonlyMap<string, string> | undefined;
   /** Opens a held picture full screen, by its name, as a press on its pill asks. */
   readonly onPicturePress?: ((name: string) => void) | undefined;
+  /** What an `@` offers, drawn by the field's own native list, opened on the keystroke with no round trip (`FieldOffer`); none where the composer offers it otherwise. */
+  readonly offer?: FieldOffer | undefined;
 }
 
 /**
@@ -990,6 +993,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           maxLines={lines}
           onAtWord={pills?.onAtWord}
           onFocusChange={pills?.onFocusChange}
+          offer={pills?.offer}
           autoFocus={props.autoFocus === true}
           testID={testIds?.field ?? "composer-field"}
         />

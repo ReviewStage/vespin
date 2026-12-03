@@ -1,5 +1,5 @@
 /**
- * last-sign-in.ts -- which provider this Mac last signed in with, kept past sign-out for the gate's "Last used" chip.
+ * last-sign-in.ts -- which provider this Mac last signed in with, kept past sign-out for the sign-in card's "Last used" chip.
  *
  * The gate marks the way in the developer took last, as a devtool's sign-in
  * does, so it is kept in the renderer's own storage rather than on the
@@ -26,8 +26,12 @@ const STORAGE_KEY = "app.lastSignInProvider";
 /** The provider as kept: its own name, nothing more. */
 const storedProvider = Schema.Literals(Object.values(ACCOUNT_PROVIDER));
 
-/** The kept provider, or none where none was kept, it no longer reads, or storage refuses the read. */
-function readProvider(): AccountProvider | undefined {
+/**
+ * The kept provider, or none where none was kept, it no longer reads, or
+ * storage refuses the read. The site's `/sign-in` reads it too, on the same
+ * origin as the web app's tab, so its card marks the same way in.
+ */
+export function readLastSignIn(): AccountProvider | undefined {
   return Option.getOrUndefined(readKeptOption(STORAGE_KEY, storedProvider));
 }
 
@@ -36,7 +40,7 @@ export function useLastSignIn(
   account: AccountSnapshot | undefined,
   staged: boolean,
 ): AccountProvider | undefined {
-  const [kept, setKept] = useState(readProvider);
+  const [kept, setKept] = useState(readLastSignIn);
   const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.provider : undefined;
   useEffect(() => {
     if (staged || signedIn === undefined) return;

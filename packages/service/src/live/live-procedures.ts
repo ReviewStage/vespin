@@ -233,6 +233,7 @@
  * an open window within one coalesce window.
  */
 
+import type { ContractedRouter } from "@orpc/server";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readSyncWindow, SYNC_LOG, syncStanding } from "@repo/database/models/sync-log";
@@ -240,6 +241,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { presentedClient } from "@repo/features/client-identity";
+import type { HostedContract } from "@repo/features/contract";
 import {
   type AnyLiveRead,
   LIVE_PARAM,
@@ -269,7 +271,12 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { accountMiddleware, heldReadMiddleware, hosted } from "../orpc/base.js";
+import {
+  accountMiddleware,
+  type HostedProcedureContext,
+  heldReadMiddleware,
+  hosted,
+} from "../orpc/base.js";
 import { type LiveTopics, ownMovedKeys, syncMovedOf } from "../sync/live-query.js";
 import { NO_TOPICS } from "../sync/watch.js";
 import { LIVE_ANSWER_ATTRIBUTE, WHOLE_REASON, type WholeReason } from "./answer-span.js";
@@ -291,12 +298,13 @@ import { hostsRead } from "./reads/hosts.js";
 import { inboxItemsRead } from "./reads/inbox-items.js";
 import { inboxOlderRead } from "./reads/inbox-older.js";
 import { inboxSearchRead } from "./reads/inbox-search.js";
+import { inboxThreadRead } from "./reads/inbox-thread.js";
 import { installedSkillsRead } from "./reads/installed-skills.js";
 import { integrationStatusesRead } from "./reads/integration-statuses.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
-import { managerChatRead } from "./reads/manager-chat.js";
+import { managerChatRead, managerChatThreadRead } from "./reads/manager-chat.js";
 import { managerThreadsRead } from "./reads/manager-threads.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
@@ -1192,7 +1200,9 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
 }
 
 /** The live reads, each to a signed-in caller who is the account it names. */
-export function liveProcedures(seams: LiveProcedureSeams) {
+export function liveProcedures(
+  seams: LiveProcedureSeams,
+): ContractedRouter<HostedContract["live"], HostedProcedureContext> {
   const signedIn = hosted.live.use(heldReadMiddleware).use(accountMiddleware(seams.resolveUserId));
   const answerWorkspaces = answerBoundRead(workspacesRead);
 
@@ -1201,6 +1211,7 @@ export function liveProcedures(seams: LiveProcedureSeams) {
     inboxItems: signedIn.inboxItems.effect(answerBoundRead(inboxItemsRead)),
     inboxOlder: signedIn.inboxOlder.effect(answerBoundRead(inboxOlderRead)),
     inboxSearch: signedIn.inboxSearch.effect(answerBoundRead(inboxSearchRead)),
+    inboxThread: signedIn.inboxThread.effect(answerBoundRead(inboxThreadRead)),
     tasks: signedIn.tasks.effect(answerBoundRead(tasksRead)),
     taskRows: signedIn.taskRows.effect(answerBoundRead(taskRowsRead)),
     taskSearch: signedIn.taskSearch.effect(answerBoundRead(taskSearchRead)),
@@ -1219,6 +1230,7 @@ export function liveProcedures(seams: LiveProcedureSeams) {
     taskHistory: signedIn.taskHistory.effect(answerBoundRead(taskHistoryRead)),
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
     managerChat: signedIn.managerChat.effect(answerBoundRead(managerChatRead)),
+    managerChatThread: signedIn.managerChatThread.effect(answerBoundRead(managerChatThreadRead)),
     managerThreads: signedIn.managerThreads.effect(answerBoundRead(managerThreadsRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),

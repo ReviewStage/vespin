@@ -43,6 +43,7 @@ import {
 import { Environment, reporterLayer } from "./effect/seams.js";
 import { MACHINE_COMMAND_DECISION, type MachineCommandDecision } from "./machine-command-ask.js";
 import { scriptedSpawner } from "./testing/scripted-spawner.js";
+import { windowFocus } from "./window-focus.js";
 
 const ACCOUNT = "user-mac";
 
@@ -508,6 +509,7 @@ const subject = (
         return true;
       }),
       client: service.client,
+      focus: yield* windowFocus,
     };
 
     if (gate.turnEnded !== undefined) dependencies.turnEnded = gate.turnEnded;

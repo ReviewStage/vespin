@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { createTask } from "@repo/database/models/task-store";
+import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { messages } from "@repo/database/schemas/storage";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
@@ -11,11 +12,12 @@ import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
 import { MESSAGE_CHANNEL } from "../../core.js";
-import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { HOSTED_REFUSAL, repositoryNotReachable } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import {
@@ -58,7 +60,7 @@ const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
 /** One installation for each test's workspace, since one installation connects to one workspace and the suite's tests share a database. */
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 18 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 19 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -276,6 +278,37 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
         );
+      }),
+  );
+
+  it.effect(
+    "a Start on a task whose repository a member unchecked in the workspace since it was written is refused as not reachable and starts nothing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const ask = yield* promptAsk(owner, workspaceId);
+        yield* setWorkspaceAppRepositoryChecked(
+          owner,
+          workspaceId,
+          RELAY_REPOSITORY,
+          false,
+          new Date(),
+        );
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        const refused = yield* Effect.result(
+          startAgent(agentSessions, owner, ask).pipe(Effect.provide(services)),
+        );
+
+        assert.ok(Result.isFailure(refused));
+        assert.deepEqual(
+          refused.failure,
+          repositoryNotReachable({
+            reason: REPOSITORY_UNREACHED.UNCHECKED,
+            repository: RELAY_REPOSITORY,
+          }),
+        );
+        assert.equal(opened.length, 0);
       }),
   );
 

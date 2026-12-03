@@ -280,8 +280,32 @@ function suggestion(
   };
 }
 
+/** How long a field's taking the keyboard may wait for the JavaScript thread to idle before its rows are built anyway, in milliseconds: past the keyboard's rise, and before a first `@` is likely typed. */
+const SETTLE_TIMEOUT = 600;
+
+/**
+ * Whether a field that holds the keyboard has settled into it: true once the
+ * JavaScript thread first idles after the field took the keyboard, or once
+ * `SETTLE_TIMEOUT` has passed, so the work that follows a focus lands after
+ * the keyboard has risen rather than on the tap; false while it does not.
+ */
+function useSettledFocus(focused: boolean): boolean {
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (!focused) return setSettled(false);
+    const idle = requestIdleCallback(() => setSettled(true), { timeout: SETTLE_TIMEOUT });
+
+    return () => cancelIdleCallback(idle);
+  }, [focused]);
+
+  return focused && settled;
+}
+
 /** What an `@` being typed offers, what stands where nothing matches, and the press that writes one. */
 export interface MentionsOffered {
+  /** The words after the `@` it answers, which a native list holds a pick to, so it never acts on a row the words have moved past. */
+  readonly query: string;
   readonly groups: readonly MentionSuggestionGroup[];
   readonly empty: string | undefined;
   /** The kind the list is narrowed to, and the press back to every kind; none for every kind. */
@@ -312,7 +336,7 @@ export interface MentionPills {
  * of the words, so a keystroke never waits on the account's thousands of
  * tasks; a row's mark is worked out only for the rows drawn.
  */
-export function useMentionOffer(
+function useMentionState(
   place: {
     readonly workspaceId: string | undefined;
     readonly taskId: string | undefined;
@@ -324,13 +348,18 @@ export function useMentionOffer(
     readonly description?: string | undefined;
   },
   pills: MentionPills,
-): MentionsOffered | undefined {
+  /** Whether the rows are built from the moment the field takes the keyboard, so what a bare `@` offers stands ready for a native list to open on the keystroke, rather than only once an `@` is typed. */
+  ahead: boolean,
+): MentionsState {
   const { workspaceId, taskId, agentId, description } = place;
   const { word } = pills;
   const asking = word !== undefined && workspaceId !== undefined;
   // Note that the place's rows are read while its field holds the keyboard as well as while an `@` is typed, and nothing is read otherwise, so a change to any of the account's while the field is idle, as each step of a working agent's turn makes, draws the composer's page nothing again.
   const reading = asking || (pills.focused === true && workspaceId !== undefined);
-  const shared = useMentionSource(workspaceId, reading, asking);
+  const settled = useSettledFocus(ahead && pills.focused === true);
+  // Note that a field whose native list opens on the keystroke takes the rows once its taking the keyboard has settled, so the list stands with the `@` rather than once the rows are built, and the tap that takes the keyboard pays nothing for them; any other field takes them only while an `@` is typed.
+  const building = asking || (settled && reading);
+  const shared = useMentionSource(workspaceId, reading, building);
   const acts = useHostActs();
   const readTask = reading ? taskId : undefined;
 
@@ -365,8 +394,9 @@ export function useMentionOffer(
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
 
-  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile.
-  const query = useDeferredValue(word?.query);
+  // Note that the words are searched on a deferred copy of them, so a key draws the field at once and the search over every row follows when React has the time, the list showing the last words' rows meanwhile; until a first copy has come, the list opens on what nothing typed offers, so it stands with the `@` rather than once the search catches up.
+  const deferred = useDeferredValue(word?.query);
+  const query = deferred ?? (word === undefined ? undefined : "");
   const agentWords = asking && query !== undefined ? agentSearchWords(query) : undefined;
   const found = useFoundAgents(workspaceId, shared?.rows.step, agentWords, shared?.tasks);
   // Note that an archived agent is offered only once a word is typed, as the panel's list offers it.
@@ -385,7 +415,7 @@ export function useMentionOffer(
   );
 
   const candidates = useMemo((): Candidates | undefined => {
-    if (!asking || shared === undefined) return undefined;
+    if (!building || shared === undefined) return undefined;
     const { step } = shared.rows;
     const now = Date.now();
     const marks = new Map<string, ChipMark>();
@@ -440,7 +470,7 @@ export function useMentionOffer(
 
     return { sources, marks };
   }, [
-    asking,
+    building,
     shared,
     taskId,
     agentId,
@@ -487,13 +517,14 @@ export function useMentionOffer(
     return mentionOffer({ ...candidates.sources, description: sections, dates }, query);
   }, [candidates, step, query, description, taskId, describedName, describedNumber, workspaceName]);
 
-  if (!asking || query === undefined) return undefined;
-  const { groups, narrowed } = offer;
-
-  // Note that once the words run past a space with nothing found, the offer closes, as the panel's list closes, so a sentence that began with an `@` goes on unhindered.
-  if (groups.length === 0 && query.includes(" ")) return undefined;
-
-  const narrowedBy = typedMentionKind(query);
+  // What nothing typed after an `@` offers, held while the field holds the keyboard, which a native list stands the moment an `@` is typed.
+  const bareOffer = useMemo(
+    (): MentionOffered =>
+      candidates === undefined
+        ? NO_OFFER
+        : mentionOffer({ ...candidates.sources, description: [], dates: () => [] }, ""),
+    [candidates],
+  );
 
   // A drawn row's mark: a pull request's state, else a thread's ask, else its entity's chip mark, worked out now for the few rows drawn.
   const markOfTarget = (target: string): ChipMark | undefined => {
@@ -509,35 +540,81 @@ export function useMentionOffer(
   const markOfRow = (row: MentionCandidate): ChipMark | undefined =>
     markOfTarget(row.target) ?? (row.mention === undefined ? undefined : markOf(row.mention));
 
-  const crumb =
-    narrowed === undefined || narrowedBy === undefined
-      ? undefined
-      : {
-          name: narrowed.name,
-          glyph: FROM_GLYPH[narrowed.from],
-          // Note that the way back keeps the words searched and deletes the `kind:`, as the panel's crumb does.
-          // Note that a folder walked into steps back out to the folder it stands in.
-          onBack: () =>
-            pills.rewrite(
-              `${MENTION_SIGIL}${narrowed.back ?? query.slice(narrowedBy.entry.length)}`,
-            ),
-        };
+  // What `offered` offers for the words `words`, drawn as the list draws it, with its crumb and its pick.
+  const offeredOf = (offered: MentionOffered, words: string): MentionsOffered | undefined => {
+    const { groups, narrowed } = offered;
+
+    // Note that once the words run past a space with nothing found, the offer closes, as the panel's list closes, so a sentence that began with an `@` goes on unhindered.
+    if (groups.length === 0 && words.includes(" ")) return undefined;
+    const narrowedBy = typedMentionKind(words);
+
+    const crumb =
+      narrowed === undefined || narrowedBy === undefined
+        ? undefined
+        : {
+            name: narrowed.name,
+            glyph: FROM_GLYPH[narrowed.from],
+            // Note that the way back keeps the words searched and deletes the `kind:`, as the panel's crumb does.
+            // Note that a folder walked into steps back out to the folder it stands in.
+            onBack: () =>
+              pills.rewrite(
+                `${MENTION_SIGIL}${narrowed.back ?? words.slice(narrowedBy.entry.length)}`,
+              ),
+          };
+
+    return {
+      query: words,
+      groups: groups.map((group) => ({
+        title: group.title,
+        rows: group.rows.map((row) => suggestion(row, markOfRow)),
+      })),
+      empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
+      crumb,
+      pick: (title, id) => {
+        const picked = mentionPickOf(offered, title, id);
+
+        if (picked === undefined) return;
+        buzz(BUZZ.SELECTION);
+
+        if (picked.kind === MENTION_PICK.REWRITE) return pills.rewrite(picked.words);
+        pills.pick(picked.pill);
+      },
+    };
+  };
 
   return {
-    groups: groups.map((group) => ({
-      title: group.title,
-      rows: group.rows.map((row) => suggestion(row, markOfRow)),
-    })),
-    empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
-    crumb,
-    pick: (title, id) => {
-      const picked = mentionPickOf(offer, title, id);
-
-      if (picked === undefined) return;
-      buzz(BUZZ.SELECTION);
-
-      if (picked.kind === MENTION_PICK.REWRITE) return pills.rewrite(picked.words);
-      pills.pick(picked.pill);
-    },
+    offered: !asking || query === undefined ? undefined : offeredOf(offer, query),
+    bare: candidates === undefined ? undefined : offeredOf(bareOffer, ""),
+    typed: word?.query,
   };
+}
+
+/** What an `@` offers in a composer: what the `@` word the caret stands in offers, and what a bare `@` offers, held while the field holds the keyboard. */
+export interface MentionsState {
+  /** What the `@` word offers; none while no `@` word stands. */
+  readonly offered: MentionsOffered | undefined;
+  /** What a bare `@` offers, held ready while the field holds the keyboard, which a native list stands the moment an `@` is typed; none before the place is read. */
+  readonly bare: MentionsOffered | undefined;
+  /** The words after the `@` the caret stands in as last told, ahead of the deferred search; none while no `@` word stands. */
+  readonly typed: string | undefined;
+}
+
+/**
+ * What the `@` word the caret of the field drawing `pills` stands in
+ * offers in the place, a pick putting the mention's pill there; none while
+ * no `@` word stands, or before the place's workspace is known.
+ */
+export function useMentionOffer(
+  place: Parameters<typeof useMentionState>[0],
+  pills: MentionPills,
+): MentionsOffered | undefined {
+  return useMentionState(place, pills, false).offered;
+}
+
+/** What an `@` offers in a composer's field of pills, and what a bare `@` offers there, built once the field has settled into the keyboard, which the field's native list stands the moment an `@` is typed. */
+export function useComposerMentions(
+  place: Parameters<typeof useMentionState>[0],
+  pills: MentionPills,
+): MentionsState {
+  return useMentionState(place, pills, true);
 }

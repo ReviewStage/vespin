@@ -25,6 +25,12 @@ export interface SyncMoved {
   keys(table: SyncTable, column: PgColumn): readonly string[];
   /** The ids the table's moved rows name under the kind, each once. */
   topics(table: SyncTable, kind: TopicKind): readonly string[];
+  /** Each of the table's moved rows apart: its value under the column, and the ids it names under the kind, so a row's own topics are read with its key rather than pooled with the window's. */
+  named(
+    table: SyncTable,
+    column: PgColumn,
+    kind: TopicKind,
+  ): readonly { readonly key: string; readonly topics: readonly string[] }[];
 }
 
 /** The topics a read is woken on: named by its params alone, or looked up from them. */
@@ -86,5 +92,11 @@ export function syncMovedOf(rows: readonly SyncWindowRow[]): SyncMoved {
         ),
       ),
     ],
+    named: (table, column, kind) =>
+      of(table).flatMap((row) => {
+        const topics = row.topics.flatMap(([named, id]) => (named === kind ? [id] : []));
+
+        return keyValues(row, column.name).map((key) => ({ key, topics }));
+      }),
   };
 }
