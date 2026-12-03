@@ -63,7 +63,7 @@ export function repositorySkillsQueryOptions(params: TasksSkillsParams) {
   });
 }
 
-export class ChangesFailed extends Error {
+class ChangesFailed extends Error {
   readonly answer: Extract<RepositoryChangesAnswerView, { readonly failure: unknown }>;
 
   constructor(answer: Extract<RepositoryChangesAnswerView, { readonly failure: unknown }>) {

@@ -24,7 +24,6 @@ import {
   workspaceBillingUsageRetryMutation,
 } from "./live-reads.js";
 import { QUERY_ROOT } from "./query-keys.js";
-import { useInstantWorkspaceWrites } from "./settings/instant-writes.js";
 import { useTaskWorkspaceOf } from "./tasks/use-task-relation-writes.js";
 
 const MICRO_USD_PER_USD = 1_000_000;
@@ -34,17 +33,6 @@ export function dollarsOf(microUsd: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     microUsd / MICRO_USD_PER_USD,
   );
-}
-
-/** The workspace's billing, read as a place drawing it opens and on Try again. */
-export function billingStatusQuery(workspaceId: string) {
-  return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_BILLING, workspaceId],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId }),
-    retry: false,
-    // Note that the shared client turns focus refetches off, but a member returns from Stripe's page to this window, so it reads the status again as it regains focus.
-    refetchOnWindowFocus: true,
-  });
 }
 
 /** The workspace's usage this month by member, every member's to an owner or admin and the reader's own to a member, read as Billing opens. */
@@ -123,25 +111,17 @@ export function billingTokensQuery(
   });
 }
 
-/** A workspace's billing as a place reads it under Instant surfaces: whether the host holds it there, and what it holds. */
-interface HeldBilling {
-  readonly instant: boolean;
-  readonly held: HeldRead<BillingStatusAnswer>;
-}
-
 /**
- * A workspace's billing as the host holds it under Instant surfaces in that
- * workspace (`LIVE_READ.WORKSPACE_BILLING`), kept across a launch under the
- * account and the workspace and read again as a window comes forward, as
- * `billingStatusQuery` is; nothing held where it is off, or where `asks`
- * says the reader may not ask. Note that whether it is on is answered
- * beside it, so a place falls back to `billingStatusQuery` where it is not.
+ * A workspace's billing as the host holds it (`LIVE_READ.WORKSPACE_BILLING`),
+ * kept across a launch under the account and the workspace and read again
+ * as a window comes forward; nothing held where `asks` says the reader may
+ * not ask.
  */
-export function useHeldBilling(workspaceId: string | undefined, asks = true): HeldBilling {
-  const instant = useInstantWorkspaceWrites(workspaceId);
-  const held = useHeld(workspaceBillingQuery(instant && asks ? workspaceId : undefined));
-
-  return { instant, held };
+export function useHeldBilling(
+  workspaceId: string | undefined,
+  asks = true,
+): HeldRead<BillingStatusAnswer> {
+  return useHeld(workspaceBillingQuery(asks ? workspaceId : undefined));
 }
 
 /** A month of a workspace's usage as Billing draws it, read one way or the other below. */
@@ -157,8 +137,7 @@ interface BillingUsage {
 
 /**
  * A month of a workspace's usage by day and member, as Settings › Billing
- * reads it: `billingDailyQuery` where Instant surfaces is off in the
- * workspace, as before; and where it is on, this month as the host holds it
+ * reads it: this month as the host holds it
  * (`LIVE_READ.WORKSPACE_BILLING_USAGE`), kept across a launch as the reader
  * may see it and read again as a window comes forward and as the page
  * opens, while another month the pop-up picks is read by its query, this
@@ -169,19 +148,18 @@ export function useBillingUsage(
   month: string | undefined,
   manages: boolean,
 ): BillingUsage {
-  const instant = useInstantWorkspaceWrites(workspaceId);
-  const held = useHeld(workspaceBillingUsageQuery(instant ? workspaceId : undefined));
+  const held = useHeld(workspaceBillingUsageQuery(workspaceId));
   const { mutate: readHeldAgain } = useMutation(workspaceBillingUsageRetryMutation());
 
   const query = useQuery({
     ...billingDailyQuery(workspaceId, month, manages),
-    enabled: !instant || month !== undefined,
+    enabled: month !== undefined,
   });
 
   // Note that the page opening asks the held read again, so the month drawn at once from a launch before is read afresh beside it.
   useEffect(() => {
-    if (instant) readHeldAgain({ workspaceId });
-  }, [instant, workspaceId, readHeldAgain]);
+    readHeldAgain({ workspaceId });
+  }, [workspaceId, readHeldAgain]);
 
   const asked = {
     usage: query.data,
@@ -189,8 +167,6 @@ export function useBillingUsage(
     error: query.error,
     retry: () => void query.refetch(),
   };
-
-  if (!instant) return asked;
 
   if (month === undefined) {
     return {
@@ -216,19 +192,14 @@ export function billingIsLive(status: BillingStatusAnswer | undefined): boolean 
  */
 export function useBillingShown(workspace: Workspace | undefined): boolean {
   const manages = workspace !== undefined && managesWorkspace(workspace);
-  const { instant, held } = useHeldBilling(workspace?.id, manages);
-
-  const status = useQuery({
-    ...billingStatusQuery(workspace?.id ?? ""),
-    enabled: manages && !instant,
-  });
+  const held = useHeldBilling(workspace?.id, manages);
 
   const own = useQuery({
     ...billingMembersQuery(workspace?.id ?? ""),
     enabled: workspace !== undefined && !manages,
   });
 
-  return manages ? billingIsLive(instant ? heldValue(held) : status.data) : own.data?.live === true;
+  return manages ? billingIsLive(heldValue(held)) : own.data?.live === true;
 }
 
 /**

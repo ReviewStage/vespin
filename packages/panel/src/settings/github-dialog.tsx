@@ -35,7 +35,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { rejectedWith, useRefusalToast } from "./instant-writes.js";
 
 /**
  * github-dialog.tsx -- Settings › Profile › GitHub personal access token: the member's own classic token, added in a dialog, described on its row, and removed from its ⋯.
@@ -148,12 +148,10 @@ const TOKEN_REMOVE_MUTATION = mutationOptions({
 export function useGitHubTokenDisconnect() {
   const removing = useMutation(TOKEN_REMOVE_MUTATION);
   const { mutateAsync: removeAtOnce } = useMutation(TOKEN_REMOVE_MUTATION);
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.GITHUB_TOKEN_REMOVE);
 
   const removalAct = useConfirmAct(removing, {
     send: () => {
-      if (!instant) return removing.mutateAsync();
       // Note that the host takes the token's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast; it is sent apart from the question's mutation, which never stands busy on it.
       void removeAtOnce().then(refusalToast);
 
@@ -297,12 +295,11 @@ export function GitHubTokenDialog({
   const save = useGitHubTokenSave();
   const field = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
-  const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.GITHUB_TOKEN_SAVE);
 
   const saveHeld = (token: string) => {
     // Note that the host draws the token by its hint as it is asked, so the dialog closes at once and a refusal, the row taken back, says why in a toast, never the token.
-    if (instant && pastedTokenFits(token)) {
+    if (pastedTokenFits(token)) {
       onClose();
       void save(token).then((refused) => {
         if (refused !== undefined) refusalToast(rejectedWith(refused));

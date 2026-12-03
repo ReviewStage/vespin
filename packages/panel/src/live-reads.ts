@@ -936,21 +936,21 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
 
-/** The files one of an agent's turns changed, by the agent and the line that opened the turn, which its Turn changes tab holds under Instant surfaces; disabled where either is none. */
+/** The files one of an agent's turns changed, by the agent and the line that opened the turn, which its Turn changes tab holds; disabled where either is none. */
 export const agentTurnChangesQuery = (agentId: string | undefined, messageId: string | undefined) =>
   liveReadQuery(
     LIVE_READ.AGENT_TURN_CHANGES,
     agentId === undefined || messageId === undefined ? undefined : [agentId, messageId],
   );
 
-/** One Manager's followers, by its workspace and the Manager, which its Settings holds under Instant surfaces; disabled where either is none. */
+/** One Manager's followers, by its workspace and the Manager, which its Settings holds; disabled where either is none. */
 export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
   liveReadQuery(
     LIVE_READ.AGENT_FOLLOWERS,
     workspaceId === undefined || agentId === undefined ? undefined : [workspaceId, agentId],
   );
 
-/** An Inbox thread's earlier pages, by its workspace and the thread, which a thread drawn under Instant surfaces holds; disabled where either is none. */
+/** An Inbox thread's earlier pages, by its workspace and the thread, which a thread holds; disabled where either is none. */
 export const inboxThreadOlderQuery = (
   workspaceId: string | undefined,
   itemId: string | undefined,
@@ -960,36 +960,36 @@ export const inboxThreadOlderQuery = (
     workspaceId === undefined || itemId === undefined ? undefined : [workspaceId, itemId],
   );
 
-/** A member's machines, by their workspace and them, which their person page holds under Instant surfaces; disabled where either is none. */
+/** A member's machines, by their workspace and them, which their person page holds; disabled where either is none. */
 export const personMachinesQuery = (workspaceId: string | undefined, userId: string | undefined) =>
   liveReadQuery(
     LIVE_READ.PERSON_MACHINES,
     workspaceId === undefined || userId === undefined ? undefined : [workspaceId, userId],
   );
 
-/** A person's counts and the first page of their tasks, by their workspace and them, which their page holds under Instant surfaces; disabled where either is none. */
+/** A person's counts and the first page of their tasks, by their workspace and them, which their page holds; disabled where either is none. */
 export const personPageQuery = (workspaceId: string | undefined, personId: string | undefined) =>
   liveReadQuery(
     LIVE_READ.PERSON_PAGE,
     workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
   );
 
-/** A workspace's billing and this month's usage, by the workspace, which Settings › Billing and its door hold under Instant surfaces; disabled where none is named. */
+/** A workspace's billing and this month's usage, by the workspace, which Settings › Billing and its door hold; disabled where none is named. */
 export const workspaceBillingQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);
 
-/** A workspace's usage this month by day and member, by the workspace, which Settings › Billing holds under Instant surfaces; disabled where none is named. */
+/** A workspace's usage this month by day and member, by the workspace, which Settings › Billing holds; disabled where none is named. */
 export const workspaceBillingUsageQuery = (workspaceId: string | undefined) =>
   liveReadQuery(
     LIVE_READ.WORKSPACE_BILLING_USAGE,
     workspaceId === undefined ? undefined : [workspaceId],
   );
 
-/** Computer use on this Mac, by the account signed in, which Settings holds under Instant surfaces; disabled while nobody is named. */
+/** Computer use on this Mac, by the account signed in, which Settings holds; disabled while nobody is named. */
 export const computerUseStatusQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.COMPUTER_USE_STATUS, accountIds(accountId));
 
-/** A skill read whole, by its workspace and it, which View holds under Instant surfaces; disabled where either is none. */
+/** A skill read whole, by its workspace and it, which View holds; disabled where either is none. */
 export const installedSkillContentQuery = (
   workspaceId: string | undefined,
   skillId: string | undefined,
@@ -1109,7 +1109,7 @@ export const repositoryPullRequestPublishedQuery = (key: RepositoryPullRequestPa
 export const repositoryPullRequestViewedQuery = (key: RepositoryPullRequestParams | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, repositoryPullRequestKeyIds(key));
 
-/** The changed files of a pull request named by its repository and number, as Files changed reads them under Instant surfaces. */
+/** The changed files of a pull request named by its repository and number, as Files changed reads them. */
 export const repositoryPullRequestChangesQuery = (key: RepositoryPullRequestParams | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES, repositoryPullRequestKeyIds(key));
 
@@ -1214,7 +1214,7 @@ export const repositoryPathsQuery = (place: RepositoryReadPlace | undefined) =>
     { follow: place },
   );
 
-/** An agent's page, by the agent, kept across a launch, which a Manager's Settings reads its instructions from under Instant surfaces. */
+/** An agent's page, by the agent, kept across a launch, which a Manager's Settings reads its instructions from. */
 export const shownAgentQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.SHOWN_AGENTS, oneId(agentId));
 
@@ -1226,11 +1226,11 @@ export const slackChannelsQuery = (workspaceId: string | undefined) =>
 export const tokenRepositoriesQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.TOKEN_REPOSITORIES, oneId(workspaceId));
 
-/** A workspace's sandbox setup, by the workspace, held under Instant surfaces. */
+/** A workspace's sandbox setup, by the workspace, held. */
 export const sandboxSetupHeldQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SETUP, oneId(workspaceId));
 
-/** A workspace's sandbox size, by the workspace, held under Instant surfaces. */
+/** A workspace's sandbox size, by the workspace, held. */
 export const sandboxSizeHeldQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_SANDBOX_SIZE, oneId(workspaceId));
 

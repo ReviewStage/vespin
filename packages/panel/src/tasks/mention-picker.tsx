@@ -65,7 +65,6 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -96,18 +95,12 @@ import {
 } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
-import {
-  queryOptions,
-  skipToken,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect, Predicate } from "effect";
 import { UsersIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
-import { askAct, tellAct } from "../act.js";
+import { tellAct } from "../act.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, actorCard, automationActor } from "../actor-ref.js";
 import {
   type ComposerTrigger,
@@ -141,7 +134,6 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentRowPlace, agentMenuRow, useAgentRowPlace } from "./agent-menu-row.js";
 import { useComputerApps } from "./agent-pictures.js";
 import { useOnThatMac } from "./computer-permission-note.js";
@@ -185,9 +177,10 @@ import { MachineGlyph, MachineOwnerFace, useWorkspaceMachines } from "./workspac
  * Once the words run past a space and nothing matches them, the list
  * stands aside, since they are the developer's own words rather than a
  * mention, and the keys go to the editor as they would anywhere.
- * The repository's paths are read once per task, the first time an `@` is
- * typed, through the same listing ⌘K finds files with
- * (`ACT_KIND.TASKS_TREE`, the whole tree at the default branch). Each
+ * The repository's paths are the held read the host keeps
+ * (`LIVE_READ.REPOSITORY_PATHS`), the same listing ⌘K finds files with (the
+ * whole tree at the default branch), drawn at once from a copy kept
+ * earlier. Each
  * file's row wears its type's icon and hangs the file's card.
  *
  * Where the editor's words go to an agent, the list offers the repository's
@@ -1109,9 +1102,6 @@ function treeKey(
   return { workspaceId, repository };
 }
 
-/** What a repository's paths are read by. */
-type TreeKey = NonNullable<ReturnType<typeof treeKey>>;
-
 /** The repository's paths as one recursive listing names them; none where the answer is a refusal. */
 function pathsOfAnswer(
   answer: TaskTreeAnswer | { readonly failure: unknown },
@@ -1122,38 +1112,6 @@ function pathsOfAnswer(
     path: entry.name,
     folder: entry.kind === TASK_TREE_ENTRY.FOLDER,
   }));
-}
-
-/** The repository's paths as one recursive listing names them. */
-async function repositoryPaths(key: TreeKey): Promise<readonly RepositoryPath[]> {
-  const answer = await askAct(ACT_KIND.TASKS_TREE, { ...key, path: "", recursive: true });
-  const paths = pathsOfAnswer(answer);
-
-  if (paths === undefined) throw new Error("The repository's paths were not read.");
-
-  return paths;
-}
-
-/**
- * The repository's paths, the whole tree at its default branch, read once
- * per repository: a repository's files rarely move while a word is typed,
- * so they are held for the window's life. A refusal and a rejection both
- * fail the read, never an empty repository, and are answered at once.
- */
-function repositoryPathsQueryOptions(place: {
-  readonly taskId: string | undefined;
-  readonly workspaceId: string | undefined;
-  readonly repository: string | null;
-}) {
-  const key = treeKey(place.taskId, place.workspaceId, place.repository);
-
-  return queryOptions({
-    // Note that a plan's repository may change under it, so the paths are kept by the repository too.
-    queryKey: [QUERY_ROOT.REPOSITORY_PATHS, place.taskId, place.workspaceId, place.repository],
-    queryFn: key === undefined ? skipToken : () => repositoryPaths(key),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
 }
 
 /**
@@ -1355,18 +1313,10 @@ export function useMentionPicker({
 
   const tasksWorkspace = workspaces.find((each) => each.id === tasksWorkspaceId);
 
-  // The repository's paths are read the first time the list opens on the task, and again once its repository changes or Retry asks; a failed read is read again by the next word that opens the list. Where Instant surfaces is on in the workspace they are the held read the host keeps (`repositoryPathsQuery`), drawn at once from a copy kept earlier, as ⌘K's files are, rather than a read this list makes alone.
-  // Note that a task's own workspace is asked, as a source may name none (`workspaceId`).
-  const instant = useWorkspaceExperiment(tasksWorkspaceId, EXPERIMENT.INSTANT_SURFACES);
-
-  const paths = useQuery({
-    ...repositoryPathsQueryOptions({ taskId, workspaceId, repository }),
-    enabled: open && !instant,
-  });
-
+  // The repository's paths are the held read the host keeps (`repositoryPathsQuery`), held while the list stands open, drawn at once from a copy kept earlier, as ⌘K's files are.
   const pathsKey = treeKey(taskId, workspaceId, repository);
   const heldPlace = pathsKey === undefined ? undefined : repositoryReadPlace(pathsKey, repository);
-  const heldPaths = useHeld({ ...repositoryPathsQuery(heldPlace), enabled: open && instant });
+  const heldPaths = useHeld({ ...repositoryPathsQuery(heldPlace), enabled: open });
   const retryHeldPaths = useMutation(repositoryPathsRetryMutation());
   const heldAnswer = heldValue(heldPaths);
 
@@ -1375,14 +1325,7 @@ export function useMentionPicker({
     [heldAnswer],
   );
 
-  // Each editor reads the paths afresh, since the default branch may have moved since another read them, so a new editor or a new place marks them stale.
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    // Note that refetchOnMount cannot do it, because the query stays off until the list opens and only staleness is weighed then.
-    const { queryKey } = repositoryPathsQueryOptions({ taskId, workspaceId, repository });
-    void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
-  }, [queryClient, taskId, workspaceId, repository]);
-  const read = instant ? heldRows : paths.data;
+  const read = heldRows;
   // Note that the paths are searched through one search per read, which keeps what each word found, rather than ranking every path on each render.
   const slug = place.workspace;
 
@@ -1394,15 +1337,13 @@ export function useMentionPicker({
     [read, slug, repository],
   );
 
-  // Note that a held answer that is a refusal, which no paths came of, is a read that failed, as the one-shot read throws on it.
-  const pathsFailed = instant
-    ? heldPaths.standing === HELD_STANDING.NEVER_FAILED ||
-      (heldAnswer !== undefined && heldRows === undefined)
-    : paths.isError && !paths.isFetching;
+  // Note that a held answer that is a refusal, which no paths came of, is a read that failed.
+  const pathsFailed =
+    heldPaths.standing === HELD_STANDING.NEVER_FAILED ||
+    (heldAnswer !== undefined && heldRows === undefined);
 
   const readPathsAgain = (): void => {
-    if (!instant) void paths.refetch();
-    else if (heldPlace !== undefined) retryHeldPaths.mutate(heldPlace);
+    if (heldPlace !== undefined) retryHeldPaths.mutate(heldPlace);
   };
 
   // The workspace's tasks, newest started first as the list holds them, read only while the list stands open, and only what their rows name them by, so a turn of a task's agents leaves the list as it was.
@@ -1932,7 +1873,7 @@ export function useMentionPicker({
       groups={groups}
       query={term}
       at={at}
-      reading={reading && !(instant && rows.length > 0)}
+      reading={reading && rows.length === 0}
       failures={failures}
       rowCard={rowCard}
       rowGlyph={rowGlyph}

@@ -14,7 +14,7 @@
  * keeps whether a page is out, which the list's end draws a placeholder row
  * for while the next page is read, and whether the last was read. Note that
  * a newest page read again over older rows the list already draws, as All
- * draws those a launch before kept behind Instant surfaces, lays no row at
+ * draws those a launch before kept, lays no row at
  * the list's end, so it draws no placeholder (`drawsOlder`).
  */
 
@@ -41,12 +41,11 @@ const PAGE_OUT = {
 
 type PageOut = (typeof PAGE_OUT)[keyof typeof PAGE_OUT];
 
-/** The pages read of the account's older Inbox items while `shown` for `accountId`, and what All's list reads of them; a newest page read over the older rows the list draws, where `drawsOlder`, counted as no page out; a failed page is said, with Try again, only where `retryable`, which the account-wide Instant surfaces check gives, since All lists every workspace's items. */
+/** The pages read of the account's older Inbox items while `shown` for `accountId`, and what All's list reads of them; a newest page read over the older rows the list draws, where `drawsOlder`, counted as no page out; a failed page is said, with Try again. */
 export function useInboxOlderPages(
   accountId: string | undefined,
   shown: boolean,
-  drawsOlder = false,
-  retryable = false,
+  drawsOlder: boolean,
 ): InboxOlderPages {
   const [out, setOut] = useState<PageOut | undefined>(undefined);
   const [failed, setFailed] = useState(false);
@@ -79,8 +78,8 @@ export function useInboxOlderPages(
       onAtEnd: paging.onRunEnd,
       onDrawn: paging.onDrawn,
       reading,
-      onRetry: retryable && failed ? paging.retry : undefined,
+      onRetry: failed ? paging.retry : undefined,
     }),
-    [paging, reading, failed, retryable],
+    [paging, reading, failed],
   );
 }

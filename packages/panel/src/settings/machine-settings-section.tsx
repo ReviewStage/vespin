@@ -45,7 +45,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
-import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
 import { rowWrite, type SettingRefusal } from "./row-write.js";
@@ -428,8 +428,6 @@ export function useMachineRemove(): MachineRemove {
 
   const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
 
-  // Note that a machine is the account's, in no workspace, so its removal goes at once where any of the account's workspaces has Instant surfaces on.
-  const removeAtOnce = useInstantAccountWrites();
   const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.MACHINE_REMOVE);
 
   const removeAnswered = (answer: NonNullable<typeof removingWrite.data>) =>
@@ -444,7 +442,6 @@ export function useMachineRemove(): MachineRemove {
       refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
     },
     {
-      on: removeAtOnce,
       answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
       said: removeRefusalToast,
     },

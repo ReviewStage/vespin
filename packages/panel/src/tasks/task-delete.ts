@@ -31,9 +31,8 @@ function tasksDeleteMutation(run: (taskId: string) => Promise<ActedResult>) {
 /**
  * Sends a task's delete. A fixture's tasks are deleted nowhere, as they are
  * read from nowhere. A delete that landed says nothing, since the task
- * leaving the list says it; a refusal is said where the question that asked
- * it stands, or in a toast where the task leaving took it away
- * (`use-refusal-heard.ts`).
+ * leaving the list says it; a refusal, the task back, is said in a toast,
+ * since the question that asked it went as it was pressed.
  */
 function useDeleteSend(): (taskId: string) => Promise<ActedResult> {
   const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;

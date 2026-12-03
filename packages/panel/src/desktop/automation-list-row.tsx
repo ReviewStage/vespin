@@ -505,9 +505,9 @@ export function AutomationListRow({
   /** Hears an automation once its deletion is taken, as a page standing on it leaves. */
   onDeleted?: ((automationId: string) => void) | undefined;
 }): React.JSX.Element {
-  const { automation, workspace } = row;
+  const { automation } = row;
   const change = useAutomationChange();
-  const deletion = useAutomationDeletion(automation.id, workspace?.id, onDeleted);
+  const deletion = useAutomationDeletion(automation.id, onDeleted);
 
   const writes: AutomationRowWrites = {
     onToggle: (enabled) => change({ automationId: automation.id, change: { enabled } }),
