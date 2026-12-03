@@ -83,6 +83,7 @@ import {
   writeAgentCredential,
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
+import { ManagerDriveFill } from "../coder-host/manager-drive-fill.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
@@ -1004,6 +1005,11 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         Option.exists(driveRead, (each) => each.state === DRIVE_STATE.WANTED)
       ) {
         yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
+      }
+
+      // A Manager's launch fills its workspace's drive with what it misses, past the answer, unless a fill runs already (`manager-drive-fill.ts`).
+      if (!Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)) {
+        yield* Effect.provideService((yield* ManagerDriveFill).filled(agent), Sandbox, api);
       }
 
       const attempts: readonly CreateAttempt[] = [

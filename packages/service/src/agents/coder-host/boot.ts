@@ -16,11 +16,11 @@
  * does not hold yet is held BUILDING instead, its machine not opened, and
  * its workspace's build published (`workspace-drive-builds.ts`); the boot
  * is booted once the build is done (`builtBootResumed`), as Retry boots one.
- * A Manager in no repository of its own never waits for the drive: its
- * first words open its first launch at once, on what the drive holds, and
- * publish its workspace's fill of every repository it connects past the
- * answer (`managerDriveFilled`, which a send asks for through
- * `manager-first-boot.ts`), so a later launch forks them on disk.
+ * A Manager in no repository of its own never waits for the drive: each
+ * launch opens at once, on what the drive holds, and publishes its
+ * workspace's fill of every repository it connects that the drive misses,
+ * past the answer (`managerDriveFilled`, which its machine asks for through
+ * `manager-drive-fill.ts`), so a later launch forks them on disk.
  */
 
 import {
@@ -59,7 +59,7 @@ import {
 import { workspaceDriveBuildPublished } from "../workspace-drive-builds.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
-import { ManagerFirstBoot } from "./manager-first-boot.js";
+import { ManagerDriveFill } from "./manager-drive-fill.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 
 /** The attempt a Start's boot runs under, which `beginAgentBoot` writes; each Retry begins the next. */
@@ -257,13 +257,15 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
 });
 
 /**
- * A Manager in no repository of its own whose first words open its first
- * launch: its workspace's drive filled, past the answer, with every
- * repository the workspace connects that the drive does not hold yet
- * (`managerMissesAny`), so a later launch forks them on disk. Note that the
- * words never wait for the fill, since a fill clones every repository and
- * may run for minutes: the launch opens at once on the drive where it is
- * whole, and on the image while it fills.
+ * A Manager in no repository of its own whose launch opens a sandbox: its
+ * workspace's drive filled, past the answer, with every repository the
+ * workspace connects that the drive does not hold yet (`managerMissesAny`),
+ * so a later launch forks them on disk. Note that every launch asks, not
+ * only the first, so a workspace whose fill failed or was never published
+ * is filled at its next Manager's launch; and that the launch never waits
+ * for the fill, since a fill clones every repository and may run for
+ * minutes: it opens at once on the drive where it is whole, and on the
+ * image while it fills.
  */
 const managerDriveFilled = Effect.fn("web/managerDriveFilled")(function* (agent: Agent) {
   if (agent.kind !== AGENT_KIND.MANAGER || hasRepository(agent)) return;
@@ -284,9 +286,9 @@ const managerDriveFilled = Effect.fn("web/managerDriveFilled")(function* (agent:
   );
 });
 
-/** The fill a send asks for (`manager-first-boot.ts`), as the web runtime provides it. */
-export const managerFirstBootLayer = Layer.succeed(ManagerFirstBoot, {
-  driveFilled: managerDriveFilled,
+/** The fill a launch asks for (`manager-drive-fill.ts`), as the web runtime provides it. */
+export const managerDriveFillLayer = Layer.succeed(ManagerDriveFill, {
+  filled: managerDriveFilled,
 });
 
 /**
