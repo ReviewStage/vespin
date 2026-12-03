@@ -876,15 +876,41 @@ interface ConversationPageMarks {
 const RELAY_PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
 
 it.effect(
-  "under Instant surfaces a pull request's conversation asked again past its cursor is sent only the new comment, laid after those drawn without moving any; with it off, no page is asked",
+  "under Instant surfaces a pull request's conversation asked again past its cursor is sent only the new comment, laid after those drawn without moving any, and a page sent whole stands in place of every entry it was not read past; with it off, no page is asked",
   () =>
     Effect.gen(function* () {
       const asked: (ConversationPaging | undefined)[] = [];
-      const drawn = ["IC_1", "IC_2", "IC_3"].map((id) => conversationEntry(id));
 
-      const answer = (conversation: readonly ConversationEntry[], more: ConversationPageMarks) => ({
-        pullRequest: { reviewers: [], conversation, earlier: 4, ...more },
-      });
+      const answer = (
+        conversation: readonly ConversationEntry[],
+        earlier: number,
+        more: ConversationPageMarks,
+      ) => ({ pullRequest: { reviewers: [], conversation, earlier, ...more } });
+
+      // The first ask is read whole, the next past its cursor, as a comment below the page left, and the last whole again, as a comment on it was edited.
+      const answers = new Map([
+        [
+          undefined,
+          answer(
+            ["IC_1", "IC_2", "IC_3"].map((id) => conversationEntry(id)),
+            4,
+            { cursor: "c-1" },
+          ),
+        ],
+        ["c-1", answer([conversationEntry("IC_4")], 3, { cursor: "c-2", after: "IC_3" })],
+        [
+          "c-2",
+          answer(
+            [
+              conversationEntry("IC_2", "edited"),
+              conversationEntry("IC_3"),
+              conversationEntry("IC_4"),
+            ],
+            4,
+            { cursor: "c-3" },
+          ),
+        ],
+      ]);
 
       const overviewConversation = (
         _key: RepositoryPullRequestParams,
@@ -893,9 +919,7 @@ it.effect(
         Effect.sync(() => {
           asked.push(paging);
 
-          return paging?.cursor === "c-1"
-            ? answer([conversationEntry("IC_4")], { cursor: "c-2", after: "IC_3" })
-            : answer(drawn, { cursor: "c-1" });
+          return answers.get(paging?.cursor) ?? answer([], 0, { cursor: "c-0" });
         });
 
       const conversations = (instant: boolean) =>
@@ -908,32 +932,48 @@ it.effect(
           });
 
           const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+
+          const heldNow = () => {
+            const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.[
+              "acme/relay"
+            ]?.["42"]?.rows;
+
+            return held === undefined || "failure" in held ? undefined : held.pullRequest;
+          };
+
           yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
           yield* settled;
           yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
           yield* settled;
+          const followed = heldNow();
+          yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+          yield* settled;
 
-          const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
-            "42"
-          ]?.rows;
-
-          return held === undefined || "failure" in held ? undefined : held.pullRequest;
+          return { followed, whole: heldNow() };
         });
 
-      const on = yield* conversations(true);
+      const { followed, whole } = yield* conversations(true);
 
-      assert.deepEqual(asked, [
-        { page: CONVERSATION_PAGE.NEWEST, cursor: undefined },
-        { page: CONVERSATION_PAGE.NEWEST, cursor: "c-1" },
-      ]);
       assert.deepEqual(
-        on?.conversation.map((entry) => entry.id),
+        asked,
+        [undefined, "c-1", "c-2"].map((cursor) => ({ page: CONVERSATION_PAGE.NEWEST, cursor })),
+      );
+      assert.deepEqual(
+        followed?.conversation.map((entry) => entry.id),
         ["IC_1", "IC_2", "IC_3", "IC_4"],
       );
-      assert.equal(on?.earlier, 4);
-      assert.equal(on?.cursor, "c-2");
+      assert.equal(followed?.earlier, 3);
+      assert.deepEqual(
+        whole?.conversation.map((entry) => [entry.id, entry.body]),
+        [
+          ["IC_2", "edited"],
+          ["IC_3", "IC_3"],
+          ["IC_4", "IC_4"],
+        ],
+      );
+      assert.equal(whole?.earlier, 4);
 
       yield* conversations(false);
-      assert.deepEqual(asked, [undefined, undefined]);
+      assert.deepEqual(asked, [undefined, undefined, undefined]);
     }),
 );

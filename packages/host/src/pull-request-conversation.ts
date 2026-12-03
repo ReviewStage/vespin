@@ -6,9 +6,10 @@
  * newest page with a cursor, past which the next ask is answered only the
  * entries newer than the newest held, where every entry it names still
  * stands as it was read (`after`), or the newest page whole where any moved.
- * Both are laid through the kept-log (`kept-log.ts`): a whole page joined
- * onto the entries held by id, so no drawn entry moves or is drawn again,
- * and the entries past the cursor laid after them. Note that an answer read
+ * Both are laid through the kept-log (`kept-log.ts`): the entries past the
+ * cursor laid after those held, so no drawn entry moves, and a whole page
+ * joined by id in place of them, so one it carries unchanged is not drawn
+ * again. Note that an answer read
  * in no pages, as one asked with the experiment off, carries no ids and
  * stands in place of what was held, as before.
  */
@@ -87,14 +88,17 @@ export function conversationJoins(
 
 /**
  * `answer` laid over the conversation `held`: entries read past a cursor
- * laid after those held (`withRowsPage`), the earlier count held standing;
- * a newest page read whole joined onto those held by id (`withNewestPage`),
- * held entries older than it standing and counted out of the earlier ones,
- * those among it it no longer carries let go, and a page that meets none
- * held taking their place; and an answer read in no pages, or over nothing
- * held in pages, standing as it came. None where it was read past a cursor
- * that does not join what is held (`conversationJoins`), so nothing is laid
- * out of place.
+ * laid after those held (`withRowsPage`), with the service's earlier count,
+ * since the cursor still vouches for every entry held and the count is all
+ * that moves below them; a newest page read whole joined onto those held by
+ * id (`withNewestPage`), but read as the whole conversation, so it stands in
+ * place of every entry held, those older than it among them, since a page is
+ * answered whole only where the service could no longer vouch for what is
+ * held; and an answer read in no pages, or over nothing held in pages,
+ * standing as it came. Note that an entry the page carries unchanged keeps
+ * the identity held, so it is not drawn again. None where it was read past a
+ * cursor that does not join what is held (`conversationJoins`), so nothing is
+ * laid out of place.
  */
 export function conversationJoined(
   answer: ConversationAnswer,
@@ -110,27 +114,21 @@ export function conversationJoined(
   const was = stood === undefined ? undefined : pageOf(stood);
   const page = pageOf(read);
 
-  if (page === undefined || was === undefined || stood === undefined) {
+  if (page === undefined || was === undefined) {
     return after === undefined ? { ...answer, pullRequest: read } : undefined;
   }
 
   const window: LogWindow<EntryRow, string> = was;
 
-  if (after !== undefined) {
-    const { rows } = withRowsPage(window, page.rows, entriesApplied);
+  // Note that a page read whole is laid as the log's start, so it lets go of every entry held outside it.
+  const { rows } =
+    after === undefined
+      ? withNewestPage(
+          window,
+          { rows: page.rows },
+          { apply: entriesApplied, dropsNewer: true, drawsGaps: false },
+        )
+      : withRowsPage(window, page.rows, entriesApplied);
 
-    return { ...answer, pullRequest: { ...read, conversation: rows, earlier: stood.earlier } };
-  }
-
-  const { rows } = withNewestPage(window, page, {
-    apply: entriesApplied,
-    dropsNewer: true,
-    drawsGaps: false,
-  });
-
-  const first = page.rows[0];
-  const olderHeld = first === undefined ? 0 : rows.findIndex((row) => row.id === first.id);
-  const earlier = Math.max(0, read.earlier - Math.max(0, olderHeld));
-
-  return { ...answer, pullRequest: { ...read, conversation: rows, earlier } };
+  return { ...answer, pullRequest: { ...read, conversation: rows } };
 }
