@@ -44,15 +44,18 @@
           "apps/mobile/maestro/feedback.yaml",
           "apps/mobile/maestro/following.yaml",
           "apps/mobile/maestro/github-line.yaml",
+          "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
+          "apps/mobile/maestro/message-reminder.yaml",
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/search.yaml",
+          "apps/mobile/maestro/search-field-room.yaml",
           "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/sender.yaml",
           "apps/mobile/maestro/settings-memory.yaml",
@@ -75,7 +78,8 @@
           "packages/ui-native/src/transcript.tsx",
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
-          "packages/ui-native/src/window-size-class.ts"
+          "packages/ui-native/src/window-size-class.ts",
+          "apps/mobile/maestro/subflows/large-title.yaml"
         ]
       },
       {
