@@ -31,8 +31,8 @@ const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 const SEEK_MS = 1000;
 
-function newWords(count: number): string {
-  return `${count} new`;
+function newWords(count: number, more = false): string {
+  return more ? `${count}+ new` : `${count} new`;
 }
 
 function showLabel(count: number): string {
@@ -327,13 +327,13 @@ export function useNewAbove({
 export interface ChangedAround {
   readonly above: readonly string[];
   readonly below: readonly string[];
-  /** Stands the list on the place `key` names: on its New line where it draws one, else on its top. */
+  /** Stands the list on the place `key` names, seeking it as the list draws it: on its New line where it draws one, else on its top. */
   readonly onShow: (key: string) => void;
 }
 
 const NO_CHANGED: readonly string[] = [];
 
-/** How far into the view a place's top must stand to be seen, so one whose edge alone shows still counts as out of view. */
+/** How far into the view a place's mark must stand to be seen, so one whose edge alone shows still counts as out of view. */
 const SEEN_INSET = 24;
 
 /** How many frames a move to a place seeks it again, as places above it draw their own heights. */
@@ -349,11 +349,32 @@ function placeOf(box: HTMLElement, key: string): HTMLElement | undefined {
   return placesIn(box).find((each) => placeKeyOf(each) === key);
 }
 
+/** Where a place is marked for the reader: its New line where it draws one, else its top. */
+function markOf(place: HTMLElement): number {
+  return (place.querySelector<HTMLElement>(NEW_RULE_SELECTOR) ?? place).getBoundingClientRect().top;
+}
+
+/** How far to scroll `box` to stand the reader on `place`: its New line at the view's middle, unless the place's head could show with the line still in view, where the head stands at the top. */
+function showDelta(box: HTMLElement, place: HTMLElement): number {
+  const frame = box.getBoundingClientRect();
+  const head = place.getBoundingClientRect().top - frame.top - SEEN_INSET;
+  const rule = place.querySelector<HTMLElement>(NEW_RULE_SELECTOR);
+
+  if (rule === null) return head;
+  const line = rule.getBoundingClientRect().top - frame.top;
+  const middle = line - frame.height / 2;
+
+  return line - head < frame.height - SEEN_INSET * 2 ? Math.min(head, middle) : middle;
+}
+
 /**
  * Which of `changed`, places of a list in `scroller` that something new
  * landed on, stand out of view above it and below it, the nearest first,
- * as the reader scrolls and the list draws. A changed place that comes into
- * view is told to `onSeen` once, so the reader's own look settles it.
+ * as the reader scrolls and the list draws. A changed place is seen once
+ * its mark, its New line or else its top, stands in view, and told to
+ * `onSeen`, so the reader's own look settles it; a long place whose lower
+ * edge alone shows is still above. A changed place the list has yet to
+ * draw is the caller's to count: it stands below all it draws.
  */
 export function useChangedAround({
   scroller,
@@ -370,6 +391,7 @@ export function useChangedAround({
   }>({ above: NO_CHANGED, below: NO_CHANGED });
 
   const seen = useRef(onSeen);
+  const seeking = useRef<number | undefined>(undefined);
 
   useLayoutEffect(() => {
     seen.current = onSeen;
@@ -387,10 +409,10 @@ export function useChangedAround({
       const place = placeOf(box, key);
 
       if (place === undefined) continue;
-      const at = place.getBoundingClientRect();
+      const at = markOf(place);
 
-      if (at.bottom < top + SEEN_INSET) above.push({ key, at: at.top });
-      else if (at.top > bottom - SEEN_INSET) below.push({ key, at: at.top });
+      if (at < top + SEEN_INSET) above.push({ key, at });
+      else if (at > bottom - SEEN_INSET) below.push({ key, at });
       else seen.current(key);
     }
 
@@ -406,13 +428,17 @@ export function useChangedAround({
 
   useLayoutEffect(measure);
 
+  // Note that a place growing as it draws moves every place below it with no scroll, so the content's size is heard as well as the scroller's.
   useEffect(() => {
     const box = scroller.current;
+    const content = box?.firstElementChild;
 
-    if (box === null || changed.length === 0) return undefined;
+    if (box === null || box === undefined || changed.length === 0) return undefined;
     box.addEventListener("scroll", measure, { passive: true });
     const sizes = new ResizeObserver(measure);
     sizes.observe(box, { box: "border-box" });
+
+    if (content !== null && content !== undefined) sizes.observe(content, { box: "border-box" });
 
     return () => {
       box.removeEventListener("scroll", measure);
@@ -420,32 +446,47 @@ export function useChangedAround({
     };
   }, [scroller, changed, measure]);
 
+  const stopSeeking = useCallback(() => {
+    window.clearTimeout(seeking.current);
+    seeking.current = undefined;
+  }, []);
+
+  // Note that the reader's own move lets go of a place being sought, so a seek never pulls them back.
+  useEffect(() => {
+    for (const kind of READER_MOVES) {
+      document.addEventListener(kind, stopSeeking, { capture: true, passive: true });
+    }
+
+    return () => {
+      stopSeeking();
+
+      for (const kind of READER_MOVES) {
+        document.removeEventListener(kind, stopSeeking, { capture: true });
+      }
+    };
+  }, [stopSeeking]);
+
   const onShow = useCallback(
     (key: string) => {
       const box = scroller.current;
+
+      stopSeeking();
 
       if (box === null) return;
 
       const seek = (left: number) => {
         const place = placeOf(box, key);
 
-        if (place === undefined) return;
-        const frame = box.getBoundingClientRect();
-        const rule = place.querySelector<HTMLElement>(NEW_RULE_SELECTOR);
-        const head = place.getBoundingClientRect().top - frame.top - SEEN_INSET;
+        if (place !== undefined) box.scrollTop += showDelta(box, place);
 
-        // Note that the New line stands at the view's middle, so what came before it shows above, unless that would hide the place's own head.
-        const line =
-          rule === null ? head : rule.getBoundingClientRect().top - frame.top - frame.height / 2;
-
-        box.scrollTop += Math.max(head, line);
-
-        if (left > 0) window.setTimeout(() => seek(left - 1), SHOW_SEEK_MS);
+        seeking.current =
+          left > 0 ? window.setTimeout(() => seek(left - 1), SHOW_SEEK_MS) : undefined;
       };
 
-      seek(SHOW_SEEKS);
+      // Note that the seek starts a frame on, so a place the caller draws as it asks is drawn by then, and the press that asked does not let it go.
+      seeking.current = window.setTimeout(() => seek(SHOW_SEEKS), 0);
     },
-    [scroller],
+    [scroller, stopSeeking],
   );
 
   return { ...around, onShow };
@@ -472,11 +513,14 @@ const PILL_PLACE: Record<NewItemsToward, string> = {
 export function NewItemsPill({
   toward,
   count,
+  more = false,
   subject,
   onShow,
 }: {
   readonly toward: NewItemsToward;
   readonly count: number;
+  /** Whether more may have landed than `count`, drawn "N+ new". */
+  readonly more?: boolean | undefined;
   /** The name of the place it goes to first, such as the thread a reply landed on; none where it names no place. */
   readonly subject?: string | undefined;
   readonly onShow: () => void;
@@ -495,7 +539,7 @@ export function NewItemsPill({
           label={aboutWords(up ? showLabel(count) : downLabel(count), subject)}
           onClick={onShow}
         >
-          {aboutWords(newWords(count), subject)}
+          {aboutWords(newWords(count, more), subject)}
         </Button>
       </div>
     );

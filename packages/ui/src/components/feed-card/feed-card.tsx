@@ -14,8 +14,8 @@ export interface FeedCardReminder {
 }
 
 /** The words of a card's count of replies that landed since its list was laid. */
-function freshWords(count: number): string {
-  return `${count} new`;
+function freshWords(count: number, more: boolean): string {
+  return more ? `${count}+ new` : `${count} new`;
 }
 
 function FeedCardFrame({
@@ -76,6 +76,7 @@ export function FeedCard({
   current,
   faded,
   fresh,
+  freshMore = false,
   children,
 }: {
   place: string;
@@ -90,6 +91,8 @@ export function FeedCard({
   faded?: boolean | undefined;
   /** How many replies landed on it since the list was laid; none or 0 draws no count. */
   fresh?: number | undefined;
+  /** Whether more replies may have landed than `fresh`, drawn "N+ new". */
+  freshMore?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -127,7 +130,7 @@ export function FeedCard({
             )}
             {fresh === undefined || fresh <= 0 ? null : (
               <Badge tone={STATUS_TONE.ATTENTION} lit>
-                {freshWords(fresh)}
+                {freshWords(fresh, freshMore)}
               </Badge>
             )}
           </span>

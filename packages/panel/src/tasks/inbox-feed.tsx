@@ -1220,6 +1220,7 @@ function TaskThreadCard({
       reminder={feedReminderMark(entry, removeDue)}
       faded={faded}
       fresh={fresh?.count}
+      freshMore={fresh?.more}
     >
       <CardOptionKeys current={current}>
         <TaskThread
@@ -1715,6 +1716,7 @@ function ManagerThreadCard({
       reminder={feedReminderMark(entry, onRemoveDue)}
       faded={faded}
       fresh={fresh?.count}
+      freshMore={fresh?.more}
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -2049,15 +2051,19 @@ function useFreshReplies(key: string): FeedFresh | undefined {
   return useContext(FreshRepliesContext).get(key);
 }
 
-/** Where each card the feed draws tells the name of its place, so a pill that points at a card can name it. */
-const PlaceNamesContext = createContext<Map<string, string> | undefined>(undefined);
+type PlaceNamed = (key: string, name: string | undefined) => void;
+
+/** Where each card the feed draws tells the name of its place while it stands, so a pill that points at a card can name it. */
+const PlaceNamesContext = createContext<PlaceNamed | undefined>(undefined);
 
 function usePlaceName(key: string, name: string): void {
-  const names = useContext(PlaceNamesContext);
+  const named = useContext(PlaceNamesContext);
 
   useEffect(() => {
-    names?.set(key, name);
-  }, [names, key, name]);
+    named?.(key, name);
+
+    return () => named?.(key, undefined);
+  }, [named, key, name]);
 }
 
 function useCurrentCard(key: string): boolean {
@@ -2611,15 +2617,21 @@ function OpenedFeed({
 
   const [seenTick, setSeenTick] = useState(0);
 
-  const changed = useMemo(
-    () =>
-      drawn.flatMap((entry) => {
-        const seenAt = session.seen.get(entry.key) ?? Number.NEGATIVE_INFINITY;
+  // Note that a changed card the feed has yet to draw, past its page, stands below every card it draws, so it is pointed at below without a place to measure.
+  const { changed, undrawn } = useMemo(() => {
+    const drawing = new Set(drawn.map((entry) => entry.key));
 
-        return fresh.has(entry.key) && entry.activityAt > seenAt ? [entry.key] : [];
-      }),
-    [drawn, fresh, session, seenTick],
-  );
+    const unseen = cards.flatMap((entry) => {
+      const seenAt = session.seen.get(entry.key) ?? Number.NEGATIVE_INFINITY;
+
+      return fresh.has(entry.key) && entry.activityAt > seenAt ? [entry.key] : [];
+    });
+
+    return {
+      changed: unseen.filter((key) => drawing.has(key)),
+      undrawn: unseen.filter((key) => !drawing.has(key)),
+    };
+  }, [cards, drawn, fresh, session, seenTick]);
 
   const onSeen = useCallback(
     (key: string) => {
@@ -2632,11 +2644,38 @@ function OpenedFeed({
     [byKey, session],
   );
 
-  const [placeNames] = useState(() => new Map<string, string>());
+  const [placeNames, setPlaceNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+
+  const placeNamed: PlaceNamed = useCallback(
+    (key, name) =>
+      setPlaceNames((was) => {
+        if (was.get(key) === name) return was;
+        const next = new Map(was);
+
+        if (name === undefined) next.delete(key);
+        else next.set(key, name);
+
+        return next;
+      }),
+    [],
+  );
+
   const around = useChangedAround({ scroller: stream, changed, onSeen });
+  const below = useMemo(() => [...around.below, ...undrawn], [around.below, undrawn]);
 
   const repliesTo = (keys: readonly string[]): number =>
     keys.reduce((sum, key) => sum + (fresh.get(key)?.count ?? 0), 0);
+
+  const moreIn = (keys: readonly string[]): boolean =>
+    keys.some((key) => fresh.get(key)?.more === true);
+
+  const showChanged = (key: string | undefined) => {
+    if (key === undefined) return;
+    const at = cards.findIndex((entry) => entry.key === key);
+
+    if (at >= drawn.length) setPaged(at + 1);
+    around.onShow(key);
+  };
 
   const feedFrame = useRef<HTMLDivElement>(null);
   const focused = useRef<string | undefined>(undefined);
@@ -2753,19 +2792,22 @@ function OpenedFeed({
         {around.above[0] === undefined ? (
           <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
         ) : (
+          // Note that threads landed above count with the replies there, and the pill goes to the nearest reply first, then to the top once that is seen.
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.UP}
-            count={repliesTo(around.above)}
+            count={repliesTo(around.above) + newAbove.count}
+            more={moreIn(around.above)}
             subject={placeNames.get(around.above[0])}
-            onShow={() => around.onShow(around.above[0] ?? "")}
+            onShow={() => showChanged(around.above[0])}
           />
         )}
-        {around.below[0] === undefined ? null : (
+        {below[0] === undefined ? null : (
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.DOWN}
-            count={repliesTo(around.below)}
-            subject={placeNames.get(around.below[0])}
-            onShow={() => around.onShow(around.below[0] ?? "")}
+            count={repliesTo(below)}
+            more={moreIn(below)}
+            subject={placeNames.get(below[0])}
+            onShow={() => showChanged(below[0])}
           />
         )}
         <KeysSheet
@@ -2814,7 +2856,7 @@ function OpenedFeed({
                         <KeysAsideContext.Provider value={keysAside}>
                           <KeptCardsContext.Provider value={inbox ? laidOut.kept : NO_KEPT_CARDS}>
                             <FreshRepliesContext.Provider value={fresh}>
-                              <PlaceNamesContext.Provider value={placeNames}>
+                              <PlaceNamesContext.Provider value={placeNamed}>
                                 {inbox ? (
                                   <InboxSections
                                     drawn={drawn}

@@ -188,8 +188,16 @@ test("the replies counted new on a card are those someone else sent since the fe
     message("4", 40, false),
   ]);
 
-  assert.deepEqual(feedFresh(after, laid, READER), { count: 2, first: { id: "2", at: 20 } });
+  assert.deepEqual(feedFresh(after, laid, READER), {
+    count: 2,
+    more: false,
+    first: { id: "2", at: 20 },
+  });
   assert.equal(feedFresh(after, FEED_NOTHING_LAID, READER), undefined);
+
+  const busy = taskThread([20, 30, 40, 50, 60, 70].map((at) => message(String(at), at, false)));
+
+  assert.equal(feedFresh(busy, laid, READER)?.more, true);
   assert.equal(
     feedFresh(taskThread([message("1", 10, false), message("5", 50, true)]), laid, READER),
     undefined,
