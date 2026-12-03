@@ -14,7 +14,7 @@
 import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import type { QueryClient } from "@tanstack/react-query";
 import type { FolderListing, ReadFolder } from "../file-tree/contract.js";
-import { followHeld, readDrawn, type repositoryFolderQuery } from "../live-reads.js";
+import { followFolder, readFolderDrawn, type repositoryFolderQuery } from "../live-reads.js";
 import { listingOf } from "./folder-listings.js";
 
 /** One folder's held read, by its path from the root. */
@@ -50,11 +50,11 @@ export function followFolders(
     if (!held.has(path)) {
       held.set(
         path,
-        followHeld(client, query, (rows) => onListing(path, listingOf(rows))),
+        followFolder(client, query, (listed) => onListing(path, listingOf(listed))),
       );
     }
 
-    return readDrawn(client, query).then(listingOf, () => listingOf(unlisted));
+    return readFolderDrawn(client, query).then(listingOf, () => listingOf(unlisted));
   };
 
   const release = () => {

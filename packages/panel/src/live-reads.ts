@@ -804,58 +804,56 @@ export async function readHeld<Read extends LiveReadName>(
   }
 }
 
-/** The rows the document holds of the read `query` names now, a copy kept from an earlier launch among them; none where it holds none. */
-function rowsNow<Read extends LiveReadName>(
-  client: QueryClient,
-  query: LiveReadQuery<Read>,
-): AppHostReads[Read] | undefined {
-  const live = liveReadOf(query.queryKey);
+/** A folder of a repository listed, as a file tree reads it (`repositoryFolderQuery`). */
+type FolderListed = AppHostReads[typeof LIVE_READ.REPOSITORY_FOLDER];
 
-  if (live === undefined) return undefined;
+/** A file tree's read of one folder, as its factory answers it. */
+type FolderQuery = LiveReadQuery<typeof LIVE_READ.REPOSITORY_FOLDER>;
 
-  // SAFETY: the read the query's key names is the query's own read.
-  return heldAt(client.getQueryData(appStateQuery.queryKey), live.read as Read, live.ids)?.rows;
+/** The listing the document holds of the folder `query` names now, a copy kept from an earlier launch among it; none where it holds none. */
+function folderNow(client: QueryClient, query: FolderQuery): FolderListed | undefined {
+  const [, ...ids] = query.queryKey;
+
+  return heldAt(client.getQueryData(appStateQuery.queryKey), LIVE_READ.REPOSITORY_FOLDER, ids)
+    ?.rows;
 }
 
 /**
- * What a callback reads of a live read to draw it as a surface holding it
- * draws it (`useHeld`): the rows the document holds now, a copy kept from
- * an earlier launch among them, at once; else as `readHeld` answers. Note
- * that a kept copy answered here is replaced in place by whoever follows
- * the read (`followHeld`), since the callback keeps what it read.
+ * What a file tree reads of a folder to draw it as a surface holding it
+ * draws it (`useHeld`): the listing the document holds now, a copy kept
+ * from an earlier launch among it, at once; else as `readHeld` answers.
+ * Note that a kept copy answered here is replaced in place by whoever
+ * follows the folder (`followFolder`), since the tree keeps what it read.
  */
-export function readDrawn<Read extends LiveReadName>(
-  client: QueryClient,
-  query: LiveReadQuery<Read>,
-): Promise<AppHostReads[Read]> {
-  const rows = rowsNow(client, query);
+export function readFolderDrawn(client: QueryClient, query: FolderQuery): Promise<FolderListed> {
+  const listed = folderNow(client, query);
 
-  return rows === undefined ? readHeld(client, query) : Promise.resolve(rows);
+  return listed === undefined ? readHeld(client, query) : Promise.resolve(listed);
 }
 
 /**
- * Holds the read `query` names as a surface drawing it does (`useHeld`),
- * its follow open, until the answer is called, and tells `onRows` each
- * time the rows the document holds of it change from those it held as it
- * was held or last told, as the service's answer takes a kept copy's place
- * or a later answer moves. Note that rows the document drops tell nothing,
- * so whoever draws them keeps what it drew.
+ * Holds the folder `query` names as a surface drawing it does (`useHeld`),
+ * its follow open, until the answer is called, and tells `onListed` each
+ * time the listing the document holds of it changes from the one it held
+ * as it was held or last told, as the service's answer takes a kept copy's
+ * place or a later answer moves. Note that a listing the document drops
+ * tells nothing, so the tree keeps what it drew.
  */
-export function followHeld<Read extends LiveReadName>(
+export function followFolder(
   client: QueryClient,
-  query: LiveReadQuery<Read>,
-  onRows: (rows: AppHostReads[Read]) => void,
+  query: FolderQuery,
+  onListed: (listed: FolderListed) => void,
 ): () => void {
   const observer = new QueryObserver(client, { ...query, notifyOnChangeProps: [] });
   const release = observer.subscribe(() => undefined);
-  let told = rowsNow(client, query);
+  let told = folderNow(client, query);
 
   const stop = onDocumentWritten(client, () => {
-    const rows = rowsNow(client, query);
+    const listed = folderNow(client, query);
 
-    if (rows === undefined || rows === told) return;
-    told = rows;
-    onRows(rows);
+    if (listed === undefined || listed === told) return;
+    told = listed;
+    onListed(listed);
   });
 
   return () => {
