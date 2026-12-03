@@ -246,12 +246,14 @@ function workspaceIcon(workspace: SwitcherWorkspace, size: number) {
  * every workspace, its name over who shares it and what waits there, the
  * chosen one checked; then its acts; then Settings under who is signed in.
  * The button itself stands as the chosen workspace's photo, or its letter
- * while none is kept, never its words, which would fill the bar.
+ * while none is kept, never its words, which would fill the bar, marked by
+ * the system's indicator badge in the attention ink while a thread waits in
+ * another workspace.
  * Note that each workspace is told apart by its place as well as its name
  * (the bar's menu ids, `patches/react-native-screens`), so two of one name
  * never stand for each other.
  */
-function nativeSwitcher(switcher: Switcher): ReactElement {
+function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
   const { workspaces, chosen, onChoose, account, actions, waitingElsewhere = false } = switcher;
   const heard = switcherHeard(chosen, waitingElsewhere);
 
@@ -263,6 +265,8 @@ function nativeSwitcher(switcher: Switcher): ReactElement {
       accessibilityLabel={heard}
     >
       <Stack.Toolbar.Label>{heard}</Stack.Toolbar.Label>
+      {/* Note that an empty badge is the system's indicator, its dot alone (the react-native-screens patch's `indicatorBadge`), the bar's own counterpart of the hosted tile's waiting mark. */}
+      {waitingElsewhere ? <Stack.Toolbar.Badge style={{ backgroundColor: attention }} /> : null}
       <Stack.Toolbar.Menu inline>
         {workspaces.map((workspace) => (
           <Stack.Toolbar.MenuAction
@@ -311,13 +315,18 @@ function nativeSwitcher(switcher: Switcher): ReactElement {
  * tile in its hue and its waiting mark, or, where the window stands a side
  * rail, the bar's own menu, led by the chosen workspace's photo or its
  * letter in the system's filled square, the nearest the bar's own button
- * draws to its tile. Note that the folded iPhone Duo folds a tab root's bar
+ * draws to its tile, and marked as the tile is in `attention`, the waiting
+ * mark's ink. Note that the folded iPhone Duo folds a tab root's bar
  * into its rail once the large title folds away, and the rail drops a
  * hosted item, so the switcher stood nowhere there (run 46791156367). A
  * call, since the bar reads its children by their type.
  */
-export function stackBarSwitcher(switcher: Switcher, rail: boolean): ReactElement {
-  if (rail) return nativeSwitcher(switcher);
+export function stackBarSwitcher(
+  switcher: Switcher,
+  rail: boolean,
+  attention: string,
+): ReactElement {
+  if (rail) return nativeSwitcher(switcher, attention);
 
   return (
     <Stack.Toolbar.View>

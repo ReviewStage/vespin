@@ -312,6 +312,12 @@ patchedDependencies:
 # stood at that place now, such as Run where the reader pressed Stop; the patch
 # puts the item's title in its id, so a stale tap matches nothing. Delete the
 # sixth when a release tells a menu's items apart by more than their place.
+# And a bar button's badge is made from its words alone (`badgeWithString:`),
+# so iOS 26's indicator, the badge's dot with no words, stood nowhere; the
+# patch makes an empty badge the indicator (`indicatorBadge`), which the folded
+# iPhone Duo's workspace switcher wears while a thread waits in another
+# workspace (`apps/mobile/src/stack-bar-menu.tsx`). Delete the seventh when a
+# release offers the indicator.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`

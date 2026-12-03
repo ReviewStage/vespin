@@ -2,7 +2,7 @@
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { AccountButton, type BarAccount, useSideRail } from "@repo/ui-native";
+import { AccountButton, type BarAccount, useColors, useSideRail } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useCallback } from "react";
@@ -106,10 +106,11 @@ export function useSettingsAccount(): BarAccount | undefined {
 export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
   const account = useSettingsAccount();
   const rail = useSideRail();
+  const colors = useColors();
 
   const lead =
     switcher !== undefined ? (
-      stackBarSwitcher(switcher, rail)
+      stackBarSwitcher(switcher, rail, colors.ATTENTION)
     ) : account !== undefined ? (
       <Stack.Toolbar.View>
         <AccountButton {...account} />
