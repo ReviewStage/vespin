@@ -13,7 +13,7 @@ import {
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
 import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { readFailedWords, readingWords } from "@repo/features/words";
+import { type Noun, noneYetWords, readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppSending } from "@repo/host/app-state";
 import {
@@ -92,6 +92,8 @@ import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-section
  */
 
 /** What the section says. */
+const COMMAND: Noun = { one: "command", many: "commands" };
+
 const SECTION = {
   CAPTION: "Commands your Claude Code agents run without asking.",
   ADD: "Add command",
@@ -99,7 +101,7 @@ const SECTION = {
   FIELD: "Command",
   NEW: "New command",
   PLACEHOLDER: "pnpm test",
-  EMPTY: "No commands yet.",
+  EMPTY: noneYetWords(COMMAND),
   READ_FAILED: readFailedWords("your always-allowed commands"),
   REMOVE: "Remove",
   CANCEL: "Cancel",

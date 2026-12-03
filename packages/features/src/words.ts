@@ -24,7 +24,7 @@ export const TERM = {
   TASK: { one: "task", many: "tasks" },
   PAGE: { one: "page", many: "pages" },
   AGENT: { one: "agent", many: "agents" },
-  MANAGER: { one: "manager", many: "managers" },
+  MANAGER: { one: "Manager", many: "Managers" },
   WORKER: { one: "worker", many: "workers" },
   INBOX_ITEM: { one: "item", many: "items" },
   MEMBER: { one: "member", many: "members" },
@@ -40,6 +40,7 @@ export const TERM = {
   MEMORY: { one: "memory", many: "memories" },
   CHANNEL: { one: "channel", many: "channels" },
   AUTOMATION: { one: "automation", many: "automations" },
+  RUN: { one: "run", many: "runs" },
 } as const satisfies Record<string, Noun>;
 
 /** The glossary's verbs: the one label each act goes by. */

@@ -85,7 +85,7 @@ import {
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { PlusIcon, ZapIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useAutomationsPlace } from "../automations-route.js";
@@ -650,7 +650,9 @@ function ListPage({
       >
         {listed.length === 0 ? (
           <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
-            <EmptyState icon={<ZapIcon />}>No automations yet.</EmptyState>
+            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+              {AUTOMATION_PHONE_WORDS.EMPTY}
+            </EmptyState>
             <SuggestedAutomations tasks={tasks} listed={listed} />
           </div>
         ) : null}
