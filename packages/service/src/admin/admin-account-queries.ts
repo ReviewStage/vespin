@@ -1,6 +1,8 @@
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
+import { BootPhaseColumnSchema } from "@repo/database/models/agent-boot-store";
 import {
+  AGENT_BRIEF_OF_ROW,
   latestTurnsOfReached,
   PULL_REQUEST_OF_AGENT_BRANCH,
 } from "@repo/database/models/agent-store";
@@ -9,6 +11,7 @@ import { utcDayKey } from "@repo/database/models/quota";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { member, organization, session } from "@repo/database/schemas/auth";
 import { automation, automationRun } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -18,7 +21,7 @@ import { accountPreference } from "@repo/database/schemas/preferences";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import type { AdminMetricsWindow } from "@repo/features/admin-wire";
-import { CONTEXT_WINDOW, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_BRIEF, CONTEXT_WINDOW, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_RUN_REASON, AUTOMATION_RUN_STATUS } from "@repo/features/automation-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
@@ -120,6 +123,8 @@ const AgentRowSchema = Schema.Struct({
   effort: Schema.String,
   contextWindow: Schema.Literals(Object.values(CONTEXT_WINDOW)),
   pullRequestState: Schema.NullOr(Schema.Literals(Object.values(PULL_REQUEST_STATE))),
+  brief: Schema.Literals(Object.values(AGENT_BRIEF)),
+  boot: BootPhaseColumnSchema,
 });
 
 type AgentRow = typeof AgentRowSchema.Type;
@@ -133,6 +138,9 @@ const AGENT_COLUMNS = {
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,
   pullRequestState: PULL_REQUEST_STATE_OF,
+  // What it was handed and where its first launch stands, which its status is read with.
+  brief: AGENT_BRIEF_OF_ROW,
+  boot: agentBootTable.phase,
 };
 
 const findAgents = SqlSchema.findAll({
@@ -147,6 +155,7 @@ const findAgents = SqlSchema.findAll({
       db
         .select(AGENT_COLUMNS)
         .from(agentTable)
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             eq(agentTable.userId, request.userId),
@@ -353,7 +362,9 @@ const withStandings = Effect.fnUntraced(function* (
     effort: row.effort,
     contextWindow: row.contextWindow,
     pullRequestState: row.pullRequestState,
+    brief: row.brief,
     turn: turns.get(row.conversationId),
+    boot: row.boot ?? undefined,
   });
 
   return { windowAgents: windowRows.map(standing), recentAgents: recentRows.map(standing) };

@@ -47,9 +47,9 @@ import { type Agent, readAgentOfConversation } from "@repo/database/models/agent
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, senderNameOf, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { bootHolds } from "@repo/features/agent-boot";
 import { type AgentQueue, QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
-import { AGENT_MACHINE, AGENT_STATUS } from "@repo/features/agent-wire";
+import { agentAtWorkPastBoot } from "@repo/features/agent-status";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MESSAGE_CHANNEL, TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Option } from "effect";
@@ -139,7 +139,7 @@ const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
 
   const status = statusOfStanding(agent, { turn, boot }, yield* Clock.currentTimeMillis);
 
-  return status === AGENT_STATUS.RUNNING || (status === AGENT_STATUS.STARTING && !bootHolds(boot));
+  return agentAtWorkPastBoot(status, boot);
 });
 
 /**

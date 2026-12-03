@@ -558,6 +558,7 @@ const subagentStandingsOf = (
 
     return delegations.map((each) => ({
       callId: each.callId,
+      // A worker's own session's turn alone, never `statusOfStanding`: a worker has no boot record and no brief of its own.
       status: agentStatusOf(turns.get(each.childConversationId), {
         createdAt: each.createdAt,
         now,

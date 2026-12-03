@@ -41,6 +41,19 @@ export function agentAtWork(status: AgentStatus): boolean {
   return status === AGENT_STATUS.STARTING || status === AGENT_STATUS.RUNNING;
 }
 
+/**
+ * Whether an agent is at work past its boot: a turn queued or running, which
+ * is watching whatever its boot's hand-off still says, or starting with no
+ * boot holding its lines. Note that one whose first launch still boots is not,
+ * because its queue holds what it is sent until the machine is up.
+ */
+export function agentAtWorkPastBoot(
+  status: AgentStatus,
+  boot: BootPhase | null | undefined,
+): boolean {
+  return status === AGENT_STATUS.RUNNING || (status === AGENT_STATUS.STARTING && !bootHolds(boot));
+}
+
 // Note that a booting agent has no turn to stop or steer yet, and one whose
 // stop was asked has a turn that is ending, so neither offers Stop or steers.
 export function turnUnderWay(agent: TurnStanding): boolean {

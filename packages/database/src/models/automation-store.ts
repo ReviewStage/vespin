@@ -47,9 +47,11 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentBootTable } from "../schemas/agent-boot.js";
 import { member } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
 import { conversations } from "../schemas/storage.js";
+import { BootPhaseColumnSchema } from "./agent-boot-store.js";
 import { AGENT_BRIEF_OF_ROW, noOpenInboxItem, noOpenPullRequest } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
@@ -802,18 +804,20 @@ const ArchivableAgentSchema = Schema.Struct({
   agentId: Schema.String,
   conversationId: Schema.String,
   createdAt: InstantColumnSchema,
+  brief: Schema.Literals(Object.values(AGENT_BRIEF)),
+  boot: BootPhaseColumnSchema,
   archivedAt: Schema.NullOr(InstantColumnSchema),
   conversationSeq: Schema.Number,
   runAgents: Schema.Number,
 });
 
-/** An agent of a run that its automation archives once it finishes well: its run, the task the run made for itself, and how many agents that run has, whose it is, its id, its conversation and how far its lines had run when read, when it was made, and when it was put away where it already was. */
+/** An agent of a run that its automation archives once it finishes well: its run, the task the run made for itself, and how many agents that run has, whose it is, its id, its conversation and how far its lines had run when read, when it was made, what it was handed, where its first launch stands, and when it was put away where it already was. */
 export type ArchivableRunAgent = typeof ArchivableAgentSchema.Type;
 
 /** An agent of the same run, counted beside the one read. */
 const runAgent = alias(agentTable, "run_agent");
 
-/** What an archivable agent is read as: its run and the task it made, the agent, how far its lines had run, and how many agents its run has. */
+/** What an archivable agent is read as: its run and the task it made, the agent, what it was handed and where its first launch stands, which its status is read with, how far its lines had run, and how many agents its run has. */
 const archivableAgentColumns = {
   runId: automationRun.id,
   runTaskId: automationRun.taskId,
@@ -821,6 +825,8 @@ const archivableAgentColumns = {
   agentId: agentTable.id,
   conversationId: agentTable.conversationId,
   createdAt: agentTable.createdAt,
+  brief: AGENT_BRIEF_OF_ROW,
+  boot: agentBootTable.phase,
   archivedAt: agentTable.archivedAt,
   conversationSeq: conversations.nextMessageSeq,
   runAgents: sql<number>`(${queryBuilder
@@ -879,6 +885,7 @@ const findRunArchivableAgentsOf = SqlSchema.findAll({
         .innerJoin(automation, eq(automation.id, automationRun.automationId))
         .innerJoin(agentTable, eq(agentTable.automationRunId, automationRun.id))
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+        .leftJoin(agentBootTable, eq(agentBootTable.agentId, agentTable.id))
         .where(
           and(
             archivableAgent,
