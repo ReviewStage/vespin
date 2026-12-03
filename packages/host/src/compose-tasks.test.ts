@@ -3,6 +3,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
+import { READ_MARK } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -86,6 +87,44 @@ it.effect(
       );
       assert.deepEqual(service.renameKeys, ["rename-key", "rename-key"]);
       assert.deepEqual(pool.queued(), []);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-queue-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      service.markUntaken = WRITE_UNTAKEN.UNANSWERED;
+      const launched = launchedOver(directory, "read-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed();
+      yield* first.call("TASKS_MARK_READ", { taskId: INVITES, readMark: READ_MARK.READ });
+      yield* Scope.close(quit, Exit.void);
+
+      const again = yield* Scope.make();
+      const { pool, waiting } = yield* Scope.provide(again)(launched);
+      const relaunched = yield* Scope.provide(again)(subject(service, { pool }));
+      yield* pool.requeue(waiting, relaunched.tasks.queueable);
+      service.markUntaken = undefined;
+      yield* relaunched.call("TASKS_REFRESH", undefined);
+      yield* relaunched.listed();
+      yield* relaunched.settled;
+      yield* Scope.close(again, Exit.void);
+
+      const { waiting: kept } = yield* launched;
+
+      assert.deepEqual(
+        service.markKeys,
+        ["read-key"],
+        "a late mark would read through what landed since",
+      );
+      assert.deepEqual(kept, []);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 

@@ -213,6 +213,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   pinTxid: string | undefined;
   markTxid: string | undefined;
   markFails: boolean;
+  markUntaken: WriteUntaken | undefined;
+  markKeys: (string | undefined)[];
   repositoryTxid: string | undefined;
   markAnswered: Effect.Effect<void>;
   pinAnswered: Effect.Effect<void>;
@@ -669,6 +671,8 @@ export function fakeService(tasks: Task[]): FakeService {
     pinTxid: undefined,
     markTxid: undefined,
     markFails: false,
+    markUntaken: undefined,
+    markKeys: [],
     repositoryTxid: undefined,
     markAnswered: Effect.void,
     pinAnswered: Effect.void,
@@ -1492,8 +1496,11 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: changed } };
       }),
-    mark: (taskId, { pinned }) =>
+    mark: (taskId, { pinned }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
+        service.markKeys.push(key);
+
+        if (service.markUntaken !== undefined) return { ok: false, failure: service.markUntaken };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined || service.markFails) {
