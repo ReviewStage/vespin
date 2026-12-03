@@ -9,10 +9,9 @@ import { Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { AgentSessions, TypedTurn } from "../sessions/agent-sessions.js";
+import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-
-export const MANAGER_INTRO_KEY = "manager-intro";
 
 const INTRO_NAME = {
   CHIEF_OF_STAFF: "your Chief of Staff",

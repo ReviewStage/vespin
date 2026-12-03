@@ -77,7 +77,7 @@ import {
 import { heldUntil } from "../../http/held-read.js";
 import { withGeminiModels } from "../../providers/gemini-models.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
-import { queueOnPage } from "./agent-queue.js";
+import { queueOnPage } from "./agent-queue-page.js";
 import { CODER } from "./bounds.js";
 import { agentContextOf, contextWindowOf } from "./context.js";
 import {
