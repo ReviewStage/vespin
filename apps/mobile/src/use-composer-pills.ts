@@ -1,5 +1,6 @@
 // use-composer-pills.ts -- a composer's field of pills with its `@` and `/` offers, held the one way for every composer: the field's words and files as pills, what an `@` or a `/` offers in its place handed to the field's native list as trees, and each press it sends back acted on against what was offered for the same mark and words.
 
+import type { ProductKeySurface } from "@repo/features/analytics";
 import type { TasksSkillsParams } from "@repo/features/tasks-view";
 import {
   type ComposerPills,
@@ -74,7 +75,8 @@ function useOfferPills(
  * The pills of a composer whose words are `words` and whose files are
  * `pictures` (`usePillField`), with what an `@` typed there offers in
  * `place` (`useComposerMentions`) and what a `/` offers from `skills`'
- * place (`useSkillOffer`), none where it offers none. Every composer's
+ * place (`useSkillOffer`), none where it offers none; and which composer
+ * it is, `keySurface`, told with its keys' lag (`key:lag`). Every composer's
  * field reads its `@` and its `/` through this one door: the agent's box,
  * a Manager's thread, the Inbox's, New agent and New task.
  */
@@ -86,6 +88,7 @@ export function useComposerPills(
   },
   place: Parameters<typeof useComposerMentions>[0],
   skills: TasksSkillsParams | undefined,
+  keySurface: ProductKeySurface,
 ): ComposerPills {
   const pillField = usePillField(field.words, field.onWords, field.pictures);
   const mentions = useComposerMentions(place, pillField.mentions);
@@ -97,5 +100,5 @@ export function useComposerPills(
     pillField.mentions.focused === true,
   );
 
-  return useOfferPills(pillField.pills, mentions, offered);
+  return { ...useOfferPills(pillField.pills, mentions, offered), keySurface };
 }

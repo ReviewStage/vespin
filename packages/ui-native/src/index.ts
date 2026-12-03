@@ -156,6 +156,8 @@ export {
   OPENS_AT_START,
 } from "./document-field.js";
 
+export type { DocumentComments } from "./document-field-comments.js";
+
 export { editedBlocks, type FieldLine, fieldLines } from "./document-field-model.js";
 
 export {
@@ -272,7 +274,7 @@ export {
 
 export { keptMembers, useKept } from "./kept.js";
 
-export { KeyHeardContext } from "./key-heard.js";
+export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -631,11 +633,13 @@ export {
 } from "./system-asks.js";
 
 export {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
   FailedReadRow,
   FieldRow,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
@@ -757,9 +761,12 @@ export {
   adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
+  SWITCHER_SETTINGS,
   type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
+  switcherHeard,
+  switcherLetterGlyph,
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,

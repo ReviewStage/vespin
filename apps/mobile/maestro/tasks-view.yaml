@@ -1,4 +1,4 @@
-# tasks-view.yaml -- the Tasks tab's View options, the Mac sidebar's own: its menu, the list in one run under Group by's None, Show completed sub-tasks turned on and off, and Group by's Repository putting the repositories' groups back.
+# tasks-view.yaml -- the Tasks tab's View options, the Mac sidebar's own: its menu, the list in one run under Group by's None, Show completed sub-tasks turned on and off, Group by's Repository putting the repositories' groups back, the workspace switcher leading the scrolled list's folded bar, and its mark while a thread waits in another workspace.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -18,7 +18,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 # Note that the repositories' groups stand under Pinned and the
 # sections, so the list is scrolled to the ledger group below the fold,
 # through `subflows/to-row.yaml`, since an iPad's list is a column that a
@@ -63,3 +63,26 @@ env:
     env:
       ROW: "ledger"
 - takeScreenshot: tasks-view-repository
+# The list scrolled, its large title folded into the bar, the workspace
+# switcher still leads it: on the folded iPhone Duo, whose rail takes the
+# folded bar and drops a hosted item, as the bar's own menu
+# (`stackBarSwitcher`), its workspaces, acts and Settings as every window's.
+- runFlow:
+    file: subflows/switcher-shown.yaml
+- takeScreenshot: tasks-view-switcher
+- runFlow:
+    file: subflows/switcher.yaml
+- assertVisible: "New workspace"
+- assertVisible: "Workspace settings"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-view-switcher-menu
+# Another workspace chosen, the account's own one holds threads waiting on
+# the reader (`workspace.yaml`), so the switcher is marked: the hosted tile
+# by the attention ink's dot, the folded Duo's own button by the system's
+# indicator badge in the same ink, and each heard as waiting elsewhere.
+- tapOn: "Relay, 6 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/show-sidebar.yaml
+- assertVisible: "Workspace: Relay.*Waiting in another workspace"
+- takeScreenshot: tasks-view-switcher-waiting

@@ -1,4 +1,4 @@
-# large-titles.yaml -- each large-title tab root's title collapses into the bar as its page scrolls: Activity as its list and as its feed, Tasks, and Automations (STAG-6580, where the Activity feed's title stood over its cards in TestFlight 107). It runs in the TestFlight smoke run before each cut.
+# large-titles.yaml -- each large-title tab root's title collapses into the bar as its page scrolls: Activity as its list and as its feed, and Home (STAG-6580, where the Activity feed's title stood over its cards in TestFlight 107); Automations, which an iPhone pushes from Home's first row as a page with an inline title, has no large title to collapse. It runs in the TestFlight smoke run before each cut.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -36,26 +36,13 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - runFlow:
           file: subflows/large-title.yaml
           env:
-            TITLE: Tasks
-            FIRST: Pinned
-            SHOT: large-title-tasks
-      # Note that the long list leads with its newest automations, the
-      # fixture's checks fix and the ten after it, so the digest, its
-      # oldest, stands past the screen's foot.
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Automations
-      - runFlow:
-          file: subflows/large-title.yaml
-          env:
-            TITLE: Automations
-            FIRST: Fix failing checks
-            SHOT: large-title-automations
+            TITLE: Home
+            FIRST: Automations
+            SHOT: large-title-home
       # The feed, behind its experiment, as `inbox-feed.yaml` launches it:
       # the page TestFlight 107's title stood over.
       - launchApp:

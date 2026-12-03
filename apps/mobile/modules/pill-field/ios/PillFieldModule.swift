@@ -100,7 +100,7 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onComment", "onMediaElsewhere", "onMediaFailed")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onMediaElsewhere", "onMediaFailed")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
@@ -108,6 +108,10 @@ public final class PillFieldModule: Module {
 
       Prop("media") { (view: DocumentFieldView, media: [MediaRecord]?) in
         view.takeMedia(media ?? [])
+      }
+
+      Prop("comments") { (view: DocumentFieldView, comments: [CommentMarkRecord]?) in
+        view.takeComments(comments ?? [])
       }
 
       Prop("look") { (view: DocumentFieldView, look: LookRecord) in
@@ -128,6 +132,14 @@ public final class PillFieldModule: Module {
 
       Prop("comment") { (view: DocumentFieldView, comment: CommentActRecord?) in
         view.comment = comment
+      }
+
+      Prop("blockComment") { (view: DocumentFieldView, comment: CommentActRecord?) in
+        view.blockComment = comment
+      }
+
+      Prop("commentableBlocks") { (view: DocumentFieldView, blocks: [Int]?) in
+        view.commentable = Set(blocks ?? [])
       }
 
       Prop("fitsWords") { (view: DocumentFieldView, fits: Bool?) in
@@ -974,6 +986,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
     if offerBares != nil { offerList.hide() }
+    // Note that an `@` typed before its first tree landed is let go with the keyboard, so time spent away from the field never counts as its open.
+    offerList.cancelOpening()
   }
 
   // MARK: Words
@@ -1122,7 +1136,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     ]
     if let typedAt { words["typedAt"] = typedAt * 1000 }
     onWords(words)
-    followOffer(before: line.before, selected: selected.length > 0)
+    followOffer(before: line.before, selected: selected.length > 0, typed: typedAt != nil)
   }
 
   /// The caret's line, its words before the caret and after the selection, each pill the object character.
@@ -1191,12 +1205,19 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     word.leads ? tree : tree.pastFirstWord()
   }
 
-  /// Follows the word on each change of the words or the caret: stands the list the moment an `@` or a `/` is typed, from the newest tree or the bare mark's, with no round trip, and lets it go the moment none stands.
-  private func followOffer(before: String, selected: Bool) {
+  /// Follows the word on each change of the words or the caret: stands the list the moment an `@` or a `/` is typed, from the newest tree or the bare mark's, with no round trip, and lets it go the moment none stands; `typed` where a key typed the change.
+  private func followOffer(before: String, selected: Bool, typed: Bool = false) {
+    let typedWord = selected ? nil : activeWord(before)
+    // Note that a bare `@` a key just typed is timed from this keystroke whatever tree is held yet, so a cold open waiting on its first tree counts that wait, and an `@` word gone before any list stood ends its interval (`offerSignposter`).
+    if typed, typedWord?.sigil == OfferSigil.mention, typedWord?.query == "" {
+      offerList.beginOpening()
+    } else if typedWord?.sigil != OfferSigil.mention {
+      offerList.cancelOpening()
+    }
     guard offerBares != nil else { return }
     let was = offerWord
     // Note that a word whose mark the field holds no bare tree for is no word of the list's, so JavaScript's own list answers it.
-    let word = selected ? nil : activeWord(before).flatMap { offerBares?.tree(for: $0.sigil) == nil ? nil : $0 }
+    let word = typedWord.flatMap { offerBares?.tree(for: $0.sigil) == nil ? nil : $0 }
     offerWord = word
     // Note that a press held under other words is let go, so it never lands on a row the words have moved past.
     if let held = offerHeld, held.word != word { offerHeld = nil }

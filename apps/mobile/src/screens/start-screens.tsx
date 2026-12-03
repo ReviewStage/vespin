@@ -1,5 +1,6 @@
 import { type AgentFork, FORK_WORDS, forkChoice } from "@repo/features/agent-fork-model";
 import { AGENT_BOUNDS, type AgentAttachment, hasWordsOrFiles } from "@repo/features/agent-wire";
+import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import {
   automationAgentBrief,
   CREATE_WITH_AGENT_WORDS,
@@ -710,6 +711,7 @@ export function NewAgentScreen({
     { words: prompt, onWords: setPrompt, pictures },
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
     { taskId },
+    PRODUCT_KEY_SURFACE.NEW_AGENT,
   );
 
   const startSuggested = async (
@@ -1181,6 +1183,7 @@ export function NewTaskScreen({
       : skillsRepository === undefined
         ? { workspaceId }
         : { workspaceId, repository: skillsRepository },
+    PRODUCT_KEY_SURFACE.NEW_TASK,
   );
 
   const unreached =

@@ -21,30 +21,66 @@
 # This is a compact window's path alone: a split view's list stands its
 # title in its own column's bar, with no stack bar to collapse into.
 appId: dev.vespin.ios
+env:
+  ROTATES: ${ROTATES || 'true'}
 ---
 - extendedWaitUntil:
     visible: "${FIRST}"
     timeout: 30000
 - waitForAnimationToEnd
 # At rest, the large title stands under the bar at its leading edge.
-- assertVisible:
-    text: "${TITLE}"
-    below:
-      id: "workspace-switcher"
-    leftOf:
-      id: "workspace-switcher"
+- runFlow:
+    when:
+      true: ${ROTATES == 'true'}
+    commands:
+      - assertVisible:
+          text: "${TITLE}"
+          below:
+            id: "workspace-switcher"
+          leftOf:
+            id: "workspace-switcher"
+# Note that the folded iPhone Duo's switcher is the bar's own menu, which
+# carries no id (`stackBarSwitcher`), so the title is placed by what the
+# switcher is heard as there.
+- runFlow:
+    when:
+      true: ${ROTATES != 'true'}
+    commands:
+      - assertVisible:
+          text: "${TITLE}"
+          below:
+            text: "Workspace: .*"
+          leftOf:
+            text: "Workspace: .*"
 - takeScreenshot: ${SHOT}-rest
 - scroll
 - scroll
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}-scrolled
 # Scrolled, the large title is gone from under the bar,
-- assertNotVisible:
-    text: "${TITLE}"
-    below:
-      id: "workspace-switcher"
-    leftOf:
-      id: "workspace-switcher"
+- runFlow:
+    when:
+      true: ${ROTATES == 'true'}
+    commands:
+      - assertNotVisible:
+          text: "${TITLE}"
+          below:
+            id: "workspace-switcher"
+          leftOf:
+            id: "workspace-switcher"
+# Note that the folded iPhone Duo's switcher is the bar's own menu, which
+# carries no id (`stackBarSwitcher`), so the title is placed by what the
+# switcher is heard as there.
+- runFlow:
+    when:
+      true: ${ROTATES != 'true'}
+    commands:
+      - assertNotVisible:
+          text: "${TITLE}"
+          below:
+            text: "Workspace: .*"
+          leftOf:
+            text: "Workspace: .*"
 # and the title still stands somewhere, so one gone outright fails. Note
 # that the tab bar's item keeps the tab's name too, so this holds only that
 # the words did not vanish, never where they stand.

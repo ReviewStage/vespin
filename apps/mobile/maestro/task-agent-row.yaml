@@ -2,7 +2,7 @@
 #
 # Launched on the host's Inbox fixture, whose Teammate invitations task holds
 # the Build teammate invitations agent and its #128, so no server is reached;
-# the task is opened from the Tasks tab as `tasks.yaml` opens it.
+# the task is opened from Home as `tasks.yaml` opens it.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -14,7 +14,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - runFlow:
     file: subflows/open-row.yaml
