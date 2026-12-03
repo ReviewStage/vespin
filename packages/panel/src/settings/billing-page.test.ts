@@ -1,26 +1,22 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer } from "@repo/features/billing-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { focusManager } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { billingStatusQuery } from "../billing.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
-import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { handState } from "../testing/app-state.js";
+import { withQueryClient } from "../testing/copy-feedback.js";
 import { BillingPage } from "./billing-page.js";
 
 /**
- * Settings › Billing over a bridge answering as the host would: billing
- * already drawn stays drawn when the read the window's regained focus sends
- * fails, and a press then reads the status again before it opens Stripe,
- * since the failed read may have missed a card Checkout just saved, and
- * opens the page for the workspace pressed even once Settings has moved to
- * another; a member reads their own usage alone, never the status the
- * service refuses them. Synthetic workspaces and amounts.
+ * Settings › Billing over a bridge answering as the host would: a member
+ * reads their own usage alone, from the usage the host holds, never the
+ * status the service refuses them. Synthetic workspaces and amounts.
  */
 
 const ACME: Workspace = {
@@ -30,195 +26,37 @@ const ACME: Workspace = {
   github: null,
 };
 
-const GLOBEX: Workspace = { ...ACME, id: "workspace-globex", name: "Globex" };
-
-const STATUS: BillingStatusAnswer = {
-  live: true,
-  setUp: false,
-  blocked: false,
-  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_340_000 }],
-  includedMicroUsd: 20_000_000,
-  owedMicroUsd: 0,
-};
-
 const roots: Root[] = [];
-
-/** Whether an act sent opens one of Stripe's pages, as a press on Set up billing or Manage billing does. */
-function opensStripe(sent: { readonly kind: string }): boolean {
-  return (
-    sent.kind === ACT_KIND.WORKSPACE_BILLING_SETUP ||
-    sent.kind === ACT_KIND.WORKSPACE_BILLING_PORTAL
-  );
-}
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
-  focusManager.setFocused(undefined);
 });
 
-test("a press after a failed refresh reads the status again before opening Stripe", async () => {
-  // The service answers the status as the test sets it, and nothing at all while it is down.
-  let answered: BillingStatusAnswer | undefined = STATUS;
+test("a member reads their own rows alone, though the read holds every member's, and never asks for the status", async () => {
   const sent: string[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       sent.push(request.kind);
 
-      if (request.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS) {
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-      }
-
-      return Promise.resolve(
-        answered === undefined
-          ? { status: FAKE_ANSWER.REFUSED, reason: "The service did not answer." }
-          : { status: FAKE_ANSWER.DONE, value: answered },
-      );
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
     },
   });
 
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(withQueryClient(createElement(BillingPage, { workspace: ACME }))));
-  await vi.waitFor(() => assert.match(container.textContent ?? "", /\$12\.34/));
+  // Every member's rows, as a read made while the reader still managed the workspace holds them.
+  const usage: BillingDailyUsageAnswer = {
+    live: true,
+    month: "2026-11",
+    months: ["2026-11"],
+    generatedAt: Date.parse("2026-11-20T12:00:00Z"),
+    days: [
+      { day: "2026-11-02", userId: "user-maya", amountMicroUsd: 6_100_000 },
+      { day: "2026-11-02", userId: "user-theo", amountMicroUsd: 1_000_000 },
+      { day: "2026-11-09", userId: "user-theo", amountMicroUsd: 800_000 },
+    ],
+  };
 
-  // The service goes down while the window is away, and the read on its return fails.
-  answered = undefined;
-  act(() => focusManager.setFocused(false));
-  await act(async () => focusManager.setFocused(true));
-  await vi.waitFor(() =>
-    assert.equal(
-      testQueryClientNow().getQueryState(billingStatusQuery(ACME.id).queryKey)?.status,
-      "error",
-    ),
-  );
-  // Note that Query notifies its observers on a timer, so the page draws the failed read a macrotask later.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-
-  assert.match(container.textContent ?? "", /\$12\.34/);
-  assert.doesNotMatch(container.textContent ?? "", /Billing could not be read/);
-
-  // The service is back, and Checkout saved the card while the page could not read it.
-  answered = { ...STATUS, setUp: true };
-  sent.length = 0;
-
-  const setUp =
-    [...container.querySelectorAll("button")].find(
-      (each) => each.textContent === "Set up billing",
-    ) ?? assert.fail("no Set up billing button");
-
-  act(() => setUp.click());
-  await vi.waitFor(() => assert.equal(sent.includes(ACT_KIND.WORKSPACE_BILLING_PORTAL), true));
-  assert.deepEqual(sent, [ACT_KIND.WORKSPACE_BILLING_STATUS, ACT_KIND.WORKSPACE_BILLING_PORTAL]);
-});
-
-test("a press after a failed refresh opens Stripe for the workspace pressed, though Settings moved on", async () => {
-  // Acme's service is down until the test answers its next read by hand; Globex has no card.
-  let acmeDown = false;
-  let answerAcme: (status: BillingStatusAnswer) => void = () => undefined;
-  const sent: { readonly kind: string; readonly workspaceId: string }[] = [];
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      // SAFETY: every act the billing page sends carries the workspace it is about.
-      const { workspaceId } = request.payload as { readonly workspaceId: string };
-      sent.push({ kind: request.kind, workspaceId });
-
-      if (request.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS) {
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-      }
-
-      if (workspaceId !== ACME.id)
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: STATUS });
-
-      if (acmeDown) {
-        return Promise.resolve({
-          status: FAKE_ANSWER.REFUSED,
-          reason: "The service did not answer.",
-        });
-      }
-
-      if (sent.filter((each) => each.workspaceId === ACME.id).length === 1) {
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: STATUS });
-      }
-
-      return new Promise((resolve) => {
-        answerAcme = (status) => resolve({ status: FAKE_ANSWER.DONE, value: status });
-      });
-    },
-  });
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-
-  const show = (workspace: Workspace) =>
-    act(() => root.render(withQueryClient(createElement(BillingPage, { workspace }))));
-
-  show(ACME);
-  await vi.waitFor(() => assert.match(container.textContent ?? "", /\$12\.34/));
-
-  // Acme's read on regained focus fails.
-  acmeDown = true;
-  act(() => focusManager.setFocused(false));
-  await act(async () => focusManager.setFocused(true));
-  await vi.waitFor(() =>
-    assert.equal(
-      testQueryClientNow().getQueryState(billingStatusQuery(ACME.id).queryKey)?.status,
-      "error",
-    ),
-  );
-  // Note that Query notifies its observers on a timer, so the page draws the failed read a macrotask later.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  acmeDown = false;
-
-  const setUp =
-    [...container.querySelectorAll("button")].find(
-      (each) => each.textContent === "Set up billing",
-    ) ?? assert.fail("no Set up billing button");
-
-  // Settings moves to Globex while Acme's read is out, and Acme's answers that its card is on file.
-  act(() => setUp.click());
-  show(GLOBEX);
-  await vi.waitFor(() =>
-    assert.equal(
-      testQueryClientNow().getQueryState(billingStatusQuery(GLOBEX.id).queryKey)?.status,
-      "success",
-    ),
-  );
-  await act(async () => answerAcme({ ...STATUS, setUp: true }));
-  await vi.waitFor(() => assert.equal(sent.some(opensStripe), true));
-
-  assert.deepEqual(sent.filter(opensStripe), [
-    { kind: ACT_KIND.WORKSPACE_BILLING_PORTAL, workspaceId: ACME.id },
-  ]);
-});
-
-test("a member reads their own row alone, though the read holds every member's, and never asks for the status", async () => {
-  const sent: string[] = [];
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      sent.push(request.kind);
-
-      return Promise.resolve(
-        request.kind === ACT_KIND.WORKSPACE_BILLING_MEMBERS
-          ? {
-              status: FAKE_ANSWER.DONE,
-              // Every member's rows, as a read made while the reader still managed the workspace holds them.
-              value: {
-                live: true,
-                members: [
-                  { userId: "user-maya", amountMicroUsd: 6_100_000 },
-                  { userId: "user-theo", amountMicroUsd: 1_800_000 },
-                ],
-              },
-            }
-          : { status: FAKE_ANSWER.DONE, value: undefined },
-      );
-    },
-  });
+  handState({}, { [LIVE_READ.WORKSPACE_BILLING_USAGE]: { [ACME.id]: { rows: usage } } });
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -230,6 +68,9 @@ test("a member reads their own row alone, though the read holds every member's, 
   );
   await vi.waitFor(() => assert.match(container.textContent ?? "", /Your usage.*\$1\.80/));
 
-  assert.doesNotMatch(container.textContent ?? "", /Set up billing|Manage billing|Included/);
+  assert.doesNotMatch(
+    container.textContent ?? "",
+    /Set up billing|Manage billing|Included|\$6\.10/,
+  );
   assert.equal(sent.includes(ACT_KIND.WORKSPACE_BILLING_STATUS), false);
 });

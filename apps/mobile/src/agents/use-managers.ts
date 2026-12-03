@@ -22,17 +22,14 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
 import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { type FollowedAgent, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import { EXPERIMENT } from "@repo/settings";
 import { BUZZ, type MessageFaces } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -276,11 +273,8 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
 }
 
-/** What came of a Create: the Manager made, why it was refused, or, with Instant surfaces on, that it stands as Starting while it goes (`pending-managers.ts`). */
-export type ManagerMade =
-  | { readonly agentId: string }
-  | { readonly refused: string }
-  | { readonly pending: true };
+/** What came of a Create: why it was refused, or that it stands as Starting while it goes (`pending-managers.ts`). */
+export type ManagerMade = { readonly refused: string } | { readonly pending: true };
 
 const MANAGER_PENDING = { pending: true } as const;
 
@@ -301,9 +295,9 @@ function createRefusalWords(refused: RefusedCall): string {
 }
 
 /**
- * Creates a Manager in `workspaceId`. With Instant surfaces on there, it
- * answers at once that the Manager stands as Starting in DMs while it goes,
- * `onMade` told the Manager the service made, and a refusal said in the
+ * Creates a Manager in `workspaceId`. It answers at once that the Manager
+ * stands as Starting in DMs while it goes, `onMade` told the Manager the
+ * service made, and a refusal said in the
  * failure notice, whose Try again asks for it again under the same key.
  */
 export function useCreateManager(
@@ -313,13 +307,6 @@ export function useCreateManager(
   const acts = useHostActs();
   const write = useWrite();
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
-
-  const instantSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: instantSelect });
 
   return async (ask) => {
     if (workspaceId === undefined) {
@@ -348,49 +335,41 @@ export function useCreateManager(
         return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
       });
 
-    if (instant) {
-      let made: string | undefined;
-      void write(
-        () => {
-          managerAsked({
-            key,
-            workspaceId,
-            name: ask.name,
-            face: ask.face,
-            model: ask.choice.model,
-            effort: ask.choice.effort,
-            at: Date.now(),
-          });
+    let made: string | undefined;
+    void write(
+      () => {
+        managerAsked({
+          key,
+          workspaceId,
+          name: ask.name,
+          face: ask.face,
+          model: ask.choice.model,
+          effort: ask.choice.effort,
+          at: Date.now(),
+        });
 
-          return create().then((answer) => {
-            if ("failure" in answer) managerLetGo(key);
-            else {
-              made = answer.agent.id;
-              managerMade(key, made);
-            }
+        return create().then((answer) => {
+          if ("failure" in answer) managerLetGo(key);
+          else {
+            made = answer.agent.id;
+            managerMade(key, made);
+          }
 
-            return answer;
-          });
+          return answer;
+        });
+      },
+      {
+        refused: (answer) => ("failure" in answer ? createRefusalWords(answer) : undefined),
+        unanswered: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+        retry: true,
+        went: BUZZ.SUCCESS,
+        done: () => {
+          if (made !== undefined) onMade(made);
         },
-        {
-          refused: (answer) => ("failure" in answer ? createRefusalWords(answer) : undefined),
-          unanswered: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-          retry: true,
-          went: BUZZ.SUCCESS,
-          done: () => {
-            if (made !== undefined) onMade(made);
-          },
-        },
-      );
+      },
+    );
 
-      return MANAGER_PENDING;
-    }
-
-    const answer = await create();
-
-    if ("failure" in answer) return { refused: createRefusalWords(answer) };
-
-    return { agentId: answer.agent.id };
+    return MANAGER_PENDING;
   };
 }
 

@@ -4,12 +4,15 @@ import {
   automationRunLine,
   automationRunStanding,
   automationRunTitle,
+  NO_RUNS_WORDS,
 } from "@repo/features/automation-list-model";
 import { AUTOMATION_FIRING, type AutomationRunSummary } from "@repo/features/automation-wire";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TRIGGER_CATALOG } from "@repo/features/trigger-catalog";
+import { readingWords } from "@repo/features/words";
 import {
   BackButton,
   EmptyState,
@@ -40,11 +43,12 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { ClockIcon, ExternalLinkIcon } from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ACTOR_SIZE, ActorMark, actorMarkWidth, automationRunActor } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { stateEndMark } from "../state-glyph.js";
@@ -61,9 +65,7 @@ export const CREATOR = "its creator";
 
 const RUN_THING = "Run";
 
-const NO_RUNS_LINE = "No runs yet.";
-
-const READING_RUNS = "Reading its runs…";
+const READING_RUNS = readingWords("its runs");
 
 const SKELETON_RUNS = [
   { title: "58%", line: "78%" },
@@ -281,7 +283,9 @@ function RunsBody({
           </div>
         ) : null}
         {!created ? (
-          <EmptyState icon={<ClockIcon />}>{NO_RUNS_LINE}</EmptyState>
+          <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            {NO_RUNS_WORDS}
+          </EmptyState>
         ) : runs === undefined ? (
           <RunsSkeleton />
         ) : "failed" in runs ? (
@@ -293,7 +297,9 @@ function RunsBody({
             Its runs could not be read.
           </ErrorState>
         ) : runs.runs.length === 0 ? (
-          <EmptyState icon={<ClockIcon />}>{NO_RUNS_LINE}</EmptyState>
+          <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+            {NO_RUNS_WORDS}
+          </EmptyState>
         ) : (
           <>
             <List label="Runs">

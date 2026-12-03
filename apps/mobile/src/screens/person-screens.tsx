@@ -18,13 +18,8 @@ import {
 } from "@repo/features/person-page-words";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
-import { WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
-import {
-  type FormerMember,
-  WORKSPACE_ROLE,
-  type Workspace,
-  type WorkspaceMember,
-} from "@repo/features/workspace-wire";
+import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
+import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
@@ -331,9 +326,7 @@ function PersonPage({
     if (route !== undefined) router.push(onOwnTab(route));
   };
 
-  const manages =
-    member !== undefined &&
-    (workspace.role === WORKSPACE_ROLE.OWNER || workspace.role === WORKSPACE_ROLE.ADMIN);
+  const manages = member !== undefined && managesWorkspace(workspace);
 
   const menu = personMenu({
     link: linkOf({ kind: LINK_DESTINATION.PERSON, userId }, workspace.slug ?? workspace.id),

@@ -1,12 +1,11 @@
-import { endLineContinues, settledFailure } from "@repo/features/agent-continue-model";
+import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
-import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
+import { agentAtWork, newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
-  AGENT_FAILURE,
   AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
@@ -27,12 +26,7 @@ import {
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import {
-  FAILURE_REASON,
-  type Failure,
-  type FailureReason,
-  remedyLabel,
-} from "@repo/features/failure-remedy";
+import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -60,7 +54,7 @@ import {
   type SubscriptionKeySummary,
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_STATE_LABEL, QUEUED_LABEL } from "@repo/features/pull-request-model";
-import { agentStillWriting, inPullRequestOrder } from "@repo/features/task-agents-model";
+import { inPullRequestOrder } from "@repo/features/task-agents-model";
 import type { DescriptionEditor, TaskPullRequestLine } from "@repo/features/task-wire";
 import { dueText } from "@repo/features/time-format";
 import { githubLineOf } from "@repo/features/transcript-lines";
@@ -328,14 +322,6 @@ export function refusedAtLimit(cause: unknown): boolean {
   );
 }
 
-export function offersStop(agent: Pick<AgentSummary, "status" | "stoppable">): boolean {
-  return turnUnderWay(agent);
-}
-
-export function turnUnderWay(agent: Pick<AgentSummary, "status" | "stoppable">): boolean {
-  return agent.status === AGENT_STATUS.RUNNING && agent.stoppable !== false;
-}
-
 export const START_NEEDS_TASK = "Open a task to start an agent";
 
 export const UNHEARD_OFFLINE = {
@@ -349,18 +335,6 @@ export const ARCHIVED_AGENT_WORDS = {
 } as const;
 
 export const CONTINUED_IN = "Continued in";
-
-export function endLineOffersOtherModel(input: {
-  readonly status: AgentStatus;
-  readonly endReason: FailureReason;
-  readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
-  readonly boxClosed: boolean;
-}): boolean {
-  if (!endLineContinues(input.status, input.endReason)) return false;
-
-  return !input.continued && !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
-}
 
 export const START_FAILED_AWAY = "The agent could not be started.";
 
@@ -605,7 +579,7 @@ export interface TabSends {
 
 export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: TabSends): TabTurn {
   const turn = newerTurn(agent.turn, sends.turn);
-  const open = turn === undefined ? agentStillWriting(agent.status) : turnOpen(turn);
+  const open = turn === undefined ? agentAtWork(agent.status) : turnOpen(turn);
 
   const status =
     turn === undefined

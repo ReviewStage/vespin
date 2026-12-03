@@ -1,9 +1,7 @@
+import { HOST_INSTALL_PATH } from "@repo/features/host-release";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Exit, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
-
-const COMMAND_LINK = [".local", "bin", "vespin-host"] as const;
-const ACCOUNT_RELEASES = [".local", "share", "vespin-host"] as const;
 
 const APP_HOST_FOLDER = /\.app\/Contents\/Resources\/host\/?$/u;
 
@@ -29,7 +27,7 @@ export function appRefusesCommand(hostFolder: string, command: string | undefine
 }
 
 function intoAccountReleases(path: Path.Path, home: string, link: string, target: string): boolean {
-  const releases = path.join(home, ...ACCOUNT_RELEASES);
+  const releases = path.join(home, ...HOST_INSTALL_PATH.RELEASES);
   const resolved = path.resolve(path.dirname(link), target);
 
   return resolved.startsWith(`${releases}${path.sep}`);
@@ -41,7 +39,7 @@ export const appHostCommandLinked = Effect.fnUntraced(function* (input: {
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const link = path.join(input.home, ...COMMAND_LINK);
+  const link = path.join(input.home, ...HOST_INSTALL_PATH.COMMAND_LINK);
   const target = yield* Effect.exit(fileSystem.readLink(link));
 
   if (Exit.isSuccess(target)) {

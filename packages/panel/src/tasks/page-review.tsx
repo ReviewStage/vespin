@@ -6,7 +6,7 @@ import {
 } from "@repo/features/description-comment-wire";
 import { REVIEW_SUBMIT_WORDS } from "@repo/features/pull-request-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { IRREVERSIBLE_WORDS } from "@repo/features/words";
+import { countWords, IRREVERSIBLE_WORDS, TERM } from "@repo/features/words";
 import {
   CONFIRM_LOSS,
   ConfirmDialog,
@@ -70,7 +70,7 @@ export const PAGE_REVIEW_WORDS = {
   REMOVED: "Comment removed from your review",
   NOT_SENT: "Some comments could not be sent.",
   /** A held pin's name. */
-  pin: (count: number) => `${count} ${count === 1 ? "comment" : "comments"} in your review`,
+  pin: (count: number) => `${countWords(count, TERM.COMMENT)} in your review`,
 } as const;
 
 /** Where a page's review goes, said before what it holds. */

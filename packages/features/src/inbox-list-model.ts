@@ -50,21 +50,23 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
+import { countWords, readingWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 /** What the line under an Inbox thread's first message says of the messages older than those its item carries, on every client. */
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
-  READING_EARLIER: "Reading earlier messages…",
+  READING_EARLIER: readingWords("earlier messages"),
   EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
-/** What the Inbox feed says where its list holds nothing, on every client. */
+/** What the Inbox's list, its pane, and its feed say where they hold nothing, on every client: one set of words, the caught-up state the one both lists reach. */
 export const INBOX_FEED_EMPTY = {
-  NOTHING: "Nothing here.",
-  NOTHING_UNREAD: "Nothing unread.",
+  NOTHING: "Nothing here",
+  NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
+  CAUGHT_UP_LINE: "Nothing is waiting on you.",
   SHOW_ALL: "Show all",
 } as const;
 
@@ -75,9 +77,9 @@ export const INBOX_READ_MARK = {
 
 export const SEARCH_INBOX = "Search inbox";
 
-export const READING_INBOX = "Reading your inbox…";
+export const READING_INBOX = readingWords("your inbox");
 
-export const READING_OLDER_INBOX = "Reading older items…";
+export const READING_OLDER_INBOX = readingWords("older items");
 
 export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
 
@@ -85,7 +87,7 @@ export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
 
-export const NOTHING_HERE = "Nothing here";
+export const NOTHING_HERE = INBOX_FEED_EMPTY.NOTHING;
 
 export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 
@@ -314,7 +316,7 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
       if (next === undefined) return "Every step ticked · Mark done";
       const left = steps.length - done.size;
 
-      return `${left} ${left === 1 ? "step" : "steps"} left${PREVIEW_PART}${next}`;
+      return `${countWords(left, TERM.STEP)} left${PREVIEW_PART}${next}`;
     }
 
     case INBOX_ASK.ANSWER:
@@ -428,7 +430,7 @@ export interface InboxActivity {
 }
 
 function stepsLeft(steps: number): string {
-  return `${steps} ${steps === 1 ? "step" : "steps"} left`;
+  return `${countWords(steps, TERM.STEP)} left`;
 }
 
 function pressable(ask: InboxDecideAsk): boolean {
@@ -1032,7 +1034,7 @@ export function inboxWaitingKept(
 }
 
 export function threadsWords(count: number): string {
-  return count === 1 ? "1 thread" : `${count} threads`;
+  return countWords(count, TERM.THREAD);
 }
 
 export const AGENT_THREADS_WAITING_WORDS = "Inbox";
@@ -1691,7 +1693,7 @@ export const INBOX_SHOW_COUNT = {
 } as const satisfies Record<InboxShow, { readonly one: string; readonly many: string }>;
 
 export function needsYouWords(count: number): string {
-  return `${count} ${count === 1 ? NEEDS_YOU.COUNT.one : NEEDS_YOU.COUNT.many}`;
+  return countWords(count, NEEDS_YOU.COUNT);
 }
 
 export function threadsWaitingWords(waiting: number): string {

@@ -4,6 +4,7 @@ import {
   automationRanLine,
   automationRunLine,
   automationTriggerText,
+  NO_RUNS_WORDS,
 } from "./automation-list-model.js";
 import {
   AUTOMATION_CALL_FAILURE,
@@ -17,8 +18,9 @@ import {
 } from "./automation-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { momentText, scheduledText } from "./time-format.js";
+import { noneYetWords, readingWords, TERM } from "./words.js";
 
-export const READING_AUTOMATIONS = "Reading your automations…";
+export const READING_AUTOMATIONS = readingWords("your automations");
 
 export const AUTOMATION_SAVE_REFUSAL_WORDS = {
   [AUTOMATION_CALL_FAILURE.UNANSWERED]: "The automation could not be saved. Try again.",
@@ -143,7 +145,7 @@ export function automationNarrowLine(
 export const AUTOMATION_PHONE_WORDS = {
   TITLE: "Automations",
   FAILED: "The automations could not be read.",
-  EMPTY: "No automations yet.",
+  EMPTY: noneYetWords(TERM.AUTOMATION),
   MADE_ELSEWHERE: `Automations are made and changed in ${PRODUCT_NAME} on the desktop or the web.`,
   GONE: AUTOMATION_SAVE_REFUSAL_WORDS[AUTOMATION_CALL_FAILURE.NOT_FOUND],
   RUN_NOW: "Run now",
@@ -153,9 +155,9 @@ export const AUTOMATION_PHONE_WORDS = {
   TRIGGER: "Trigger",
   PROMPT: "Prompt",
   RUNS: "Recent runs",
-  NO_RUNS: "No runs yet.",
+  NO_RUNS: NO_RUNS_WORDS,
   RUNS_FAILED: "The runs could not be read.",
-  READING_RUNS: "Reading the runs…",
+  READING_RUNS: readingWords("the runs"),
   OLDER_RUNS_FAILED: "Older runs could not be read.",
   NEVER_RAN: "Hasn't run yet",
   NO_REPOSITORY: "Works in no repository",

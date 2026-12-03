@@ -279,7 +279,6 @@ export const AGENT_FAILURE = {
   PLAN_LIMIT: "plan_limit",
   REFUSAL: "refusal",
   CONNECTION_LOST: "connection_lost",
-  NO_REPLY: "no_reply",
   OTHER: "other",
 } as const;
 

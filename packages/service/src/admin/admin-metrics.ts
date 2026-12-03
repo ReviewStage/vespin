@@ -13,6 +13,7 @@ import {
   adminMetricsScope,
   adminMetricsWindow,
 } from "@repo/features/admin-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { Clock, Effect } from "effect";
 import { DAY_MS } from "../core.js";
 import { ADMIN_REFUSAL, type AdminRefusal } from "./http-effect.js";
@@ -28,11 +29,6 @@ const WEEK_MS = 7 * DAY_MS;
 
 export const ADMIN_RETENTION_WEEKS = 8;
 
-const SIGN_IN_PROVIDER_ID = {
-  GOOGLE: "google",
-  GITHUB: "github",
-} as const;
-
 export function countSignInMethods(
   links: readonly { userId: string; providerId: string }[],
 ): AdminSignInMethods {
@@ -41,8 +37,8 @@ export function countSignInMethods(
   const other = new Set<string>();
 
   for (const link of links) {
-    if (link.providerId === SIGN_IN_PROVIDER_ID.GOOGLE) google.add(link.userId);
-    else if (link.providerId === SIGN_IN_PROVIDER_ID.GITHUB) github.add(link.userId);
+    if (link.providerId === SOCIAL_PROVIDER.GOOGLE) google.add(link.userId);
+    else if (link.providerId === SOCIAL_PROVIDER.GITHUB) github.add(link.userId);
     else other.add(link.userId);
   }
 

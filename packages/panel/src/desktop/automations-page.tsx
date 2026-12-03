@@ -30,6 +30,7 @@ import {
 } from "@repo/features/automation-wire";
 import {
   AUTOMATION_FINISHED,
+  AUTOMATION_PHONE_WORDS,
   AUTOMATION_SUGGESTION_WORDS,
   automationOwnerName,
   READING_AUTOMATIONS,
@@ -40,6 +41,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
+import { readingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -85,7 +87,7 @@ import {
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { PlusIcon, ZapIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { useAutomationsPlace } from "../automations-route.js";
@@ -154,7 +156,7 @@ const KEPT_FOLDS = keptKey(
 );
 
 const RUNS_UNREAD_LINE = "The runs could not be read.";
-const READING_RUNS = "Reading the runs…";
+const READING_RUNS = readingWords("the runs");
 
 const WORKSPACES_UNREAD_LINE = "The workspaces could not be read.";
 
@@ -650,7 +652,9 @@ function ListPage({
       >
         {listed.length === 0 ? (
           <div className="automations-empty flex min-h-0 flex-1 flex-col before:flex-2 before:content-[''] after:flex-3 after:content-[''] [&>.ui-empty-state]:flex-none">
-            <EmptyState icon={<ZapIcon />}>No automations yet.</EmptyState>
+            <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+              {AUTOMATION_PHONE_WORDS.EMPTY}
+            </EmptyState>
             <SuggestedAutomations tasks={tasks} listed={listed} />
           </div>
         ) : null}

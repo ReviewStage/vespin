@@ -4,6 +4,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_SCOPE } from "@repo/features/installed-skill-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import {
   failureLine,
   removeSkillQuestion,
@@ -36,6 +37,7 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useWithPendingSkills } from "../../../pending-skills.js";
 import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -82,7 +84,8 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
     select: useCallback(heldSkills(workspaceId), [workspaceId]),
   });
 
-  const skills = held?.skills?.rows;
+  // Note that a skill just created stands as Saving… among them until the list carries it.
+  const skills = useWithPendingSkills(readerId, workspaceId, held?.skills?.rows);
 
   // Note that a question does not outlive its subject: a skill deleted elsewhere meanwhile lets its Delete go.
   if (asked !== undefined && skills !== undefined && !skills.some((each) => each.id === asked.id)) {
@@ -94,42 +97,52 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
     workspace,
   );
 
-  const rowOf = (row: SkillRow) => (
-    <NoteRow
-      key={row.skill.id}
-      symbol={SKILLS_SYMBOL}
-      words={row.skill.name}
-      detail={row.skill.description}
-      line={row.line}
-      onPress={() =>
-        router.push({
-          pathname: SETTINGS_ROUTE.SKILL,
-          params: {
-            skill: row.skill.id,
-            name: row.skill.name,
-            ...(row.skill.manageable ? { editable: EDITABLE } : undefined),
-          },
-        })
-      }
-      edit={
-        row.skill.manageable
-          ? {
-              label: SKILLS_LINE.EDIT,
-              onPress: () =>
-                router.push({
-                  pathname: SETTINGS_ROUTE.SKILL_EDIT,
-                  params: { skill: row.skill.id },
-                }),
-            }
-          : undefined
-      }
-      remove={
-        row.skill.manageable
-          ? { label: SKILLS_LINE.REMOVE, onPress: () => setAsked(row.skill) }
-          : undefined
-      }
-    />
-  );
+  // A skill still on its way: its name and description, Saving…, with nothing to open, edit or delete until the skill it becomes takes its slot.
+  const rowOf = (row: SkillRow) =>
+    isPendingSkill(row.skill) ? (
+      <NoteRow
+        key={row.skill.id}
+        symbol={SKILLS_SYMBOL}
+        words={row.skill.name}
+        detail={row.skill.description}
+        line={PENDING_SKILL_LINE}
+      />
+    ) : (
+      <NoteRow
+        key={row.skill.id}
+        symbol={SKILLS_SYMBOL}
+        words={row.skill.name}
+        detail={row.skill.description}
+        line={row.line}
+        onPress={() =>
+          router.push({
+            pathname: SETTINGS_ROUTE.SKILL,
+            params: {
+              skill: row.skill.id,
+              name: row.skill.name,
+              ...(row.skill.manageable ? { editable: EDITABLE } : undefined),
+            },
+          })
+        }
+        edit={
+          row.skill.manageable
+            ? {
+                label: SKILLS_LINE.EDIT,
+                onPress: () =>
+                  router.push({
+                    pathname: SETTINGS_ROUTE.SKILL_EDIT,
+                    params: { skill: row.skill.id },
+                  }),
+              }
+            : undefined
+        }
+        remove={
+          row.skill.manageable
+            ? { label: SKILLS_LINE.REMOVE, onPress: () => setAsked(row.skill) }
+            : undefined
+        }
+      />
+    );
 
   // Note that a group with no skill while the other holds some says so in its footer, rather than standing as a header over nothing.
   const group = (title: string, rows: readonly SkillRow[]) => (

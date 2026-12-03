@@ -18,14 +18,18 @@ import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT, MACHINE_COMMAND_MODE_LABEL } from "@repo/settings";
 import {
+  BUTTON_VARIANT,
+  Button,
   CONFIRM_LOSS,
   ComputerUseIcon,
   ConfirmDialog,
   SETTINGS_ROW_INDENT,
+  SettingsRow,
   SettingsRowMark,
   SettingsRowsFold,
   SettingsSection,
   TerminalIcon,
+  TrashIcon,
   useConfirmDialog,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -45,7 +49,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
-import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
+import { useRefusalToast } from "./instant-writes.js";
 import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
 import { rowWrite, type SettingRefusal } from "./row-write.js";
@@ -236,11 +240,6 @@ export function MachineAgentRows({
               }
               label={MACHINE_SETTINGS_WORDS.APPS}
               labelReplayUnmasked
-              detail={
-                appsOn && settings.alwaysAllowedApps.length > 0
-                  ? MACHINE_SETTINGS_WORDS.appsAllowed(settings.alwaysAllowedApps.length)
-                  : undefined
-              }
               checked={appsOn}
               before={chevron}
               write={rowWrite(appsSwitch, {
@@ -320,25 +319,20 @@ export function DefaultMachineRow({
   );
 }
 
-/** A machine that runs no agents, on the list of machines: its mark, what the list calls it, whether its app listens now, and its ⋯ holding Remove. */
+/** A machine that runs no agents, on the list of machines: its mark, what the list calls it, whether its app listens now, and the chevron of its settings, Remove last among them. */
 export function CommandMachineRow({
   machine,
   label,
   facts,
   chevron,
-  onRemove,
-  locked,
 }: {
   machine: MachineLine;
   /** What the list calls the machine (`machineName`). */
   label: string;
   /** What it lets agents do (`machineAgentFacts`). */
   facts: MachineAgentFacts | undefined;
-  /** The chevron of its settings' fold, before its ⋯. */
+  /** The chevron of its settings' fold, which ends the row. */
   chevron: React.ReactNode;
-  onRemove: () => void;
-  /** Whether a removal is out, which every Remove waits out. */
-  locked: boolean;
 }): React.JSX.Element {
   const standing = machine.listening ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE;
   const platform = machine.platform ?? DEVICE_PLATFORM.DARWIN;
@@ -346,16 +340,42 @@ export function CommandMachineRow({
   return (
     <MenuRow
       thing={label}
-      actions={[
-        { label: MACHINES_WORDS.REMOVE, danger: true, disabled: locked, onSelect: onRemove },
-      ]}
+      actions={[]}
       row={{
         leading: <MachineMark platform={platform} standing={standing} />,
         label: <ReplayMask>{label}</ReplayMask>,
         description: <MachineStandingLine standing={standing} platform={platform} facts={facts} />,
-        control: chevron,
+        end: chevron,
       }}
     />
+  );
+}
+
+/** Remove, last among a machine's own settings: asks the section's Remove question of the machine, a removal out holding every Remove. */
+export function MachineRemoveRow({
+  onRemove,
+  locked,
+}: {
+  onRemove: () => void;
+  /** Whether a removal is out, which every Remove waits out. */
+  locked: boolean;
+}): React.JSX.Element {
+  return (
+    <SettingsRow
+      indent={SETTINGS_ROW_INDENT.MARK}
+      leading={
+        <SettingsRowMark>
+          <TrashIcon />
+        </SettingsRowMark>
+      }
+      label={MACHINES_WORDS.REMOVE_MACHINE}
+    >
+      {() => (
+        <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} disabled={locked} onClick={onRemove}>
+          {MACHINES_WORDS.REMOVE}
+        </Button>
+      )}
+    </SettingsRow>
   );
 }
 
@@ -428,8 +448,6 @@ export function useMachineRemove(): MachineRemove {
 
   const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
 
-  // Note that a machine is the account's, in no workspace, so its removal goes at once where any of the account's workspaces has Instant surfaces on.
-  const removeAtOnce = useInstantAccountWrites();
   const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.MACHINE_REMOVE);
 
   const removeAnswered = (answer: NonNullable<typeof removingWrite.data>) =>
@@ -444,7 +462,6 @@ export function useMachineRemove(): MachineRemove {
       refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
     },
     {
-      on: removeAtOnce,
       answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
       said: removeRefusalToast,
     },

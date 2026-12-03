@@ -594,40 +594,49 @@ const LAUNCH_STEP_ORDER = sql`array[${sql.join(
   sql`, `,
 )}]::text[]`;
 
-const writeLaunchStep = SqlSchema.findAll({
+/** Where the account's Mac holds a launch line it claimed and has not settled: the line it names, its key's own. */
+const launchHeld = ({ userId, deviceId, id }: typeof DeviceRowKeySchema.Type) =>
+  and(
+    eq(deviceAgentLine.id, id),
+    eq(deviceAgentLine.userId, userId),
+    eq(deviceAgentLine.deviceId, deviceId),
+    eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
+    isNotNull(deviceAgentLine.claimedAt),
+    isNull(deviceAgentLine.settledAt),
+  );
+
+const advanceLaunchStep = SqlSchema.findAll({
   Request: Schema.Struct({
     ...DeviceRowKeySchema.fields,
     step: Schema.Literals(DEVICE_LAUNCH_STEPS),
   }),
   Result: Schema.Struct({ agentId: Schema.String }),
-  execute: ({ userId, deviceId, id, step }) =>
+  execute: ({ step, ...key }) =>
     Database.use((db) =>
       db
         .update(deviceAgentLine)
-        .set({
-          // Note that a step at or behind the one the line holds leaves it as it stands, because a report that lands late must never take the launch back,
-          // and so does a step held that this build cannot place, which a newer build wrote, since this build cannot tell whether it is behind.
-          launchStep: sql<DeviceLaunchStep>`case
-            when ${deviceAgentLine.launchStep} is not null and coalesce(
-              array_position(${LAUNCH_STEP_ORDER}, ${deviceAgentLine.launchStep})
-                >= array_position(${LAUNCH_STEP_ORDER}, ${step}::text),
-              true
-            )
-            then ${deviceAgentLine.launchStep}
-            else ${step}::text
-          end`,
-        })
+        .set({ launchStep: step })
         .where(
           and(
-            eq(deviceAgentLine.id, id),
-            eq(deviceAgentLine.userId, userId),
-            eq(deviceAgentLine.deviceId, deviceId),
-            eq(deviceAgentLine.kind, DEVICE_AGENT_LINE_KIND.LAUNCH),
-            isNotNull(deviceAgentLine.claimedAt),
-            isNull(deviceAgentLine.settledAt),
+            launchHeld(key),
+            // Note that a step at or behind the one the line holds moves nothing, because a report that lands late must never take the launch back,
+            // and neither does a step held that this build cannot place, which a newer build wrote, since this build cannot tell whether it is behind.
+            or(
+              isNull(deviceAgentLine.launchStep),
+              sql`array_position(${LAUNCH_STEP_ORDER}, ${deviceAgentLine.launchStep}) < array_position(${LAUNCH_STEP_ORDER}, ${step}::text)`,
+            ),
           ),
         )
         .returning({ agentId: deviceAgentLine.agentId }),
+    ),
+});
+
+const findLaunchHeld = SqlSchema.findAll({
+  Request: DeviceRowKeySchema,
+  Result: Schema.Struct({ agentId: Schema.String }),
+  execute: (key) =>
+    Database.use((db) =>
+      db.select({ agentId: deviceAgentLine.agentId }).from(deviceAgentLine).where(launchHeld(key)),
     ),
 });
 
@@ -1120,23 +1129,38 @@ export function claimDeviceAgentLine(
   });
 }
 
+/** A launch step the account's Mac reported, as kept: the line's agent, and whether the report moved the line's step on. */
+export interface SteppedLaunch {
+  readonly agentId: string;
+  readonly advanced: boolean;
+}
+
 /**
  * Keeps the step the account's Mac reported its launch of a launch line it
  * claimed and has not settled has reached, where it moves the line's step
  * forward, and leaves it as it stands where it does not, or where the line
  * holds a step a newer build wrote that this build cannot place; answers the
- * line's agent where the Mac holds such a line, none for another Mac's or
- * account's line, a line of any other kind, one waiting, and one settled.
+ * line's agent and whether the step moved where the Mac holds such a line,
+ * none for another Mac's or account's line, a line of any other kind, one
+ * waiting, and one settled.
  */
 export function stepDeviceAgentLaunch(
   userId: string,
   deviceId: string,
   id: string,
   step: DeviceLaunchStep,
-): DeviceAgentEffect<Option.Option<string>> {
-  return Effect.map(writeLaunchStep({ userId, deviceId, id, step }), ([row]) =>
-    Option.fromNullishOr(row?.agentId),
-  );
+): DeviceAgentEffect<Option.Option<SteppedLaunch>> {
+  return Effect.gen(function* () {
+    const [advanced] = yield* advanceLaunchStep({ userId, deviceId, id, step });
+
+    if (advanced !== undefined) return Option.some({ agentId: advanced.agentId, advanced: true });
+    const [held] = yield* findLaunchHeld({ userId, deviceId, id });
+
+    return Option.map(Option.fromNullishOr(held), (line) => ({
+      agentId: line.agentId,
+      advanced: false,
+    }));
+  });
 }
 
 /**

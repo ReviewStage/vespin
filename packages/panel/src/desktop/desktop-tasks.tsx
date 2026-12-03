@@ -16,7 +16,6 @@ import { taskKey } from "@repo/features/workspace-key";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  BackButton,
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
@@ -116,7 +115,6 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import type { MenuEntry } from "./action-menu.js";
 import { useAgentDraftDoors, useAgentTerminalDoors } from "./agent-actions.js";
-import { AGENTS_SECTION } from "./agent-entries.js";
 import { AgentThreads } from "./agent-threads.js";
 import {
   AutomationRunSteps,
@@ -130,14 +128,7 @@ import {
   useTaskRun,
 } from "./automation-agent-run.js";
 import { ChiefOfStaffHome } from "./desktop-agent-page.js";
-import {
-  AgentPane,
-  DETAILS_WORDS,
-  MainTabBars,
-  mainTabLabel,
-  newAgentStarts,
-  TaskTopbar,
-} from "./main-tabs.js";
+import { AgentPane, MainTabBars, mainTabLabel, newAgentStarts, TaskTopbar } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
 import { OverviewPages } from "./overview-pages.js";
@@ -604,16 +595,7 @@ function DescriptionDocument({
   const toggleDetails = () =>
     tab !== undefined && isOverviewTab(tab) ? leaveDetails() : openOverview();
 
-  const leaveDetailsDoor = useSteadyDoor(leaveDetails);
   const showAgentsDoor = useSteadyDoor(showAgents);
-
-  const detailsLead = useMemo(
-    () =>
-      phone ? undefined : (
-        <BackButton label={AGENTS_SECTION} place={DETAILS_WORDS.PLACE} onBack={leaveDetailsDoor} />
-      ),
-    [phone, leaveDetailsDoor],
-  );
 
   const detailsOver = isOverviewTab(tab) && !phone;
   const panelWasOpen = useRef(sidePanel.open);
@@ -1209,7 +1191,6 @@ function DescriptionDocument({
       aria-label={task.name}
       hidden={!overviewShown}
     >
-      {detailsWide ? <div className="task-details-back">{detailsLead}</div> : null}
       {!documentDrawn ? null : read === undefined ? (
         <ListedDescriptionBody
           task={task}
@@ -1274,19 +1255,21 @@ function DescriptionDocument({
       ? tab
       : undefined;
 
-  const chooseOverview = () => mainTabs.onChoose(MAIN_TAB.OVERVIEW);
   const overview = { column: MAIN_TAB.OVERVIEW, panel: { open: false, tab: undefined } };
+
+  // Back to the task's details from one of its agents: a step back where the details are the step behind, else the details
+  // chosen, a panel filling the window giving way, since the details draw no panel.
+  const backToDetails = () =>
+    taskId === undefined
+      ? showOverview()
+      : backToOr({ task: { taskId, ...overview } }, showOverview);
 
   const back =
     pane === TASK_PANE.OVERVIEW
       ? away
       : pane === TASK_PANE.PANEL
         ? screenBack(columnLabel ?? planLabel, sidePanel.onToggle)
-        : screenBack(planLabel, () =>
-            taskId === undefined
-              ? chooseOverview()
-              : backToOr({ task: { taskId, ...overview } }, chooseOverview),
-          );
+        : screenBack(planLabel, backToDetails);
 
   const parent = parentOf(listed, blockTasks);
 

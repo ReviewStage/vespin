@@ -11,6 +11,7 @@ import {
   PageThumb,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
+import { cutText } from "@repo/wire";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -49,7 +50,7 @@ const ADDRESS_MAX_CHARS = 300;
 
 /** The address as the card says it: whole, or cut at the bound and marked. */
 function addressOf(href: string): string {
-  return href.length <= ADDRESS_MAX_CHARS ? href : `${href.slice(0, ADDRESS_MAX_CHARS - 1)}…`;
+  return cutText(href, ADDRESS_MAX_CHARS);
 }
 
 /** The address on a quiet line under the head, on the name's column, faded where it runs past the card. */

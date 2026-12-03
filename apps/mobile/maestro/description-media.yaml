@@ -37,7 +37,10 @@ env:
 # waited on by its id, since an iPad's Done is heard as Done alone. Note that an
 # iPhone centers the words to press, clear of the floating tab bar, and an
 # iPad scrolls its detail column beside the list and draws them up from its
-# foot.
+# foot. Each press must raise the keyboard, its space key in sight, with the
+# words pressed still in sight over it: on the folded Duo a press once opened
+# the field with no keyboard, the page run on to the description's end
+# (STAG-9133).
 # The field draws the table, which stands right over the Links heading, as
 # its grid, each cell read as its words, where it once drew a card of the
 # table's first line.
@@ -68,6 +71,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - assertVisible: "Send the invite"
 - takeScreenshot: description-media-table
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
@@ -116,6 +120,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - assertVisible: "Invite flow spec.*"
 - takeScreenshot: description-media-file
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
@@ -169,6 +174,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - assertVisible: "The invite page"
 - takeScreenshot: description-media-picture
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
@@ -219,6 +225,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - extendedWaitUntil:
     visible: "Diagram"
     timeout: 10000

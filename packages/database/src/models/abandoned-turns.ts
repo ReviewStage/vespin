@@ -1,6 +1,6 @@
 import { RUN_EVENT, RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { TURN_OPEN } from "@repo/wire";
+import { TURN_OPEN, TURN_STATUS } from "@repo/wire";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -262,6 +262,19 @@ export const settleLapsedTurns = /* @__PURE__ */ Effect.fn("web/settleLapsedTurn
 
   return settled;
 });
+
+/**
+ * Whether a turn of the coding agent's conversation named runs now: the
+ * newest, or an older one a Stop or its deadline left running behind a newer
+ * one queued, which no longer takes the lines sent since.
+ */
+export function turnRunningIn(
+  conversationId: string,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(agentRunningTurns({ conversationId }), (rows) =>
+    rows.some((row) => row.status === TURN_STATUS.RUNNING),
+  );
+}
 
 /** The ids of the turns still queued or running of the coding agent's conversation named, for a later settle of just those (`settleRunnerLostTurns`'s `only`). */
 export function runningTurnIds(

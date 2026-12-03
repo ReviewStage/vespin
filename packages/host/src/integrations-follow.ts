@@ -28,14 +28,7 @@ import {
 } from "@repo/sync";
 import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { confirmWrite, followTakingRows, restarting, type TxWait } from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
@@ -100,8 +93,6 @@ export interface IntegrationsFollowDependencies {
   readonly tell: (held: AppIntegrations) => void;
   /** Where the account keeps its integrations last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on, behind which the kept integrations are drawn and written; none keeps none. */
-  readonly instant?: ExperimentOn | undefined;
 }
 
 /** The account's integrations last read kept in `store`, under the account, whole: a status for each provider and its connected accounts, never a credential, which no answer carries. */
@@ -377,11 +368,7 @@ export function heldIntegrations(
           }),
         ),
       tell: dependencies.tell,
-      kept: gatedKept(
-        dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
-        // Note that the account's integrations belong to the account, not to any one workspace, so they are kept behind Instant surfaces on in any of the account's workspaces.
-        () => dependencies.instant?.() === true,
-      ),
+      kept: dependencies.held === undefined ? NOT_STORED : keptIntegrations(dependencies.held),
     });
 
     return {

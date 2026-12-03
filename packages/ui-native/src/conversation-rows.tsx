@@ -12,6 +12,7 @@ import {
 import { BOT_TAG_WORDS } from "@repo/features/github-login";
 import { markdownPlainText } from "@repo/features/markdown-plain-text";
 import { agoText } from "@repo/features/time-format";
+import { countWords, TERM } from "@repo/features/words";
 import { type ReactElement, useMemo } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
@@ -37,7 +38,7 @@ const PREVIEW_LINES = 3;
 
 /** What a thread's line says of its comments: "1 comment", "3 comments". */
 function commentsWords(count: number): string {
-  return `${count} ${count === 1 ? "comment" : "comments"}`;
+  return countWords(count, TERM.COMMENT);
 }
 
 /** Markdown's first words as plain text, for a folded preview: read from the start of it alone. */

@@ -1,4 +1,4 @@
-import type { ClaudeCodeMessage } from "@repo/agent-runner/protocol";
+import { type ClaudeCodeMessage, parseMcpToolName } from "@repo/agent-runner/protocol";
 import {
   CLAUDE_CODE_TOOL,
   claudeCodeWorkspaceTool,
@@ -292,9 +292,6 @@ const RATE_LIMITED = "rate_limit" satisfies NonNullable<
   Extract<ClaudeCodeMessage, { type: "assistant" }>["error"]
 >;
 
-const MCP_TOOL_PREFIX = "mcp__";
-const MCP_SERVER_SEPARATOR = "__";
-
 type StoredClaudeCodeCallResult = { readonly name: string; readonly input: UnparsedWireValue };
 
 function storedClaudeCodeCall(
@@ -306,19 +303,10 @@ function storedClaudeCodeCall(
 
   if (workspaceTool !== undefined) return { name: storedToolName(workspaceTool), input };
 
-  if (!name.startsWith(MCP_TOOL_PREFIX)) return { name, input };
-  const named = name.slice(MCP_TOOL_PREFIX.length);
-  const separator = named.indexOf(MCP_SERVER_SEPARATOR);
+  const mcp = parseMcpToolName(name);
 
   const integration =
-    separator < 0
-      ? undefined
-      : storedServerCall(
-          named.slice(0, separator),
-          named.slice(separator + MCP_SERVER_SEPARATOR.length),
-          input,
-          callId,
-        );
+    mcp === undefined ? undefined : storedServerCall(mcp.server, mcp.tool, input, callId);
 
   return integration ?? { name, input };
 }

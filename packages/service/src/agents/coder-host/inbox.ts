@@ -65,7 +65,6 @@ import {
   INBOX_POST_REFUSAL,
   type InboxAgent,
   type InboxBodyPicture,
-  type InboxPosters,
   type InboxPostRefusal,
   type InboxStoreEffect,
   type InboxThreadPage,
@@ -1428,15 +1427,6 @@ function orUnavailable<A>(
 const selfReach = (agent: ThreadPoster) =>
   Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentAnswerReach));
 
-/** The posters a read of threads beyond the agent's own keeps to, under its reach: the store filters by them before its settled bound. */
-function postersOf(reach: AnswerReach): InboxPosters {
-  return {
-    ownAgentId: reach.ownAgentId,
-    ownTaskId: reach.ownTaskId,
-    ...(reach.scope === undefined ? undefined : { token: { ...reach.scope } }),
-  };
-}
-
 /** Whether the agent's answer may name the other agent and its task (`answerableAgents`), as the member it acts for reads it. */
 const answersAgent = (agent: ThreadPoster, reach: AnswerReach, agentId: string) =>
   Effect.gen(function* () {
@@ -1480,7 +1470,8 @@ export function listThreads(
       const reach = yield* selfReach(agent);
 
       if (Option.isNone(reach)) return listedOf([], agent);
-      const reached = { ...reader, posters: postersOf(reach.value) };
+      // The store keeps to the reach before its settled bound.
+      const reached = { ...reader, posters: reach.value };
 
       if ("agentId" in of)
         return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);

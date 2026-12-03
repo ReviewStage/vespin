@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   recordServerEvent,
   SERVER_EVENT,
@@ -60,8 +61,6 @@ export function recordAuthCount(count: AuthCount) {
   }
 }
 
-const GITHUB_PROVIDER_ID = SERVER_SIGN_IN_METHOD.GITHUB;
-
 export const authDatabaseHooks = {
   user: {
     create: {
@@ -77,7 +76,7 @@ export const authDatabaseHooks = {
   account: {
     create: {
       after: async (account: { readonly userId: string; readonly providerId: string }) => {
-        if (account.providerId !== GITHUB_PROVIDER_ID) return;
+        if (account.providerId !== SOCIAL_PROVIDER.GITHUB) return;
 
         const signedUpHere = noted
           .getStore()

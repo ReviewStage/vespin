@@ -14,13 +14,12 @@ import {
   HostedTerminalClient,
   HostedWorkspaceClient,
 } from "@repo/features";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
 import { type ClientIdentity, clientNamedOnService } from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { agentName } from "@repo/features/model-label";
-import type { TasksView } from "@repo/features/tasks-view";
 import {
   carried,
   GATEWAY_EVENT,
@@ -37,16 +36,14 @@ import {
   EXPERIMENT,
   experimentOn,
   NO_EXPERIMENTS,
-  type WorkspaceExperiment,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
-import { Effect, Layer, Option, PubSub, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
-import { experimentInAnyWorkspace, workspaceExperimentChoices } from "./app-state-reads.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -85,7 +82,6 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
-import { type ExperimentOn, heldKeptDrawnWhen, NO_TURNING } from "./held-kept.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -146,27 +142,12 @@ type HostAssemblyRequirements =
   | Path.Path
   | HttpClient.HttpClient;
 
-/** Whether `experiment` is on in the workspace named among those `workspaces` draws, or in any of them where none is named; off while none is drawn. */
-function workspaceExperimentOn(
-  workspaces: () => TasksView["workspaces"],
-  experiment: WorkspaceExperiment,
-): ExperimentOn {
-  return (workspaceId) =>
-    experimentInAnyWorkspace(
-      workspaceId === undefined
-        ? workspaces()
-        : workspaces().filter((workspace) => workspace.id === workspaceId),
-      experiment,
-    );
-}
-
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
     loaded: (userId) =>
       settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
     keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
     forget: () => Effect.void,
-    ...NO_TURNING,
   };
 }
 
@@ -381,17 +362,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           )
         : undefined;
 
-    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off until it turns on (`instantMovedOn`).
-    let workspacesNow: () => TasksView["workspaces"] = () => [];
-    const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
-
-    // Note that a write asked before the workspaces are drawn reads Instant surfaces as off, so it is held in memory alone, as a browser tab held every write before it kept any.
     const local =
       backend !== undefined && kernel.runMode.requiresAccount
-        ? yield* localCopy(
-            backend,
-            backend.queuesKeptBehindExperiment === true ? () => instant() : undefined,
-          )
+        ? yield* localCopy(backend)
         : undefined;
 
     const memoryWords = keptWordsInMemory();
@@ -409,46 +382,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         : undefined,
     );
 
-    // Note that a hold taken before the workspaces are drawn reads Instant surfaces as off, so a read whose kept copy is drawn behind it lays that copy again as it turns on in a workspace (`heldSlice`).
-    const instantTurned = yield* PubSub.unbounded<void>();
-    /** The workspaces Instant surfaces was on in as they were last drawn, which a sign-out empties. */
-    let instantWorkspaces: ReadonlySet<string> = new Set();
-
-    const instantMovedOn = Effect.suspend(() => {
-      const was = instantWorkspaces;
-      instantWorkspaces = new Set(
-        workspacesNow().flatMap((workspace) => (instant(workspace.id) ? [workspace.id] : [])),
-      );
-
-      return [...instantWorkspaces].some((workspaceId) => !was.has(workspaceId))
-        ? Effect.asVoid(PubSub.publish(instantTurned, undefined))
-        : Effect.void;
-    });
-
-    const keptHeldReads =
-      local === undefined
-        ? undefined
-        : {
-            ...local.held,
-            turnedOn: Effect.map(PubSub.subscribe(instantTurned), Stream.fromSubscription),
-          };
-
-    // Note that a sign-out drops the tasks' view, so a held read loaded after it never draws behind the last account's workspaces.
-    const held =
-      keptHeldReads !== undefined && backend?.heldDrawnBehindExperiment === true
-        ? heldKeptDrawnWhen(keptHeldReads, () => instant())
-        : keptHeldReads;
-
-    /** Whether Instant surfaces is on in the workspace named, as its parts read what one under it holds. */
-    const instantIn = (workspaceId: string) =>
-      experimentOn(
-        workspaceExperimentChoices(workspacesNow(), workspaceId),
-        EXPERIMENT.INSTANT_SURFACES,
-      );
+    const held = local?.held;
 
     const integrations = yield* served(
       composeIntegrations({
-        instant,
         kernel,
         account,
         accountId,
@@ -488,7 +425,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         taskListKinds: listKinds,
         held,
         keptPageVersions: held,
-        instant,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -526,11 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           const over = () => {
             const status = agentListed(agentId)?.status;
 
-            return (
-              status !== undefined &&
-              status !== AGENT_STATUS.RUNNING &&
-              status !== AGENT_STATUS.STARTING
-            );
+            return status !== undefined && !agentAtWork(status);
           };
 
           if (over()) return;
@@ -555,7 +487,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held,
         keptManagerThreads: held,
         keptPullRequests: held,
-        instantIn,
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -572,18 +503,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxNamed: tasks.inboxNamed,
         coldMarked: tasks.coldMarked,
         tasksListed,
-        instantSurfaces: instant,
+        reaches: tasks.reaches,
         pool,
         agentListed,
       }),
     );
 
-    workspacesNow = () => tasks.workspaces.view().workspaces;
-
     const workspaces = yield* served(
       composeWorkspaces({
         kernel,
-        instant,
         held,
         account,
         accountId,
@@ -593,9 +521,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         githubMoved: integrations.githubMoved,
         modelsMoved: agents.modelsMoved,
-        workspacesDrawn: Effect.all([agents.instantMoved, tasks.instantMoved, instantMovedOn], {
-          discard: true,
-        }),
         recordProductEvent: settings.recordProductEvent,
         tasks: tasks.workspaces,
         client: {
@@ -624,7 +549,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
         held,
-        instant,
         member,
       }),
     );
@@ -636,7 +560,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         pool,
         held,
-        instant,
         client: new HostedAutomationClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -652,7 +575,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         held,
         focus,
-        instant,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -686,7 +608,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             accountId,
             focus,
             held,
-            instant,
             mode: Effect.map(
               Effect.orDie(settings.store.snapshot()),
               (snapshot) => snapshot.stored.macCommands ?? APP_SETTING_SCHEMA.macCommands.default,
@@ -870,7 +791,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const closeCapabilities = Effect.gen(function* () {
-      instantWorkspaces = new Set();
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* workspaces.reset;

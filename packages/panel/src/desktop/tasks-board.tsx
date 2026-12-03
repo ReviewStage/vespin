@@ -25,6 +25,7 @@ import {
   mayHoldSettled,
   settledRowsDrawn,
   TASK_PROPERTY,
+  TASKS_EMPTY_WORDS,
   TASKS_GROUP,
   type TaskProperty,
   type TasksGroup,
@@ -240,12 +241,6 @@ const READING_LINE = readingWords(TERM.TASK.many);
 
 /** What the page says where the tasks could not be read. */
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
-
-/** What a column with no task says in its own place. */
-const NO_TASKS = "No tasks";
-
-/** What the Board says where the filter and the view leave no column standing. */
-const NONE_STANDING = "No tasks match this view";
 
 /** What the page stands: its read, or none of the workspace's tasks. */
 function boardState(tasks: TasksControl, empty: boolean): CollectionState {
@@ -909,7 +904,7 @@ function TaskBoardColumnView({
             tone={TEXT_TONE.MUTED}
             className="tasks-board-empty px-item-gap pt-ui-2 pb-item-gap"
           >
-            {NO_TASKS}
+            {TASKS_EMPTY_WORDS.NO_TASKS}
           </Text>
         ) : null
       ) : (
@@ -1155,7 +1150,7 @@ export function TasksBoard({
         <div className={BOARD} data-row-drop-scope="" {...crossing}>
           {columns.length === 0 ? (
             <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              {NONE_STANDING}
+              {TASKS_EMPTY_WORDS.NONE_STANDING}
             </Text>
           ) : null}
           {drawnColumns.map((column) => (

@@ -12,6 +12,8 @@
  * decodes or a text file's words, never a sound clip; anything may be shared.
  */
 
+import { CONVERSATION_MEDIA_TYPE, MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import { PICTURE_TYPE } from "@repo/features/image-signature";
 import { Predicate } from "effect";
 import { GLYPH, type Glyph } from "./glyph.js";
 
@@ -81,10 +83,10 @@ export interface HeldPicture {
 
 /** The extension each picture type the system decodes is written under; a type missing here is not decoded, so neither copied nor saved. */
 const DECODED_PICTURE_EXTENSION: ReadonlyMap<string, string> = new Map([
-  ["image/png", "png"],
-  ["image/jpeg", "jpg"],
-  ["image/gif", "gif"],
-  ["image/webp", "webp"],
+  [CONVERSATION_MEDIA_TYPE.PNG, MEDIA_EXTENSION[CONVERSATION_MEDIA_TYPE.PNG]],
+  [CONVERSATION_MEDIA_TYPE.JPEG, MEDIA_EXTENSION[CONVERSATION_MEDIA_TYPE.JPEG]],
+  [PICTURE_TYPE.GIF, "gif"],
+  [CONVERSATION_MEDIA_TYPE.WEBP, MEDIA_EXTENSION[CONVERSATION_MEDIA_TYPE.WEBP]],
   ["image/heic", "heic"],
   ["image/heif", "heif"],
 ]);

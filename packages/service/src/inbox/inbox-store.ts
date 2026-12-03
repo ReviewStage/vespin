@@ -48,7 +48,6 @@ import {
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -126,6 +125,7 @@ import {
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
 import {
   type AttachmentUploads,
@@ -1090,13 +1090,12 @@ const INBOX_SCOPE = {
   WORKSPACE: "workspace",
 } as const;
 
+/** The reach of an agent's answers a read keeps to (`AnswerReach`). */
 const PostersSchema = Schema.Struct({
   ownAgentId: Schema.String,
   ownTaskId: Schema.NullOr(Schema.String),
-  token: Schema.optionalKey(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
+  scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
 });
-
-export type InboxPosters = typeof PostersSchema.Type;
 
 const ScopeSchema = Schema.Struct({
   userId: Schema.String,
@@ -1108,48 +1107,34 @@ const ScopeSchema = Schema.Struct({
 
 type InboxScope = typeof ScopeSchema.Type;
 
-function reachedWithin(
-  { token }: InboxPosters,
-  row: { readonly access: SQLWrapper; readonly owner: SQLWrapper; readonly repository: SQLWrapper },
-  own: SQL | undefined,
-) {
-  return or(
-    eq(row.access, GITHUB_ACCESS.APP),
-    own,
-    token === undefined
-      ? undefined
-      : and(eq(row.owner, token.ownerId), eq(sql`lower(${row.repository})`, token.repository)),
-  );
-}
-
-function taskWithin(posters: InboxPosters, taskId: SQLWrapper) {
+function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
   const admitted = queryBuilder
     .select({ one: task.id })
     .from(task)
     .where(
       and(
         eq(task.id, taskId),
-        reachedWithin(
-          posters,
-          { access: task.githubAccess, owner: task.userId, repository: task.repository },
-          posters.ownTaskId === null ? undefined : eq(task.id, posters.ownTaskId),
-        ),
+        answersWhere(posters, {
+          kind: REACHED_ROW.TASK,
+          id: task.id,
+          githubAccess: task.githubAccess,
+          ownerId: task.userId,
+          repository: task.repository,
+        }),
       ),
     );
 
   return or(isNull(taskId), exists(admitted));
 }
 
-function postedBy(posters: InboxPosters): SQL {
-  const poster = reachedWithin(
-    posters,
-    {
-      access: agentTable.githubAccess,
-      owner: agentTable.userId,
-      repository: agentTable.repository,
-    },
-    eq(agentTable.id, posters.ownAgentId),
-  );
+function postedBy(posters: AnswerReach): SQL {
+  const poster = answersWhere(posters, {
+    kind: REACHED_ROW.AGENT,
+    id: agentTable.id,
+    githubAccess: agentTable.githubAccess,
+    ownerId: agentTable.userId,
+    repository: agentTable.repository,
+  });
 
   const admitted = queryBuilder
     .select({ one: agentTable.id })
@@ -3114,7 +3099,7 @@ export function agentReachedInboxItems(
   reader: {
     readonly userId: string;
     readonly workspaceId: string;
-    readonly posters: InboxPosters;
+    readonly posters: AnswerReach;
   },
   of: { readonly agentId: string } | { readonly taskId: string },
   standing?: InboxStatus,

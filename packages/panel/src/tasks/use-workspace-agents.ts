@@ -170,19 +170,6 @@ export function listedAgentIn(
   return collections.agents.get(agentId);
 }
 
-/**
- * Every agent the task list carries, the archived among them, in no order,
- * read at the call; none while `carried` says the list carries no agents.
- * For a press that reads them once, as a task gone back to lands on one of
- * its agents, so nothing stands drawn to hear each step of an agent's turn.
- */
-export function listedAgentsNow(
-  collections: Pick<TaskListCollections, "agents">,
-  carried: boolean,
-): readonly ListedAgent[] | undefined {
-  return carried ? collections.agents.toArray : undefined;
-}
-
 /** Whose agents a page lists: those a member started, or those a coding agent, a Manager say, started. */
 export type AgentsStartedBy = { readonly userId: string } | { readonly agentId: string };
 

@@ -38,7 +38,7 @@ import { PRODUCT_NAME } from "./product-name.js";
 import { titlesNothing } from "./task-wire.js";
 import { clockText } from "./time-format.js";
 import { SENTRY_LEVEL, TRIGGER_CATALOG, triggerEventEntry } from "./trigger-catalog.js";
-import { andList, orList } from "./words.js";
+import { andList, noneYetWords, orList, TERM } from "./words.js";
 
 const WEEKDAY_NAMES = [
   "Sundays",
@@ -207,10 +207,13 @@ export const RUNS_SHOWN_WORDS = {
   [RUNS_SHOWN.FAILED]: "Failed",
 } as const satisfies Record<RunsShown, string>;
 
+/** What a place that lists an automation's runs says while it has none, the one declaration of it. */
+export const NO_RUNS_WORDS = noneYetWords(TERM.RUN);
+
 export const RUNS_SHOWN_NONE = {
-  [RUNS_SHOWN.ALL]: "No runs yet.",
-  [RUNS_SHOWN.RUNNING]: "Nothing is running.",
-  [RUNS_SHOWN.FAILED]: "No run failed.",
+  [RUNS_SHOWN.ALL]: NO_RUNS_WORDS,
+  [RUNS_SHOWN.RUNNING]: "Nothing is running",
+  [RUNS_SHOWN.FAILED]: "No run failed",
 } as const satisfies Record<RunsShown, string>;
 
 const SHOWN_STANDING = {

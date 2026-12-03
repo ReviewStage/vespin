@@ -3962,3 +3962,27 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
     return [];
   });
 }
+
+/** What a GitHub page's address holds, which words must hold before they are read for the pages their chips name. */
+const GITHUB_PAGE_HOST = "github.com/";
+
+/**
+ * The words of the rows that may name a GitHub page by a link, which a
+ * transcript's chips read GitHub's answer for (`markdownGithubPages`): the
+ * agent's words, a sent line's, and the words and note a call sent, but only those that
+ * hold a GitHub address at all, so a long transcript's rows are not each
+ * read again as its newest row moves.
+ */
+export function transcriptGithubWords(items: readonly TranscriptItem[]): readonly string[] {
+  return items
+    .flatMap((item) => {
+      if (item.kind === TRANSCRIPT_ITEM.WORDS || item.kind === TRANSCRIPT_ITEM.SAID)
+        return [item.words];
+
+      if (item.kind === TRANSCRIPT_ITEM.CALL && item.sent !== undefined)
+        return [item.sent.words, item.sent.note].filter((words) => words !== undefined);
+
+      return [];
+    })
+    .filter((words) => words.includes(GITHUB_PAGE_HOST));
+}

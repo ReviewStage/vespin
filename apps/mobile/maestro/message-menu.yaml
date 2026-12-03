@@ -118,6 +118,17 @@ env:
     visible: "Which pull request is it?"
     timeout: 10000
 # Note that the reminder's line is found by its words and when it is for together, as VoiceOver hears it ("Reminder 4:31 PM", or "Reminder Dec 2" once that is another day), as it is one element; the thread's summary ("3 replies · Reminder") never matches, since Maestro matches the whole of an element's words.
+# Note that the folded Duo's thread opens with the reply's head under its
+# bar and its Reminder line above the window, so the line is scrolled to
+# clear under the bar where it isn't in view, as message-reminder.yaml does
+# (run 47092366571, light and dark).
+- runFlow:
+    when:
+      notVisible: "Reminder .+"
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Reminder .+"
+      BELOW: "Thread"
 - assertVisible: "Reminder .+"
 - waitForAnimationToEnd:
     timeout: 5000

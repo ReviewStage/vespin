@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   LIVE_POLL_URL,
@@ -12,7 +12,6 @@ import {
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspaceMembersLiveAnswer } from "@repo/features/workspace-live";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber } from "effect";
@@ -23,6 +22,7 @@ import type {
   AppPersonPages,
   AppSlackChannels,
   AppWorkspaceBilling,
+  AppWorkspaceBillingUsage,
   AppWorkspaceMembers,
   AppWorkspaceVariable,
 } from "./app-state.js";
@@ -105,7 +105,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a workspace's billing is kept by the account that read it, drawn at once on its next launch, and never for another account",
+  "a workspace's billing is kept by the account that read it, drawn at once on its next launch, and never for another account",
   () =>
     Effect.gen(function* () {
       const store = memoryKept();
@@ -129,7 +129,6 @@ it.effect(
 
             const { workspaces, pushed, settled } = yield* subject(service, {
               held: store,
-              instant: () => true,
               accountId: () => reader,
             });
 
@@ -154,7 +153,58 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a workspace's Slack channels are kept, drawn at once on its next launch, and a refusal says why and lets the copy go",
+  "a workspace's usage this month is kept as the reader may see it now, so one no longer its admin draws their own days alone",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const danaDay = { day: "2026-12-01", userId: DANA.userId, amountMicroUsd: 2_000_000 };
+
+      const usage: BillingDailyUsageAnswer = {
+        live: true,
+        month: "2026-12",
+        months: ["2026-12"],
+        generatedAt: 0,
+        days: [danaDay, { day: "2026-12-02", userId: ALAN.userId, amountMicroUsd: 5_000_000 }],
+      };
+
+      // One launch signed in as Dana, holding Acme's usage this month; what Settings › Billing drew.
+      const launch = Effect.scoped(
+        Effect.gen(function* () {
+          const { call, workspaces, pushed, settled } = yield* subject(service, {
+            held: store,
+            accountId: () => DANA.userId,
+          });
+
+          yield* call("TASKS_REFRESH", undefined);
+          yield* settled;
+          yield* workspaces.acts.WORKSPACE_BILLING_USAGE_FOLLOW.hold({ workspaceId: ACME.id });
+          yield* settled;
+
+          const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING_USAGE).at(-1);
+
+          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
+          const held = told?.[1] as AppWorkspaceBillingUsage | undefined;
+          // The last answer is kept as its stretch ends.
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* settled;
+
+          return held?.[ACME.id];
+        }),
+      );
+
+      service.billingUsage = usage;
+      assert.deepEqual(yield* launch, { rows: usage });
+
+      service.billingUsage = undefined;
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+      assert.deepEqual(yield* launch, { rows: { ...usage, days: [danaDay] }, kept: true });
+    }),
+);
+
+it.effect(
+  "a workspace's Slack channels are kept, drawn at once on its next launch, and a refusal says why and lets the copy go",
   () =>
     Effect.gen(function* () {
       const store = memoryKept();
@@ -167,7 +217,6 @@ it.effect(
         Effect.gen(function* () {
           const { call, workspaces, pushed, settled } = yield* subject(service, {
             held: store,
-            instant: () => true,
           });
 
           yield* call("TASKS_REFRESH", undefined);
@@ -221,7 +270,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a member's machines and their person page are kept by the account that read them, drawn at once on its next launch, and never for another account",
+  "a member's machines and their person page are kept by the account that read them, drawn at once on its next launch, and never for another account",
   () =>
     Effect.gen(function* () {
       const store = memoryKept();
@@ -252,7 +301,6 @@ it.effect(
 
             const { call, tasks, workspaces, pushed, settled, listed } = yield* subject(service, {
               held: store,
-              instant: () => true,
               accountId: () => reader,
             });
 
@@ -297,22 +345,12 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces an install script saved draws over its workspace's setup at once, and one the service refuses is taken back",
+  "an install script saved draws over its workspace's setup at once, and one the service refuses is taken back",
   () =>
     Effect.gen(function* () {
       const service = fakeService([]);
 
-      const instant = {
-        experiment: EXPERIMENT.INSTANT_SURFACES,
-        on: true,
-        changedBy: { id: "user-dana", name: "Dana" },
-        changedAt: 1,
-      };
-
-      service.memberships = [
-        PERSONAL,
-        { ...ACME, role: WORKSPACE_ROLE.OWNER, experiments: [instant] },
-      ];
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
 
       const before = {
         install: { script: "echo before", updatedAt: 1 },
@@ -356,7 +394,7 @@ it.effect(
 );
 
 it.effect(
-  "with Instant surfaces a workspace's people are read past a sync id, a member's move drawn alone and one who left let go, asked whole again in time and as before once it goes off, let go once it is no longer reached, and kept rows of another shape are read again whole",
+  "a workspace's people are read past a sync id, a member's move drawn alone and one who left let go, asked whole again in time, let go once it is no longer reached, and kept rows of another shape are read again whole",
   () =>
     Effect.gen(function* () {
       const asked: (string | undefined)[] = [];
@@ -376,7 +414,6 @@ it.effect(
       });
 
       const admin = { ...GRACE, role: WORKSPACE_ROLE.ADMIN };
-      let instant = true;
       let reached = true;
 
       // Note that Lee's last work is taken away after the first answer, which no delta carries, so only a whole answer lets them go.
@@ -401,7 +438,6 @@ it.effect(
       const reads = yield* workspaceMembersReads({
         gate: () => true,
         pool,
-        instant: () => instant,
         tell: (held) => told.push(held),
         seal: () => (_poll, _after, sync) =>
           Effect.suspend((): Effect.Effect<WorkspaceMembersLiveAnswer | LiveFailure> => {
@@ -468,13 +504,7 @@ it.effect(
       assert.deepEqual(asked.slice(3).includes(""), true, "the people are asked whole again");
       assert.deepEqual(told.at(-1)?.[ACME.id], { rows: { members: [DANA, admin] } });
 
-      // Once Instant surfaces goes off, the follow names no sync id, as before it.
-      instant = false;
-      yield* TestClock.adjust(Duration.seconds(25));
-      yield* nextPoll(turns);
-      assert.equal(asked.at(-1), undefined);
-
-      // A workspace the account no longer reaches lets the people it read past a sync id go, rather than standing as they were, though the experiment reads off once the workspace leaves the account's list.
+      // A workspace the account no longer reaches lets the people it read past a sync id go, rather than standing as they were.
       reached = false;
       yield* TestClock.adjust(Duration.seconds(25));
       yield* nextPoll(turns);
@@ -511,7 +541,7 @@ function variablesShown(
 }
 
 it.effect(
-  "under Instant surfaces a save draws its variables at once, a secret's with no value, a refused one is taken back, and what is kept on the disk holds no value",
+  "a save draws its variables at once, a secret's with no value, a refused one is taken back, and what is kept on the disk holds no value",
   () =>
     Effect.gen(function* () {
       const service = fakeService([]);
@@ -530,7 +560,6 @@ it.effect(
         Effect.gen(function* () {
           const { workspaces, act, pushed, settled } = yield* subject(service, {
             held,
-            instant: () => true,
           });
 
           yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
@@ -593,7 +622,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a delete draws at once over the kept variables before the service answers, and a refused one is taken back",
+  "a delete draws at once over the kept variables before the service answers, and a refused one is taken back",
   () =>
     Effect.gen(function* () {
       const service = fakeService([]);
@@ -611,7 +640,6 @@ it.effect(
 
       const { workspaces, act, pushed, settled } = yield* subject(service, {
         held,
-        instant: () => true,
       });
 
       yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
@@ -634,7 +662,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a variable added and deleted over the kept variables stays deleted when the first answer, read between them, carries it",
+  "a variable added and deleted over the kept variables stays deleted when the first answer, read between them, carries it",
   () =>
     Effect.gen(function* () {
       const service = fakeService([]);
@@ -652,7 +680,6 @@ it.effect(
 
       const { workspaces, act, pushed, settled } = yield* subject(service, {
         held,
-        instant: () => true,
       });
 
       yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
@@ -683,13 +710,13 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a teammate's replacement a read answered before a delete's own answer does not bring the deleted variable back",
+  "a teammate's replacement a read answered before a delete's own answer does not bring the deleted variable back",
   () =>
     Effect.gen(function* () {
       const service = fakeService([]);
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
       service.environmentConfigs = [{ name: "REGION", value: "us-east-1" }];
-      const { workspaces, act, pushed, settled } = yield* subject(service, { instant: () => true });
+      const { workspaces, act, pushed, settled } = yield* subject(service);
       yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
       yield* settled;
       service.live.environment.set({ variables: [REGION_ROW] });
@@ -715,13 +742,13 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces a variable deleted and added again before the read answers stands settled once the read carries the new one",
+  "a variable deleted and added again before the read answers stands settled once the read carries the new one",
   () =>
     Effect.gen(function* () {
       const service = fakeService([]);
       service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
       service.environmentConfigs = [{ name: "REGION", value: "eu-west-1" }];
-      const { workspaces, act, pushed, settled } = yield* subject(service, { instant: () => true });
+      const { workspaces, act, pushed, settled } = yield* subject(service);
       yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
       yield* settled;
       service.live.environment.set({ variables: [REGION_ROW] });

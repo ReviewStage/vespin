@@ -80,7 +80,7 @@ import {
 import { READ_MARK } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
-import { readFailedWords } from "@repo/features/words";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -190,6 +190,7 @@ import {
 import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
+import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
@@ -231,12 +232,8 @@ export const FEED_WORDS = {
   UNREAD: "Unread",
   ALL: "All",
   AGENT_FAILED: "Agent failed",
-  NOTHING: INBOX_FEED_EMPTY.NOTHING,
-  NOTHING_UNREAD: INBOX_FEED_EMPTY.NOTHING_UNREAD,
-  CAUGHT_UP: INBOX_FEED_EMPTY.CAUGHT_UP,
-  CAUGHT_UP_LINE: "Nothing is waiting on you.",
   SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
-  READING: "Reading your inbox…",
+  READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
@@ -293,13 +290,13 @@ type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
   | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
 
-/** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread (`marksDrawn`); elsewhere the page read again puts it back, as before. */
-function threadWriteRefused(marksDrawn: (agentId: string) => boolean, words: string) {
+/** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread. */
+function threadWriteRefused(words: string) {
   return (
     answer: ThreadWriteAnswer,
     asked: { readonly agentId: string; readonly thread?: string | undefined },
   ) => {
-    if (asked.thread === undefined || !marksDrawn(asked.agentId) || !("failure" in answer)) return;
+    if (asked.thread === undefined || !("failure" in answer)) return;
 
     showToast({
       replayUnmasked: true,
@@ -310,15 +307,15 @@ function threadWriteRefused(marksDrawn: (agentId: string) => boolean, words: str
   };
 }
 
-function useFeedActs(marks: InboxReadMarks, marksDrawn: (agentId: string) => boolean): FeedActs {
+function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
-    onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.MARK_REFUSED),
+    onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
   });
 
   const { mutate: remindThread } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_REMIND_THREAD),
-    onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.REMIND_REFUSED),
+    onSuccess: threadWriteRefused(FEED_WORDS.REMIND_REFUSED),
   });
 
   const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
@@ -1895,18 +1892,13 @@ function CaughtUp({
   onShow: (list: FeedList) => void;
 }): React.JSX.Element {
   return (
-    <EmptyState
-      icon={<CheckCheckIcon />}
-      title={FEED_WORDS.CAUGHT_UP}
-      replayUnmasked
+    <InboxEmpty
       action={
         unread === 0
           ? { label: FEED_WORDS.SHOW_ALL, onClick: () => onShow(FEED_LIST.ALL) }
           : { label: showUnreadWords(unread), onClick: () => onShow(FEED_LIST.UNREAD) }
       }
-    >
-      <ReplayUnmask>{FEED_WORDS.CAUGHT_UP_LINE}</ReplayUnmask>
-    </EmptyState>
+    />
   );
 }
 
@@ -2199,8 +2191,6 @@ export interface InboxFeedProps {
   onRetry?: (() => void) | undefined;
   shown: boolean;
   managerId?: string | undefined;
-  /** The workspace of the Manager `managerId` names, which a Manager's feed is gated on. */
-  managerWorkspaceId?: string | undefined;
   focus?: string | undefined;
   workspaceId?: string | undefined;
   head?: ((actions: ReactNode) => ReactNode) | undefined;
@@ -2248,7 +2238,6 @@ function OpenedFeed({
   failed: readFailed = false,
   onRetry,
   managerId,
-  managerWorkspaceId,
   workspaceId,
   focus,
   head,
@@ -2265,14 +2254,12 @@ function OpenedFeed({
   const {
     threads,
     pending: threadsPending,
-    marksDrawn,
-    instant,
     older: olderThreads,
     olderFailed,
-  } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
+  } = useFeedThreads(readerId, workspaceId);
 
   const allFailed = useFailedAgents();
-  const acts = useFeedActs(marks, marksDrawn);
+  const acts = useFeedActs(marks);
 
   const failed = useMemo(
     () =>
@@ -2288,14 +2275,9 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
-  // Note that with Instant surfaces on, the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
-  const holds = landed || instant;
+  // Note that the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
   const held = useRef<FeedOrder | undefined>(undefined);
-
-  const ordered = useMemo(
-    () => feedOrder(holds ? held.current : undefined, entries),
-    [holds, entries],
-  );
+  const ordered = useMemo(() => feedOrder(held.current, entries), [entries]);
 
   const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
 
@@ -2313,7 +2295,7 @@ function OpenedFeed({
   }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
-    held.current = holds ? ordered.order : undefined;
+    held.current = ordered.order;
     heldListed.current = { list, keys: listed.held };
   });
 
@@ -2546,16 +2528,17 @@ function OpenedFeed({
                   {list === FEED_LIST.NEEDS_YOU ? (
                     <CaughtUp unread={unread} onShow={showList} />
                   ) : (
-                    <EmptyState
-                      icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                    <InboxEmpty
                       action={
                         list === FEED_LIST.UNREAD
                           ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
                           : undefined
                       }
                     >
-                      {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
-                    </EmptyState>
+                      {list === FEED_LIST.UNREAD
+                        ? INBOX_FEED_EMPTY.NOTHING_UNREAD
+                        : INBOX_FEED_EMPTY.NOTHING}
+                    </InboxEmpty>
                   )}
                   {landed && olderThreads !== undefined && !olderFailed ? (
                     <OlderThreadsReach onNear={olderThreads} />
@@ -2654,7 +2637,6 @@ export function ManagerInboxFeed({
       reading={inbox.reading}
       shown={shown}
       managerId={managerId}
-      managerWorkspaceId={workspaceId}
       focus={focus}
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}

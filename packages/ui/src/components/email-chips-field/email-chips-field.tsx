@@ -56,6 +56,14 @@ const WELL = cn(
   "ui-email-chips flex flex-wrap items-center content-start gap-chip-tight h-auto min-h-control max-h-text-area-grow-max overflow-y-auto box-border w-full min-w-0 px-ui-4 py-ui-4 cursor-text transition-[border-color,background-color] duration-(--ui-duration-hover) ease-plain focus-within:bg-field-focus aria-disabled:cursor-default aria-disabled:opacity-disabled",
 );
 
+const NOT_AUTOFILLED = {
+  autoComplete: "invitees",
+  "data-1p-ignore": true,
+  "data-lpignore": "true",
+  "data-bwignore": true,
+  "data-form-type": "other",
+} as const;
+
 const TYPING =
   "ui-email-chips-typing m-0 flex-1 basis-chip-field-half min-w-0 h-chip-compact border-0 bg-transparent p-0 ps-ui-4 font-body text-body font-text text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-default";
 
@@ -224,7 +232,7 @@ export function EmailChipsField({
         className={TYPING}
         type="text"
         inputMode="email"
-        autoComplete="off"
+        {...NOT_AUTOFILLED}
         autoCapitalize="off"
         spellCheck={false}
         value={typed}

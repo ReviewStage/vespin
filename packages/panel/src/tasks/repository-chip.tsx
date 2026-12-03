@@ -6,7 +6,8 @@ import { CHOOSE_REPOSITORY, NO_REPOSITORY } from "@repo/features/task-list-model
 import { repositoryFailureNote } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { countWords, orList, readingWords } from "@repo/features/words";
-import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
+import { managesAs } from "@repo/features/workspace-role";
+import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import {
@@ -191,9 +192,7 @@ type UseOwnersToAskResult = {
 export function useOwnersToAsk(workspaceId: string | undefined): UseOwnersToAskResult {
   const members = useQuery(workspaceMembersQuery(workspaceId)).data?.members;
 
-  const owners = (members ?? []).filter(
-    (each) => each.role === WORKSPACE_ROLE.OWNER || each.role === WORKSPACE_ROLE.ADMIN,
-  );
+  const owners = (members ?? []).filter((each) => managesAs(each.role));
 
   const named = owners.slice(0, NAMED_OWNERS);
 

@@ -1,5 +1,6 @@
 import { type AgentBoot, bootHolds } from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
+import { agentAtWork } from "@repo/features/agent-status";
 import type { SendingMessage } from "@repo/features/agent-view";
 import {
   type AgentTranscriptKey,
@@ -21,7 +22,6 @@ import {
   type AgentUsage,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -449,8 +449,7 @@ export function useAgentTranscript(input: {
   const failed = held?.failure !== undefined || neverRead;
 
   // Note that an agent whose first launch still holds its first message has no line yet, so its page read empty is no read still out.
-  const writing =
-    word === undefined || (agentStillWriting(word.status) && !bootHolds(word.boot?.phase));
+  const writing = word === undefined || (agentAtWork(word.status) && !bootHolds(word.boot?.phase));
 
   return {
     messages,

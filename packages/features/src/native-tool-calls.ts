@@ -7,6 +7,7 @@ import {
   GEMINI_TOOL,
 } from "./agent-tools.js";
 import { AGENT_TODO_STATUS } from "./agent-wire.js";
+import { MODEL_PROVIDER } from "./models-wire.js";
 
 /**
  * native-tool-calls.ts -- a call a native harness made, as the transcript draws it: the tool of ours whose renderer draws its kind, and its input and answer in that tool's shapes.
@@ -64,10 +65,6 @@ function terminalAnswer(output: WireValue | undefined): WireValue | undefined {
 function inputString(input: WireValue | undefined, key: string): string | undefined {
   return isRecord(input) && isWireString(input[key]) ? input[key] : undefined;
 }
-
-/** The makers a native subagent's model is named under, as the catalog's ids begin. */
-const ANTHROPIC = "anthropic";
-const OPENAI = "openai";
 
 /**
  * A subagent call's input with its model named as the catalog names it
@@ -232,7 +229,10 @@ const CLAUDE_CODE_CALLS: Record<
   // Note that a message to a subagent keeps its name, because it continues the subagent's delegation rather than starting one, so it draws as a row of its own.
   [CLAUDE_CODE_TOOL.SEND_MESSAGE]: (call) => call,
   // Note that a subagent's call keeps its name, which the tab draws as a delegation's row, its model named as the catalog names Anthropic's.
-  [CLAUDE_CODE_TOOL.AGENT]: (call) => ({ ...call, input: withMaker(call.input, ANTHROPIC) }),
+  [CLAUDE_CODE_TOOL.AGENT]: (call) => ({
+    ...call,
+    input: withMaker(call.input, MODEL_PROVIDER.ANTHROPIC),
+  }),
 };
 
 /** A Codex command's answer, `{output, exitCode}`, as the retired runtime's shell answered one; the exit code is none while it runs or once it was stopped. */
@@ -329,7 +329,7 @@ function codexSpawnInput(input: WireValue | undefined): WireValue | undefined {
       ...(model === undefined ? undefined : { model }),
       ...(effort === undefined ? undefined : { effort }),
     },
-    OPENAI,
+    MODEL_PROVIDER.OPENAI,
   );
 }
 

@@ -1,5 +1,4 @@
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
-import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
 import {
@@ -35,6 +34,13 @@ import {
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
+import {
+  agentAtWork,
+  agentBooting,
+  firstBootUnread,
+  queuedMayGoNow,
+  turnUnderWay,
+} from "@repo/features/agent-status";
 import { dockedTodos, newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos";
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
@@ -79,7 +85,7 @@ import {
 import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
-import { agentStillWriting, controlsQueue } from "@repo/features/task-agents-model";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import {
@@ -2230,7 +2236,7 @@ function useReplySaid({
     // Note that a status a launch before kept is how the agent stood then, so a turn it says was running and the first page says ended may have ended long ago, and is not announced.
     if (status === undefined || statusKept) return;
     const was = writing.current;
-    writing.current = agentStillWriting(status);
+    writing.current = agentAtWork(status);
 
     if (was !== true || status !== AGENT_STATUS.COMPLETED) return;
     const reply = finishedReplyLead(messages);
@@ -3005,8 +3011,9 @@ function AgentTabView({
   const standing = tabTurnOf(agent, composer);
 
   const unread = transcript.pageStatus === undefined && !transcript.failed;
-  const firstBoot = unread && agent.status === AGENT_STATUS.STARTING && agent.turnId === null;
-  const booting = firstBoot || bootHolds(transcript.boot?.phase);
+  const bootStanding = { ...agent, boot: transcript.boot?.phase, read: !unread };
+  const firstBoot = firstBootUnread(bootStanding);
+  const booting = agentBooting(bootStanding);
 
   const head = transcript.queue?.messages[0];
 
@@ -3130,9 +3137,11 @@ function AgentTabView({
     [usage, payer, payerSubscriptionId, context],
   );
 
+  const mayGoNow = queuedMayGoNow(bootStanding);
+
   const dockQueue = useMemo(
-    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing }),
-    [reachesQueue, standing.working, queueEditing],
+    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing, mayGoNow }),
+    [reachesQueue, standing.working, queueEditing, mayGoNow],
   );
 
   const dockPlace = useMemo(
@@ -3294,9 +3303,9 @@ function AgentTabView({
             editing={queueEditing.editing}
             onMove={queue.move}
             onSteer={
-              booting
-                ? undefined
-                : (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+              mayGoNow
+                ? (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+                : undefined
             }
             onEdit={composer.suggestion === undefined ? queueEditing.edit : undefined}
             onCancelEdit={queueEditing.cancelRow}
@@ -3398,7 +3407,7 @@ function AgentTabBody({
     taskId: agent.taskId,
     messages: transcript.messages,
     sending: transcript.sending,
-    running: agent.status === AGENT_STATUS.RUNNING,
+    running: turnUnderWay(agent),
     send,
     unsend: control.onUnsend,
     rewind: control.onRewind,
@@ -3453,7 +3462,7 @@ function AgentTabBody({
     olderFailed: transcript.olderFailed,
     loadOlder: transcript.loadOlder,
     pages: transcript.pages,
-    settled: !agentStillWriting(agent.status),
+    settled: !agentAtWork(agent.status),
     drawn: (messageId) => messages.some((message) => message.id === messageId),
     bringIn: (messageId, then) => bringIn.current?.(messageId, then) === true,
     gone: () =>
@@ -3630,7 +3639,7 @@ export function AgentSubagentTab({
                 reading={transcript.reading}
                 failed={transcript.failed}
                 failedWith={transcript.failedWith}
-                working={agentStillWriting(status)}
+                working={agentAtWork(status)}
                 phase={workerWorkingPhase(status)}
                 startedAt={shown ? transcript.runStartedAt : undefined}
                 ended={

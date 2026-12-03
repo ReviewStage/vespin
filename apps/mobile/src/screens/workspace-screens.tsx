@@ -1,5 +1,5 @@
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
-import { WORKSPACE_SWITCHER_WORDS } from "@repo/features/workspace-tile";
+import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
@@ -24,11 +24,11 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 
-/** What a new workspace's form says, as the desktop's onboarding says it. */
-export const NEW_WORKSPACE_WORDS = {
-  TITLE: WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE,
+/** What a new workspace's form says beyond the title and name field it shares with the desktop's onboarding. */
+export const NEW_WORKSPACE_FORM_WORDS = {
+  TITLE: NEW_WORKSPACE_WORDS.TITLE,
   WORKSPACE: "Workspace",
-  NAME: "Workspace name",
+  NAME: NEW_WORKSPACE_WORDS.NAME,
   CREATE: "Create",
   CREATING: "Creating",
 } as const;
@@ -84,7 +84,9 @@ export function useNewWorkspaceForm(made: (workspaceId: string) => void): NewWor
       create.clear();
     },
     creatable: named !== "" && !create.running,
-    createLabel: create.running ? NEW_WORKSPACE_WORDS.CREATING : NEW_WORKSPACE_WORDS.CREATE,
+    createLabel: create.running
+      ? NEW_WORKSPACE_FORM_WORDS.CREATING
+      : NEW_WORKSPACE_FORM_WORDS.CREATE,
     refusal: create.refusal,
     create: make,
   };
@@ -100,13 +102,13 @@ export function NewWorkspaceSection({
 }) {
   return (
     <ListSection
-      title={NEW_WORKSPACE_WORDS.WORKSPACE}
+      title={NEW_WORKSPACE_FORM_WORDS.WORKSPACE}
       footer={form.refusal}
       footerTone={FOOTER_TONE.FAILURE}
     >
       <WordsField
         look={WORDS_LOOK.LINE}
-        placeholder={NEW_WORKSPACE_WORDS.NAME}
+        placeholder={NEW_WORKSPACE_FORM_WORDS.NAME}
         onWords={form.onName}
         autoFocus={autoFocus}
         testId={NAME_FIELD_ID}
@@ -149,7 +151,7 @@ export function NewWorkspaceScreen() {
       <Stack.Screen
         options={{
           headerShown: true,
-          title: NEW_WORKSPACE_WORDS.TITLE,
+          title: NEW_WORKSPACE_FORM_WORDS.TITLE,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           headerShadowVisible: false,

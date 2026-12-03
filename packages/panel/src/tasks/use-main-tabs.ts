@@ -16,7 +16,7 @@ import {
   withoutViewedAt,
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Schema } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
 import { MAIN_TAB } from "./task-tab-model.js";
@@ -27,18 +27,15 @@ import { MAIN_TAB } from "./task-tab-model.js";
  * The task frames the column, as a workspace frames its chats: each agent
  * started on the task stands under a tab of its own, as an editor draws its
  * files, so an agent's transcript, its calls, and its composer take the room
- * the task is worked in, and a task opens on them. Its Overview, the task's
- * details (its head and its description), is no tab among them but a page
- * of its own the topbar's Details opens (`main-tabs.tsx`), kept first in the
+ * the task is worked in. Its Overview, the task's details (its head, its
+ * agents, and its description), is no tab among them but the page a task
+ * opens on, from which each agent opens, kept first in the
  * order below so the agents' tabs move after it. What supports them, the task's Inbox and the description's comments among it,
  * stands in the side panel (`use-side-panel.ts`). Overview always stands
  * and never closes nor moves; the agents' tabs stand one per agent in the
  * order started, and a draft agent's, opened from the column's "+", after
  * them while the open task holds the draft. A task none of whose tabs viewed
- * still stands shows its agents' last tab, or on a phone its details, and
- * one with no agent's tab standing shows none, which its column opens a
- * draft on (`use-tasks-tab.ts`);
- * a draft left holding nothing closes.
+ * still stands shows its details; a draft left holding nothing closes.
  *
  * An agent's tab closes as an editor's does, which closes the view and
  * leaves the agent running, and the "+" opens it again; the agents whose
@@ -191,7 +188,7 @@ const NO_STAMPS: readonly ViewedAt<MainTab>[] = [];
 export interface MainTabsControl {
   /** The column's tabs in the strip's order: Overview, then the open agents' and the draft's, in the task's order. */
   tabs: readonly MainTab[];
-  /** The tab shown; none while the agents are read and the tab the task will show waits on them, nor while no agent's tab stands. */
+  /** The tab shown; none while the agents are read and the tab the task will show waits on them, nor once a draft it was left on is let go with no agent's tab standing. */
   tab: MainTab | undefined;
   /** The agent's or the draft's tab the task's details go back to (`returnedTo`); none where none stands. */
   returnTab: MainTab | undefined;
@@ -217,8 +214,6 @@ export interface MainTabsControl {
   onNewTabAnswered: () => void;
   /** When each of the open task's tabs was last viewed (`use-idle-tabs.ts`). */
   viewedAt: readonly ViewedAt<MainTab>[];
-  /** Whether the task given remembers a tab viewed on it, which it opens on again as it was left. */
-  remembers: (taskId: string) => boolean;
   /** Stamps the tabs viewed at `at` on the task given, and each of `standing` not stamped yet. */
   onViewedAt: (
     taskId: string,
@@ -238,8 +233,6 @@ interface DrawnTabs {
   agents: readonly string[] | undefined;
   archived: readonly string[] | undefined;
   draft: string | undefined;
-  /** Whether a task none of whose tabs viewed stands opens on its details rather than its agents: a phone's, whose details list its agents as its first screen. */
-  detailsFirst: boolean;
 }
 
 /** The task's choices. */
@@ -310,12 +303,9 @@ function stands(held: HeldState, drawn: DrawnTabs, tab: MainTab): boolean {
 
 /**
  * The tab shown on the task: the latest it viewed that still stands, else
- * its agents' last tab, since a task opens on its agents; none with no task
- * open, nor on a task with no agent's tab standing, which its column opens a
- * draft on (`use-tasks-tab.ts`). Note that a fallback is counted viewed once
- * it was on screen (`onViewedAt`), so a task opens again on the tab it was
- * left on, its details among them, and an agent viewed waits on the agents'
- * read, so a task opened on an agent it viewed never shows another first.
+ * its details, since a task opens on its details; none with no task open.
+ * Note that an agent viewed waits on the agents' read, so a task shown on
+ * an agent it viewed never shows another first.
  */
 function shownIn(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
   if (drawn.taskId === undefined) return undefined;
@@ -330,10 +320,7 @@ function shownIn(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
     return movableOf(held, drawn).at(-1);
   }
 
-  return (
-    recent.findLast((tab) => stands(held, drawn, tab)) ??
-    (drawn.detailsFirst ? MAIN_TAB.OVERVIEW : movableOf(held, drawn).at(-1))
-  );
+  return recent.findLast((tab) => stands(held, drawn, tab)) ?? MAIN_TAB.OVERVIEW;
 }
 
 /** Whether a tab viewed is a draft's, which is let go once left holding nothing. */
@@ -381,8 +368,8 @@ function shownBeforeList(held: HeldState, drawn: DrawnTabs): MainTab | undefined
     }
   }
 
-  // Note that a task none of whose tabs viewed stands waits on its agents, since it opens on them, but on a phone's, its details.
-  return drawn.detailsFirst ? MAIN_TAB.OVERVIEW : undefined;
+  // Note that a task none of whose tabs viewed stands opens on its details, which need none of its agents.
+  return MAIN_TAB.OVERVIEW;
 }
 
 /** The state with the tabs viewed on the task, in the order given, as its latest. */
@@ -396,23 +383,6 @@ function withViewed(
 
     return recent === undefined ? was : { ...was, recent };
   });
-}
-
-/**
- * The state with a tab stamped viewed on a task that remembers none counted
- * viewed, the one it fell to and showed with nothing chosen, so it opens
- * on it again. Note that a task remembering a tab is left as it is, because
- * a stamp names a tab as it stops being shown, the one a choice replaced
- * among them, which is no longer the task's.
- */
-function withFallenToViewed(
-  held: HeldState,
-  taskId: string,
-  viewed: readonly MainTab[],
-): HeldState {
-  return (choicesOn(held, taskId).recent?.length ?? 0) > 0
-    ? held
-    : withViewed(held, taskId, viewed);
 }
 
 /**
@@ -662,8 +632,7 @@ function stagedOn(
  * The column's tabs over the open task: `taskId`, none while no task is
  * open, `agents` its live agents by id in the order started, or nothing while
  * unread, `archived` its archived ones, and `draft` its
- * draft agent's key, if it holds one; `detailsFirst` where a task none of
- * whose tabs viewed stands opens on its details, as a phone's does. A fixture run's column keeps nothing,
+ * draft agent's key, if it holds one. A fixture run's column keeps nothing,
  * and starts from the tab the run names (`fixture`), its Overview where it
  * names none.
  */
@@ -673,7 +642,6 @@ export function useMainTabs(
   agents: readonly string[] | undefined,
   archived: readonly string[] | undefined,
   draft: string | undefined,
-  detailsFirst = false,
 ): MainTabsControl {
   // Note that a fixture run's column is a state of its own rather than the
   // kept one reset, because the run is only known once the first state
@@ -698,8 +666,8 @@ export function useMainTabs(
   );
 
   const drawn = useMemo(
-    () => ({ taskId, agents, archived, draft, detailsFirst }),
-    [taskId, agents, archived, draft, detailsFirst],
+    () => ({ taskId, agents, archived, draft }),
+    [taskId, agents, archived, draft],
   );
 
   // An agent brought back from the archive, or another task's opened as it went there, is one of the task's live agents now.
@@ -754,9 +722,7 @@ export function useMainTabs(
 
   const onViewedAt = useCallback(
     (on: string, viewed: readonly MainTab[], standing: readonly MainTab[], at: number) =>
-      update((held) =>
-        withFallenToViewed(withViewedAt(held, on, viewed, standing, at), on, viewed),
-      ),
+      update((held) => withViewedAt(held, on, viewed, standing, at)),
     [update],
   );
 
@@ -768,16 +734,6 @@ export function useMainTabs(
   const onWake = useCallback(
     (woken: readonly string[]) => update((held) => withWoken(held, woken)),
     [update],
-  );
-
-  // Note that the state is read as it stands at the call, so the reader stays one function while the tabs move, and a
-  // tab stamped viewed, which every open does, hands the task's page nothing new to draw.
-  const stateNow = useRef(state);
-  stateNow.current = state;
-
-  const remembers = useCallback(
-    (on: string) => (choicesOn(stateNow.current, on).recent?.length ?? 0) > 0,
-    [],
   );
 
   return {
@@ -793,7 +749,6 @@ export function useMainTabs(
     onNewTab,
     onNewTabAnswered,
     viewedAt: choicesOn(state, taskId).viewedAt ?? NO_STAMPS,
-    remembers,
     onViewedAt,
     onDoze,
     onWake,

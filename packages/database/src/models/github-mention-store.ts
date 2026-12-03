@@ -1,3 +1,4 @@
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -23,8 +24,6 @@ import type { TaskStoreEffect } from "./task-store.js";
  */
 
 /** Better Auth's provider id for a GitHub account row. */
-const GITHUB_PROVIDER_ID = "github";
-
 const MentionPlaceSchema = Schema.Struct({
   repository: Schema.String,
   number: Schema.Number,
@@ -62,7 +61,7 @@ const findMentionMember = SqlSchema.findOneOption({
         .where(
           and(
             eq(member.organizationId, organizationId),
-            eq(account.providerId, GITHUB_PROVIDER_ID),
+            eq(account.providerId, SOCIAL_PROVIDER.GITHUB),
             eq(account.accountId, githubUserId),
           ),
         )

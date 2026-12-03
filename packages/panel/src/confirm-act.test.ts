@@ -10,7 +10,7 @@ import { test } from "vitest";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "./confirm-act.js";
 
 /**
- * A question over an act the host draws at once (Instant surfaces): it
+ * A question over an act the host draws at once: it
  * goes as it is pressed rather than waiting on the service, and a refusal
  * the service answers later is said where the question says, since the
  * question has gone by then.
@@ -30,7 +30,7 @@ test("a question drawn at once goes as it is pressed, and says a later refusal o
     held = useConfirmAct(
       mutation,
       { send: () => mutation.mutateAsync(), answered: sameAnswer },
-      { on: true, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: (each) => said.push(each) },
+      { answered: (sent) => sent ?? ANSWER_ACCEPTED, said: (each) => said.push(each) },
     );
 
     return null;

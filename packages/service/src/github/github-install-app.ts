@@ -60,6 +60,7 @@ import {
   githubInstallLandingPath,
   HOSTED_SERVICE_PATH,
 } from "@repo/features";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { generateRandomString } from "better-auth/crypto";
 import { Effect, Layer, Option } from "effect";
 import { type HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -80,7 +81,6 @@ import {
 } from "./github-app.js";
 import {
   type ConnectedInstallation,
-  GITHUB_CONNECT_ROLES,
   installationsOfWorkspace,
   LINK_OUTCOME,
   linkInstallationAs,
@@ -247,7 +247,7 @@ const connectInstallation = /* @__PURE__ */ Effect.fn("web/connectInstallation")
   if (code === null) return GITHUB_INSTALL_STATUS.NOT_FOUND;
   const workspace = yield* workspaceOf(userId, organizationId);
 
-  if (Option.isNone(workspace) || !GITHUB_CONNECT_ROLES.has(workspace.value.role)) {
+  if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
     return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 

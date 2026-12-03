@@ -112,10 +112,22 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
 
 class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
+  readonly landed: number;
 }> {
   override get message(): string {
     return "a workspace's drive fill ran past its deadline";
   }
+}
+
+/**
+ * Whether a fill was cut off at its deadline having landed a repository,
+ * so another round clones only the rest and is sure to come nearer whole;
+ * a round that landed nothing would only fail the same way again.
+ */
+export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
+  const failure = Cause.squash(cause);
+
+  return failure instanceof WorkspaceDriveDeadline && failure.landed > 0;
 }
 
 const isSandboxFailure = (failure: unknown): failure is SandboxError =>
@@ -228,10 +240,16 @@ const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
     ? Effect.failCause(cause)
     : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
 
+/**
+ * A batch of the held repositories synced onto the drive, each pushed onto
+ * `landed` as its clone lands, so a fill cut off at its deadline records
+ * every repository it cloned.
+ */
 const heldBatch = (
   sandbox: RepositorySandbox,
   workspaceId: string,
   held: readonly HeldRepository[],
+  landed: string[],
 ) =>
   Effect.gen(function* () {
     const app = yield* GitHubApp;
@@ -263,18 +281,17 @@ const heldBatch = (
           ],
     );
 
-    if (batch.length === 0) return [];
-    const failed = yield* syncedWorkspaceRepositories(sandbox, batch);
+    if (batch.length === 0) return;
+
+    const failed = yield* syncedWorkspaceRepositories(sandbox, batch, (folder) =>
+      Effect.sync(() => void landed.push(folder)),
+    );
 
     yield* Effect.forEach(
       failed,
       () => reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, "the sync failed"),
       { discard: true },
     );
-
-    const missed = new Set(failed);
-
-    return batch.flatMap((each) => (missed.has(each.folder) ? [] : [each.folder]));
   });
 
 const lockedFill = <E, R, E2, R2>(
@@ -339,7 +356,9 @@ const lockedFill = <E, R, E2, R2>(
     if (!filled) return false;
     yield* whole;
 
-    if (cutOff) return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId });
+    if (cutOff) {
+      return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId, landed: 0 });
+    }
 
     return true;
   });
@@ -363,11 +382,18 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       Effect.gen(function* () {
         for (let at = 0; at < adding.length; at += WORKSPACE_DRIVE.BATCH) {
           const batch = adding.slice(at, at + WORKSPACE_DRIVE.BATCH);
-          landed.push(...(yield* heldBatch(sandbox, workspace.workspaceId, batch)));
+          yield* heldBatch(sandbox, workspace.workspaceId, batch, landed);
         }
       }),
     Effect.flatMap(DateTime.nowAsDate, (now) =>
       recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
+    ),
+  ).pipe(
+    // Note that the deadline says how many repositories the round landed, so a round with progress goes on (`cutOffWithProgress`).
+    Effect.mapError((failure) =>
+      failure instanceof WorkspaceDriveDeadline
+        ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })
+        : failure,
     ),
   );
 

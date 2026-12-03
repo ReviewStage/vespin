@@ -44,6 +44,10 @@
  * is logged, but one it names unlogged (`unlogged`), whose writes no window
  * would take. Where it binds pages (`page`), a whole answer to a build that
  * reads them comes a few parents at a time, newest first (`./live-pages.ts`).
+ * A delta read of a few rows may instead be answered whole on every move
+ * (`WHOLE_ON_MOVE`): held past the reader's sync id while the log's window
+ * holds no row its topics reach, and answered whole once one does, with
+ * the id to read past next, so it narrows nothing and answers nothing gone.
  *
  * Each part's statement is built through `liveRowsStatement`, whose
  * selection compiles only where its columns are the part's declared row on
@@ -357,6 +361,19 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
   readonly page?: LivePageBinding<LiveReadParams<Read>, PartStatements<Read>>;
 }
 
+/**
+ * How a read in `LIVE_MODE.DELTA` of a few rows answers a reader past a sync
+ * id: held while the log's window holds no row its topics reach, and
+ * answered whole, with the id to read past next, once one does. The log
+ * says when its rows moved and its statements, read whole, say what they
+ * are, so it narrows nothing and answers nothing gone. Note that a whole
+ * answer lets go every key it leaves out, so no key is ever named to a
+ * reader that may never have held it, and that a read of a few rows costs
+ * less answered whole than narrowed, whose rule of what moved each row
+ * would be its own to write and keep.
+ */
+export const WHOLE_ON_MOVE = { wholeOnMove: true } as const;
+
 /** The read's query as the reader asked it, each field as text or left out: for a check a param bound as text cannot make, such as whether the reader named it at all. */
 type LiveReadQuery = Readonly<Record<string, string | undefined>>;
 
@@ -394,12 +411,14 @@ export interface LiveReadBinding<Read extends AnyLiveRead, Topics extends LiveTo
   statements(params: LiveReadParams<Read>, past?: string): PartStatements<Read>;
   /** How its cursor parts are followed: required of a read in `LIVE_MODE.CURSOR`, and of no other. */
   readonly cursor?: LiveCursorBinding<Read>;
-  /** How it answers a reader past a sync id: required of a read in `LIVE_MODE.DELTA`, and of no other. */
-  readonly delta?: LiveDeltaBinding<Read>;
+  /** How it answers a reader past a sync id, narrowed or whole on every move (`WHOLE_ON_MOVE`): required of a read in `LIVE_MODE.DELTA`, and of no other. */
+  readonly delta?: LiveDeltaBinding<Read> | typeof WHOLE_ON_MOVE;
 }
 
 /** A delta read's statements and own rows as the procedures read them: every part built, and each own part's tables, each under the column its log rows name the part's key by. */
 interface BoundDelta<Read extends AnyLiveRead> {
+  /** Whether it is answered whole on every move (`WHOLE_ON_MOVE`), naming no table whole, none taken whatever its topics, and no own part. */
+  readonly wholeOnMove: boolean;
   readonly whole: readonly SyncTable[];
   readonly anyTopic: readonly SyncTable[];
   reach?(params: LiveReadParams<Read>): LiveTopics;
@@ -516,11 +535,15 @@ export function bindLiveRead<
   if ((binding.delta !== undefined) !== (read.mode === LIVE_MODE.DELTA))
     throw new Error(`the live read ${read.name} answers deltas only in delta mode`);
 
+  const { delta, statements, ...answering } = binding;
+  // Note that a read answered whole on every move names no table unlogged and no pages, since it answers every move of every table it reads whole.
+  const narrowed = delta === undefined || "wholeOnMove" in delta ? undefined : delta;
+
   const unlogged = binding.reads.find(
-    (table) => table.log === undefined && !(binding.delta?.unlogged ?? []).includes(table),
+    (table) => table.log === undefined && !(narrowed?.unlogged ?? []).includes(table),
   );
 
-  if (binding.delta !== undefined && unlogged !== undefined) {
+  if (delta !== undefined && unlogged !== undefined) {
     throw new Error(
       `the live read ${read.name} answers deltas but reads ${unlogged.name}, which no log row records`,
     );
@@ -529,8 +552,8 @@ export function bindLiveRead<
   const asks = (key: string) => Object.hasOwn(read.params, key);
 
   if (
-    binding.delta !== undefined &&
-    (asks(LIVE_POLL.SYNC) || (binding.delta.page !== undefined && asks(LIVE_POLL.PAGE)))
+    delta !== undefined &&
+    (asks(LIVE_POLL.SYNC) || (narrowed?.page !== undefined && asks(LIVE_POLL.PAGE)))
   ) {
     throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
   }
@@ -539,15 +562,33 @@ export function bindLiveRead<
 
   if (served && binding.serve === undefined)
     throw new Error(`the live read ${read.name} serves a param it binds nowhere`);
-  const { delta, statements, ...answering } = binding;
+
+  const built = (params: LiveReadParams<Read>, past?: string) => allBuilt(statements(params, past));
 
   return {
     ...answering,
     declaration: read,
     name: read.name,
     params: EffectRecord.keys(read.params),
-    statements: (params, past) => allBuilt(statements(params, past)),
-    ...(delta === undefined ? undefined : { delta: boundDelta(read, delta) }),
+    statements: built,
+    ...(delta === undefined
+      ? undefined
+      : { delta: narrowed === undefined ? wholeOnMove(built) : boundDelta(read, narrowed) }),
+  };
+}
+
+/** A read answered whole on every move as the procedures read a delta read: no table whole, none taken whatever its topics, no own part, and its statements whole, which a look never narrows. */
+function wholeOnMove<Read extends AnyLiveRead>(
+  statements: (
+    params: LiveReadParams<Read>,
+  ) => Option.Option<Readonly<Record<PartOf<Read>, LiveStatement>>>,
+): BoundDelta<Read> {
+  return {
+    wholeOnMove: true,
+    whole: [],
+    anyTopic: [],
+    own: new Map(),
+    statements: (params) => statements(params),
   };
 }
 
@@ -558,6 +599,7 @@ function boundDelta<Read extends AnyLiveRead>(
 ): BoundDelta<Read> {
   return {
     ...delta,
+    wholeOnMove: false,
     own: ownParts(read, own),
     statements: (params, moved) => allBuilt(statements(params, moved)),
     ...(page === undefined

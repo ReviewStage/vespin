@@ -1,13 +1,9 @@
 import { taskFollowerSchema } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { browserTabsPlaceSchema } from "./agent-browser-tab-wire.js";
+import { agentAtWork } from "./agent-status.js";
 import { agentAgentAnswerSchema } from "./agent-view.js";
-import {
-  AGENT_STATUS,
-  type ListedAgent,
-  listedAgentSchema,
-  localAgentRefusalSchema,
-} from "./agent-wire.js";
+import { type ListedAgent, listedAgentSchema, localAgentRefusalSchema } from "./agent-wire.js";
 import { agentBrowserTabsContract } from "./contract/agent-browser-tabs.js";
 import { descriptionCommentsContract } from "./contract/description-comments.js";
 import { githubContract } from "./contract/github.js";
@@ -218,8 +214,7 @@ export const tasksViewSchema = EffectSchema.Struct({
    * Whether the device holds a kept list it is still drawing, its tasks and
    * agents together, so a surface draws neither a reading line nor a
    * skeleton for the moment it takes: the list stands at once with the rows
-   * the device kept. Only while the list is not yet `READY`, and only where
-   * Instant surfaces is on in one of the account's workspaces.
+   * the device kept. Only while the list is not yet `READY`.
    */
   listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
@@ -339,9 +334,7 @@ export function listedApart(listed: ListedTasksView): ListedApart {
  * then this counts none.
  */
 export function workingAgentCount(agents: readonly ListedAgent[] | undefined): number {
-  return (agents ?? []).filter(
-    (agent) => agent.status === AGENT_STATUS.STARTING || agent.status === AGENT_STATUS.RUNNING,
-  ).length;
+  return (agents ?? []).filter((agent) => agentAtWork(agent.status)).length;
 }
 
 /**

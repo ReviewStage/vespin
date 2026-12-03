@@ -2,8 +2,7 @@
  * kept-older-pages.ts -- the older pages of a settled list a reader scrolled to, such as All's older Inbox items or a workspace's Done tasks, held as a kept log so a launch draws them at once, read again fresh before it pages on past them.
  *
  * A settled list is read a page at a time, newest first, each page below
- * the cursor the one before named. Behind Instant surfaces the pages read
- * are held as a log (`kept-log.ts`): each page laid below the last
+ * the cursor the one before named. The pages read are held as a log (`kept-log.ts`): each page laid below the last
  * (`withOlderPage`), the newest in place of nothing, and a launch keeps the
  * run of them a bound allows (`keptRun`), cut where a page began, so the cut
  * names where the page older than it is read.

@@ -1,5 +1,6 @@
 import { TextLink as SharedTextLink, TEXT_LINK_LOOK, type TextLinkLook, Tooltip } from "@repo/ui";
 import { linkFace } from "@repo/ui/link-face";
+import { cutText } from "@repo/wire";
 import type { ReactNode } from "react";
 import { LinkPreviewCard } from "./tasks/link-preview-card.js";
 import { opensAsLink } from "./tasks/use-open-link.js";
@@ -46,7 +47,7 @@ const HINT_MAX_CHARS = 500;
 
 /** The address as the hint says it: whole, or cut at the bound and marked. */
 function hintOf(href: string): string {
-  return href.length <= HINT_MAX_CHARS ? href : `${href.slice(0, HINT_MAX_CHARS - 1)}…`;
+  return cutText(href, HINT_MAX_CHARS);
 }
 
 /** A plain link to `href`: its label as `children`, and its label's words, which say whether it is its own address; no words for a label that is more than words. */

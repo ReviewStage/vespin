@@ -13,6 +13,7 @@ import {
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
+import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -37,7 +38,7 @@ import {
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { agentStillWriting, controlsQueue } from "@repo/features/task-agents-model";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -255,7 +256,18 @@ export function useAgentComposer(
   );
 
   const [stopping, setStopping] = useState(false);
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
+  const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
+  const steers = standing !== undefined && turnUnderWay(standing);
+
+  const queuedGoes =
+    status !== undefined &&
+    queuedMayGoNow({
+      status,
+      turnId: agent?.turnId ?? null,
+      boot: transcript?.word?.boot?.phase,
+      read: transcript?.word !== undefined || transcript?.failure !== undefined,
+    });
 
   const reachesQueue =
     agent?.runtime !== undefined &&
@@ -413,7 +425,7 @@ export function useAgentComposer(
       text,
       clientKey: sent.id,
       ...attachments,
-      steers: writing,
+      steers,
       ...(taskId === undefined ? undefined : { taskId: taskId }),
     });
 
@@ -608,7 +620,7 @@ export function useAgentComposer(
           text: line.text,
           clientKey: line.clientKey,
           ...(files.length === 0 ? undefined : { attachments: files }),
-          steers: line.rewinds === undefined && writing,
+          steers: line.rewinds === undefined && steers,
           ...(line.rewinds === undefined
             ? undefined
             : {
@@ -689,7 +701,7 @@ export function useAgentComposer(
     write(
       () =>
         acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
-          if (!("failure" in answer) && agentStillWriting(answer.agent.status)) {
+          if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
             setStopping(false);
             setNote(STOP_NOTHING_YET);
           }
@@ -857,13 +869,14 @@ export function useAgentComposer(
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
-    stop: writing && thread === undefined ? stop : undefined,
+    stop: standing !== undefined && offersStop(standing) && thread === undefined ? stop : undefined,
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
-    steer: reachesQueue
-      ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
-      : undefined,
+    steer:
+      reachesQueue && queuedGoes
+        ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
+        : undefined,
     remove: reachesQueue ? setDeleting : undefined,
     removing: {
       title: QUEUE_DELETE_QUESTION.TITLE,
@@ -895,7 +908,7 @@ export function useAgentComposer(
         ? undefined
         : {
             onSave: (typed) => sendEdit(QUEUE_EDIT_SEND.SAVE, typed),
-            onSteer: writing ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
+            onSteer: queuedGoes ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
     skills,

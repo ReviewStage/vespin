@@ -27,6 +27,7 @@ import {
   resetCreditQuestionBody,
   usageLimitPauseStanding,
 } from "@repo/features/usage-limit-words";
+import { countWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   CONFIRM_LOSS,
@@ -89,7 +90,7 @@ export function ResetCreditCard({ plan }: { plan: SubscriptionKeySummary }): Rea
   return (
     <HoverCard>
       <HoverCardHead
-        name={credits === 1 ? "1 reset" : `${credits} resets`}
+        name={countWords(credits, { one: "reset", many: "resets" })}
         sub={plan.label ?? plan.email}
       />
       <HoverCardNote>{WORDS.EACH}</HoverCardNote>

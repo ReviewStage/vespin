@@ -89,6 +89,7 @@ import {
 import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { causeKind } from "@repo/runtime/effect";
+import { cutText } from "@repo/wire";
 import { Cause, Clock, Duration, Effect, Option } from "effect";
 import { inboxWaitingCount } from "../inbox/inbox-store.js";
 import {
@@ -142,7 +143,7 @@ const START_ALERT_BODY = "Started working.";
 
 /** Words clipped to a bound, with an ellipsis where they were cut. */
 function clipped(words: string, bound: number): string {
-  return words.length <= bound ? words : `${words.slice(0, bound - 1).trimEnd()}…`;
+  return cutText(words, bound, { trimEnd: true });
 }
 
 /** An instant in the seconds since the epoch Apple reads. */

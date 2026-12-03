@@ -1,6 +1,7 @@
 import {
   CONTINUE_AGAIN_LABEL,
   CONTINUE_LABEL,
+  CONTINUE_OTHER_MODEL_LABEL,
   continuedByIds,
   endLineReason,
   settledFailure,
@@ -17,11 +18,11 @@ import {
   unheardAfter,
 } from "@repo/features/agent-end-line";
 import { messageRefusalWords, NOT_HEARD_BACK } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { AgentStatus } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel } from "@repo/features/failure-remedy";
 import { providerOf } from "@repo/features/model-label";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { BUZZ, type EndPress, type TranscriptEnd } from "@repo/ui-native";
@@ -35,6 +36,12 @@ export interface AgentEndLine {
   readonly continueLabel: string | undefined;
   readonly onPress: (press: EndPress) => void;
 }
+
+/** The presses that open a continue of the agent: its own model's, and another's where the model refused. */
+const CONTINUES: ReadonlySet<EndLinePress> = new Set([
+  END_LINE_PRESS.CONTINUE,
+  END_LINE_PRESS.OTHER_MODEL,
+]);
 
 function endLineOf(input: {
   readonly agent: FollowedAgent | undefined;
@@ -54,7 +61,7 @@ function endLineOf(input: {
   | undefined {
   const { agent, status, readerId } = input;
 
-  if (!input.loaded || agent === undefined || status === undefined || agentStillWriting(status))
+  if (!input.loaded || agent === undefined || status === undefined || agentAtWork(status))
     return undefined;
   const failure = settledFailure({ status, turn: agent.turn });
   const { startedBy } = agent;
@@ -64,6 +71,7 @@ function endLineOf(input: {
       ? undefined
       : startedBy.name;
 
+  // Note that the screen lists no other agent and holds no closed box, so the agent's own record names its continuations and the box stands open.
   const continued = continuedByIds(agent, undefined, undefined).length > 0;
 
   const picked = input.offersPress
@@ -76,7 +84,10 @@ function endLineOf(input: {
       })
     : undefined;
 
-  const press = picked === END_LINE_PRESS.CONTINUE && !input.offersContinue ? undefined : picked;
+  // A continue, on this model or another, starts on the task, so the line offers none off one.
+  const press =
+    picked !== undefined && CONTINUES.has(picked) && !input.offersContinue ? undefined : picked;
+
   const continuable = press === END_LINE_PRESS.CONTINUE;
   const parts = endLineParts(status, failure, starter, continuable, input.hostLost);
 
@@ -133,13 +144,15 @@ export function useAgentEndLine({
       ? line.continued
         ? CONTINUE_AGAIN_LABEL
         : CONTINUE_LABEL
-      : line?.press === END_LINE_PRESS.KEY
-        ? remedyLabel({
-            reason: FAILURE_REASON.API_KEY,
-            text: line.words,
-            provider: agent === undefined ? undefined : providerOf(agent.model),
-          })
-        : TRY_AGAIN_LABEL;
+      : line?.press === END_LINE_PRESS.OTHER_MODEL
+        ? CONTINUE_OTHER_MODEL_LABEL
+        : line?.press === END_LINE_PRESS.KEY
+          ? remedyLabel({
+              reason: FAILURE_REASON.API_KEY,
+              text: line.words,
+              provider: agent === undefined ? undefined : providerOf(agent.model),
+            })
+          : TRY_AGAIN_LABEL;
 
   const words = line?.words;
   const failed = line?.failed ?? false;
@@ -197,6 +210,7 @@ export function useAgentEndLine({
   const onPress = (press: EndPress) => {
     switch (press.kind) {
       case END_LINE_PRESS.CONTINUE:
+      case END_LINE_PRESS.OTHER_MODEL:
         return onContinue();
       case END_LINE_PRESS.KEY:
         return onOpenKeys();
@@ -207,7 +221,7 @@ export function useAgentEndLine({
 
   return {
     end,
-    continueLabel: line?.press === END_LINE_PRESS.CONTINUE ? label : undefined,
+    continueLabel: line?.press !== undefined && CONTINUES.has(line.press) ? label : undefined,
     onPress,
   };
 }

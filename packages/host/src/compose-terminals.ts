@@ -20,6 +20,7 @@ import {
   RELAY_SOCKET_END,
   socketEnding,
   TERMINAL_RELAY_FRAME,
+  TYPED_WHILE_AWAY_MAX_BYTES,
   terminalRelayServiceFrameSchema,
 } from "@repo/features/terminal-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal, readParams } from "@repo/gateway";
@@ -111,8 +112,6 @@ interface Connection {
   paused: boolean;
   typedWhileAway: Uint8Array[];
 }
-
-const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
 
 const readServiceFrame = readEither(Schema.fromJsonString(terminalRelayServiceFrameSchema));
 

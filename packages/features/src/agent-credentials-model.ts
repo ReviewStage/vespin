@@ -125,10 +125,27 @@ export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvid
   ];
 }
 
+/**
+ * What a harness's card says under its list of an agent on a member's own
+ * machine: that it runs on the machine's own sign-in first, and on the
+ * credentials listed once that sign-in is at its limit, which for Codex are
+ * its API keys alone, since a ChatGPT plan never pays on a machine. None for
+ * Gemini, which no machine runs.
+ */
+export const MACHINE_SIGN_IN_FIRST = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]:
+    "Agents on a Mac or host use its own Claude sign-in first, then this list.",
+  [PROVIDER_KEY_PROVIDER.OPENAI]:
+    "Agents on a Mac or host use its own Codex sign-in first, then this list's API keys.",
+  [PROVIDER_KEY_PROVIDER.CURSOR]:
+    "Agents on a Mac use its own Cursor sign-in first, then this list.",
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: undefined,
+} as const satisfies Record<CredentialProvider, string | undefined>;
+
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
-  ADD: "Add plan or key",
+  ADD: "Add",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",

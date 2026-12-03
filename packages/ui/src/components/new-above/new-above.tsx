@@ -39,6 +39,11 @@ function showLabel(count: number): string {
   return `Scroll up to ${count} new`;
 }
 
+/** The pill's words where it names the thread it goes to first. */
+function aboutWords(words: string, subject: string | undefined): string {
+  return subject === undefined ? words : `${words} · ${subject}`;
+}
+
 const PART_SELECTOR = "[data-place-part], [data-message-id]";
 
 function partKeyOf(part: HTMLElement): string | undefined {
@@ -337,10 +342,13 @@ const PILL_PLACE: Record<NewItemsToward, string> = {
 export function NewItemsPill({
   toward,
   count,
+  subject,
   onShow,
 }: {
   readonly toward: NewItemsToward;
   readonly count: number;
+  /** The name of the place it goes to first, such as the thread a reply landed on; none where it names no place. */
+  readonly subject?: string | undefined;
   readonly onShow: () => void;
 }): React.JSX.Element | null {
   const up = toward === NEW_ITEMS_TOWARD.UP;
@@ -354,10 +362,10 @@ export function NewItemsPill({
           variant={BUTTON_VARIANT.ATTENTION}
           size={BUTTON_SIZE.COMPACT}
           icon={up ? <ArrowUpIcon /> : <ArrowDownIcon />}
-          label={up ? showLabel(count) : downLabel(count)}
+          label={aboutWords(up ? showLabel(count) : downLabel(count), subject)}
           onClick={onShow}
         >
-          {newWords(count)}
+          {aboutWords(newWords(count), subject)}
         </Button>
       </div>
     );

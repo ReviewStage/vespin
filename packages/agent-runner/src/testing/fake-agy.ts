@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type Cause,
   Deferred,
@@ -13,6 +15,7 @@ import {
 import * as PlatformError from "effect/PlatformError";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { agyPath } from "../agy-install.js";
+import { AGY_RELAY_LISTED_DIR } from "../agy-mcp.js";
 
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
@@ -48,7 +51,33 @@ export interface FakeAgyScript {
   readonly signedOut?: boolean;
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
+  /** Whether agy lists the servers its MCP config names as it starts, as its relays mark (`AGY_RELAY_LISTED_DIR`); it does unless false. */
+  readonly lists?: boolean;
   readonly prompts: readonly FakePrompt[];
+}
+
+const decodeConfig = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+);
+
+/** Marks every server agy's MCP config names as listed, as each relay does once agy has listed its tools. */
+function listServers(env: Readonly<Record<string, string | undefined>>): void {
+  const folder = env[AGY_RELAY_LISTED_DIR];
+  const home = env.HOME;
+
+  const path = join(home ?? "", ".gemini", "config", "mcp_config.json");
+
+  if (folder === undefined || home === undefined || !existsSync(path)) return;
+
+  const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
+
+  for (const server of Object.keys(servers)) {
+    writeFileSync(join(folder, encodeURIComponent(server)), "");
+  }
 }
 
 const MessageSchema = Schema.Struct({
@@ -294,6 +323,8 @@ export function fakeAgy(
       };
 
       spawned.push(record);
+
+      if (script.lists !== false) listServers(record.env);
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
       let canceled = Deferred.makeUnsafe<void>();

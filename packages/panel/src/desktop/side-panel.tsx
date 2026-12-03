@@ -2051,7 +2051,6 @@ function TabContent({
           <TURN_CHANGES_TAB
             agentId={tab.turnChanges}
             messageId={tab.turn}
-            workspaceId={workspaceId}
             shown={shown}
             tree={fileTree}
           />
@@ -2103,7 +2102,6 @@ function TabContent({
         <Fragment key={reads.repository ?? undefined}>
           <FileView
             place={place}
-            workspaceId={workspaceId}
             repository={reads.repository}
             file={file}
             openGitHub={(url) => appPlatform().openGitHub(url)}

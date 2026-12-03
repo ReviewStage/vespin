@@ -52,17 +52,102 @@ export const INSTALLED_SKILLS = {
   PLUGIN: "workspace",
 } as const;
 
+/** The name our workspace MCP server is registered under, whatever the harness. */
+export const MCP_SERVER = "team";
+
+/** How Claude Code and Cursor name a tool of an MCP server: `mcp__<server>__<tool>`. */
+const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
+
+/** The permission rule that covers every tool of one MCP server: `mcp__<server>`. */
+export function mcpServerRule(server: string): string {
+  return `${MCP_TOOL_NAME.LEAD}${server}`;
+}
+
+/** What every tool name of one MCP server starts with: `mcp__<server>__`. */
+export function mcpToolPrefix(server: string): string {
+  return `${mcpServerRule(server)}${MCP_TOOL_NAME.SEPARATOR}`;
+}
+
+export function mcpToolName(server: string, tool: string): string {
+  return `${mcpToolPrefix(server)}${tool}`;
+}
+
+/**
+ * A tool name `mcpToolName` wrote split back into its server and its tool,
+ * the server up to the first `__` after its first character, as
+ * `/^mcp__(.+?)__(.+)$/` would split it, but read in one pass, since that
+ * pattern backtracks for a long while over a name of many `__`; none for any
+ * other name.
+ */
+export function parseMcpToolName(
+  name: string,
+): { readonly server: string; readonly tool: string } | undefined {
+  const { LEAD, SEPARATOR } = MCP_TOOL_NAME;
+
+  if (!name.startsWith(LEAD)) return undefined;
+  const rest = name.slice(LEAD.length);
+  const at = rest.indexOf(SEPARATOR, 1);
+  const tool = at === -1 ? "" : rest.slice(at + SEPARATOR.length);
+
+  return tool === "" ? undefined : { server: rest.slice(0, at), tool };
+}
+
+export const CLAUDE_CODE_TOOL = {
+  BASH: "Bash",
+  READ: "Read",
+  EDIT: "Edit",
+  WRITE: "Write",
+  NOTEBOOK_EDIT: "NotebookEdit",
+  GLOB: "Glob",
+  GREP: "Grep",
+  WEB_FETCH: "WebFetch",
+  WEB_SEARCH: "WebSearch",
+  TODO_WRITE: "TodoWrite",
+  TASK_CREATE: "TaskCreate",
+  TASK_UPDATE: "TaskUpdate",
+  TASK_LIST: "TaskList",
+  TASK_GET: "TaskGet",
+  TASK_STOP: "TaskStop",
+  AGENT: "Agent",
+  SEND_MESSAGE: "SendMessage",
+  SKILL: "Skill",
+  MONITOR: "Monitor",
+  SCHEDULE_WAKEUP: "ScheduleWakeup",
+} as const;
+
+export const CLAUDE_CODE_UNRECORDED_TOOL = {
+  TOOL_SEARCH: "ToolSearch",
+} as const;
+
+/** Claude Code tools the runner denies, which the service never reads a call of. */
+const CLAUDE_CODE_DENIED_TOOL = {
+  LIST_AGENTS: "ListAgents",
+  CRON_CREATE: "CronCreate",
+  CRON_DELETE: "CronDelete",
+  CRON_LIST: "CronList",
+  REMOTE_TRIGGER: "RemoteTrigger",
+  PUSH_NOTIFICATION: "PushNotification",
+  ASK_USER_QUESTION: "AskUserQuestion",
+} as const;
+
 export const CLAUDE_CODE_TOOLS = {
-  ADDED: ["Glob", "Grep", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"],
+  ADDED: [
+    CLAUDE_CODE_TOOL.GLOB,
+    CLAUDE_CODE_TOOL.GREP,
+    CLAUDE_CODE_TOOL.TASK_CREATE,
+    CLAUDE_CODE_TOOL.TASK_UPDATE,
+    CLAUDE_CODE_TOOL.TASK_LIST,
+    CLAUDE_CODE_TOOL.TASK_GET,
+  ],
   DENIED: [
-    "ListAgents",
-    "CronCreate",
-    "CronDelete",
-    "CronList",
-    "RemoteTrigger",
-    "PushNotification",
-    "AskUserQuestion",
-    "ScheduleWakeup",
+    CLAUDE_CODE_DENIED_TOOL.LIST_AGENTS,
+    CLAUDE_CODE_DENIED_TOOL.CRON_CREATE,
+    CLAUDE_CODE_DENIED_TOOL.CRON_DELETE,
+    CLAUDE_CODE_DENIED_TOOL.CRON_LIST,
+    CLAUDE_CODE_DENIED_TOOL.REMOTE_TRIGGER,
+    CLAUDE_CODE_DENIED_TOOL.PUSH_NOTIFICATION,
+    CLAUDE_CODE_DENIED_TOOL.ASK_USER_QUESTION,
+    CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
 } as const;
 
@@ -77,17 +162,17 @@ export type PermissionMode = (typeof PERMISSION_MODE)[keyof typeof PERMISSION_MO
 const PermissionModeSchema = Schema.Literals(Object.values(PERMISSION_MODE));
 
 export const CLAUDE_CODE_UNASKED_TOOLS = [
-  "Read",
-  "Glob",
-  "Grep",
-  "WebFetch",
-  "WebSearch",
-  "Skill",
-  "ToolSearch",
-  "TaskCreate",
-  "TaskUpdate",
-  "TaskList",
-  "TaskGet",
+  CLAUDE_CODE_TOOL.READ,
+  CLAUDE_CODE_TOOL.GLOB,
+  CLAUDE_CODE_TOOL.GREP,
+  CLAUDE_CODE_TOOL.WEB_FETCH,
+  CLAUDE_CODE_TOOL.WEB_SEARCH,
+  CLAUDE_CODE_TOOL.SKILL,
+  CLAUDE_CODE_UNRECORDED_TOOL.TOOL_SEARCH,
+  CLAUDE_CODE_TOOL.TASK_CREATE,
+  CLAUDE_CODE_TOOL.TASK_UPDATE,
+  CLAUDE_CODE_TOOL.TASK_LIST,
+  CLAUDE_CODE_TOOL.TASK_GET,
 ] as const;
 
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));
@@ -356,6 +441,7 @@ export const ClaudeCodeConfigSchema = Schema.Struct({
   eventsUrl: Schema.String,
   linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
+  mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
   transcriptsUrl: Schema.optionalKey(Schema.String),
   integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
@@ -386,6 +472,7 @@ export const CodexConfigSchema = Schema.Struct({
   eventsUrl: Schema.String,
   linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
+  mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
   transcriptsUrl: Schema.optionalKey(Schema.String),
   integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
@@ -430,6 +517,7 @@ export const CursorConfigSchema = Schema.Struct({
   eventsUrl: Schema.String,
   linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
+  mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
   transcriptsUrl: Schema.optionalKey(Schema.String),
   integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
@@ -451,6 +539,22 @@ export const GEMINI_EFFORT = {
 
 export type GeminiEffort = (typeof GEMINI_EFFORT)[keyof typeof GEMINI_EFFORT];
 
+/**
+ * The tools of ours a Gemini agent's harness (agy) declares upfront: the ways
+ * an agent answers, whichever of them it holds. agy spends one budget, of
+ * about 56,000 characters as agy 1.5.21 was seen to, on the name of every
+ * lazy tool it lists and on each tool it declares upfront, and deletes the
+ * upfront tools past it whole, so the upfront set is kept this small.
+ */
+export const AGY_EAGER_TOOL = {
+  CHAT_SEND: "chat_send",
+  INBOX_POST: "inbox_post",
+  MESSAGE_AGENT: "message_agent",
+} as const;
+
+/** The characters of integration tool names agy is handed, shared fairly across integrations, which keeps the upfront set well within agy's budget. */
+export const AGY_INTEGRATION_NAME_CHARS = 24_000;
+
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
 
 export const GeminiConfigSchema = Schema.Struct({
@@ -465,6 +569,7 @@ export const GeminiConfigSchema = Schema.Struct({
   eventsUrl: Schema.String,
   linesUrl: Schema.optionalKey(Schema.String),
   mcpUrl: Schema.String,
+  mcpToolTimeoutSeconds: Schema.optionalKey(Schema.Number),
   picturesUrl: Schema.optionalKey(Schema.String),
   integrations: Schema.optionalKey(Schema.Array(IntegrationServerSchema)),
   warm: Schema.optionalKey(Schema.Boolean),
@@ -678,13 +783,18 @@ export const RUNNER_UNANSWERED = {
 export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 
 // Note that agy waits up to 10 minutes on a silent response, so the watchdog waits 12 and
-// agy gets its first restart of a stalled request. It stays under the service's progress
-// deadline, which a throttled renewal can leave at about 13 minutes
-// (`TURN_DEADLINE`). agy's further retries (up to 4 minutes) can still outlast us; only a
-// per-harness service deadline would cover them.
+// agy gets its first restart of a stalled request. Every silence threshold here stays under
+// `TURN_DEADLINE.PROGRESS_MS - RENEW_AFTER_MS` (13 minutes), where a throttled renewal can
+// leave the service's progress deadline; `@repo/features`' `turn-deadline.test.ts` holds that.
+// agy's further retries (up to 4 minutes) can still outlast us; only a per-harness service
+// deadline would cover them.
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,
 } as const;
+
+/** Why a Gemini turn fails as it starts where our MCP server's tools could not be loaded, since the agent then could not answer. */
+export const GEMINI_TOOLS_MISSING_DETAIL =
+  "Gemini could not load the workspace's tools as it started, so it could not reply. Send a message to try again, or switch this agent to a Claude or GPT model.";
 
 export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 

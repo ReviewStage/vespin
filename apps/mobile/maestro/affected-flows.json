@@ -44,15 +44,19 @@
           "apps/mobile/maestro/feedback.yaml",
           "apps/mobile/maestro/following.yaml",
           "apps/mobile/maestro/github-line.yaml",
+          "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
+          "apps/mobile/maestro/message-reminder.yaml",
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/search.yaml",
+          "apps/mobile/maestro/search-field-room.yaml",
           "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/sender.yaml",
           "apps/mobile/maestro/settings-memory.yaml",
@@ -79,7 +83,9 @@
           "packages/ui-native/src/transcript.tsx",
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
-          "packages/ui-native/src/window-size-class.ts"
+          "packages/ui-native/src/window-size-class.ts",
+          "apps/mobile/maestro/subflows/large-title.yaml",
+          "apps/mobile/maestro/subflows/turn-more.yaml"
         ]
       },
       {
@@ -100,6 +106,7 @@
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
@@ -167,15 +174,7 @@
     },
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": [
-        "skeleton",
-        "navigation",
-        "transcript-open",
-        "sign-in",
-        "notification",
-        "tasks-search-open",
-        "sender"
-      ]
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
     },
     {
       "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
@@ -226,8 +225,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/cloud-environment",
-        "apps/mobile/src/app/(app)/variable-value/",
-        "apps/mobile/src/cloud-environment-query.ts"
+        "apps/mobile/src/app/(app)/variable-value/"
       ],
       "flows": ["settings-cloud-environment"]
     },
@@ -369,7 +367,7 @@
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search", "task-agent-row"]
+      "flows": ["tasks", "tasks-headers", "search", "task-agent-row", "home-first-read"]
     },
     {
       "paths": [
@@ -578,6 +576,16 @@
       "flows": ["pill-field", "compose", "mention-list", "description-edit"]
     },
     {
+      "paths": ["apps/mobile/modules/pill-field/ios/Document"],
+      "flows": [
+        "description-edit",
+        "description-media",
+        "description-blank",
+        "description-scroll",
+        "pill-field"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/use-mention-offer.ts",
         "apps/mobile/src/use-mention-pills.ts",
@@ -601,6 +609,18 @@
     {
       "paths": ["packages/ui-native/src/held-menu.tsx"],
       "flows": ["message-menu", "keep"]
+    },
+    {
+      "paths": [
+        "packages/ui-native/src/context-menu.tsx",
+        "packages/ui-native/src/chip-pull-requests.tsx",
+        "apps/mobile/src/tasks/use-chip-pull-requests.ts"
+      ],
+      "flows": ["pull-request-chip", "keep", "message-menu"]
+    },
+    {
+      "paths": ["packages/ui-native/src/row-preview-model.ts"],
+      "flows": ["pull-request-chip", "parent-row-menu"]
     },
     {
       "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],
@@ -723,7 +743,7 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus"]
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
     },
     {
       "paths": ["patches/@expo__ui@"],
@@ -757,7 +777,8 @@
         "transcript-open",
         "large-titles",
         "settings-memory",
-        "inbox-feed"
+        "inbox-feed",
+        "pull-request-chip"
       ]
     },
     {

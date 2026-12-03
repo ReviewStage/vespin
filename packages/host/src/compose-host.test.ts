@@ -9,7 +9,6 @@ import { LIVE_POLL_URL, LIVE_READ } from "@repo/features/live-wire";
 import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { EXPERIMENT } from "@repo/settings";
 import type { KeptName } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
@@ -31,7 +30,7 @@ import { nodeSqliteDriverLayer } from "./node/index.js";
 import type { SecretCipher as SecretCipherType } from "./settings-store.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 import { machineOver } from "./testing/host-machine.js";
-import { planListRow } from "./testing/task-list-rows.js";
+import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 
 describe("the account's local database", () => {
   const SIGNED_IN = {
@@ -254,20 +253,13 @@ describe("the account's local database", () => {
 
   const TOOLS = { tools: [{ name: "list_issues", description: "Lists the team's issues." }] };
 
-  const INSTANT_ON = {
-    workspaceId: "workspace-acme",
-    experiment: EXPERIMENT.INSTANT_SURFACES,
-    on: true,
-    changedById: null,
-    changedByName: null,
-    changedAt: 0,
-  };
+  const ACME_ID = "workspace-acme";
 
-  /** The service with Instant surfaces on in Acme, Linear's tools answered on the first launch and unanswered on the next. */
-  const instantService = (tools: boolean) =>
+  /** The service, Linear's tools answered on the first launch and unanswered on the next. */
+  const toolsService = (tools: boolean) =>
     recordingHttpClient((request) => {
       if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
-        return polled({ ...WORKSPACES.queries, experiments: { rows: [INSTANT_ON] } });
+        return polled(WORKSPACES.queries);
       }
 
       if (request.pathname.endsWith(`/${INTEGRATION_PROVIDER.LINEAR}/tools`) && tools) {
@@ -278,8 +270,7 @@ describe("the account's local database", () => {
     });
 
   /**
-   * A browser tab's store, its held reads drawn behind Instant surfaces, over
-   * the SQLite database; where `workspacesLaid` is given, the gate's read of
+   * A browser tab's store over the SQLite database; where `workspacesLaid` is given, the gate's read of
    * the kept workspaces says it was `reached` and waits until they are `laid`.
    */
   const tabBackend = (
@@ -293,7 +284,6 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        heldDrawnBehindExperiment: true,
         open: (accountId: string) =>
           Effect.map(backend.open(accountId), (opened) => ({
             ...opened,
@@ -318,27 +308,31 @@ describe("the account's local database", () => {
       Effect.repeat({ until, times: 1_000 }),
     );
 
-  /** Linear's tools each time the host told them, as a window draws them. */
-  const toolsTold = (told: readonly WireValue[]) =>
+  /** What `key` held of `read` each time the host told it, as a window draws it. */
+  const heldTold = (told: readonly WireValue[], read: string, key: string) =>
     told.flatMap((payload) => {
       // SAFETY: the host tells each live read's slice whole, under its name, as built.
-      const { read, held } = payload as {
+      const told = payload as {
         readonly read?: string;
         readonly held?: Readonly<
           Record<string, { readonly rows?: unknown; readonly kept?: boolean }>
         >;
       };
 
-      const linear = held?.[INTEGRATION_PROVIDER.LINEAR];
+      const rows = told.held?.[key];
 
-      return read === LIVE_READ.INTEGRATION_TOOLS && linear !== undefined ? [linear] : [];
+      return told.read === read && rows !== undefined ? [rows] : [];
     });
+
+  /** Linear's tools each time the host told them, as a window draws them. */
+  const toolsTold = (told: readonly WireValue[]) =>
+    heldTold(told, LIVE_READ.INTEGRATION_TOOLS, INTEGRATION_PROVIDER.LINEAR);
 
   /** A tab over `stateRoot` as it is built, the account signed in, and every read the host tells its windows. */
   const tab = <Standing>(
     stateRoot: string,
     standing: Layer.Layer<Standing, never, HostAssemblyTag>,
-    service: ReturnType<typeof instantService>,
+    service: ReturnType<typeof recordingHttpClient>,
     workspacesLaid?: Parameters<typeof tabBackend>[1],
   ) =>
     Effect.gen(function* () {
@@ -370,7 +364,7 @@ describe("the account's local database", () => {
       // The first launch keeps the tools it read once the workspaces stand, as the window lets them go.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const service = instantService(true);
+          const service = toolsService(true);
           const first = yield* tab(stateRoot, hostStandingLayer, service);
 
           yield* settled(() =>
@@ -401,7 +395,7 @@ describe("the account's local database", () => {
           const next = yield* tab(
             stateRoot,
             hostStandingBesideOpeningLayer,
-            instantService(false),
+            toolsService(false),
             workspacesLaid,
           );
 
@@ -418,6 +412,86 @@ describe("the account's local database", () => {
       );
 
       assert.deepEqual(drawn, TOOLS);
+    }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  const ACME_TASK = { ...INVITES, workspaceId: ACME_ID };
+  const ACME_AGENT = { ...agentListRow(ACME_TASK.id, 1_000), workspaceId: ACME_ID };
+  const MACHINES = { machines: [] };
+
+  /** The service with its task and agent listed in Acme, and the agent's tools answered on the first launch and nothing answered on the next. */
+  const listedService = (answers: boolean) =>
+    recordingHttpClient((request) => {
+      if (!answers) return new Response(null, { status: 503 });
+
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+        return polled(WORKSPACES.queries);
+      }
+
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
+        return polled({ tasks: { rows: [ACME_TASK] }, agents: { rows: [ACME_AGENT] } });
+      }
+
+      if (request.pathname === `${HOSTED_SERVICE_PATH.AGENTS}/${ACME_AGENT.id}/workspace-tools`) {
+        return Response.json(MACHINES);
+      }
+
+      return new Response(null, { status: 503 });
+    });
+
+  it.effect("draws an agent's read held before the task list stood from its kept copy", () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
+      const agent = { agentId: ACME_AGENT.id };
+
+      // The first launch keeps the agent's tools it read once the list stands, as the window lets them go.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* tab(stateRoot, hostStandingLayer, listedService(true));
+          const toolsOf = () => heldTold(first.told, LIVE_READ.WORKSPACE_TOOLS, ACME_AGENT.id);
+
+          yield* settled(() =>
+            first.told.some((payload) => JSON.stringify(payload).includes(ACME_AGENT.id)),
+          );
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* first.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
+              yield* settled(() => toolsOf().some((tools) => tools.rows !== undefined));
+            }),
+          );
+        }),
+      );
+
+      // The next holds them while its gate still reads the kept workspaces, before the list stands, and the service answers nothing.
+      const drawn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const workspacesLaid = {
+            reached: yield* Deferred.make<void>(),
+            laid: yield* Deferred.make<void>(),
+          };
+
+          const next = yield* tab(
+            stateRoot,
+            hostStandingBesideOpeningLayer,
+            listedService(false),
+            workspacesLaid,
+          );
+
+          const toolsOf = () => heldTold(next.told, LIVE_READ.WORKSPACE_TOOLS, ACME_AGENT.id);
+          const opening = Context.get(next.built, HostOpeningTag);
+          yield* opening.begin;
+          yield* Deferred.await(workspacesLaid.reached);
+          yield* next.acts.AGENTS_WORKSPACE_TOOLS_FOLLOW.hold(agent);
+          yield* Deferred.succeed(workspacesLaid.laid, undefined);
+          yield* opening.opened;
+          yield* settled(() => toolsOf().some((tools) => tools.kept === true));
+
+          return toolsOf().find((tools) => tools.kept === true)?.rows;
+        }),
+      );
+
+      assert.deepEqual(drawn, MACHINES);
     }).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 });

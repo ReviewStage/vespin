@@ -1,4 +1,5 @@
 import type { FileTree, FileTreeRowDecoration } from "@pierre/trees";
+import { countWords, TERM } from "@repo/features/words";
 import type { FileMark } from "./contract.js";
 
 /**
@@ -65,9 +66,9 @@ const TOGGLE_ROLE = "checkbox";
 /** What a part says, read out in the run's hint. */
 const MARK_WORDS = {
   VIEWED: "Viewed",
-  threads: (count: number) => (count === 1 ? "1 comment" : `${count} comments`),
+  threads: (count: number) => countWords(count, TERM.COMMENT),
   lines: (additions: number, deletions: number) =>
-    `${additions} ${additions === 1 ? "line" : "lines"} added, ${deletions} removed`,
+    `${countWords(additions, { one: "line", many: "lines" })} added, ${deletions} removed`,
 } as const;
 
 /** The color each part is drawn in, the panel's own, which the tree's shadow root inherits. */
