@@ -336,7 +336,6 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
   const store = useHeldValue(sends);
   const starts = useStartsOut();
   const reader = useReader();
-  useRefusedStartsKept(reader?.userId);
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
     letGoCarriedCloses(items);
@@ -405,21 +404,24 @@ const refusedStartsKept = new Set<string>();
 /**
  * Keeps each start the host says the service refused as it was sent again
  * from a launch before as Not delivered on the item it was started from,
- * with why, once, since no box is left waiting on its answer.
+ * under the task it was started in, with why, once, since no box is left
+ * waiting on its answer. The app's root holds it, so it is kept whatever
+ * screen stands.
  */
-function useRefusedStartsKept(readerId: string | undefined): void {
+export function useRefusedStartsKept(): void {
   const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
   const refused = data?.refused;
+  const readerId = useReader()?.userId;
 
   useEffect(() => {
     if (readerId === undefined) return;
 
-    for (const { key, itemId, text, attachments, at, failure } of refused ?? []) {
+    for (const { key, itemId, taskId, text, attachments, at, failure } of refused ?? []) {
       if (refusedStartsKept.has(key)) continue;
       refusedStartsKept.add(key);
       keepUndelivered(readerId, {
         key,
-        taskId: null,
+        taskId,
         itemId,
         text,
         attachments,
@@ -450,7 +452,6 @@ export function useSendsDrawn<Group extends { readonly items: readonly InboxItem
   const store = useHeldValue(sends);
   const starts = useStartsOut();
   const reader = useReader();
-  useRefusedStartsKept(reader?.userId);
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
     letGoCarriedCloses(items);
@@ -853,8 +854,13 @@ export function useThreadAnswer(
     const at = undeliveredLine(key)?.at ?? Date.now();
     let startedId: string | undefined;
     let heard = true;
+
     // Note that with Instant surfaces on, the host draws the start at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`useStartsOut`).
-    const from = instant && workspaceId !== undefined ? { itemId, workspaceId } : undefined;
+    const from =
+      instant && workspaceId !== undefined
+        ? { itemId, workspaceId, taskId: holderTask(listed.holder)?.id ?? null }
+        : undefined;
+
     hold(itemId, (was) => ({
       ...was,
       note: undefined,

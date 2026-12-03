@@ -233,6 +233,8 @@ export interface AppInboxStartOut {
   readonly key: string;
   /** The item it was started from. */
   readonly itemId: string;
+  /** The task whose Inbox it was started in, none for the account's own, which a refused start is kept as Not delivered under. */
+  readonly taskId: string | null;
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   /** When it was pressed, in epoch milliseconds. */

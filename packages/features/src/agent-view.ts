@@ -1175,10 +1175,11 @@ export const agentInboxMessagedViewSchema = factsUnheard(answerView(inboxContrac
 
 export type AgentInboxMessagedView = typeof agentInboxMessagedViewSchema.Type;
 
-/** The item a new thread was started from, by its box, and the workspace it stands in, whose Instant surfaces draws the start beside it while it is out. */
+/** The item a new thread was started from, by its box, the workspace it stands in, whose Instant surfaces draws the start beside it while it is out, and the task its Inbox was opened under, which a refused start is kept as Not delivered under. */
 export const agentInboxStartFromSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   workspaceId: EffectSchema.NonEmptyString,
+  taskId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 });
 
 export type AgentInboxStartFrom = typeof agentInboxStartFromSchema.Type;

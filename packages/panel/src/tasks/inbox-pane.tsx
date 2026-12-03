@@ -112,6 +112,7 @@ import {
   type AnswerNewThread,
   answerKeywords,
   InboxAnswerBox,
+  type InstantStartIn,
   type NewThreadStart,
 } from "./inbox-answer-box.js";
 import {
@@ -896,7 +897,7 @@ function startThread(
   control: Pick<TaskInboxControl, "onUndeliveredStart">,
   item: InboxItem,
   start: NewThreadStart,
-  instantIn: string | undefined,
+  instantIn: InstantStartIn | undefined,
 ): Promise<string | undefined> {
   return offer.onStart(item, { ...start, instantIn }).then((refused) => {
     if (refused === undefined) return undefined;
@@ -911,7 +912,7 @@ function answerNewThread(
   control: Pick<TaskInboxControl, "onUndeliveredStart">,
   item: InboxItem,
   by: ItemAgent,
-  instantIn: string | undefined,
+  instantIn: InstantStartIn | undefined,
 ): AnswerNewThread {
   const { name, tile } = by.subject;
 
@@ -1153,7 +1154,12 @@ export function InboxPane({
 
   const workspaceId = holderWorkspaceId(holder);
   const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  const instantIn = instant ? workspaceId : undefined;
+
+  const instantIn =
+    instant && workspaceId !== undefined
+      ? { workspaceId, taskId: holderTask(holder)?.id ?? null }
+      : undefined;
+
   const onDraft = (next: InboxDraft) => control.onPicks(item, next);
   const asking = openAskOf(thread);
   const openAsk = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;

@@ -360,7 +360,9 @@ export function useNewManagerDialog({
   onOpen: (agentId: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
-  const workspaceId = tasks.workspace?.id;
+  // The workspace a refused create went to, which its Edit reopens the form in, whatever workspace stands now; none for a form asked afresh.
+  const [sentIn, setSentIn] = useState<string | undefined>(undefined);
+  const workspaceId = sentIn ?? tasks.workspace?.id;
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
@@ -399,6 +401,7 @@ export function useNewManagerDialog({
   const editAgain = (sent: ManagerCreateRequest, sentChoice: ModelChoice) => {
     key.current = sent.idempotencyKey;
     sentOn.current = sent.runsOn;
+    setSentIn(sent.workspaceId);
     setName(sent.name);
     setFace(sent.face);
     setInstructions(sent.instructions ?? "");
@@ -589,6 +592,7 @@ export function useNewManagerDialog({
     ask: () => {
       key.current = crypto.randomUUID();
       sentOn.current = undefined;
+      setSentIn(undefined);
       setOpenedOn(modelsRead.generation);
       setName("");
       setPicked(undefined);

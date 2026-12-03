@@ -870,7 +870,7 @@ export function startedThreads(
         clientKey: begun.clientKey,
         ...(begun.instantIn === undefined
           ? undefined
-          : { from: { itemId: item.id, workspaceId: begun.instantIn } }),
+          : { from: { itemId: item.id, ...begun.instantIn } }),
       })
         .catch(
           (): AgentInboxMessagedView => ({
