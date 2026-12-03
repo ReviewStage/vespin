@@ -215,16 +215,22 @@ export const dueChecksFromEnvironment = Layer.effect(
   ),
 );
 
-export const dueCheckArmed = (check: DueCheck<string>) =>
-  publishedAgain({ ...check, leg: 0 }).pipe(
+const armedOn = (queue: DueChecksService, check: DueCheck<string>) =>
+  queue.publish({ ...check, leg: 0 }).pipe(
     Effect.catch((failure) => Effect.logWarning(`a due check was not armed: ${failure.reason}`)),
     Effect.annotateLogs({ dueCheckKind: check.kind, dueCheckId: check.id }),
   );
 
+export const dueCheckArmed = (check: DueCheck<string>) =>
+  Effect.flatMap(DueChecks, (queue) => armedOn(queue, check));
+
 export const dueCheckListener = Layer.effect(
   DueCheckListener,
   Effect.map(Effect.context<DueCheckServices>(), (reach) => ({
-    heard: (check: DueCheck) => dueCheckArmed(check).pipe(Effect.provideContext(reach)),
+    heard: (check: DueCheck) =>
+      Effect.flatMap(DueChecks, (queue) =>
+        armedOn(queue, check).pipe(Effect.provideContext(reach)),
+      ),
   })),
 );
 
