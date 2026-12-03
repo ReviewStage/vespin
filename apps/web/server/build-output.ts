@@ -4,7 +4,14 @@ import { basename, dirname, join, posix } from "node:path";
 export const BUILD_OUTPUT_DIRECTORY = join(".vercel", "output");
 const BUILD_OUTPUT_VERSION = 3;
 
-const FUNCTION_RUNTIME = "nodejs24.x";
+/**
+ * The Node every function runs on and the one esbuild bundles it for, kept
+ * together so a bundle never asks for built-ins its runtime lacks.
+ */
+export const FUNCTION_NODE = {
+  RUNTIME: "nodejs26.x",
+  BUNDLE_TARGET: "node26",
+} as const;
 const FUNCTION_ENTRY = "index.mjs";
 const FUNCTIONS_DIRECTORY = "functions";
 const STATIC_DIRECTORY = "static";
@@ -56,7 +63,7 @@ export interface EmittedFunction {
 }
 
 interface FunctionConfig {
-  readonly runtime: typeof FUNCTION_RUNTIME;
+  readonly runtime: typeof FUNCTION_NODE.RUNTIME;
   readonly handler: typeof FUNCTION_ENTRY;
   readonly launcherType: typeof NODE_LAUNCHER.launcherType;
   readonly shouldAddHelpers: typeof NODE_LAUNCHER.shouldAddHelpers;
@@ -82,7 +89,7 @@ export function functionEntryPath(outputDirectory: string, path: string): string
 
 function functionConfig(fn: EmittedFunction): FunctionConfig {
   const config: FunctionConfig = {
-    runtime: FUNCTION_RUNTIME,
+    runtime: FUNCTION_NODE.RUNTIME,
     handler: FUNCTION_ENTRY,
     ...NODE_LAUNCHER,
     ...(fn.maxDuration === undefined ? undefined : { maxDuration: fn.maxDuration }),
