@@ -7,11 +7,11 @@
  * the service answers, and is taken back where the service refused it,
  * its caller hearing the refusal as it did before. The service answers
  * each with the setup or the size as it then stands, which the send lays
- * on the read before the write stands down (`answered`). A run action new
- * to its list names no id yet, so it is drawn only once the service has
- * named it: a list drawn with an id the host minted would be saved back
- * whole by the next edit with an id the service never made, and run from
- * the Run menu by it.
+ * on the read before the write stands down (`answered`). What is new to
+ * the setup, a repository's first setup script or a run action the service
+ * has not named, is drawn only once the service answers it, and a run
+ * action's own fields only as the service answered them, so the Run menu
+ * never runs a save that has not been taken (`runActionsOver`).
  */
 
 import type { WorkspaceCallResult } from "@repo/features";
@@ -107,7 +107,13 @@ function installOver(
   });
 }
 
-/** The repository's setup script as `put` leaves it, saved at `at`. */
+/**
+ * The repository's setup script as `put` leaves it, saved at `at`. Note
+ * that a repository with no script saved yet is drawn only once the service
+ * answers, because Settings holds its editor open as added until the setup
+ * lists it, and a refusal taking back one drawn at once would close that
+ * editor, the script typed into it with it.
+ */
 function setupOver(
   put: RepositorySetupPut,
   at: number,
@@ -117,6 +123,8 @@ function setupOver(
     const others = setup.setups.filter((each) => each !== was);
 
     if (removes(put.script)) return { ...setup, setups: others };
+
+    if (was === undefined) return setup;
 
     return {
       ...setup,
@@ -133,21 +141,20 @@ function setupOver(
   };
 }
 
-/** One action as a save names it, drawn over the one it was read as; none for one new to the list, which the service names. */
+/** One action a save names, as it was read; none for one new to the list, which the service names. */
 function actionOver(put: RunActionPut, standing: readonly RunAction[]): RunAction | undefined {
-  if (put.id === undefined || !standing.some((each) => each.id === put.id)) return undefined;
-
-  return {
-    id: put.id,
-    label: put.label,
-    command: put.command,
-    ...(put.icon === undefined ? undefined : { icon: put.icon }),
-    ...(put.isDefault === true ? { isDefault: true } : undefined),
-    ...(put.availableIn === undefined ? undefined : { availableIn: put.availableIn }),
-  };
+  return put.id === undefined ? undefined : standing.find((each) => each.id === put.id);
 }
 
-/** The repository's run actions as `put` leaves them, saved at `at`: in its order, each it names drawn as it names it. */
+/**
+ * The repository's run actions as `put` leaves them, saved at `at`: in its
+ * order, each removal gone. Note that each action stands as the service
+ * last answered it, never as the save names it, because the Run menu runs
+ * what it draws: a cloud run the service's command, a local run the drawn
+ * one, so a command, a default, or a place not yet taken would run as
+ * though it were, and a refused one would have run anyway. Settings draws
+ * an action's pending edit from its own save.
+ */
 function runActionsOver(
   put: RunActionsPut,
   at: number,

@@ -8,7 +8,9 @@
  * (`WORKSPACE_SANDBOX_MOVED_READ`), which carries the size and when each
  * script and run action was last saved, never a script, and asks the half
  * that moved again, so a teammate's save draws on every open page within
- * the service's coalesce window. With Instant surfaces on, each answer is
+ * the service's coalesce window: both halves on its first answer, which may
+ * carry a save the read's own first ask missed, and a half whose ask did
+ * not answer again until one does (`fetchedOf`). With Instant surfaces on, each answer is
  * kept by the workspace (`keptWorkspaceRead`), as the service answered it to
  * a member, so a cold launch draws it before the read answers.
  *
@@ -30,7 +32,15 @@ import {
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import { declaredWrite, type EntityPool, type WriteDeclaration } from "@repo/sync";
-import { Effect, FiberMap, MutableHashMap, Option, type Scope } from "effect";
+import {
+  Duration,
+  Effect,
+  FiberMap,
+  MutableHashMap,
+  MutableHashSet,
+  Option,
+  type Scope,
+} from "effect";
 import { type AppSandboxSetups, type AppSandboxSizes, NO_KEYS_HELD } from "./app-state.js";
 import { besidePoolByKey } from "./fetch-beside.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
@@ -124,14 +134,33 @@ export interface WorkspaceSandbox {
 /** A call refused as unanswered, as a write's send is while the account gate stands closed or another account asked it. */
 const UNANSWERED_CALL = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
-/** A fetched read of `call`, by the workspace: its answer, or none where the service refused it. */
+/** How long a read the moved read said moved waits before it is asked again, where the ask its move made did not answer. */
+const OWED_AGAIN = Duration.seconds(5);
+
+/**
+ * A fetched read of `call`, by the workspace: its answer, or none where the
+ * service refused it. Note that a workspace in `owed`, whose read the moved
+ * read said moved, stays owed until an ask answers, each ask that does not
+ * asking again after `OWED_AGAIN` through `again`, since the moved read has
+ * already moved past it and would not ask it again of its own.
+ */
 function fetchedOf<Answer>(
   call: (workspaceId: string) => Effect.Effect<SandboxWritten<Answer>>,
+  owed: MutableHashSet.MutableHashSet<string>,
+  again: (workspaceId: string) => Effect.Effect<void>,
 ): (workspaceId: string) => Effect.Effect<Option.Option<Answer>, FailureFacts> {
   return (workspaceId) =>
-    Effect.flatMap(call(workspaceId), (read) =>
-      read.ok ? Effect.succeed(Option.some(read.answer)) : unfetched(read.cause),
-    );
+    Effect.flatMap(call(workspaceId), (read) => {
+      if (read.ok) {
+        MutableHashSet.remove(owed, workspaceId);
+
+        return Effect.succeed(Option.some(read.answer));
+      }
+
+      const asked = MutableHashSet.has(owed, workspaceId) ? again(workspaceId) : Effect.void;
+
+      return Effect.andThen(asked, unfetched(read.cause));
+    });
 }
 
 /** The workspaces' sandbox setup and size for the caller's scope. */
@@ -140,6 +169,27 @@ export function workspaceSandbox(
 ): Effect.Effect<WorkspaceSandbox, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { pool, gate, accountId, calls } = dependencies;
+    const scope = yield* Effect.scope;
+    /** The workspaces each read is owed an answer for since the moved read said it moved (`fetchedOf`). */
+    const owedSetups = MutableHashSet.empty<string>();
+    const owedSizes = MutableHashSet.empty<string>();
+
+    // Note that each read is named once it is built, which its own fetch asks again through.
+    let setupsBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
+    let sizesBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
+
+    /** `read` asked again for `workspaceId` after `OWED_AGAIN`, on a fiber of the composer's own. */
+    const askedLater =
+      (read: () => Pick<HeldFetch<string, unknown>, "wake"> | undefined) => (workspaceId: string) =>
+        Effect.asVoid(
+          Effect.forkIn(
+            Effect.andThen(
+              Effect.sleep(OWED_AGAIN),
+              Effect.suspend(() => read()?.wake((other) => other === workspaceId) ?? Effect.void),
+            ),
+            scope,
+          ),
+        );
 
     const setups: HeldFetch<string, WorkspaceSandboxSetupAnswer> = yield* heldFetch<
       typeof LIVE_READ.WORKSPACE_SANDBOX_SETUP,
@@ -150,7 +200,11 @@ export function workspaceSandbox(
       path: (workspaceId) => [workspaceId],
       gate,
       focus: dependencies.focus,
-      fetch: fetchedOf(calls.setup),
+      fetch: fetchedOf(
+        calls.setup,
+        owedSetups,
+        askedLater(() => setupsBuilt),
+      ),
       tell: yield* besidePoolByKey(pool, SANDBOX_SETUP_KIND, dependencies.tell.setup),
     });
 
@@ -163,9 +217,28 @@ export function workspaceSandbox(
       path: (workspaceId) => [workspaceId],
       gate,
       focus: dependencies.focus,
-      fetch: fetchedOf(calls.size),
+      fetch: fetchedOf(
+        calls.size,
+        owedSizes,
+        askedLater(() => sizesBuilt),
+      ),
       tell: yield* besidePoolByKey(pool, SANDBOX_SIZE_KIND, dependencies.tell.size),
     });
+
+    setupsBuilt = setups;
+    sizesBuilt = sizes;
+
+    /** `read` asked again for the workspace `named` picks, owed an answer until one lands. */
+    const moved = <Rows>(
+      read: HeldFetch<string, Rows>,
+      owed: MutableHashSet.MutableHashSet<string>,
+      workspaceId: string,
+    ) =>
+      Effect.suspend(() => {
+        MutableHashSet.add(owed, workspaceId);
+
+        return read.wake((other) => other === workspaceId);
+      });
 
     const follows = yield* FiberMap.make<string>();
     /** How many of the windows' holds of either read stand on each workspace, which its moved follow stands for. */
@@ -178,8 +251,7 @@ export function workspaceSandbox(
     const followMoved = (workspaceId: string): Effect.Effect<void> => {
       const userId = accountId();
       const stands = () => gate() && accountId() === userId;
-      const named = (other: string) => other === workspaceId;
-      // Note that the first answer asks nothing, since each read was asked as it was held; it stands across a seal again, so a move made meanwhile is asked once.
+      // Note that the first answer asks both reads again, since each was asked as it was held and that ask may have read before a save this answer carries; it stands across a seal again, so a move made meanwhile is asked once.
       let last: WorkspaceSandboxMoved | undefined;
 
       return pushLive({
@@ -196,11 +268,9 @@ export function workspaceSandbox(
             const was = last;
             last = now;
 
-            if (was === undefined) return Effect.void;
-
             return Effect.andThen(
-              was.setup === now.setup ? Effect.void : setups.wake(named),
-              was.size === now.size ? Effect.void : sizes.wake(named),
+              was?.setup === now.setup ? Effect.void : moved(setups, owedSetups, workspaceId),
+              was?.size === now.size ? Effect.void : moved(sizes, owedSizes, workspaceId),
             );
           }),
       });
@@ -279,7 +349,18 @@ export function workspaceSandbox(
           { discard: true },
         ),
       ),
-      end: Effect.all([setups.end, sizes.end, FiberMap.clear(follows)], { discard: true }),
+      end: Effect.all(
+        [
+          setups.end,
+          sizes.end,
+          FiberMap.clear(follows),
+          Effect.sync(() => {
+            MutableHashSet.clear(owedSetups);
+            MutableHashSet.clear(owedSizes);
+          }),
+        ],
+        { discard: true },
+      ),
     };
   });
 }
