@@ -6,7 +6,10 @@
  * statement, before the pool first sends it, and deleted as it stands
  * down, so the disk holds what the pool holds and nothing saves the queue
  * from memory. A launch reads it back oldest first, to lay it back over
- * the pool (`requeue`).
+ * the pool (`requeue`), and lets go unsent of any kept longer ago than
+ * `OUTBOX_LAID_BACK_FOR_MS`, deleting it, since the service may have
+ * forgotten its key and would write it again over a newer change. A row
+ * kept by a build from before its time was recorded reads as kept now.
  *
  * The refused messages are kept in the form `agent-queue-writes.ts` hands
  * them out (`refusedKept`): each time that record moves, the entries it no
@@ -20,7 +23,7 @@
  */
 
 import type { OutboxStore, QueuedEntry } from "@repo/sync";
-import { Data, Effect, Schema } from "effect";
+import { Clock, Data, Effect, Schema } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 /** The tables a read of the queues may fail on. */
@@ -32,11 +35,11 @@ export const LOCAL_QUEUE = {
 export type LocalQueue = (typeof LOCAL_QUEUE)[keyof typeof LOCAL_QUEUE];
 
 /**
- * How long a kept waiting write is laid back for, where its store bounds it
- * (the browser tab's, `apps/web`): well inside the 30 days the service
- * remembers a key it took (`WRITE_RECEIPT_KEPT_MS`), so a write it took
- * before its page closed is answered as written already and never written
- * again once its key is forgotten. One kept longer is let go unsent.
+ * How long a kept waiting write is laid back for, by the browser tab's
+ * store (`apps/web`) and the local database's (`localOutbox`): well inside
+ * the 30 days the service remembers a key it took (`WRITE_RECEIPT_KEPT_MS`),
+ * so a write it took before its page closed is answered as written already
+ * and never written again once its key is forgotten. One kept longer is let go unsent.
  */
 export const OUTBOX_LAID_BACK_FOR_MS = 7 * 24 * 60 * 60_000;
 
@@ -108,22 +111,39 @@ export function localOutbox(connection: LocalDatabaseConnection): LocalOutbox {
   return {
     // Note that a key added again keeps its first place, because the pool sends its waiting writes in the order first asked.
     added: (entry) =>
-      committed(LOCAL_QUEUE.OUTBOX, () =>
-        connection
-          .prepare("INSERT OR IGNORE INTO outbox (name, idempotency_key, input) VALUES (?, ?, ?)")
-          .run(entry.name, entry.key, JSON.stringify(entry.input)),
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        committed(LOCAL_QUEUE.OUTBOX, () =>
+          connection
+            .prepare(
+              "INSERT OR IGNORE INTO outbox (name, idempotency_key, input, kept_at) VALUES (?, ?, ?, ?)",
+            )
+            .run(entry.name, entry.key, JSON.stringify(entry.input), now),
+        ),
       ),
     removed: (entry) =>
       committed(LOCAL_QUEUE.OUTBOX, () =>
         connection.prepare("DELETE FROM outbox WHERE idempotency_key = ?").run(entry.key),
       ),
-    restored: Effect.try({
-      try: () =>
-        decodeOutboxRows(
-          connection.prepare("SELECT name, idempotency_key, input FROM outbox ORDER BY seq").all(),
-        ).map(({ name, idempotency_key, input }) => ({ name, key: idempotency_key, input })),
-      catch: (cause) => new LocalQueueReadFailed({ queue: LOCAL_QUEUE.OUTBOX, cause }),
-    }),
+    restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Effect.try({
+        try: () => {
+          // Note that a row from before `kept_at` is dated now first, so it is laid back today and aged from here.
+          inTransaction(connection, () => {
+            connection.prepare("UPDATE outbox SET kept_at = ? WHERE kept_at IS NULL").run(now);
+            connection
+              .prepare("DELETE FROM outbox WHERE kept_at < ?")
+              .run(now - OUTBOX_LAID_BACK_FOR_MS);
+          });
+
+          return decodeOutboxRows(
+            connection
+              .prepare("SELECT name, idempotency_key, input FROM outbox ORDER BY seq")
+              .all(),
+          ).map(({ name, idempotency_key, input }) => ({ name, key: idempotency_key, input }));
+        },
+        catch: (cause) => new LocalQueueReadFailed({ queue: LOCAL_QUEUE.OUTBOX, cause }),
+      }),
+    ),
   };
 }
 
