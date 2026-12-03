@@ -833,6 +833,10 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });
 
+export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
+  before: countedNumber,
+});
+
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,

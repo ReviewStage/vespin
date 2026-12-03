@@ -18,10 +18,12 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
 import type { TranscriptNowAnswer } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
 } from "@repo/features/pull-request-view";
+import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool } from "@repo/sync";
@@ -30,7 +32,8 @@ import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
+import { afterEach, vi } from "vitest";
+import { type AppManagerThreads, type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
@@ -146,6 +149,10 @@ function queueFollowed(accountId?: () => string | undefined, boot?: AgentBoot) {
     return harness;
   });
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** The key a message sent from a window goes under. */
 const SENT_KEY = "a3f1c2d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -1064,5 +1071,129 @@ it.effect(
       }));
 
       assert.equal(asked[0], undefined);
+    }),
+);
+
+/** A thread of the Manager's chat as the threads read answers it: rooted at `root`, last active at the message `latestSeq` names. */
+function threadRow(root: string, latestSeq: number) {
+  return {
+    agentId: AGENT_ID,
+    rootId: root,
+    rootSeq: latestSeq,
+    latestSeq,
+    replyCount: 0,
+    managerTitle: "Release manager",
+    managerFace: null,
+    lastActivityAt: NOW + latestSeq,
+    unread: true,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+  };
+}
+
+/** A thread's root message as the threads read answers it. */
+function rootRow(root: string, seq: number) {
+  return {
+    agentId: AGENT_ID,
+    id: root,
+    seq,
+    clientKey: `key-${root}`,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release manager",
+    text: "Cut the release?",
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: NOW + seq,
+    editedAt: null,
+  };
+}
+
+/** The threads read's parts for threads each rooted at `root-<seq>` and last active at the `seq` beside it, newest first, as the service answers one past a page. */
+function threadsRows(threads: readonly (readonly [root: number, latestSeq: number])[]) {
+  return {
+    threads: threads.map(([root, latestSeq]) => threadRow(`root-${root}`, latestSeq)),
+    messages: threads.map(([root]) => rootRow(`root-${root}`, root)),
+  };
+}
+
+/** The threads from `from` down to `to`, each last active at its own root. */
+function threadsDown(from: number, to: number): readonly (readonly [number, number])[] {
+  return Array.from({ length: from - to + 1 }, (_, at) => [from - at, from - at] as const);
+}
+
+/** The threads the account's held page last told, by root, newest first, and where older than them is read. */
+function toldThreads(harness: { readonly managerThreads: () => readonly AppManagerThreads[] }) {
+  const page = harness.managerThreads().at(-1)?.["user-dana"]?.rows;
+
+  return { roots: page?.threads.map((thread) => thread.rootId), before: page?.before };
+}
+
+it.effect(
+  "with Instant surfaces on, a newest page of Manager threads is joined onto the older page read on scroll, and only the thread the service moved moves",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ instantSurfaces: true });
+      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+      const older = yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+
+      // The thread rooted at 60, on the older page, takes a reply, so the service moves it to the top.
+      harness.live.managerThreads.set(threadsRows([[60, 160], ...threadsDown(151, 102)]));
+      yield* nextPoll;
+
+      const stood = threadsDown(151, 52)
+        .map(([root]) => `root-${root}`)
+        .filter((root) => root !== "root-60");
+
+      assert.deepEqual(older, { landed: true });
+      assert.deepEqual(toldThreads(harness), { roots: ["root-60", ...stood], before: 52 });
+    }),
+);
+
+it.effect(
+  "with Instant surfaces on, a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ instantSurfaces: true });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const refusal = yield* Deferred.make<{ readonly failure: "not-found" }>();
+      vi.spyOn(harness.client, "markRead").mockReturnValue(Deferred.await(refusal));
+
+      const marking = yield* Effect.forkChild(
+        harness.acts.AGENTS_MARK_READ({
+          agentId: AGENT_ID,
+          readMark: READ_MARK.READ,
+          thread: "root-101",
+        }),
+      );
+
+      yield* settled;
+      const unread = () => harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.unread;
+      const drawn = unread();
+
+      // A page the service read before it took the mark lands while the write stands.
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      const polled = unread();
+      yield* Deferred.succeed(refusal, { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      const answered = yield* Fiber.join(marking);
+
+      assert.deepEqual(
+        { drawn, polled, refused: unread(), answered },
+        { drawn: false, polled: false, refused: true, answered: { failure: "not-found" } },
+      );
     }),
 );
