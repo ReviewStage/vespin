@@ -25,6 +25,7 @@ import {
   hasOpenTurn,
   type LapsedTurn,
   lapsedAgents,
+  lapsedSince,
   lapsedTurnsOf,
   pastCap,
   runningTurnSandboxes,
@@ -37,6 +38,7 @@ import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
+import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import type { FoundPlace, MachineLifecycle, RecordedRunner } from "../machine/agent-machine.js";
 import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
@@ -418,6 +420,7 @@ const reapedHolding = (agent: ReconciledAgent, readFirst: ReadonlySet<string>) =
 
 const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function* (
   agent: ReconciledAgent,
+  late?: LateCatches,
 ) {
   return yield* Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -431,7 +434,11 @@ const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function*
       reapedHolding(agent, new Set(lapsed.map((turn) => turn.id))),
     );
 
-    return Option.getOrElse(reaped, (): readonly string[] => []);
+    const settled = Option.getOrElse(reaped, (): readonly string[] => []);
+
+    late?.add(lateAmong(lapsed.filter((turn) => settled.includes(turn.id)).map(lapsedSince), now));
+
+    return settled;
   }).pipe(Effect.annotateLogs(agentLogIds(agent)));
 });
 
@@ -447,7 +454,7 @@ export const reconciledBeforeWrite = (agent: ReconciledAgent) =>
     ),
   );
 
-const reapLapsedBoots = (now: Date) =>
+const reapLapsedBoots = (now: Date, late?: LateCatches) =>
   Effect.gen(function* () {
     const boots = yield* lapsedAgentBoots(now, RECONCILE_SWEEP.AGENTS);
     let failed = 0;
@@ -455,6 +462,7 @@ const reapLapsedBoots = (now: Date) =>
     for (const boot of boots) {
       if (yield* failAgentBoot(boot.agentId, BOOT_FAILURE.NO_RESPONSE, now, boot.attempt)) {
         failed += 1;
+        late?.add(lateAmong([boot.deadlineAt.getTime()], now.getTime()));
         yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
           Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
         );
@@ -466,8 +474,9 @@ const reapLapsedBoots = (now: Date) =>
 
 export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(function* (
   now: number,
+  late?: LateCatches,
 ) {
-  const boots = yield* reapLapsedBoots(new Date(now)).pipe(
+  const boots = yield* reapLapsedBoots(new Date(now), late).pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logError(`lapsed first launches were not failed: ${causeKind(cause)}`), 0),
     ),
@@ -475,7 +484,7 @@ export const reconcileAgents = /* @__PURE__ */ Effect.fn("web/reconcileAgents")(
 
   const agents = yield* lapsedAgents(new Date(now), RECONCILE_SWEEP.AGENTS);
 
-  const exits = yield* Effect.forEach(agents, (agent) => Effect.exit(reconcileAgent(agent)), {
+  const exits = yield* Effect.forEach(agents, (agent) => Effect.exit(reconcileAgent(agent, late)), {
     concurrency: RECONCILE_SWEEP.CONCURRENCY,
   });
 

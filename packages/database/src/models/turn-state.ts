@@ -493,10 +493,15 @@ const AwaitingRunnerSchema = Schema.Struct({
   turnId: Schema.String,
 });
 
+const QueuedAwaitingSchema = Schema.Struct({
+  ...AwaitingRunnerSchema.fields,
+  queuedAt: Schema.Date,
+});
+
 /** A coding agent's turns still queued that were queued before the instant given and stand inside their pickup deadline at the other, waiting on no limit's reset, oldest first. */
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
-  Result: AwaitingRunnerSchema,
+  Result: QueuedAwaitingSchema,
   execute: ({ before, at, limit }) =>
     Database.use((db) =>
       db
@@ -504,6 +509,7 @@ const findAwaitingRunner = SqlSchema.findAll({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
+          queuedAt: turns.queuedAt,
         })
         .from(turns)
         .innerJoin(agentTable, eq(agentTable.conversationId, turns.conversationId))
@@ -660,6 +666,11 @@ const WaitedTurnSchema = Schema.Struct({
   status: TurnStatusSchema,
 });
 
+const ReleasedTurnSchema = Schema.Struct({
+  ...WaitedTurnSchema.fields,
+  waitedUntil: Schema.Date,
+});
+
 /** The conversation's queued turns no Stop was asked of whose pickup deadline falls before the instant given, their deadline moved on to it. */
 const pushQueued = SqlSchema.void({
   Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
@@ -682,36 +693,44 @@ const pushQueued = SqlSchema.void({
 /** The running and queued turns no Stop was asked of whose wait has passed at the instant given, their wait cleared, soonest reset first, at most `limit` of them. */
 const releaseWaited = SqlSchema.findAll({
   Request: Schema.Struct({ at: Schema.Date, limit: Schema.Int }),
-  Result: WaitedTurnSchema,
+  Result: ReleasedTurnSchema,
   execute: ({ at, limit }) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      // Note that the wait is cleared by the update, so its old value rides out of the CTE to be returned.
+      const waited = db.$with("waited").as(
+        db
+          .select({
+            id: turns.id,
+            waitedUntil: sql<Date>`${turns.waitsUntil}`
+              .mapWith(turns.waitsUntil)
+              .as("waited_until"),
+          })
+          .from(turns)
+          .where(
+            and(
+              inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
+              isNull(turns.cancelRequestedAt),
+              lte(turns.waitsUntil, at),
+            ),
+          )
+          .orderBy(asc(turns.waitsUntil), asc(turns.id))
+          .limit(limit),
+      );
+
+      return db
+        .with(waited)
         .update(turns)
         .set({ waitsUntil: null })
-        .where(
-          inArray(
-            turns.id,
-            db
-              .select({ id: turns.id })
-              .from(turns)
-              .where(
-                and(
-                  inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
-                  isNull(turns.cancelRequestedAt),
-                  lte(turns.waitsUntil, at),
-                ),
-              )
-              .orderBy(asc(turns.waitsUntil), asc(turns.id))
-              .limit(limit),
-          ),
-        )
+        .from(waited)
+        .where(eq(turns.id, waited.id))
         .returning({
           userId: turns.userId,
           conversationId: turns.conversationId,
           turnId: turns.id,
           status: turns.status,
-        }),
-    ),
+          waitedUntil: waited.waitedUntil,
+        });
+    }),
 });
 
 /**
@@ -788,6 +807,7 @@ const LapsedTurnSchema = Schema.Struct({
   startedAt: Schema.NullOr(Schema.Date),
   capFrom: Schema.NullOr(Schema.Date),
   cancelRequestedAt: Schema.NullOr(Schema.Date),
+  leaseUntil: Schema.Date,
 });
 
 const findLapsed = SqlSchema.findAll({
@@ -803,6 +823,7 @@ const findLapsed = SqlSchema.findAll({
           startedAt: turns.startedAt,
           capFrom: turns.capFrom,
           cancelRequestedAt: turns.cancelRequestedAt,
+          leaseUntil: turns.leaseUntil,
         })
         .from(turns)
         .where(and(eq(turns.conversationId, conversationId), lapsedAt(at)))
@@ -1241,7 +1262,7 @@ export function turnStatusOf(
 }
 
 /** A coding agent's turn still awaiting a runner: the account, the conversation, and the turn. */
-export type AwaitingRunner = typeof AwaitingRunnerSchema.Type;
+export type AwaitingRunner = typeof QueuedAwaitingSchema.Type;
 
 /**
  * The coding agents' turns, among every account's, still queued for a
@@ -1332,6 +1353,9 @@ export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffe
 /** A turn whose wait for a limit's reset the sweep released: the account, the conversation, the turn, and whether it stood running or queued. */
 export type WaitedTurn = typeof WaitedTurnSchema.Type;
 
+/** A waited turn released by the sweep, with the reset its wait ran to. */
+export type ReleasedTurn = typeof ReleasedTurnSchema.Type;
+
 /**
  * The coding agents' running and queued turns, among every account's, no
  * Stop asked of, whose wait for a limit's reset has passed at `at`, their
@@ -1341,7 +1365,7 @@ export type WaitedTurn = typeof WaitedTurnSchema.Type;
 export function releaseWaitedTurns(
   at: Date,
   limit: number,
-): TurnStateEffect<readonly WaitedTurn[]> {
+): TurnStateEffect<readonly ReleasedTurn[]> {
   return releaseWaited({ at, limit });
 }
 
@@ -1381,6 +1405,17 @@ export function pastCap(turn: Pick<LapsedTurn, "startedAt" | "capFrom">, at: Dat
   const from = turn.capFrom ?? turn.startedAt;
 
   return from !== null && at.getTime() - from.getTime() > TURN_DEADLINE.CAP_MS;
+}
+
+/** When the lapsed turn first lapsed: its deadline, or its cap's end, whichever came first. */
+export function lapsedSince(
+  turn: Pick<LapsedTurn, "startedAt" | "capFrom" | "leaseUntil">,
+): number {
+  const from = turn.capFrom ?? turn.startedAt;
+
+  return from === null
+    ? turn.leaseUntil.getTime()
+    : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
 }
 
 /**

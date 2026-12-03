@@ -18,6 +18,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../../auth/auth-deployment.js";
+import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import {
   QUEUE_ACKNOWLEDGED,
   type QueueAnswer,
@@ -203,7 +204,7 @@ export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {
 });
 
 export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueuedTurns")(
-  function* (now: number) {
+  function* (now: number, late?: LateCatches) {
     const queue = yield* TurnQueue;
     const queuedBefore = new Date(now - Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER));
 
@@ -213,10 +214,22 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
       TURN_DELIVERY.REPUBLISH_LIMIT,
     );
 
-    yield* Effect.forEach(turns, (turn) => queue.publish(turn, TURN_PUBLISH.KEYED), {
-      concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY,
-      discard: true,
-    });
+    yield* Effect.forEach(
+      turns,
+      ({ userId, conversationId, turnId }) =>
+        queue.publish({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED),
+      { concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY, discard: true },
+    );
+
+    // Note that a turn's due time is when it had been queued long enough to be republished.
+    late?.add(
+      lateAmong(
+        turns.map(
+          (turn) => turn.queuedAt.getTime() + Duration.toMillis(TURN_DELIVERY.REPUBLISH_AFTER),
+        ),
+        now,
+      ),
+    );
 
     return turns.length;
   },
