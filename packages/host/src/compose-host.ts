@@ -567,7 +567,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         githubMoved: integrations.githubMoved,
         modelsMoved: agents.modelsMoved,
-        workspacesDrawn: agents.instantMoved,
+        workspacesDrawn: Effect.andThen(agents.instantMoved, tasks.instantMoved),
         recordProductEvent: settings.recordProductEvent,
         tasks: tasks.workspaces,
         client: {

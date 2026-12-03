@@ -11,7 +11,10 @@
  * draws any row (`onDrawn`), since a list drawing none has no end to come
  * to. Beside the paging it
  * keeps whether a page is out, which the list's end draws a placeholder row
- * for while the next page is read, and whether the last was read.
+ * for while the next page is read, and whether the last was read. Note that
+ * a newest page read again over older rows the list already draws, as All
+ * draws those a launch before kept behind Instant surfaces, lays no row at
+ * the list's end, so it draws no placeholder (`drawsOlder`).
  */
 
 import { inboxOlderPageAsk } from "@repo/features/inbox-older-pages";
@@ -27,18 +30,30 @@ export interface InboxOlderPages {
   readonly reading: boolean;
 }
 
-/** The pages read of the account's older Inbox items while `shown` for `accountId`, and what All's list reads of them. */
-export function useInboxOlderPages(accountId: string | undefined, shown: boolean): InboxOlderPages {
-  const [reading, setReading] = useState(false);
+/** Which page is out: the newest, or one below a cursor. */
+const PAGE_OUT = {
+  NEWEST: "newest",
+  OLDER: "older",
+} as const;
+
+type PageOut = (typeof PAGE_OUT)[keyof typeof PAGE_OUT];
+
+/** The pages read of the account's older Inbox items while `shown` for `accountId`, and what All's list reads of them; a newest page read over the older rows the list draws, where `drawsOlder`, counted as no page out. */
+export function useInboxOlderPages(
+  accountId: string | undefined,
+  shown: boolean,
+  drawsOlder = false,
+): InboxOlderPages {
+  const [out, setOut] = useState<PageOut | undefined>(undefined);
 
   // Note that the ask is watched rather than the paging, which alone says when a page is asked, so the row drawn while one is out follows the very asks it makes.
   const [paging] = useState(() => {
     const ask = inboxOlderPageAsk((page) => askAct(ACT_KIND.AGENTS_INBOX_OLDER_PAGE, page));
 
     const watched: SettledPageAsk<string> = (scope, before) => {
-      setReading(true);
+      setOut(before === undefined ? PAGE_OUT.NEWEST : PAGE_OUT.OLDER);
 
-      return ask(scope, before).finally(() => setReading(false));
+      return ask(scope, before).finally(() => setOut(undefined));
     };
 
     return settledPaging(watched);
@@ -51,6 +66,8 @@ export function useInboxOlderPages(accountId: string | undefined, shown: boolean
 
   // Note that a list let go stops paging, so an answer landing after it reads no page more.
   useEffect(() => () => paging.show(undefined), [paging]);
+
+  const reading = out === PAGE_OUT.OLDER || (out === PAGE_OUT.NEWEST && !drawsOlder);
 
   return useMemo(
     () => ({ onAtEnd: paging.onRunEnd, onDrawn: paging.onDrawn, reading }),

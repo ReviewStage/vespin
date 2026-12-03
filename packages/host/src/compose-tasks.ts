@@ -48,6 +48,7 @@ import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
+  type SettledPageCursor,
   settledPageCursorOf,
   TASK_LIST_READ,
   TASK_PAGE_READ,
@@ -181,7 +182,13 @@ import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type ExperimentOn,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -215,6 +222,7 @@ import {
   repositoryPathsKey,
 } from "./repository-file-reads.js";
 import type { RunMode } from "./run-mode.js";
+import { keptSettledPages, type SettledPageRead, settledPagesKeep } from "./settled-pages-kept.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
 import {
   TASK_LIST_KEEPING,
@@ -409,8 +417,8 @@ export interface TasksDependencies {
   held?: HeldKeptStore | undefined;
   /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in any of the account's workspaces, as the list is account-wide; off where none is named. */
-  instant?: () => boolean;
+  /** Whether Instant surfaces is on in the workspace named, or in any of the account's where none is, as the list is account-wide; off where none is named. */
+  instant?: ExperimentOn;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -441,6 +449,8 @@ export interface TasksComposer extends Composer {
   inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
   coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   repositoriesMoved: Effect.Effect<void>;
+  /** Lets go of what Instant surfaces drew from a launch before in a workspace it is no longer on in, or the account no longer reads, as the workspaces are drawn anew. */
+  instantMoved: Effect.Effect<void>;
 }
 
 function pageSourceLines(html: string): CodeLines {
@@ -1215,6 +1225,44 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const decodeTaskRows = Schema.decodeUnknownOption(TASK_ROWS_READ.rows);
   const decodeTaskPage = Schema.decodeUnknownOption(TASK_PAGE_READ.rows);
   const decodePersonPage = Schema.decodeUnknownOption(PERSON_PAGE_READ.rows);
+
+  /** A workspace's page of settled tasks below `before`, read and drawn into `collections` as cold tasks while it is still the list's; none where the service did not answer it. */
+  const settledPageRead = (
+    collections: TaskListCollections,
+    userId: string,
+    workspaceId: string,
+    before: SettledPageCursor | undefined,
+  ): Effect.Effect<SettledPageRead | undefined> =>
+    Effect.gen(function* () {
+      const mark = collections.mark();
+
+      const params = {
+        workspaceId,
+        userId,
+        ...(before === undefined
+          ? undefined
+          : { beforeAt: String(before.finishedAt), beforeId: before.taskId }),
+      };
+
+      const sealed = yield* served(client.liveRead(TASK_PAGE_READ, params, {}));
+
+      if ("failure" in sealed) return undefined;
+      const { tasks, agents } = sealed.queries;
+      const rows = decodeTaskPage({ tasks: tasks.rows, agents: agents.rows });
+
+      if (Option.isNone(rows)) return undefined;
+
+      if (taskList.collections === collections) yield* collections.cold(rows.value, mark);
+
+      return { rows: rows.value, next: settledPageCursorOf(rows.value.tasks) };
+    });
+
+  /** The settled pages the list read behind Instant surfaces, and the list they were drawn into. */
+  const settledKeep = settledPagesKeep(
+    dependencies.held === undefined ? undefined : keptSettledPages(dependencies.held),
+  );
+
+  let settledFor: TaskListCollections | undefined;
   const coldReads = yield* FiberMap.make<string>();
   const coldNone = new Set<string>();
   const coldRead = new Set<string>();
@@ -2603,29 +2651,37 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return { failure: TASK_CALL_FAILURE.UNANSWERED };
         }
 
-        const mark = collections.mark();
+        const read = (at: SettledPageCursor | undefined) =>
+          settledPageRead(collections, userId, workspaceId, at);
 
-        const params = {
-          workspaceId,
-          userId,
-          ...(before === undefined
-            ? undefined
-            : { beforeAt: String(before.finishedAt), beforeId: before.taskId }),
-        };
+        if (dependencies.instant?.(workspaceId) !== true) {
+          const landed = yield* read(before);
 
-        const sealed = yield* served(client.liveRead(TASK_PAGE_READ, params, {}));
+          if (landed === undefined) return { failure: TASK_CALL_FAILURE.UNANSWERED };
 
-        if ("failure" in sealed) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        const { tasks, agents } = sealed.queries;
-        const rows = decodeTaskPage({ tasks: tasks.rows, agents: agents.rows });
+          return landed.next === undefined ? {} : { next: landed.next };
+        }
 
-        if (Option.isNone(rows)) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+        // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before the list pages on past them (`settled-pages-kept.ts`), for as long as the list they were drawn into stands.
+        if (settledFor !== collections) {
+          settledKeep.clear();
+          settledFor = collections;
+        }
 
-        if (taskList.collections === collections) yield* collections.cold(rows.value, mark);
+        const drawn = (draw: (now: TaskListCollections) => Effect.Effect<void>) =>
+          Effect.suspend(() =>
+            taskList.collections === collections ? draw(collections) : Effect.void,
+          );
 
-        const next = settledPageCursorOf(rows.value.tasks);
+        const answer = yield* settledKeep.page(workspaceId, before, {
+          read,
+          drawKept: (rows) => drawn((now) => now.cold(rows, now.mark())),
+          gone: (taskIds) => drawn((now) => now.coldGone(taskIds)),
+        });
 
-        return next === undefined ? {} : { next };
+        if ("failed" in answer) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+
+        return answer;
       }),
     TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
       Effect.gen(function* () {
@@ -2908,6 +2964,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     methods,
     snapshot: () => view,
     link: (links) => Effect.asVoid(late.set(links)),
+    // Note that a workspace drawn anew may turn Instant surfaces off, or be one the account no longer reads, so the settled tasks a launch before kept of it that drew and no page has said of since are let go.
+    instantMoved: Effect.suspend(() => {
+      const { collections } = taskList;
+
+      if (settledFor !== collections) return Effect.void;
+
+      return settledKeep.instantMoved(
+        (workspaceId) => dependencies.instant?.(workspaceId) === true,
+        (taskIds) =>
+          taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+      );
+    }),
     workspaces: {
       view: () => view,
       draw: write,

@@ -22,6 +22,7 @@ import { CommentSubjectKey, descriptionCommentReads } from "./description-commen
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { localPlatform, localStore } from "./testing/local-store.js";
 import { polledLive } from "./testing/polled-live.js";
 import {
   answered,
@@ -478,4 +479,101 @@ it.effect(
         );
       }),
     ),
+);
+
+/** A task under way, which the list's own read holds. */
+const OPEN_TASK = task(INVITES, "Teammate invitations", "# Invites", 10);
+
+/** A task settled long ago, which only a page of settled tasks answers. */
+const BILLING_DONE = {
+  ...task(BILLING, "Billing export", "# Billing", 20),
+  status: TASK_STATUS.DONE,
+};
+
+/** A task settled later, after the billing task was deleted. */
+const AUDIT_DONE = {
+  ...task("6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d", "Audit log", "# Audit", 30),
+  status: TASK_STATUS.DONE,
+};
+
+/** The newest page of the settled tasks of the workspace those tasks stand in. */
+const SETTLED_PAGE = { workspaceId: OPEN_TASK.workspaceId };
+
+/** A launch on `directory`'s account folder of the tasks `service` holds, its list read with the open tasks alone, as one that holds no settled task, and the names of the tasks it lists, in name order. */
+function settledLaunch(directory: string, service: FakeService, instant: boolean) {
+  return Effect.gen(function* () {
+    const store = yield* localStore(directory);
+
+    yield* store.local.open("user-dana", {
+      kept: () => [],
+      moves: Stream.empty,
+      restored: () => Effect.void,
+    });
+
+    const launch = yield* subject(service, { held: store.local.held, instant: () => instant });
+    const every = service.tasks;
+    service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
+    yield* launch.call("TASKS_REFRESH", undefined);
+    yield* launch.listed();
+    service.tasks = every;
+
+    const names = () =>
+      launch
+        .last()
+        ?.tasks.map((each) => each.name)
+        .toSorted();
+
+    return { ...launch, names, quit: store.quit };
+  });
+}
+
+it.effect(
+  "behind Instant surfaces, a workspace's settled tasks read before a relaunch draw at once from what the device kept, and the page read again lets go of one deleted since and draws one settled since",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-settled-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* settledLaunch(directory, service, true);
+      assert.deepEqual(yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* before.settled;
+      assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
+      yield* before.quit;
+
+      // Note that the billing task was deleted since and another settled, which a page unanswered says nothing of.
+      service.tasks = [OPEN_TASK, AUDIT_DONE];
+      service.settledPageFails = true;
+
+      const after = yield* settledLaunch(directory, service, true);
+      const unanswered = { failure: TASK_CALL_FAILURE.UNANSWERED };
+      assert.deepEqual(yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), unanswered);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+
+      service.settledPageFails = false;
+      assert.deepEqual(yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Audit log", "Teammate invitations"]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "with Instant surfaces off, a workspace's settled tasks read before a relaunch are not drawn until the service answers a page",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-settled-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* settledLaunch(directory, service, true);
+      yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* before.quit;
+
+      service.settledPageFails = true;
+      const after = yield* settledLaunch(directory, service, false);
+      yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
+    }).pipe(Effect.provide(localPlatform)),
 );

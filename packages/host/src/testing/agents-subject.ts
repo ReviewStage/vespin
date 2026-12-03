@@ -1532,9 +1532,7 @@ export function subject(
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
       instantIn: options.instantIn ?? (() => options.instant === true),
-      ...(options.instantSurfaces === undefined
-        ? undefined
-        : { instantSurfaces: () => options.instantSurfaces === true }),
+      instantSurfaces: () => (options.instantSurfaces ?? options.instant) === true,
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
