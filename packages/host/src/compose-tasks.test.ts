@@ -9,7 +9,7 @@ import {
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
-import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { DESCRIPTION_ACTOR, TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
@@ -17,7 +17,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { type AppDescriptionComments, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
+import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -278,6 +278,62 @@ it.effect(
       assert.equal(yield* kept("taskDescription"), undefined);
       assert.equal(yield* kept("taskHistory"), undefined);
       assert.equal(yield* kept("repositoryFile", fileKey), undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a path list kept from a launch before whose read fails stands kept and failed, so a callback waiting past the kept copy takes it rather than waiting for good",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-paths-kept-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const listing = {
+        folder: {
+          path: "",
+          repository: "acme/relay",
+          branch: "main",
+          entries: [{ name: "README.md", kind: "file" as const }],
+          truncated: false,
+        },
+      };
+
+      const launch = (scope: Scope.Scope) =>
+        Effect.gen(function* () {
+          const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(scope));
+
+          const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
+            Scope.provide(scope),
+          );
+
+          yield* local.open("user-dana", opened).pipe(Scope.provide(scope));
+          yield* harness.call("TASKS_REFRESH", undefined);
+          yield* harness.listed();
+          yield* harness.follow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
+          yield* followSettled;
+
+          return harness;
+        });
+
+      service.folders[""] = listing;
+      const first = yield* Scope.make();
+      const before = yield* launch(first);
+      yield* TestClock.adjust("11 seconds");
+      yield* before.unfollow("TASKS_PATHS_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* Scope.close(first, Exit.void);
+
+      delete service.folders[""];
+      const { pushed } = yield* launch(yield* Scope.make());
+      const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_PATHS);
+
+      // SAFETY: the host tells its held path lists whole as this event's payload.
+      const paths = (told?.[1] as AppState[typeof LIVE_READ.REPOSITORY_PATHS] | undefined)?.[
+        INVITES
+      ]?.[NO_REPOSITORY];
+
+      assert.deepEqual(paths, { rows: listing, kept: true, failed: true });
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 

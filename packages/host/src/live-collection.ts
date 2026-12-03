@@ -768,9 +768,30 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         if (read?.rows === undefined && !repeated) {
           lay(key, cause === undefined ? { failed: true } : { failed: true, cause });
         }
+
+        // Note that a copy kept from an earlier launch whose first read failed says so beside its rows, which a window still draws, so a callback waiting for the service's answer (`readHeld`) takes the kept copy rather than waiting for good.
+        // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
+        const rows = read?.rows as AppHostReads[Slice] | undefined;
+
+        if (rows !== undefined && read?.kept === true && read.failed !== true) {
+          lay(
+            key,
+            cause === undefined
+              ? { rows, kept: true, failed: true }
+              : { rows, kept: true, failed: true, cause },
+          );
+        }
       },
       retried: () => {
-        if (readOf(key)?.failed === true) lay(key, UNREAD);
+        const read = readOf(key);
+
+        if (read?.failed !== true) return;
+        // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
+        const rows = read.rows as AppHostReads[Slice] | undefined;
+
+        // Note that a kept copy whose read failed stands kept as it is asked again, rather than drawn unread.
+        if (rows === undefined) lay(key, UNREAD);
+        else lay(key, { rows, kept: true });
       },
       // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
       rows: () => readOf(key)?.rows as AppHostReads[Slice] | undefined,
