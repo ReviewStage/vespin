@@ -34,7 +34,7 @@ import {
 } from "@repo/features/machine-command-wire";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { isRecord, type UnparsedWireValue } from "@repo/wire";
+import type { UnparsedWireValue } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import { heldUntil } from "../http/held-read.js";
@@ -133,14 +133,14 @@ export type MachineCommandAsk =
 
 const readMachineCommand = readEither(machineCommandSchema);
 
-export const NO_MACHINE_INPUT =
-  "Not run: this tool takes no `machine`. It runs on this agent's machine, which a member " +
-  "picks in its composer, or else on the default Mac of your task's assignee. Call it again " +
-  "without `machine`.";
-
-export function namesMachine(input: UnparsedWireValue): boolean {
-  return isRecord(input) && "machine" in input;
-}
+export const MACHINE_INPUT = describeWire(
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  "The machine to run on, by its id or its name, where the conversation asks for one other " +
+    "than where your calls go by default: this agent's machine a member picked in its composer, " +
+    "else the Mac you run on, else the default Mac of your task's assignee. list_machines " +
+    "lists those you may use, and a call refused for its machine lists the ones that can take " +
+    "it. Leave it out for the default.",
+);
 
 const RUN_ON_MAC_INPUT = Schema.Struct({
   command: describeWire(
@@ -149,6 +149,7 @@ const RUN_ON_MAC_INPUT = Schema.Struct({
       'such as "git -C ~/code/app status", "ls ~/code", or "node --version".',
   ),
   description: COMMAND_DESCRIPTION,
+  machine: Schema.optionalKey(MACHINE_INPUT),
   timeout_seconds: Schema.optionalKey(
     describeWire(
       Schema.Int.check(
@@ -169,7 +170,9 @@ export const RUN_ON_MAC_TOOL = {
     "Run one shell command on the developer's own Mac, the Mac of your task's assignee or, on a " +
     "task assigned to no one or to a member who left, of the member who started " +
     "you, in their login shell from their home " +
-    "folder, and read what it printed. The developer's Mac may ask them first, and they may " +
+    "folder, and read what it printed. It runs on this agent's machine a member picked in its " +
+    "composer, else the Mac you run on, else that default Mac. Name another in " +
+    "`machine`, by the id or name list_machines gives it. The developer's Mac may ask them first, and they may " +
     "decline, which answers `not-run`. It reaches whatever their account on the Mac reaches. Never walk the whole home folder, as " +
     "`find ~`, `du ~`, or `grep -r ~` do, which makes macOS ask the developer for their Music, " +
     "Photos, Desktop, and Documents; find a checkout with Spotlight, such as " +
@@ -346,9 +349,11 @@ export function askMacHeard(
 export function routedCall(
   target: ConversationTarget,
   kind: AgentCommandKind,
+  machine: string | undefined,
 ): TaskStoreEffect<MachineRoute> {
   return routeOf(target, {
     kind,
+    machine,
     accountListening: macListening,
     noMachine: MACHINE_COMMAND_KIND_REFUSAL[kind].NO_MAC,
   });
@@ -387,12 +392,11 @@ export function runOnMacTool(
   target: ConversationTarget,
   input: UnparsedWireValue,
 ): Effect.Effect<MachineCommandAnswer, never, DatabaseServices> {
-  if (namesMachine(input)) return Effect.succeed(machineCommandNotRun(NO_MACHINE_INPUT));
   const read = readInput(input);
 
   if (Result.isFailure(read))
     return Effect.succeed(machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNREADABLE));
-  const { command, timeout_seconds } = read.success;
+  const { command, timeout_seconds, machine } = read.success;
   const kind = MACHINE_COMMAND_KIND.SHELL;
 
   const ask: MachineCommandAsk =
@@ -401,7 +405,9 @@ export function runOnMacTool(
       : { kind, command, timeoutSeconds: timeout_seconds };
 
   return Effect.gen(function* () {
-    const route = yield* Effect.result(Effect.tapError(routedCall(target, kind), logStoreFailure));
+    const route = yield* Effect.result(
+      Effect.tapError(routedCall(target, kind, machine), logStoreFailure),
+    );
 
     if (Result.isFailure(route)) return machineCommandNotRun(MACHINE_COMMAND_REFUSAL.UNAVAILABLE);
 

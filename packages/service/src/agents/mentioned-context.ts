@@ -253,18 +253,15 @@ function personNoteOf(userId: string, name: string, reads: MentionedReads): stri
 }
 
 function macAppNoteOf({ app, machine }: MacAppMention, name: string): string {
-  const on =
-    machine === undefined
-      ? ""
-      : ` It is on the machine of id \`${machine}\`: where your call's answer names another, ask the developer to make that one this agent's machine in its composer.`;
+  const on = machine === undefined ? "" : ` and \`machine: "${machine}"\``;
 
-  return `The developer pointed you at the app ${name} on their Mac (\`${app}\`) for this message: use \`${AGENT_TOOL.COMPUTER}\` on it with \`app: "${app}"\`, ahead of the other routes its description puts first, for this app alone. Where it is not running, your first \`get_app_state\` opens it behind their windows; their Mac may still ask them to allow it.${on}`;
+  return `The developer pointed you at the app ${name} on their Mac (\`${app}\`) for this message: use \`${AGENT_TOOL.COMPUTER}\` on it with \`app: "${app}"\`${on}, ahead of the other routes its description puts first, for this app alone. Where it is not running, your first \`get_app_state\` opens it behind their windows; their Mac may still ask them to allow it.`;
 }
 
 const COMPUTER_NOTE = `The developer pointed you at their Mac for this message: \`${AGENT_TOOL.COMPUTER}\` is welcome on it, ahead of the other routes its description puts first. Start with \`list_apps\`, and use the app the message is about; their Mac may still ask them to allow each app.`;
 
 function machineNoteOf({ machineId }: MachineMention, name: string): string {
-  return `The developer pointed you at the machine "${name}" (id \`${machineId}\`) for this message. \`${AGENT_TOOL.RUN_ON_MAC}\` and \`${AGENT_TOOL.COMPUTER}\` take no machine: they go to this agent's machine, which a member picks in its composer, or else to the default Mac of your task's assignee. Where a call's answer names another machine than "${name}", ask the developer to make "${name}" this agent's machine in its composer, and try again once they have.`;
+  return `The developer pointed you at the machine "${name}" (id \`${machineId}\`) for this message: where it asks for a terminal command or an app there, pass \`machine: "${machineId}"\` to \`${AGENT_TOOL.RUN_ON_MAC}\` or \`${AGENT_TOOL.COMPUTER}\`. A machine its owner doesn't let this agent use, or that is offline, refuses the call, naming the machines that can take it.`;
 }
 
 function linesNoteOf({ path, lines }: LinesMention): string {
