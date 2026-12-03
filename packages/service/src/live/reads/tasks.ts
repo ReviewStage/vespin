@@ -78,6 +78,7 @@ import {
   TASK_SEARCH_READ,
 } from "@repo/features/task-list-live";
 import { TASK_BLOCK_RELATION, TASK_SETTLED, TASK_STATUS } from "@repo/features/task-wire";
+import { typedTaskKeyOf } from "@repo/features/workspace-key";
 import { SANDBOX_IDLE } from "@repo/sandbox";
 import {
   and,
@@ -942,12 +943,6 @@ export const taskRelationsRead = bindLiveRead(TASK_RELATIONS_READ, {
   },
 });
 
-/** A query that is a task's key (`ACME-42`), its number taken; the prefix is read off the workspace's name, so the number alone is matched and the key's prefix ranked by the window. */
-const KEY_QUERY = /^[\p{L}\p{N}]{1,4}-(\d+)$/u;
-
-/** The largest number a task's key may name, Postgres's `integer`. */
-const MAX_TASK_NUMBER = 2_147_483_647;
-
 /** An `ILIKE` pattern holding `word` anywhere, its own `%`, `_`, and `\` taken as themselves. */
 function containing(word: string): string {
   return `%${word.replace(/[\\%_]/gu, (special) => `\\${special}`)}%`;
@@ -972,10 +967,12 @@ function taskNamedWith(query: string): SQL {
  */
 function taskNumberedBy(query: string): SQL {
   const words = wordsOf(query);
-  const keyed = words.length === 1 ? (KEY_QUERY.exec(words[0] ?? "")?.[1] ?? words[0]) : undefined;
-  const number = keyed !== undefined && /^\d+$/u.test(keyed) ? Number(keyed) : undefined;
+  const [only] = words;
+  // Note that the prefix is read off the workspace's name, so the number alone is matched and the key's prefix ranked by the window.
+  const number =
+    words.length === 1 && only !== undefined ? typedTaskKeyOf(only)?.number : undefined;
 
-  return number === undefined || number > MAX_TASK_NUMBER ? sql`false` : eq(task.number, number);
+  return number === undefined ? sql`false` : eq(task.number, number);
 }
 
 /**
