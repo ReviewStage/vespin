@@ -10,7 +10,10 @@ import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import { andList, countWords, noneYetWords, TERM } from "@repo/features/words";
 import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
+import {
+  slackChannelsFailedWords,
+  WORKSPACE_READ_FAILED,
+} from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING } from "@repo/host/held-read";
@@ -390,9 +393,6 @@ function useSlackConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
-/** What the Slack page says where the team's channels could not be read. */
-const SLACK_CHANNELS_READ_FAILED = "Could not read the Slack team's channels.";
-
 /** The team's channels the bot may be in, which Slack lists to an owner or an admin of a connected bot alone. */
 function useSlackChannels(
   workspace: Workspace,
@@ -404,7 +404,8 @@ function useSlackChannels(
 }
 
 /**
- * Why the team's channels could not be read, in words with Try again, where
+ * Why the team's channels could not be read, its refusal named in words
+ * where the read named one (`slackChannelsFailedWords`), with Try again, where
  * Instant surfaces is on in the workspace and the read failed with nothing
  * kept to draw; none otherwise, as before, where no channels draw.
  */
@@ -417,7 +418,7 @@ function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX
 
   return (
     <ReadFailed
-      line={SLACK_CHANNELS_READ_FAILED}
+      line={slackChannelsFailedWords(held.cause?.refusal)}
       surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
       about={{ workspaceId: workspace.id }}
       error={{ cause: held.cause }}

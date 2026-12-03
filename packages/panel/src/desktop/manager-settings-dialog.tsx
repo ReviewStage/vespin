@@ -112,6 +112,8 @@ export type ManagerSettingsSubject = AgentSummary & {
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
   readonly instructions: string | undefined;
+  /** Whether the instructions drawn are a copy kept from an earlier launch the service has not yet answered over, which draw but take no edit, since a draft typed over them would replace a teammate's later save whole. */
+  readonly instructionsKept: boolean;
 };
 
 type ManagerSettingsDoors = AgentsControl;
@@ -306,6 +308,7 @@ function InstructionsRow({
             value={typed ?? standing}
             onChange={setTyped}
             onBlur={save}
+            readOnly={agent.instructionsKept}
             placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
             maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
             rows={4}
@@ -469,6 +472,8 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
 /** The Manager's page as its Settings reads it: its agent where read, whether the read failed and why, and how to ask it again. */
 interface ManagerPage {
   readonly agent: AgentPage | undefined;
+  /** Whether the agent drawn is a copy kept from an earlier launch, not yet answered over this session. */
+  readonly kept: boolean;
   readonly failed: boolean;
   readonly cause: FailureFacts | undefined;
   readonly retry: () => void;
@@ -488,6 +493,7 @@ function useManagerPage(agentId: string, reading: boolean, instant: boolean): Ma
   if (instant) {
     return {
       agent: heldValue(held),
+      kept: held.standing === HELD_STANDING.KEPT,
       failed: held.standing === HELD_STANDING.NEVER_FAILED,
       cause: held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined,
       retry: () => retryHeld({ agentId }),
@@ -498,6 +504,7 @@ function useManagerPage(agentId: string, reading: boolean, instant: boolean): Ma
 
   return {
     agent: answer === undefined || "failure" in answer ? undefined : answer.agent,
+    kept: false,
     failed: read.isError || (answer !== undefined && "failure" in answer),
     cause: agentPageFailure(read),
     retry: () => void read.refetch(),
@@ -521,7 +528,12 @@ export function useManagerSettingsDialog(
 
   const instructions = page.agent === undefined ? undefined : (page.agent.instructions ?? "");
 
-  const manager: SettingsManager = { ...agent, workspaceId, instructions };
+  const manager: SettingsManager = {
+    ...agent,
+    workspaceId,
+    instructions,
+    instructionsKept: page.kept,
+  };
 
   const dialog = (
     <SettingsDialog

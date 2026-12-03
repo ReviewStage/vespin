@@ -2,6 +2,7 @@
  * workspace-settings-words.ts -- what Settings › Workspace says about its members, its invitations, and leaving, on the desktop, the web, and the iOS app alike.
  */
 
+import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
 /** What a member's ⋯ offers and what its removal asks, the role changes the owner's alone. */
@@ -129,3 +130,20 @@ export const PHOTO_REFUSAL = {
   UNREADABLE: (name: string) => `${name} could not be read.`,
   TOO_LARGE: (name: string) => `${name} is too large for a workspace photo.`,
 } as const;
+
+/** What Settings › Slack says where the team's channels could not be read, by the refusal the read named. */
+const SLACK_CHANNELS_REFUSED = new Map<string, string>([
+  [WORKSPACE_CALL_FAILURE.NOT_FOUND, "This workspace is no longer available to you."],
+  [
+    WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+    "Only the workspace's owners and admins can see its Slack channels.",
+  ],
+]);
+
+/** Why the Slack team's channels could not be read: the refusal named in words, and the generic line for a failure with no named reason. */
+export function slackChannelsFailedWords(refusal: string | undefined): string {
+  return (
+    (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
+    "Could not read the Slack team's channels."
+  );
+}
