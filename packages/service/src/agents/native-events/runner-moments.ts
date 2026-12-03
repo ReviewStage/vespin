@@ -35,7 +35,18 @@ export const FAILURE_CHARS = 300;
 
 const END_DETAIL_CHARS = 1000;
 
-const PLAN_CODE_SPLIT = /((?<![^\s"'])(?:subscription_sharing|chatpass_v2)_[a-z_]+(?![^\s"',;]))/;
+/**
+ * OpenAI's code for a refusal of a ChatGPT plan, such as
+ * `subscription_sharing_user_not_eligible`, whole, with its reason after
+ * the prefix as its one group: what a failed Codex turn reads its plan's
+ * status from (`codex-moments.ts`) and what a launch's words keep word for
+ * word (`redactKeepingPlanCodes`). Note that a code stands alone only
+ * between whitespace or quotes, or a `,` or `;` after it, as a JSON error
+ * and a turn's failure words set it, since any other character beside it
+ * could be part of a credential's value.
+ */
+export const PLAN_REFUSAL_CODE =
+  /(?<![^\s"'])(?:subscription_sharing|chatpass_v2)_([a-z_]+)(?![^\s"',;])/g;
 
 const NUL_KEPT_AS = "\uFFFD";
 
@@ -189,10 +200,15 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
 }
 
 export function redactKeepingPlanCodes(text: string): string {
-  return text
-    .split(PLAN_CODE_SPLIT)
-    .map((part, index) => (index % 2 === 1 ? part : redactCredentials(part)))
-    .join("");
+  let kept = "";
+  let from = 0;
+
+  for (const code of text.matchAll(PLAN_REFUSAL_CODE)) {
+    kept += redactCredentials(text.slice(from, code.index)) + code[0];
+    from = code.index + code[0].length;
+  }
+
+  return kept + redactCredentials(text.slice(from));
 }
 
 export function runnerMoments(message: WireValue): Option.Option<readonly NativeMoment[]> {
