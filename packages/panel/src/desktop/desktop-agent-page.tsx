@@ -81,7 +81,11 @@ import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
-import { ChatPlaceProvider, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
+import {
+  ChatPlaceProvider,
+  ThreadDoorsProvider,
+  ThreadSlackMark,
+} from "../tasks/manager-chat-threads.js";
 import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
@@ -779,6 +783,7 @@ function OwnAgentPage({
           }
           title={TAB_WORDS.THREAD}
           titleReplayUnmasked
+          detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
           end={
             <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
               <IconButton

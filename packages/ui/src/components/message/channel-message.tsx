@@ -24,6 +24,7 @@ export function ChannelMessage({
   avatar,
   name,
   at,
+  mark,
   continues = false,
   open = false,
   actions,
@@ -41,6 +42,7 @@ export function ChannelMessage({
   avatar: ReactNode;
   name: ReactNode;
   at?: ReactNode;
+  mark?: ReactNode;
   continues?: boolean | undefined;
   open?: boolean | undefined;
   actions?: ReactNode;
@@ -77,6 +79,9 @@ export function ChannelMessage({
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
+            )}
+            {mark === undefined || mark === null ? null : (
+              <span className="ui-channel-message-mark flex-none self-center">{mark}</span>
             )}
             {reminded ? <ReminderMark at={remindedAt} onRemove={onRemoveReminder} /> : null}
           </div>

@@ -9,9 +9,14 @@ import {
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import {
+  claimSlackThreadChatRoot,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { slackInstallation } from "@repo/database/schemas/slack-installation";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -328,6 +333,63 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const outside = yield* liveThreadOf(outsider, agentId, second.id);
 
         assert.deepEqual([outside.messages, outside.root], [[], undefined]);
+      }),
+  );
+
+  it.effect(
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and no other message",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const mirrored = yield* say(owner, agentId, "Posted in Slack");
+        const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
+        const plain = yield* say(owner, agentId, "Only here");
+        const db = yield* Database;
+
+        yield* db.insert(slackInstallation).values({
+          organizationId: workspace,
+          teamId: "T0001",
+          teamName: "Acme",
+          createdAt: SENT_AT,
+          updatedAt: SENT_AT,
+        });
+
+        const thread = {
+          organizationId: workspace,
+          channelId: "C0001",
+          threadTs: "1764000000.000100",
+          agentId,
+        };
+
+        yield* recordSlackAgentThread({
+          ...thread,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.AGENT_POST,
+        });
+
+        yield* claimSlackThreadChatRoot({ ...thread, root: mirrored.id });
+
+        const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+        assert.deepEqual(
+          page.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          [
+            { id: plain.id, slackMirrored: undefined },
+            { id: mirrored.id, slackMirrored: true },
+          ],
+        );
+
+        const opened = yield* liveThreadOf(owner, agentId, mirrored.id);
+
+        assert.deepEqual(
+          [
+            opened.root?.slackMirrored,
+            opened.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          ],
+          [true, [{ id: reply.id, slackMirrored: undefined }]],
+        );
       }),
   );
 });
