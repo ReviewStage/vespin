@@ -33,10 +33,12 @@ import {
   DESCRIPTION_ACTOR,
   TASK_BLOCK_CHANGE,
   TASK_BLOCK_RELATION,
+  TASK_FILE_REFUSAL,
   TASK_PRIORITY,
   TASK_RELATION_KIND,
   TASK_SKILL_SOURCE,
   TASK_STATUS,
+  TASK_TREE_ENTRY,
   type TaskFileAnswer,
   type TaskSkillsAnswer,
   type TaskTreeAnswer,
@@ -57,7 +59,13 @@ import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { AppDescriptionComments, AppState } from "./app-state.js";
+import {
+  type AppDescriptionComments,
+  type AppRepositoryFiles,
+  type AppState,
+  AT_HEAD,
+  NO_REPOSITORY,
+} from "./app-state.js";
 import type { TasksClient } from "./compose-tasks.js";
 import { FIXTURE_IDS, FIXTURE_PAGE } from "./fixture-stage.js";
 import { HELD_STANDING, taskListStanding } from "./held-read.js";
@@ -142,67 +150,172 @@ it.effect(
 );
 
 it.effect(
-  "a window of a File tab's file is answered as the service read it, its lines plain, since the panel colors code itself",
+  "a file held at the head is laid whole at the commit the head named, and one held at that commit answers what was first read there after the file moved",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const head = "0123456789abcdef0123456789abcdef01234567";
 
       const window = {
         path: "src/seats.ts",
         repository: "acme/relay",
         branch: "main",
+        commit: head,
         firstLine: 1,
         lineCount: 2,
         lines: ["const seats = 3;", "export { seats };"],
       };
 
       service.files["src/seats.ts"] = { file: window };
-      const { call } = yield* subject(service);
+      const { follow, pushed, settled } = yield* subject(service);
 
-      const read = yield* call("TASKS_FILE", {
-        taskId: INVITES,
-        path: "src/seats.ts",
-        firstLine: 1,
-        lastLine: 2,
-      });
+      const fileAt = (ref: string) => {
+        const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_FILE);
 
-      assert.deepEqual(read, { file: window });
+        // SAFETY: the host tells its held files whole as this event's payload.
+        return (told?.[1] as AppRepositoryFiles | undefined)?.[INVITES]?.[NO_REPOSITORY]?.[ref]?.[
+          "src/seats.ts"
+        ];
+      };
+
+      const first = {
+        text: {
+          path: "src/seats.ts",
+          repository: "acme/relay",
+          branch: head,
+          text: "const seats = 3;\nexport { seats };",
+        },
+        commit: head,
+      };
+
+      yield* follow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "src/seats.ts" });
+      yield* settled;
+      assert.deepEqual(fileAt(AT_HEAD), { rows: first });
+
+      service.files["src/seats.ts"] = {
+        file: { ...window, lines: ["const seats = 4;", "export { seats };"] },
+      };
+      yield* follow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "src/seats.ts", ref: head });
+      yield* settled;
+
+      assert.deepEqual(fileAt(head), { rows: first });
     }),
 );
 
 it.effect(
-  "a file read at a commit answers what was first read there, while one read at the head or at another commit answers the file as it stands",
+  "a task moved to a fork whose head stands at the same commit reads the fork's file, never the text kept for the repository before",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const head = "0123456789abcdef0123456789abcdef01234567";
+
+      const windowIn = (repository: string, line: string) => ({
+        file: {
+          path: "src/seats.ts",
+          repository,
+          branch: "main",
+          commit: head,
+          firstLine: 1,
+          lineCount: 1,
+          lines: [line],
+        },
+      });
+
+      service.files["src/seats.ts"] = windowIn("acme/relay", "const seats = 3;");
+      const { follow, pushed, settled } = yield* subject(service);
+
+      const fileIn = (repository: string) => {
+        const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_FILE);
+
+        // SAFETY: the host tells its held files whole as this event's payload.
+        return (told?.[1] as AppRepositoryFiles | undefined)?.[INVITES]?.[repository]?.[AT_HEAD]?.[
+          "src/seats.ts"
+        ];
+      };
+
+      yield* follow("TASKS_FILE_FOLLOW", {
+        taskId: INVITES,
+        repository: "acme/relay",
+        path: "src/seats.ts",
+      });
+      yield* settled;
+      service.files["src/seats.ts"] = windowIn("acme/fork", "const seats = 4;");
+      yield* follow("TASKS_FILE_FOLLOW", {
+        taskId: INVITES,
+        repository: "acme/fork",
+        path: "src/seats.ts",
+      });
+      yield* settled;
+
+      assert.deepEqual(fileIn("acme/fork"), {
+        rows: {
+          text: {
+            path: "src/seats.ts",
+            repository: "acme/fork",
+            branch: head,
+            text: "const seats = 4;",
+          },
+          commit: head,
+        },
+      });
+    }),
+);
+
+it.effect(
+  "a task's folder is held under the repository the task names, so one named anew is listed afresh, never with the last one's listing; and a folder GitHub did not answer fails, and is listed on Try again",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
 
-      const window = {
-        path: "src/seats.ts",
-        repository: "acme/relay",
-        branch: "main",
-        firstLine: 1,
-        lineCount: 2,
-        lines: ["const seats = 3;", "export { seats };"],
+      const listing = (repository: string) => ({
+        folder: {
+          path: "src",
+          repository,
+          branch: "main",
+          entries: [{ name: "seats.ts", kind: TASK_TREE_ENTRY.FILE }],
+          truncated: false,
+        },
+      });
+
+      service.folders.src = listing("acme/relay");
+      const { follow, retry, pushed, settled } = yield* subject(service);
+
+      const folderOf = (repository: string) => {
+        const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_FOLDER);
+
+        // SAFETY: the host tells its held folders whole as this event's payload.
+        return (told?.[1] as AppState[typeof LIVE_READ.REPOSITORY_FOLDER] | undefined)?.[INVITES]?.[
+          repository
+        ]?.src;
       };
 
-      service.files["src/seats.ts"] = { file: window };
-      const { call } = yield* subject(service);
-      const read = { taskId: INVITES, path: "src/seats.ts", firstLine: 1, lastLine: 2 };
-      const atCommit = { ...read, ref: "0123456789abcdef0123456789abcdef01234567" };
+      yield* follow("TASKS_FOLDER_FOLLOW", {
+        taskId: INVITES,
+        repository: "acme/relay",
+        path: "src",
+      });
+      yield* settled;
+      assert.deepEqual(folderOf("acme/relay"), { rows: listing("acme/relay") });
 
-      yield* call("TASKS_FILE", atCommit);
-      const changed = { ...window, lines: ["const seats = 4;", "export { seats };"] };
-      service.files["src/seats.ts"] = { file: changed };
-
-      assert.deepEqual(yield* call("TASKS_FILE", atCommit), { file: window });
-      assert.deepEqual(yield* call("TASKS_FILE", read), { file: changed });
+      const moved = { taskId: INVITES, repository: "acme/web", path: "src" };
+      yield* follow("TASKS_FOLDER_FOLLOW", moved);
+      yield* settled;
       assert.deepEqual(
-        yield* call("TASKS_FILE", {
-          ...read,
-          ref: "89abcdef0123456789abcdef0123456789abcdef",
-        }),
-        { file: changed },
+        folderOf("acme/web"),
+        { failed: true },
+        "nothing of acme/relay stands for it",
       );
+
+      service.folders.src = { refusal: TASK_FILE_REFUSAL.UNAVAILABLE };
+      yield* retry("TASKS_FOLDER_FOLLOW", moved);
+      yield* settled;
+      assert.deepEqual(folderOf("acme/web"), { failed: true }, "GitHub not answering fails it");
+
+      service.folders.src = listing("acme/web");
+      yield* retry("TASKS_FOLDER_FOLLOW", moved);
+      yield* settled;
+      assert.deepEqual(folderOf("acme/web"), { rows: listing("acme/web") });
+      assert.deepEqual(folderOf("acme/relay"), { rows: listing("acme/relay") });
     }),
 );
 
@@ -1415,6 +1528,44 @@ it.effect(
 );
 
 it.effect(
+  "a task deleted here lets go of what the device held and kept of it, its description and its history alike, so neither is written back as its window lets it go",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-deleted-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      service.historyLives[INVITES] = history;
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      const quit = yield* Scope.make();
+      const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
+      const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
+      yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
+      yield* harness.call("TASKS_REFRESH", undefined);
+      yield* harness.listed();
+      yield* harness.holdDescription(INVITES);
+      yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* answered(() => history.set({ revisions: [historyRow(1, 1_000)] }));
+
+      // The task's page stands open through the delete, as deleting a task from its own page does, and lets go after.
+      assert.equal(yield* harness.call("TASKS_DELETE", { taskId: INVITES }), true);
+      yield* followSettled;
+      assert.deepEqual(harness.held(INVITES)?.rows, { gone: true });
+      yield* harness.unfollow("TASKS_HELD_FOLLOW", { taskId: INVITES });
+      yield* harness.unfollow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* Scope.close(quit, Exit.void);
+
+      const next = yield* localCopy(yield* sqliteBackend(root));
+      yield* next.open("user-dana", opened);
+      const kept = (read: string) => next.held.loaded({ read, version: 1, key: INVITES });
+      assert.equal(yield* kept("taskDescription"), undefined);
+      assert.equal(yield* kept("taskHistory"), undefined);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "an open is not queued behind the read of a task switched past, whose answer lands on that task's description alone",
   () =>
     Effect.gen(function* () {
@@ -2294,22 +2445,30 @@ it.effect(
       service.files["docs/plan.md"] = file("docs/plan.md");
       service.folders.docs = folder("docs");
       service.skills[INVITES] = skills("review");
-      const { call } = yield* subject(service);
+      const { call, follow, pushed, settled } = yield* subject(service);
       const place = { workspaceId: ACME.id, repository: "acme/relay" };
 
-      const window = { firstLine: 1, lastLine: 1 };
-      assert.deepEqual(
-        yield* call("TASKS_FILE", { ...place, path: "src/seats.ts", ...window }),
-        file("src/seats.ts"),
-      );
-      assert.deepEqual(
-        yield* call("TASKS_FILE", {
-          taskId: INVITES,
-          path: "docs/plan.md",
-          ...window,
-        }),
-        file("docs/plan.md"),
-      );
+      const filesTold = () => {
+        const told = pushed.findLast(([kind]) => kind === LIVE_READ.REPOSITORY_FILE);
+
+        // SAFETY: the host tells its held files whole as this event's payload.
+        return (told?.[1] ?? {}) as AppRepositoryFiles;
+      };
+
+      yield* follow("TASKS_FILE_FOLLOW", { ...place, path: "src/seats.ts" });
+      yield* follow("TASKS_FILE_FOLLOW", { taskId: INVITES, path: "docs/plan.md" });
+      yield* settled;
+
+      const text = (path: string) => ({
+        text: { path, repository: "acme/relay", branch: "main", text: "const seats = 3;" },
+      });
+
+      assert.deepEqual(filesTold()[ACME.id]?.["acme/relay"]?.[AT_HEAD]?.["src/seats.ts"], {
+        rows: text("src/seats.ts"),
+      });
+      assert.deepEqual(filesTold()[INVITES]?.[NO_REPOSITORY]?.[AT_HEAD]?.["docs/plan.md"], {
+        rows: text("docs/plan.md"),
+      });
       assert.deepEqual(yield* call("TASKS_TREE", { ...place, path: "src" }), folder("src"));
       assert.deepEqual(yield* call("TASKS_SKILLS", place), skills("release"));
       assert.deepEqual(
@@ -2876,14 +3035,14 @@ it.effect(
 );
 
 it.effect(
-  "a poll that finds the open task gone ends its record's follow, rather than asking again",
+  "a poll that finds the open task gone, as a teammate's delete or a lost access leaves it, ends its record's follow rather than asking again, draws the task gone, and reads it anew once its record seals again",
   () =>
     Effect.gen(function* () {
       const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
       const service = fakeService([invites]);
       const record = recordLive();
       service.recordLives[INVITES] = record;
-      const { openTask, description } = yield* subject(service);
+      const { openTask, held, retry } = yield* subject(service);
       yield* openTask(INVITES);
       yield* followSettled;
       yield* answered(() => record.set({ description: [], pages: [], calls: [], code: [] }));
@@ -2898,7 +3057,36 @@ it.effect(
       yield* TestClock.adjust(Duration.hours(1));
       yield* followSettled;
       assert.equal(record.polls(), polls, "a follow whose task is gone asks no more");
-      assert.deepEqual(description(INVITES), invites, "the description read stays drawn");
+      assert.deepEqual(held(INVITES)?.rows, { gone: true }, "the task is drawn gone");
+
+      // The workspace's access comes back, and Try again seals the record anew, which reads the description in the gone one's place.
+      record.refuse(undefined);
+      yield* retry("TASKS_HELD_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      assert.deepEqual(held(INVITES)?.rows, { task: invites });
+    }),
+);
+
+it.effect(
+  "a read of a task's description still out as the task is deleted here lands nothing over its gone",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const { call, listed, holdDescription, held, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+      // The read answers the task as it stood before the delete, and lands after the delete is answered.
+      const lands = yield* Deferred.make<void>();
+      const { open } = service;
+      service.open = (taskId) =>
+        Effect.flatMap(open(taskId), (answer) => Effect.as(Deferred.await(lands), answer));
+      yield* holdDescription(INVITES);
+      yield* settled;
+
+      assert.equal(yield* call("TASKS_DELETE", { taskId: INVITES }), true);
+      yield* Deferred.succeed(lands, undefined);
+      yield* settled;
+      assert.deepEqual(held(INVITES)?.rows, { gone: true });
     }),
 );
 

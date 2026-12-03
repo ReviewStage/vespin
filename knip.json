@@ -54,10 +54,6 @@
         "@expo-google-fonts/geist-mono"
       ]
     },
-    "apps/e2e": {
-      "entry": ["playwright.config.ts", "specs/**/*.e2e.ts", "server/e2e-server.ts"],
-      "project": ["*.ts", "specs/**", "server/**", "support/**"]
-    },
     "apps/catalog": {
       "project": ["src/**"],
       "ignoreDependencies": ["playwright"]
@@ -112,7 +108,7 @@
     },
     "tools/claude-code-probe": {
       "entry": ["src/sandbox/driver.mjs"],
-      "project": ["src/**", "tests/**"],
+      "project": ["src/**"],
       "ignoreDependencies": ["@anthropic-ai/claude-agent-sdk"]
     },
     "tools/demo-postgres": {
@@ -125,7 +121,7 @@
     },
     "tools/strip-comments": {
       "entry": ["src/cli.ts", "src/rules.ts", "src/tree-sitter-read.ts"],
-      "project": ["src/**", "tests/**"]
+      "project": ["src/**"]
     },
     "tools/polish": {
       "entry": ["polish-shots.ts"],

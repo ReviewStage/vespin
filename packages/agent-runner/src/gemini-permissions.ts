@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Predicate, Schema } from "effect";
+import { AGY_PIN } from "./pins.js";
 import { PERMISSION_MODE, type PermissionMode } from "./protocol.js";
 
 export const PERMISSION_ANSWER = {
@@ -38,7 +39,7 @@ const RUN_TITLE_PREFIX = "Run ";
 
 const SHELL_SYNTAX = /[;&|<>`$(){}\\\n\r]/u;
 
-const AGY_LOGIN = { FOLDER: ".gemini", FILE: "antigravity-oauth-token" } as const;
+const AGY_LOGIN = { FOLDER: ".gemini", FILE: AGY_PIN.LOGIN_FILES.TOKEN } as const;
 
 const HOME_SPELLINGS = ["~", "$HOME", "{HOME}"] as const;
 

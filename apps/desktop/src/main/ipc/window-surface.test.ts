@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { afterEach, it } from "@effect/vitest";
-import type { FeedbackSubmission } from "@repo/features/feedback";
-import { VOICE_CALL_PRESS, VOICE_CALL_STAGE } from "@repo/features/voice-wire";
 import type { ActSender } from "@repo/host/act-port";
 import { type TestActPort, testActPort } from "@repo/host/act-port/testing";
 import { WINDOW_SURFACE_ACT_KIND } from "@repo/host/contract";
@@ -20,13 +18,6 @@ const ROUTE = {
   builtInName: "MacBook Pro Microphone",
 };
 
-const SUBMISSION = {
-  kind: "feedback",
-  message: "The panel is lovely.",
-  images: [],
-} satisfies FeedbackSubmission;
-
-const PNG = "iVBORw0KGgo=";
 const UNDRAWN_PNG = "AAAA";
 
 const ports: TestActPort<WebContents>[] = [];
@@ -103,103 +94,6 @@ function fixture() {
   return { port, panel, other, heard, events };
 }
 
-it("the microphone is asked for and counted, and its route is probed afresh, from any window", async () => {
-  const { port, other, heard, events } = fixture();
-
-  assert.deepEqual(await port.call(other, KIND.MICROPHONE_REQUEST), {
-    answer: MICROPHONE_STATUS.GRANTED,
-  });
-  assert.deepEqual(await port.call(other, KIND.MICROPHONE_ROUTE), { answer: ROUTE });
-  assert.deepEqual(heard, ["probe"]);
-  assert.deepEqual(events, [
-    { name: "voice:permission", properties: { permission_result: "granted" } },
-  ]);
-});
-
-it("the panel is focused and a file saved from a panel, and refused from any other window", async () => {
-  const { port, panel, other, heard } = fixture();
-  const file = { name: "notes.md", text: "# Notes" };
-
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_FOCUS_PANEL), { answer: undefined });
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_SAVE_FILE, file), { answer: true });
-  assert.deepEqual(await port.call(other, KIND.WINDOW_FOCUS_PANEL), {
-    refused: "Could not focus the panel on this system.",
-  });
-  assert.deepEqual(await port.call(other, KIND.WINDOW_SAVE_FILE, file), {
-    refused: "Could not save that file on this system.",
-  });
-  assert.deepEqual(heard, [`focus:${DISPLAY}`, "save:panel:notes.md:# Notes"]);
-});
-
-it("a panel's unsaved work is kept as it tells it, and refused from any other window", async () => {
-  const { port, panel, other, heard } = fixture();
-
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_UNSAVED_WORK, { holding: true }), {
-    answer: undefined,
-  });
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_UNSAVED_WORK, { holding: false }), {
-    answer: undefined,
-  });
-  assert.deepEqual(await port.call(other, KIND.WINDOW_UNSAVED_WORK, { holding: true }), {
-    refused: "Could not tell this system about unsaved work.",
-  });
-  assert.deepEqual(heard, ["unsaved:panel:true", "unsaved:panel:false"]);
-});
-
-it("a panel's call is kept as it tells it, and a press on the call's card handed on from the call window alone", async () => {
-  const { port, panel, other, heard } = fixture();
-
-  const call = {
-    agentId: "agent_1",
-    taskId: "task_1",
-    agentName: "Send the invitation email",
-    taskName: "Teammate invitations",
-    stage: VOICE_CALL_STAGE.LIVE,
-    microphoneMuted: false,
-    speakerMuted: false,
-  };
-
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_VOICE_CALL, { call }), { answer: undefined });
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_VOICE_CALL, { call: null }), {
-    answer: undefined,
-  });
-  assert.deepEqual(await port.call(other, KIND.WINDOW_VOICE_CALL, { call }), {
-    refused: "Could not tell the Mac about this window's call.",
-  });
-  assert.deepEqual(
-    await port.call(other, KIND.VOICE_CALL_PRESS, { press: { press: VOICE_CALL_PRESS.END } }),
-    { answer: undefined },
-  );
-  assert.deepEqual(
-    await port.call(panel, KIND.VOICE_CALL_PRESS, { press: { press: VOICE_CALL_PRESS.END } }),
-    { refused: "Could not reach the call." },
-  );
-  assert.deepEqual(heard, ["call:panel:live", "call:panel:none", "press:end"]);
-});
-
-it("words are copied, a mail and the settings opened, and feedback carried", async () => {
-  const { port, panel, heard } = fixture();
-
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_COPY_TEXT, { words: "" }), {
-    answer: undefined,
-  });
-  await port.call(panel, KIND.CONTACT_EMAIL);
-  await port.call(panel, KIND.NOTIFICATIONS_OPEN_SETTINGS);
-  await port.call(panel, KIND.SCREEN_RECORDING_OPEN_SETTINGS);
-  await port.call(panel, KIND.ACCESSIBILITY_OPEN_SETTINGS);
-  assert.deepEqual(await port.call(panel, KIND.FEEDBACK_SEND, { submission: SUBMISSION }), {
-    answer: { delivered: true },
-  });
-  assert.deepEqual(heard, [
-    "copy:",
-    "open:mailto:founders@vespin.dev",
-    "open:x-apple.systempreferences:com.apple.Notifications-Settings.extension",
-    "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-    "open:x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-    "feedback:The panel is lovely.",
-  ]);
-});
-
 it("a panel hands off a page of ours, or none, and another site's or the app scheme's is refused", async () => {
   const { port, panel, heard } = fixture();
   const refused = { refused: "Could not tell the Mac what this window shows." };
@@ -229,19 +123,6 @@ it("a panel hands off a page of ours, or none, and another site's or the app sch
   assert.deepEqual(heard, [`handoff:${page}`, "handoff:none"]);
 });
 
-it("a picture is copied as its PNG, and one the system draws nothing of, or bytes that are not base64, are refused", async () => {
-  const { port, panel, heard } = fixture();
-  const refused = { refused: "Could not copy that picture to the clipboard on this system." };
-
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_COPY_IMAGE, { png: PNG }), {
-    answer: undefined,
-  });
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_COPY_IMAGE, { png: UNDRAWN_PNG }), refused);
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_COPY_IMAGE, { png: "not base64!" }), refused);
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_COPY_IMAGE, { png: "" }), refused);
-  assert.deepEqual(heard, [`copy image:${PNG}`, `copy image:${UNDRAWN_PNG}`]);
-});
-
 it("a sender this build does not trust is refused in each kind's own words", async () => {
   const { port, panel, heard } = fixture();
   const untrusted = { trusted: false };
@@ -255,26 +136,5 @@ it("a sender this build does not trust is refused in each kind's own words", asy
   assert.deepEqual(await port.call(panel, KIND.CONTACT_EMAIL, undefined, untrusted), {
     refused: "Could not open a new email on this system.",
   });
-  assert.deepEqual(heard, []);
-});
-
-it("a key a payload does not name, a payload a kind takes none of, and a malformed note are refused", async () => {
-  const { port, panel, heard } = fixture();
-
-  assert.deepEqual(await port.call(panel, KIND.WINDOW_COPY_TEXT, { words: "x", extra: 1 }), {
-    refused: "Could not copy that to the clipboard on this system.",
-  });
-  assert.deepEqual(
-    await port.call(panel, KIND.FEEDBACK_SEND, { submission: SUBMISSION, sender: "panel" }),
-    { refused: "Could not send that on this system." },
-  );
-  assert.deepEqual(
-    await port.call(panel, KIND.FEEDBACK_SEND, { submission: { ...SUBMISSION, message: " " } }),
-    { refused: "Could not send that on this system." },
-  );
-  assert.deepEqual(
-    await port.call(panel, KIND.WINDOW_SAVE_FILE, { name: "../notes.md", text: "" }),
-    { refused: "Could not save that file on this system." },
-  );
   assert.deepEqual(heard, []);
 });

@@ -450,6 +450,8 @@ function deviceMachineOver(
 
     discard: () => Effect.void,
 
+    writeHomeFiles: () => Effect.fail(new LaunchRefused({ reason: "no home files on a device" })),
+
     writeFiles: (place, files: readonly SandboxFile[]) =>
       Effect.flatMap(pinOfPlace(place), (pin) =>
         Effect.andThen(

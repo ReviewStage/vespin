@@ -925,7 +925,7 @@ export const FILES_CHANGED_GROUP_TITLE = "Files changed";
 export const FILES_CHANGED_KEYS_LISTED: readonly FilesChangedKey[] =
   FILES_CHANGED_SHORTCUT_GROUPS.flatMap((group) => group.keys);
 
-export const FILES_CHANGED_KEYS: readonly FilesChangedKey[] = Object.values(FILES_CHANGED_KEY);
+const FILES_CHANGED_KEYS: readonly FilesChangedKey[] = Object.values(FILES_CHANGED_KEY);
 
 export const CHAPTERS_KEY = {
   PREVIOUS_CHAPTER: "chapters-previous-chapter",

@@ -1106,7 +1106,7 @@ export function bareAddressesIn(text: string): readonly MentionLink[] {
   return [...bareLinksIn(text)].sort((first, second) => first.start - second.start);
 }
 
-export function linksIn(text: string): readonly MentionLink[] {
+function linksIn(text: string): readonly MentionLink[] {
   return [...writtenLinksIn(text, true)].sort((first, second) => first.start - second.start);
 }
 

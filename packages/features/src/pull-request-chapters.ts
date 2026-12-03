@@ -59,7 +59,7 @@ export const CHAPTER_RISK = {
 export const HEADER_ONLY_OLD_START = 0;
 
 /** A hunk by its git coordinates: its file's path, and the line it starts at on the old side, or 0 for a file with no hunks. */
-export const hunkRefSchema = EffectSchema.Struct({
+const hunkRefSchema = EffectSchema.Struct({
   path: EffectSchema.String,
   oldStart: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(HEADER_ONLY_OLD_START)),
 });
@@ -87,12 +87,12 @@ const forwardLines = EffectSchema.makeFilter(
  * additions, the old file's where it counts deletions, from its first line
  * to its last.
  */
-export const lineRefSchema = EffectSchema.Struct(lineRefFields).check(forwardLines);
+const lineRefSchema = EffectSchema.Struct(lineRefFields).check(forwardLines);
 
 export type LineRef = typeof lineRefSchema.Type;
 
 /** One change a reviewer should weigh, in Markdown, and the lines it is on. */
-export const keyChangeSchema = EffectSchema.Struct({
+const keyChangeSchema = EffectSchema.Struct({
   content: EffectSchema.String,
   lineRefs: EffectSchema.Array(lineRefSchema),
 });

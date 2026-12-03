@@ -1,11 +1,8 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
-import {
-  AGENT_CALL_FAILURE,
-  type ReplyButtonAnswerView,
-  type ReplyButtonPressParams,
-} from "@repo/features/agent-view";
+
+import { AGENT_CALL_FAILURE, type ReplyButtonPressParams } from "@repo/features/agent-view";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { type LinkDestination, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   REPLY_BUTTON_ACTION,
   type ReplyButtonLink,
@@ -20,11 +17,13 @@ import {
 } from "@repo/features/suggestion-model";
 import { unreachedAs } from "@repo/features/unreached";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectWorkspaceExperiment,
   selectWorkspaces,
   shareAppState,
 } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   markdownReplyButtons,
@@ -34,14 +33,15 @@ import {
   type TranscriptItem,
   useKept,
 } from "@repo/ui-native";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
 import { useRouter } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollowsOf } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useOnTab } from "../tab-route.js";
-
-const REPLY_BUTTON_QUERY = "reply-button";
 
 const NO_LINKS: readonly ReplyButtonLink[] = [];
 
@@ -60,44 +60,26 @@ export interface OpenedSuggestion {
 }
 
 function eachButtonOnce(links: readonly ReplyButtonLink[]): readonly ReplyButtonLink[] {
-  return links.filter(
-    (link, at) =>
-      links.findIndex(
-        (each) => each.agentId === link.agentId && each.buttonId === link.buttonId,
-      ) === at,
+  return links.filter((link, at) => links.findIndex((each) => sameButton(each, link)) === at);
+}
+
+function sameButton(
+  one: Pick<ReplyButtonLink, "agentId" | "buttonId">,
+  other: Pick<ReplyButtonLink, "agentId" | "buttonId">,
+): boolean {
+  return one.agentId === other.agentId && one.buttonId === other.buttonId;
+}
+
+function useButtonFollows(links: readonly Pick<ReplyButtonLink, "agentId" | "buttonId">[]) {
+  const acts = useHostActs();
+
+  useLiveFollowsOf(links, sameButton, ({ agentId, buttonId }) =>
+    acts[ACT_KIND.AGENTS_REPLY_BUTTON_FOLLOW]({ agentId, buttonId }),
   );
 }
 
-function answersOf(
-  reads: readonly { readonly data: ReplyButtonAnswerView | undefined }[],
-): readonly (ReplyButtonAnswerView | undefined)[] {
-  return reads.map((read) => read.data);
-}
-
-function viewOf(answer: ReplyButtonAnswerView | undefined): ReplyButtonView | undefined {
-  return answer === undefined || "failure" in answer ? undefined : answer;
-}
-
-function useAccountId(): string | undefined {
-  const { data } = useQuery({
-    ...appStateQuery,
-    select: (state) => signedInAccountId(state.account),
-  });
-
-  return data;
-}
-
-function buttonQuery(
-  acts: ReturnType<typeof useHostActs>,
-  accountId: string | undefined,
-  link: Pick<ReplyButtonLink, "agentId" | "buttonId">,
-) {
-  return {
-    queryKey: [REPLY_BUTTON_QUERY, accountId, link.agentId, link.buttonId],
-    queryFn: () =>
-      acts[ACT_KIND.AGENTS_REPLY_BUTTON]({ agentId: link.agentId, buttonId: link.buttonId }),
-    retry: false,
-  } as const;
+function selectReplyButtons(state: AppStateSnapshot) {
+  return state[LIVE_READ.REPLY_BUTTONS];
 }
 
 export function usePlaceAddress(
@@ -119,10 +101,8 @@ export function useSuggestionLooks(
   workspaceId: string | undefined,
   taskId: string | undefined,
 ): (link: ReplyButtonLink, words: string) => SuggestionLook | undefined {
-  const acts = useHostActs();
   const router = useRouter();
   const onTab = useOnTab();
-  const accountId = useAccountId();
 
   const experimentSelect = useMemo(
     () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.REPLY_BUTTONS),
@@ -144,25 +124,13 @@ export function useSuggestionLooks(
     shareAppState,
   );
 
-  const answers = useQueries({
-    queries: links.map((link) => buttonQuery(acts, accountId, link)),
-    combine: answersOf,
-  });
+  useButtonFollows(links);
+  const { data: held } = useQuery({ ...appStateQuery, select: selectReplyButtons });
 
   return useMemo(() => {
-    const views = new Map<string, Map<string, ReplyButtonView>>();
-
-    links.forEach((link, at) => {
-      const view = viewOf(answers[at]);
-
-      if (view === undefined) return;
-      const byButton = views.get(link.agentId) ?? new Map<string, ReplyButtonView>();
-      byButton.set(link.buttonId, view);
-      views.set(link.agentId, byButton);
-    });
-
     return (link: ReplyButtonLink, words: string): SuggestionLook | undefined => {
-      const view = views.get(link.agentId)?.get(link.buttonId);
+      if (!on) return undefined;
+      const view = held?.[link.agentId]?.[link.buttonId]?.rows;
 
       if (view === undefined) return undefined;
       const { action } = view;
@@ -204,27 +172,47 @@ export function useSuggestionLooks(
         onPress,
       };
     };
-  }, [links, answers, router, onTab, taskId]);
+  }, [on, held, router, onTab, taskId]);
 }
 
 export function useOpenedSuggestion({
   suggestedBy,
   button,
 }: SuggestionParams): OpenedSuggestion | undefined {
-  const acts = useHostActs();
-  const accountId = useAccountId();
-  const link = { agentId: suggestedBy ?? "", buttonId: button ?? "" };
+  const link = useMemo(
+    () => ({ agentId: suggestedBy ?? "", buttonId: button ?? "" }),
+    [suggestedBy, button],
+  );
 
-  const { data } = useQuery({
-    ...buttonQuery(acts, accountId, link),
-    enabled: suggestedBy !== undefined && button !== undefined,
-  });
+  useButtonFollows(suggestedBy === undefined || button === undefined ? NO_LINKS : [link]);
 
-  const view = viewOf(data);
+  const select = useMemo(
+    () => (state: AppStateSnapshot) =>
+      state[LIVE_READ.REPLY_BUTTONS][link.agentId]?.[link.buttonId],
+    [link],
+  );
+
+  const live = heldValue(useHeld(select));
+  const [seen, setSeen] = useState<ReplyButtonView | undefined>(undefined);
+
+  if (live !== undefined && live !== seen) setSeen(live);
+
+  const view =
+    live ??
+    (seen !== undefined && seen.agentId === link.agentId && seen.id === link.buttonId
+      ? seen
+      : undefined);
 
   if (view === undefined || (view.pressed?.agent ?? null) !== null) return undefined;
 
   return { suggestion: draftSuggestionOf(link, view.action, view.label), view };
+}
+
+export function suggestionGone(result: SuggestionSendResult): boolean {
+  if (!("failure" in result)) return false;
+  const { cause } = result.failure;
+
+  return Predicate.hasProperty(cause, "failure") && cause.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 }
 
 export function useSuggestionSender(): (
@@ -232,19 +220,13 @@ export function useSuggestionSender(): (
   refusal: SuggestionRefusal,
 ) => Promise<SuggestionSendResult> {
   const acts = useHostActs();
-  const queries = useQueryClient();
-  const accountId = useAccountId();
 
   return useCallback(
     async (params, refusal) => {
       const answer = await acts[ACT_KIND.AGENTS_REPLY_BUTTON_PRESS](params).catch(unanswered);
 
-      if (!("failure" in answer)) {
-        queries.setQueryData(buttonQuery(acts, accountId, params).queryKey, answer);
-      }
-
       return suggestionSendResult(answer, refusal);
     },
-    [acts, queries, accountId],
+    [acts],
   );
 }

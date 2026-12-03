@@ -53,6 +53,7 @@ import type { RepositoryPullRequestParams } from "@repo/features/pull-request-vi
 import type { FailureSurface } from "@repo/features/shown-failure";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { workingTime } from "@repo/features/time-format";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -147,7 +148,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   type ComponentProps,
   createContext,
@@ -182,6 +183,7 @@ import {
   repositoryPullRequestPartRetryMutation,
   repositoryPullRequestPublishedQuery,
   repositoryPullRequestQuery,
+  useHeld,
 } from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
@@ -388,7 +390,7 @@ interface PartRead<A> {
 }
 
 function usePartRead<Answer>(
-  held: UseQueryResult<Answer>,
+  held: HeldRead<Answer>,
   part: PullRequestPart,
   asked: RepositoryPullRequestParams | undefined,
 ) {
@@ -407,9 +409,10 @@ function usePartRead<Answer>(
       .finally(() => setAsking((count) => count - 1));
   }, [retry, part, asked]);
 
-  const answer = held.data ?? (held.isError ? UNANSWERED : undefined);
+  const answer =
+    heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: asking > 0 || held.isPending, ask };
+  return { answer, out: asking > 0 || held.standing === HELD_STANDING.NEVER, ask };
 }
 
 function partOf<A>(read: PartRead<A>): Part<A> {
@@ -2843,25 +2846,25 @@ function PullRequestTabBody({
   const asked = shown ? pullRequest : undefined;
 
   const pullRequestRead = usePartRead(
-    useQuery(repositoryPullRequestQuery(asked)),
+    useHeld(repositoryPullRequestQuery(asked)),
     PULL_REQUEST_PART.PULL_REQUEST,
     asked,
   );
 
   const conversationRead = usePartRead(
-    useQuery(repositoryPullRequestConversationQuery(asked)),
+    useHeld(repositoryPullRequestConversationQuery(asked)),
     PULL_REQUEST_PART.CONVERSATION,
     asked,
   );
 
   const checksRead = usePartRead(
-    useQuery(repositoryPullRequestChecksQuery(asked)),
+    useHeld(repositoryPullRequestChecksQuery(asked)),
     PULL_REQUEST_PART.CHECKS,
     asked,
   );
 
   const publishedRead = usePartRead(
-    useQuery(repositoryPullRequestPublishedQuery(asked)),
+    useHeld(repositoryPullRequestPublishedQuery(asked)),
     PULL_REQUEST_PART.PUBLISHED,
     asked,
   );
@@ -2977,7 +2980,7 @@ function PullRequestTabBody({
 
     if (was === undefined || head === undefined || was === head) return;
 
-    if (askedYet(changesNow.current)) changesNow.current.ask();
+    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
   }, [head]);
 
   const chapters = useChaptersRead(

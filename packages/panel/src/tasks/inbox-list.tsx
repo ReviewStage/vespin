@@ -49,8 +49,6 @@ import {
   CHIP_LOOK,
   Chip,
   ChipName,
-  ComposeIcon,
-  EMPTY_STATE_ACTION_LOOK,
   EmptyState,
   type EmptyStateAction,
   ERROR_STATE_PLACEMENT,
@@ -954,26 +952,11 @@ function SearchEmpty({ searched }: { searched: string }): React.JSX.Element {
   );
 }
 
-const NEW_TASK_LABEL = "New task";
-
-export function newTaskAction(onNewTask: (() => void) | undefined): EmptyStateAction | undefined {
-  return onNewTask === undefined
-    ? undefined
-    : {
-        label: NEW_TASK_LABEL,
-        look: EMPTY_STATE_ACTION_LOOK.PRIMARY,
-        icon: <ComposeIcon />,
-        onClick: onNewTask,
-      };
-}
-
 export function InboxPaneEmpty({
   listed,
-  newTask,
   none = NEEDS_YOU.NONE,
 }: {
   listed: number;
-  newTask?: (() => void) | undefined;
   none?: string | undefined;
 }): React.JSX.Element {
   const coarse = useCoarsePointer();
@@ -981,7 +964,7 @@ export function InboxPaneEmpty({
   if (listed === 0) {
     return (
       <ReplayUnmask>
-        <EmptyState replayUnmasked icon={<InboxIcon />} action={newTaskAction(newTask)}>
+        <EmptyState replayUnmasked icon={<InboxIcon />}>
           {none}
         </EmptyState>
       </ReplayUnmask>
@@ -1017,7 +1000,6 @@ export function InboxListNote({
   onRetry,
   searched,
   searching = false,
-  onNewTask,
   none = NEEDS_YOU.NONE,
 }: {
   failed: boolean;
@@ -1025,7 +1007,6 @@ export function InboxListNote({
   readingOlder?: boolean | undefined;
   empty: boolean;
   alone: boolean;
-  onNewTask?: (() => void) | undefined;
   filteredOut: InboxScopeChoices | undefined;
   counts: InboxCounts;
   onList: () => void;
@@ -1068,7 +1049,7 @@ export function InboxListNote({
 
   return (
     <ReplayUnmask>
-      <EmptyState replayUnmasked icon={<InboxIcon />} action={newTaskAction(onNewTask)}>
+      <EmptyState replayUnmasked icon={<InboxIcon />}>
         {none}
       </EmptyState>
     </ReplayUnmask>

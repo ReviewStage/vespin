@@ -61,7 +61,7 @@ export function WindowTitleBar({
   workspaceName,
   onPointerLeave,
 }: {
-  /** What stands at the bar's start: the sidebar's toggle, and while the sidebar is folded, New task and the offline mark. */
+  /** What stands at the bar's start: the sidebar's toggle, and while the sidebar is folded, the offline mark. */
   lead: ReactNode;
   history: NavigationHistory;
   workspaceName: string | undefined;

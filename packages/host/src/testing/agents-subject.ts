@@ -18,6 +18,8 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
+  type ReplyButtonAnswerView,
+  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -344,6 +346,8 @@ function fakeService() {
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
+  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeGate: Effect.Effect<void> = Effect.void;
   let commandAddGate: Effect.Effect<void> = Effect.void;
@@ -764,8 +768,8 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    pressReplyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    replyButton: () => Effect.sync(() => buttonAnswer),
+    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1154,6 +1158,11 @@ function fakeService() {
       chatAnswer = answer;
       chatSendGate = gate;
     },
+    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
+      buttonAnswer = read;
+
+      if (press !== undefined) pressAnswer = press;
+    },
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
     },
@@ -1437,12 +1446,16 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: InboxKeeping;
+    /** Whether the windows draw a log's gaps (`DrawsGaps`); they do where none is said, as the panel's do. */
+    drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
+    /** Whether the account's Settings writes are drawn at once (Instant surfaces); none waits on the service. */
+    instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1455,6 +1468,15 @@ export function subject(
       emit: (kind: GatewayEventKind, payload: WireValue) =>
         void events.push({ kind, payload, asked: service.asked.length }),
       now: () => NOW,
+      createId: (() => {
+        let made = 0;
+
+        return () => {
+          made += 1;
+
+          return `made-${made}`;
+        };
+      })(),
     };
 
     const account = { capabilitiesActive: () => options.signedIn ?? true };
@@ -1466,6 +1488,7 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
+      drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
@@ -1510,6 +1533,7 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
+      instant: () => options.instant === true,
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1551,6 +1575,8 @@ export function subject(
       call,
       focus,
       acts: { ...composer.acts, ...accountAsks.acts },
+      /** The fake service's client, which a test spies on to answer one call its own way. */
+      client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
       transcripts,
@@ -1587,6 +1613,7 @@ export function subject(
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
       holdAgentPage: service.holdAgentPage,
+      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       sealAccount: service.sealAccount,
@@ -1626,6 +1653,7 @@ export function subject(
       memories: () => toldLive(LIVE_READ.MEMORIES),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
+      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.

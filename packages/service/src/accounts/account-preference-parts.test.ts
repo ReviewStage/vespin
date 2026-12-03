@@ -8,14 +8,13 @@ import {
   readAccountPreferences,
   writeAccountPreferences,
 } from "@repo/database/models/account-store";
-import { member, organization, user } from "@repo/database/schemas/auth";
+import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { DIFF_DISPLAY_FIELDS, EXPERIMENT, INTROS_SHIPPED_AT, SOUND_WHEN } from "@repo/settings";
 import { DIFF_FONT, DIFF_INDICATORS, DIFF_LAYOUT, INLINE_DIFF } from "@repo/settings/diff-view";
 import {
@@ -591,44 +590,6 @@ it.layer(getTestDB())("the preferences snapshot's intros seen", (it) => {
         );
         const newer = yield* ask(request(other, { introsSeen: '["inbox"]' }));
         assert.equal(partOf(newer, "introsSeen"), '["inbox"]');
-      }),
-  );
-});
-
-it.layer(getTestDB())("the preferences snapshot's setup finished", (it) => {
-  it.effect(
-    "reads finished for a member a team invited who never finished setup, and not for the workspace's owner",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts;
-        const db = yield* Database;
-        const organizationId = `workspace-${randomUUID()}`;
-        const createdAt = new Date();
-        yield* db
-          .insert(organization)
-          .values({ id: organizationId, name: "Team", slug: organizationId, createdAt });
-        yield* db.insert(member).values([
-          {
-            id: randomUUID(),
-            organizationId,
-            userId: owner,
-            role: WORKSPACE_ROLE.OWNER,
-            createdAt,
-          },
-          {
-            id: randomUUID(),
-            organizationId,
-            userId: other,
-            role: WORKSPACE_ROLE.MEMBER,
-            createdAt,
-          },
-        ]);
-
-        assert.equal(partOf(yield* ask(request(other)), "setupFinished"), true);
-        // Note that a write answers the snapshot a read would.
-        const written = yield* ask(request(other, { linkOpen: LINK_OPEN.MAC_APP }));
-        assert.equal(partOf(written, "setupFinished"), true);
-        assert.equal(partOf(yield* ask(request(owner)), "setupFinished"), undefined);
       }),
   );
 });

@@ -26,7 +26,7 @@ const EXTENSION_OVERRIDES: ReadonlyMap<string, FileType> = new Map(
  * extensions, longest first ("d.ts" before "ts"), the complete set's
  * override before the shared table, and a page where no rule names it.
  */
-export function fileType(path: string): FileType {
+function fileType(path: string): FileType {
   const name = (path.split("/").at(-1) ?? path).toLowerCase();
   const named = BY_NAME.get(name);
 

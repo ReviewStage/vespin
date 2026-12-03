@@ -167,7 +167,11 @@ import type {
 } from "./compose-workspaces.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, TASKS_FOLLOWS } from "./contract/index.js";
-import { commentSubjectOf, descriptionCommentReads } from "./description-comment-reads.js";
+import {
+  CommentSubjectKey,
+  commentSubjectOf,
+  descriptionCommentReads,
+} from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
@@ -180,7 +184,6 @@ import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
   DescriptionPictureKey,
-  FileAtCommitKey,
   type KeptContent,
   keptOfTask,
   PageVersionKey,
@@ -201,6 +204,12 @@ import {
   pullRequestListing,
 } from "./pull-request-parts.js";
 import { type OfflineRefused, TASK_QUEUED_WRITE, untaken } from "./queued-writes.js";
+import {
+  repositoryFileKey,
+  repositoryFileReads,
+  repositoryFolderKey,
+  repositoryPathsKey,
+} from "./repository-file-reads.js";
 import type { RunMode } from "./run-mode.js";
 import { sidebarCollections, sidebarWrites } from "./sidebar-collections.js";
 import {
@@ -805,6 +814,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
 
+  const repositoryFiles = yield* repositoryFileReads({
+    client,
+    served,
+    gate,
+    focus: dependencies.focus,
+    accountId: dependencies.accountId,
+    kept,
+    tellFiles: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FILE_FOLLOW),
+    tellFolders: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FOLDER_FOLLOW),
+    tellPaths: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PATHS_FOLLOW),
+  });
+
   const repositoriesMovedIn = (workspaceIds: ReadonlySet<string>) =>
     repositoryLists.wake(
       (workspace) => workspace === EVERY_WORKSPACE || workspaceIds.has(workspace),
@@ -1065,6 +1086,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
+    // Note that a task found gone lets go of its history, its pages, and its description's threads too, held and kept, so no window draws any of them again.
+    gone: (taskId) =>
+      Effect.all(
+        [
+          heldHistories.forget(taskId),
+          heldPageReads.forget(new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: taskId })),
+          comments.forget(new CommentSubjectKey({ taskId, pageId: undefined })),
+        ],
+        { discard: true },
+      ),
   });
 
   const editWaits = yield* FiberMap.make<string>();
@@ -2168,6 +2199,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
               if (written === undefined) return { refused: false };
               yield* kept.forget(keptOfTask(taskId));
+              yield* documents.gone(taskId);
 
               if (view.activeTaskId === taskId) closeActive();
 
@@ -2444,46 +2476,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.gen(function* () {
         screenAsks += 1;
         yield* serial(Effect.sync(closeActive));
-      }),
-    TASKS_FILE: (read) =>
-      Effect.gen(function* () {
-        if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        const { path, firstLine, lastLine, raw, ref } = read;
-
-        const window = {
-          path,
-          firstLine,
-          lastLine,
-          ...(raw === undefined ? undefined : { raw }),
-          ...(ref === undefined ? undefined : { ref }),
-        };
-
-        const asked = served(
-          "taskId" in read
-            ? client.readFile(read.taskId, window)
-            : client.readRepositoryFile(read, window),
-        );
-
-        const answer = yield* ref === undefined
-          ? asked
-          : kept.answer(
-              new FileAtCommitKey({
-                taskId: "taskId" in read ? read.taskId : undefined,
-                workspaceId: "taskId" in read ? undefined : read.workspaceId,
-                repository: "taskId" in read ? undefined : read.repository,
-                path,
-                ref,
-                raw: raw === true,
-                firstLine: raw === true ? undefined : firstLine,
-                lastLine: raw === true ? undefined : lastLine,
-              }),
-              dependencies.accountId,
-              asked,
-              (file) =>
-                file !== undefined && ("file" in file || "text" in file) ? file : undefined,
-            );
-
-        return answer ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
       }),
     TASKS_TREE: (asked) =>
       Effect.gen(function* () {
@@ -2829,6 +2821,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       hold: ({ workspaceId }) => repositoryLists.hold(workspaceId ?? EVERY_WORKSPACE),
       retry: ({ workspaceId }) => repositoryLists.retry(workspaceId ?? EVERY_WORKSPACE),
     },
+    TASKS_FILE_FOLLOW: {
+      hold: (file) => repositoryFiles.files.hold(repositoryFileKey(file)),
+      retry: (file) => repositoryFiles.files.retry(repositoryFileKey(file)),
+    },
+    TASKS_FOLDER_FOLLOW: {
+      hold: (folder) => repositoryFiles.folders.hold(repositoryFolderKey(folder)),
+      retry: (folder) => repositoryFiles.folders.retry(repositoryFolderKey(folder)),
+    },
+    TASKS_PATHS_FOLLOW: {
+      hold: (place) => repositoryFiles.paths.hold(repositoryPathsKey(place)),
+      retry: (place) => repositoryFiles.paths.retry(repositoryPathsKey(place)),
+    },
     TASKS_LINK_STANDING_FOLLOW: { hold: (link) => linkStandings.hold(new LinkStandingKey(link)) },
     TASKS_BROWSER_TABS_FOLLOW: { hold: (place) => heldBrowserTabs.hold(browserTabsOwnerOf(place)) },
     TASKS_PAGES_FOLLOW: { hold: (place) => heldPageReads.hold(pageOwnerOf(place)) },
@@ -2868,6 +2872,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* comments.open;
       yield* linkStandings.open;
       yield* repositoryLists.open;
+      yield* repositoryFiles.files.open;
+      yield* repositoryFiles.folders.open;
+      yield* repositoryFiles.paths.open;
       yield* documents.open;
 
       if (!gate()) return;
@@ -2908,6 +2915,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* comments.end;
       yield* linkStandings.end;
       yield* repositoryLists.end;
+      yield* repositoryFiles.files.end;
+      yield* repositoryFiles.folders.end;
+      yield* repositoryFiles.paths.end;
       yield* FiberMap.clear(editWaits);
       yield* documents.end;
       yield* FiberHandle.clear(listFollow);

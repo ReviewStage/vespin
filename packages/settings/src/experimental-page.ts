@@ -32,7 +32,7 @@ const FLIP_WORDS = {
   },
   [EXPERIMENT.HARNESS_SWITCH]: {
     on: (workspace: string) =>
-      `Lets members in ${workspace} move an agent to another provider's model mid-chat, where it goes on in a fresh session with the chat so far as history.`,
+      `Lets members in ${workspace} move an agent to another provider's model mid-chat; it continues in a new session that carries the chat so far.`,
     off: (workspace: string) =>
       `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
   },
@@ -41,6 +41,12 @@ const FLIP_WORDS = {
       `Lets members in ${workspace} start agents on Gemini's models, each on their own Gemini API key.`,
     off: (workspace: string) =>
       `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
+  },
+  [EXPERIMENT.INSTANT_SURFACES]: {
+    on: (workspace: string) =>
+      `Lets every list and page in ${workspace} draw at once from what the device kept, take only what changed, and show a member's changes before the server answers.`,
+    off: (workspace: string) =>
+      `Returns every list and page in ${workspace} to waiting on the server before it draws.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,

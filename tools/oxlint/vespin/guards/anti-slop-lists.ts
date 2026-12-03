@@ -14,12 +14,12 @@ import { SANDBOX_DELETERS } from "../shared/sandbox-delete-guard.ts";
 import { WRITE_MUTATION_BASELINE } from "../shared/write-mutation-guard.ts";
 import type { RepositoryGuard } from "./guard.ts";
 
-export interface NamedList {
+interface NamedList {
   readonly name: string;
   readonly paths: readonly string[];
 }
 
-export function listProblems(
+function listProblems(
   lists: readonly NamedList[],
   exists: (file: string) => boolean,
   apart: readonly (readonly [NamedList, NamedList])[],
