@@ -589,7 +589,27 @@ export type AppManagerChatThreads = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
 >;
 
-export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
+/**
+ * A run of the account's Manager threads not read between those held, laid
+ * where a newest page did not meet the threads held, as over a page a launch
+ * before kept (`manager-threads-follow.ts`): last active after `below`, the
+ * latest active of the threads held under it, and before the threads held
+ * over it. The newest gap is read through the threads' own `before`, so the
+ * page a reader scrolls to reads it before the threads under it; `after` is
+ * where they are read below once it closes, none where those under it reach
+ * the account's first thread.
+ */
+export interface ManagerThreadsGap {
+  readonly below: number;
+  readonly after?: number;
+}
+
+/** The account's Manager threads as the host holds them: their pages, the latest active first, and the runs not read between them, newest first; none while they run unbroken. */
+export interface AppManagerThreadsPage extends ManagerThreadsPageView {
+  readonly gaps?: readonly ManagerThreadsGap[];
+}
+
+export type AppManagerThreads = Readonly<Record<string, AppHostRead<AppManagerThreadsPage>>>;
 
 export type AppAutomationReads = Pick<
   AppState,

@@ -625,6 +625,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         repositoriesMoved: tasks.repositoriesMoved,
         held,
         instant,
+        member,
       }),
     );
 
@@ -651,6 +652,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         held,
         focus,
+        instant,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,

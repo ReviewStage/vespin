@@ -836,6 +836,7 @@ export function composeAgents(
         dependencies.kernel.emit,
         AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
       ),
+      instant: (agentId) => managerInstant(dependencies, agentId),
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -857,6 +858,7 @@ export function composeAgents(
         liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
       ),
       held: dependencies.keptManagerThreads,
+      // Note that the threads are the account's, across every workspace it is in, and belong to none, so they are held behind Instant surfaces on in any of them.
       instant: () => dependencies.instantSurfaces?.() === true,
     });
 
