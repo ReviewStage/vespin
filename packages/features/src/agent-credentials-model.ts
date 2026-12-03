@@ -169,6 +169,10 @@ export const CREDENTIAL_WORDS = {
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
   GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
+  GEMINI_OUT_OF_CREDIT:
+    "This key's Google billing account is out of Prepay credit. Add credits in AI Studio's Billing page, then paste the key again.",
+  GEMINI_FREE_TIER:
+    "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
@@ -261,7 +265,7 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
-export function limitWords(plan: SubscriptionKeySummary, now: number): string {
+export function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
   return plan.limitResetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
     : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(plan.limitResetsAt, now)}`;
@@ -321,6 +325,7 @@ export function planProblemWords(
 export function keyLineWords(
   provider: CredentialProvider,
   key: ProviderKeySummary,
+  now: number,
 ): string | undefined {
   const name = HARNESS_INFO[provider].keyName;
 
@@ -330,10 +335,18 @@ export function keyLineWords(
       return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
-    case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
+      return key.limitResetsAt === undefined
+        ? `Out of credit at ${name}.`
+        : `${limitWords(key, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
-      return `Out of credit at ${name}.`;
+      return provider === PROVIDER_KEY_PROVIDER.GOOGLE
+        ? CREDENTIAL_WORDS.GEMINI_FREE_TIER
+        : `Out of credit at ${name}.`;
+    case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
+      return provider === PROVIDER_KEY_PROVIDER.GOOGLE
+        ? CREDENTIAL_WORDS.GEMINI_OUT_OF_CREDIT
+        : `Out of credit at ${name}.`;
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return "This key can no longer be read.";
   }

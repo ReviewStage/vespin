@@ -30,6 +30,7 @@ import { providerModelOf } from "../../providers/model-catalog.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
 import { SESSION_TURN, SESSION_TURN_KIND } from "../sessions/agent-sessions.js";
 import {
+  limitResetAt,
   NATIVE_ENDING,
   NATIVE_MOMENT,
   type NativeContextUsage,
@@ -965,8 +966,15 @@ class Fold {
       }
 
       case NATIVE_MOMENT.PLAN: {
+        const keyResetsAt =
+          this.#context.ownKey && moment.keyResets !== undefined
+            ? limitResetAt(moment.keyResets, this.#context.now)
+            : undefined;
+
         const resetsAt =
-          moment.status === PLAN_STATUS.LIMIT_REACHED ? this.state.rateLimitResetsAt : undefined;
+          moment.status === PLAN_STATUS.LIMIT_REACHED
+            ? (this.state.rateLimitResetsAt ?? keyResetsAt)
+            : undefined;
 
         const turnOpenedAt = this.state.turn?.openedAt;
         const turn = this.state.turn;
