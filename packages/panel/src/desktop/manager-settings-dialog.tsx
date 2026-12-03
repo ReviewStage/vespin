@@ -407,12 +407,11 @@ function AutomationsSection({
   agent: SettingsManager;
   onClose: () => void;
 }): React.JSX.Element {
-  const automations = useAutomations(agent.workspaceId);
+  const { read, reload } = useAutomations(agent.workspaceId);
   const phone = usePhoneRoom();
   const { onOpen } = useAutomationsOpen();
   const workspaces = useAppStateSlice(selectWorkspaces);
   const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
-  const { read, reload } = automations;
   const listed = read !== undefined && "automations" in read ? read.automations : [];
   const aimed = listed.filter((automation) => aimedAt(automation, agent.id));
 
@@ -458,7 +457,6 @@ function AutomationsSection({
             order={DEFAULT_AUTOMATIONS_ORDER}
             workspace={workspace}
             narrow={phone}
-            automations={automations}
             onOpen={(automation) =>
               open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
             }

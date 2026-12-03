@@ -41,6 +41,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppPersonPage } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -124,6 +125,7 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { useInstantWorkspaceWrites } from "../settings/instant-writes.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyList } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
@@ -142,11 +144,13 @@ import {
   useAgentsStartedBy,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
-import { useManagerAgents } from "../tasks/workspace-managers.js";
+import { useManagerAgents, useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ActionMenu, type MenuAction, rowMenu } from "./action-menu.js";
 import { AGENT_ROW_CELLS, AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { useAgentsSelection } from "./agents-selection.js";
+import { AutomationListRow } from "./automation-list-row.js";
 import { STANDING_GLYPH } from "./automation-runs-panel.js";
 import { ManagerRow } from "./manager-row.js";
 
@@ -773,7 +777,48 @@ function AutomationRow({
   );
 }
 
-/** Their automations' rows. */
+/**
+ * Their automations as the Automations page draws them (`AutomationListRow`),
+ * under Unified surfaces: its switch, its muting while off, and its whole ⋯,
+ * its Manager named where it is aimed at one.
+ */
+function ListedAutomationRows({
+  automations,
+  tasks,
+  now,
+  onOpen,
+}: {
+  automations: readonly AutomationSummary[];
+  tasks: TasksControl;
+  now: number;
+  onOpen: (automation: AutomationSummary) => void;
+}): React.JSX.Element {
+  const phone = usePhoneRoom();
+
+  const { managers } = useWorkspaceManagers(
+    tasks.workspace?.id,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  );
+
+  return (
+    <>
+      {automations.map((automation) => (
+        <AutomationListRow
+          key={automation.id}
+          automation={automation}
+          workspace={tasks.workspace}
+          managers={managers}
+          now={now}
+          narrow={phone}
+          onOpen={() => onOpen(automation)}
+        />
+      ))}
+    </>
+  );
+}
+
+/** Their automations' rows: the Automations page's own under Unified surfaces, else the page's own short row. */
 function AutomationRows({
   automations,
   tasks,
@@ -784,6 +829,14 @@ function AutomationRows({
   now: number;
 }): React.JSX.Element {
   const door = useAutomationsDoor(tasks);
+  const unified = useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.UNIFIED_SURFACES);
+
+  const open = (automation: AutomationSummary) =>
+    door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id });
+
+  if (unified) {
+    return <ListedAutomationRows automations={automations} tasks={tasks} now={now} onOpen={open} />;
+  }
 
   return (
     <>
@@ -793,12 +846,7 @@ function AutomationRows({
           automation={automation}
           workspaceName={tasks.workspace?.name}
           now={now}
-          onOpen={() =>
-            door.open({
-              kind: AUTOMATIONS_PAGE.EDIT,
-              automationId: automation.id,
-            })
-          }
+          onOpen={() => open(automation)}
         />
       ))}
     </>
