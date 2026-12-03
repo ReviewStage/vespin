@@ -51,7 +51,9 @@ import {
   type AppHistories,
   type AppHostRead,
   type AppInboxItems,
+  type AppInboxStarts,
   type AppManagerChat,
+  type AppManagerChatThread,
   type AppMemories,
   type AppState,
   type AppStateDelivery,
@@ -59,6 +61,7 @@ import {
   type AppStateSnapshot,
   type AppTranscript,
   memoriesHolder,
+  NO_INBOX_STARTS,
   OWN_TRANSCRIPT,
   sharesUsageData,
   withAppStateDelivery,
@@ -187,6 +190,10 @@ export const selectInbox = (state: AppStateSnapshot) => state.inbox;
 export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiting;
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
+
+/** The Inbox thread starts still on their way, none before the host told any. */
+export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
+  state.inboxStarts ?? NO_INBOX_STARTS;
 
 export const selectMachineCommands = (state: AppStateSnapshot) => state.machineCommands;
 
@@ -808,7 +815,7 @@ export function selectWorkspaceExperiment(
 }
 
 /** Whether `experiment` is on in any of `workspaces`, as a write of the account's own, which names none, asks. */
-export function experimentInAnyWorkspace(
+function experimentInAnyWorkspace(
   workspaces: readonly ChoosingWorkspace[],
   experiment: WorkspaceExperiment,
 ): boolean {
@@ -861,6 +868,14 @@ export function selectManagerChat(
   agentId: string,
 ): (state: AppStateSnapshot) => AppHostRead<AppManagerChat> | undefined {
   return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
+}
+
+/** One thread of a Manager's chat as a window holds its read apart, kept or answered; none where none holds it. */
+export function selectManagerChatThread(
+  agentId: string,
+  root: string,
+): (state: AppStateSnapshot) => AppHostRead<AppManagerChatThread> | undefined {
+  return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {

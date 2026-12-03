@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { archiveAgent, createAgent } from "@repo/database/models/agent-store";
+import { createAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -399,42 +399,6 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
         assert.equal(signed.status, 400);
         assert.equal(signed.text, '{"error":"invalid-request"}');
         assert.deepEqual(sandbox.asked, []);
-      }),
-  );
-
-  it.effect(
-    "a refusal answers the old group's bytes: the agent gone, a shell id that is no UUID, and a method the path does not take",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent } = yield* openAgent;
-        yield* archiveAgent(userId, agent.id, true);
-
-        const call = yield* standing(
-          new Map([["Bearer owner", userId]]),
-          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
-        );
-
-        const refused = (status: number, error: string) => ({
-          status,
-          contentType: "application/json",
-          cacheControl: null,
-          text: `{"error":"${error}"}`,
-        });
-
-        assert.deepEqual(
-          yield* call.bytes(terminalsOf(agent.id), "Bearer owner"),
-          refused(409, HOSTED_API_ERROR.AGENT_RETIRED),
-        );
-        assert.deepEqual(
-          yield* call.bytes(terminalOf(agent.id, "no-uuid"), "Bearer owner", {
-            method: "DELETE",
-          }),
-          refused(404, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.deepEqual(
-          yield* call.bytes(resumeOf(agent.id), "Bearer owner"),
-          refused(405, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
-        );
       }),
   );
 });

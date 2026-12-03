@@ -215,7 +215,7 @@ function accountMenuGroups(
   const groups: MenuEntry[][] = [
     ...(profile.length === 0 ? [] : [profile]),
     [
-      { label: "Changelog", icon: <NewspaperIcon />, onSelect: acts.onOpenChangelog },
+      { label: "What's new", icon: <NewspaperIcon />, onSelect: acts.onOpenChangelog },
       ...(finger
         ? []
         : [
@@ -227,7 +227,7 @@ function accountMenuGroups(
             },
           ]),
       {
-        label: "Contact us",
+        label: "Help",
         icon: <LifeBuoyIcon />,
         items: [
           {
@@ -235,7 +235,7 @@ function accountMenuGroups(
             icon: <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />,
             onSelect: acts.onOpenIssues,
           },
-          { label: "Email", icon: <MailIcon />, onSelect: acts.onEmail },
+          { label: "Email us", icon: <MailIcon />, onSelect: acts.onEmail },
         ],
       },
     ],

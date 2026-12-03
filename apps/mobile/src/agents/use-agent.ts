@@ -9,6 +9,7 @@ import {
   STOP_FAILED,
   UNARCHIVE_FAILED,
 } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentPageAnswerView,
@@ -26,6 +27,7 @@ import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analy
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
+import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   isAgentGone,
@@ -33,24 +35,28 @@ import {
   type ShownAgentStanding,
   shownAgentRead,
 } from "@repo/features/shown-agent-read";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
   AppHostRead,
   AppManagerChat,
+  AppManagerChatThread,
   AppStateSnapshot,
   AppTranscript,
 } from "@repo/host/app-state";
 import {
   type FollowedAgent,
   selectManagerChat,
+  selectManagerChatThread,
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUZZ,
+  GAP_STANDING,
+  type GapCursor,
+  type GapReads,
   latestStep,
   type MediaReads,
   mediaReads,
@@ -61,7 +67,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
@@ -255,7 +261,7 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
     if (messages === undefined) return undefined;
 
     const items = transcriptItems(messages, {
-      writing: agentStillWriting(status),
+      writing: agentAtWork(status),
       readerId: undefined,
       toggles: NO_TOGGLES,
       now: Date.now(),
@@ -478,6 +484,50 @@ export function useManagerChatRetry(agentId: string): () => void {
       refused("Reading the Manager's chat again"),
     );
   }, [acts, agentId]);
+}
+
+/**
+ * One thread of a Manager's chat read on its own (`MANAGER_CHAT_THREAD_READ`),
+ * held while the screen is in front and `root` names one: its root and
+ * replies as the host kept them across a launch (`managerChatThread`, v1),
+ * then as the service answers. `root` may name any message of the thread,
+ * whose thread the service finds by it. None holds nothing.
+ */
+export function useManagerChatThread(
+  agentId: string,
+  root: string | undefined,
+): HeldRead<AppManagerChatThread> {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  useFocusEffect(
+    useCallback(
+      () =>
+        root === undefined
+          ? undefined
+          : follow(
+              () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]({ agentId, root }),
+              () => undefined,
+            ),
+      [acts, follow, agentId, root],
+    ),
+  );
+
+  const select = useMemo(
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
+  );
+
+  return useHeld(select);
+}
+
+export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]({ agentId, root }).catch(
+      refused("Reading the thread again"),
+    );
+  }, [acts, agentId, root]);
 }
 
 function paused(ms: number): Promise<void> {
@@ -770,17 +820,16 @@ export interface PageHtml {
 }
 
 /**
- * A page's HTML at `version`, as the host answers it. Where it keeps what
- * it drew (`keeps`, Instant surfaces), a later version, or another read of
- * the same page, leaves the one standing drawn until its own lands, and one
- * that fails leaves it standing, so the page never gives way to a blank
- * read; else every new read starts from nothing, as it always did.
+ * A page's HTML at `version`, as the host answers it. A later version, or
+ * another read of the same page, leaves the one standing drawn until its own
+ * lands, and one that fails leaves it standing, so the page never gives way
+ * to a blank read, and a read of the newest draws the version kept on the
+ * phone at once, the newest taking its place when it lands.
  */
 export function usePageHtml(
   taskId: string | undefined,
   pageId: string,
   version: number | typeof PAGE_NEWEST | undefined,
-  keeps = false,
 ): PageHtml {
   const acts = useHostActs();
   const [read, setRead] = useState<PageRead>({ reading: true });
@@ -789,54 +838,97 @@ export function usePageHtml(
   const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
+  // The page open now, which a newest read asked before a version was named still lands on.
+  const opened = useRef({ taskId, pageId });
+  // The version a newest read drew after a version was named, which no read of an older version the pages follow named before it draws over.
+  const newestDrawn = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    opened.current = { taskId, pageId };
+  }, [taskId, pageId]);
   useEffect(() => {
     let current = true;
 
     if (version !== PAGE_NEWEST && version !== undefined && version === standing.current) return;
-    const kept = keeps && drawnPage.current === pageId;
+    const kept = drawnPage.current === pageId;
 
     if (!kept) {
       setRead({ reading: true });
       drawnPage.current = undefined;
+      newestDrawn.current = undefined;
     }
 
     standing.current = undefined;
 
     if (taskId === undefined || version === undefined) return;
+    // Whether the live read landed, after which the kept copy is never drawn over it, and whether the kept copy stands drawn, which a failed live read then leaves standing.
+    let landed = false;
+    let keptDrawn = kept;
+
+    const draw = (page: {
+      readonly html: string;
+      readonly title: string;
+      readonly version: number;
+    }) => {
+      standing.current = page.version;
+      drawnPage.current = pageId;
+      setRead({ html: page.html, title: page.title, version: page.version });
+    };
+
+    // Note that a newest read draws the version kept on the phone at once, where one is kept, and the newest takes its place at the reader's scroll when it lands.
+    if (!kept && version === PAGE_NEWEST) {
+      acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, kept: true }).then((answer) => {
+        if (!current || landed || !("page" in answer)) return;
+        keptDrawn = true;
+        draw(answer.page);
+      }, refused("The kept page"));
+    }
+
+    // Note that a newest read outlives a version named while it was asked, as the pages follow's kept rows name the kept version, and lands unless a later version already stands, so the newest is never dropped for the kept copy.
+    const outlives = () =>
+      version === PAGE_NEWEST &&
+      opened.current.taskId === taskId &&
+      opened.current.pageId === pageId;
+
     const named = version === PAGE_NEWEST ? {} : { version };
     acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, ...named }).then(
       (answer) => {
-        if (!current) return;
+        if (!current) {
+          if (outlives() && "page" in answer && answer.page.version >= (standing.current ?? 0)) {
+            newestDrawn.current = answer.page.version;
+            draw(answer.page);
+          }
 
-        if ("page" in answer) {
-          standing.current = answer.page.version;
-          drawnPage.current = pageId;
-          setRead({
-            html: answer.page.html,
-            title: answer.page.title,
-            version: answer.page.version,
-          });
-        } else if (!kept) setRead({ failed: true });
+          return;
+        }
+
+        landed = true;
+
+        if (!("page" in answer)) {
+          if (!keptDrawn) setRead({ failed: true });
+
+          return;
+        }
+
+        // Note that an older version than the newest already drawn stays undrawn, so the page never steps back while the pages follow catches up.
+        if (answer.page.version < (newestDrawn.current ?? 0)) return;
+
+        if (version === PAGE_NEWEST) newestDrawn.current = answer.page.version;
+        draw(answer.page);
       },
       (cause: unknown) => {
         refused("The page")(cause);
+        landed = true;
 
-        if (current && !kept) setRead({ failed: true });
+        if (current && !keptDrawn) setRead({ failed: true });
       },
     );
 
     return () => {
       current = false;
     };
-  }, [acts, taskId, pageId, version, asked, keeps]);
+  }, [acts, taskId, pageId, version, asked]);
 
   return { read, again };
-}
-
-interface OlderAsk<Before> {
-  readonly agentId: string;
-  readonly before: Before;
-  readonly failed: boolean;
 }
 
 export function useOlderPages(
@@ -869,72 +961,157 @@ export function useOlderChatPages(
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
 }
 
+/** The older replies of the thread `root` names, read on its own, before `before`; none where the thread holds them all. */
+export function useOlderThreadPages(
+  agentId: string,
+  root: string,
+  before: number | undefined,
+): OlderPages | undefined {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (at: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: at }),
+    [acts, agentId, root],
+  );
+
+  return useOlderReads(agentId, before, ask, "An older page of the thread");
+}
+
 function useOlderReads<Before extends string | number>(
   agentId: string,
   before: Before | undefined,
   ask: (before: Before) => Promise<AgentTranscriptOlderAnswer>,
   what: string,
 ): OlderPages | undefined {
-  const [asked, setAsked] = useState<OlderAsk<Before> | undefined>(undefined);
-  const out = useRef<OlderAsk<Before> | undefined>(undefined);
+  // Note that the screen's ask of a page is the shared controller's (`@repo/features/older-reads`), which a scroll in the same tick as another reads before either is drawn.
+  const [reads] = useState(() => olderReads<Before>());
+  useSyncExternalStore(reads.subscribe, reads.now);
 
+  // Note that a page that landed stays out until the pages it laid move the cursor past it, so it is never asked twice.
   const read = useCallback(
     (again: boolean) => {
       if (before === undefined) return;
-      const held = out.current;
 
-      if (
-        held !== undefined &&
-        held.agentId === agentId &&
-        held.before === before &&
-        (!held.failed || !again)
-      ) {
-        return;
-      }
-
-      const asking: OlderAsk<Before> = { agentId, before, failed: false };
-      out.current = asking;
-      setAsked(asking);
-
-      const settle = (next: OlderAsk<Before> | undefined) => {
-        if (out.current !== asking) return;
-        out.current = next;
-        setAsked(next);
-      };
-
-      ask(before).then(
-        (answer) => {
-          if ("failure" in answer) settle({ ...asking, failed: true });
-          else if (!answer.landed) settle(undefined);
-        },
-        (cause: unknown) => {
+      reads.ask(agentId, before, again, () =>
+        ask(before).then(olderAnswerStanding, (cause: unknown) => {
           refused(what)(cause);
-          settle({ ...asking, failed: true });
-        },
+
+          return OLDER_READ.FAILED;
+        }),
       );
     },
-    [ask, agentId, before, what],
+    [reads, ask, agentId, before, what],
   );
 
-  useEffect(() => {
-    const held = out.current;
-
-    if (held === undefined || held.failed) return;
-
-    if (held.agentId === agentId && held.before === before) return;
-    out.current = undefined;
-    setAsked(undefined);
-  }, [agentId, before]);
+  useEffect(() => reads.moved(agentId, before), [reads, agentId, before]);
 
   if (before === undefined) return undefined;
-  const here = asked !== undefined && asked.agentId === agentId && asked.before === before;
+  const standing = reads.standing(agentId, before);
 
   return {
-    reading: here && !asked.failed,
-    failed: here && asked.failed,
+    reading: standing === OLDER_READ.READING,
+    failed: standing === OLDER_READ.FAILED,
     onRead: () => read(false),
     onRetry: () => read(true),
   };
+}
+
+interface GapAsks {
+  readonly agentId: string;
+  readonly asked: ReadonlyMap<GapCursor, GapAsked>;
+}
+
+const GAP_ASKED = {
+  READING: "reading",
+  FAILED: "failed",
+  ANSWERED: "answered",
+} as const;
+
+type GapAsked = (typeof GAP_ASKED)[keyof typeof GAP_ASKED];
+
+function useGapReads(
+  agentId: string,
+  ask: (before: GapCursor) => Promise<AgentTranscriptOlderAnswer>,
+  what: string,
+): GapReads {
+  const [asks, setAsks] = useState<GapAsks>({ agentId, asked: new Map() });
+  const held = useRef(asks);
+
+  const settle = useCallback(
+    (before: GapCursor, asked: GapAsked) => {
+      const was = held.current;
+      const from = was.agentId === agentId ? was.asked : new Map<GapCursor, GapAsked>();
+      const next = { agentId, asked: new Map(from).set(before, asked) };
+      held.current = next;
+      setAsks(next);
+    },
+    [agentId],
+  );
+
+  const read = useCallback(
+    (before: GapCursor, again: boolean) => {
+      const was = held.current;
+      const asked = was.agentId === agentId ? was.asked.get(before) : undefined;
+
+      if (asked !== undefined && !(again && asked === GAP_ASKED.FAILED)) return;
+      settle(before, GAP_ASKED.READING);
+
+      ask(before).then(
+        (answer) => settle(before, "failure" in answer ? GAP_ASKED.FAILED : GAP_ASKED.ANSWERED),
+        (cause: unknown) => {
+          refused(what)(cause);
+          settle(before, GAP_ASKED.FAILED);
+        },
+      );
+    },
+    [agentId, ask, settle, what],
+  );
+
+  const here = asks.agentId === agentId ? asks.asked : undefined;
+
+  return useMemo(
+    () => ({
+      standing: (before: GapCursor) => {
+        const asked = here?.get(before);
+
+        return asked === GAP_ASKED.READING
+          ? GAP_STANDING.READING
+          : asked === GAP_ASKED.FAILED
+            ? GAP_STANDING.FAILED
+            : GAP_STANDING.WAITING;
+      },
+      onRead: (before: GapCursor) => read(before, false),
+      onRetry: (before: GapCursor) => read(before, true),
+    }),
+    [here, read],
+  );
+}
+
+export function useTranscriptGaps(agentId: string, callId?: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_TRANSCRIPT_OLDER]({
+        ...transcriptKey(agentId, callId),
+        before: String(before),
+      }),
+    [acts, agentId, callId],
+  );
+
+  return useGapReads(agentId, ask, "Earlier messages of the transcript");
+}
+
+export function useChatGaps(agentId: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]({ agentId, before: Number(before) }),
+    [acts, agentId],
+  );
+
+  return useGapReads(agentId, ask, "Earlier messages of the Manager's chat");
 }
 
 export function useTranscriptRetry(agentId: string, callId?: string): () => void {

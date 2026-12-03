@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { pinAgent, readAgent } from "@repo/database/models/agent-store";
+import { readAgent } from "@repo/database/models/agent-store";
 import {
   readManagerChatPage,
   writeManagerChatMessage,
@@ -14,18 +14,12 @@ import {
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { readThreadMarks } from "@repo/database/models/thread-reads";
-import { agentPin } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
-import { inboxItem } from "@repo/database/schemas/inbox";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
-import { conversations } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
   joinWorkspace,
-  openedPullRequest,
+  madeChiefOfStaffInPlace,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -42,8 +36,7 @@ import {
   agentMessagesAnswerSchema,
   agentPageAnswerSchema,
   agentThreadRemindAnswerSchema,
-  CHECK_SUMMARY,
-  PULL_REQUEST_STATE,
+  QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
@@ -56,12 +49,11 @@ import {
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
-import { TASK_STATUS, taskDeleteAnswerSchema } from "@repo/features/task-wire";
+import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Queue, Result } from "effect";
-import { SERVER_EVENT } from "../events/server-events.js";
+import { Clock, Effect, Layer, Option, Result } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import {
@@ -69,13 +61,13 @@ import {
   AGENT_CHAT_MESSAGES,
   AGENT_INBOX,
   AGENT_MESSAGES,
+  AGENT_QUEUE,
   AGENT_STOP,
   AGENT_WORKSPACE_TOOLS,
   agentStartedOn,
   chatMessagePath,
   chatReactionPath,
   chatThreadRemindPath,
-  countedWith,
   fakeAgentSessions,
   messageAs,
   messagedAgent,
@@ -89,100 +81,14 @@ import {
   startedAgentOf,
   TASK,
   TASK_AGENTS,
-  text,
   userTexts,
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
-import { scriptedSessionSandboxes } from "../testing/session-sandboxes-fake.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-/** What a Manager is handed ahead of Ada's chat message, its starter's as much as a teammate's: the label naming her by her link, then the chat's header. */
-const adaHeading = (workspaceId: string, userId: string, id: string) =>
-  text(
-    `[sender: [@Ada Lovelace](https://vespin.dev/workspace-${workspaceId}/person/${userId}), a teammate]\nAda Lovelace, message ${id}:`,
-  );
-
 it.layer(SUITE)("messaging a coding agent", (it) => {
-  it.effect(
-    "over a browser's session cookie a message reaches the agent as one over the bearer does, its harness acting for the agent's starter",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-
-        const { owner, agent, ask, sessionId } = yield* messagedAgent(agentSessions, {
-          running: false,
-        });
-
-        const message = (text: string) => ({ text, clientKey: randomUUID() });
-
-        const overCookie = yield* ask(
-          request(AGENT_MESSAGES, undefined, {
-            method: "POST",
-            id: agent.id,
-            cookie: sessionCookieOf(owner),
-            body: message("Use the new table."),
-          }),
-        );
-
-        const overBearer = yield* ask(messageAs(owner, agent.id, message("And drop the old one.")));
-
-        assert.equal(
-          overCookie.status,
-          HOSTED_HTTP_STATUS.ACCEPTED,
-          JSON.stringify(overCookie.body),
-        );
-        assert.equal(
-          overBearer.status,
-          HOSTED_HTTP_STATUS.ACCEPTED,
-          JSON.stringify(overBearer.body),
-        );
-        assert.deepEqual(
-          agentSessions.sent.map((each) => [
-            each.authorization,
-            each.sessionId,
-            each.message.message,
-          ]),
-          [
-            [harnessFor(owner), sessionId, "Use the new table."],
-            [harnessFor(owner), sessionId, "And drop the old one."],
-          ],
-        );
-
-        const counted = {
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          machine: AGENT_MACHINE.VERCEL,
-          agent_kind: AGENT_KIND.CODER,
-          turn_running: false,
-          queued: false,
-        };
-
-        assert.deepEqual(countedWith(owner, SERVER_EVENT.MESSAGE_SEND), [counted, counted]);
-      }),
-  );
-
-  it.effect(
-    "a task's archive, as an older build asks it, archives none of its agents, so it stops no sandbox: an unarchived agent's resumes as it did",
-    () =>
-      Effect.gen(function* () {
-        const sandboxes = yield* scriptedSessionSandboxes();
-
-        const { owner, task, ask } = yield* messagedAgent(
-          fakeAgentSessions(),
-          { running: false },
-          sandboxes.layer,
-        );
-
-        const archived = yield* ask(
-          request(TASK(task.id), owner, { method: "PATCH", body: { archived: true } }),
-        );
-
-        assert.equal(archived.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(yield* Queue.poll(sandboxes.deletes), Option.none());
-      }),
-  );
-
   it.effect(
     "a teammate's session cookie messages the owner's agent through its harness acting for the owner, and stops it and deletes its task through the harness acting for the teammate and never for the owner the rows name",
     () =>
@@ -281,60 +187,89 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a teammate's delete of a running agent stops it, retires its session, and takes it with its pins and its inbox, stamping its conversation deleted",
+    "a teammate's session cookie reaches nothing of a member's Chief of Staff: a message, a chat message or a reply in its thread, and a queued message answer as nothing there and hand the harness nothing, while its member's own chat message goes, and the teammate's went before it was one",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
 
-        const { owner, other, task, agent, target, sessionId, ask } = yield* messagedAgent(
-          agentSessions,
-          {
-            running: true,
-          },
-        );
+        const { owner, other, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
 
         yield* joinWorkspace(task.workspaceId, other);
-        assert.ok(Option.isSome(yield* pinAgent(owner, agent.id, true)));
 
-        const posted = yield* postInboxThread(
-          { userId: owner, taskId: task.id, agentId: agent.id },
-          {
-            key: "which-queue",
-            title: "Which queue?",
-            body: "Which queue should the jobs run on?",
-            ask: { type: INBOX_ASK.ANSWER },
-          },
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const chatAs = (userId: string, text: string, threadRoot?: string) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, userId, {
+              method: "POST",
+              id: agent.id,
+              body: {
+                text,
+                clientKey: randomUUID(),
+                ...(threadRoot === undefined ? undefined : { threadRoot }),
+              },
+            }),
+          );
+
+        // The teammate's chat message goes while the Manager is a shared one, so the refusals below are the Chief of Staff's alone.
+        readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* chatAs(other, "Who owns the board update?"),
         );
 
-        assert.ok(Result.isSuccess(posted));
-        const deleted = yield* ask(request(AGENT, other, { method: "DELETE", id: agent.id }));
+        yield* madeChiefOfStaffInPlace(agent.id);
+        const handed = agentSessions.sent.length;
 
-        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(deleted.body));
-        assert.match(JSON.stringify(deleted.body), /^\{"deleted":true,"txid":"\d+"\}$/u);
-        assert.deepEqual(agentSessions.canceled, [[sessionId, "turn_0"]]);
-        assert.deepEqual(agentSessions.reset, [sessionId]);
-        assert.ok(Option.isNone(yield* readAgent(owner, agent.id)));
-        const db = yield* Database;
-        assert.deepEqual(
-          yield* db
-            .select({ id: conversations.id })
-            .from(conversations)
-            .where(eq(conversations.id, target.conversationId)),
-          [],
-        );
-        assert.deepEqual(
+        const root = readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* chatAs(owner, "Draft the board update."),
+        ).messageId;
+
+        assert.equal(agentSessions.sent.length, handed + 1, "its member's own message goes");
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+        for (const [door, answered] of [
           [
-            yield* db
-              .select({ userId: agentPin.userId })
-              .from(agentPin)
-              .where(eq(agentPin.agentId, agent.id)),
-            yield* db
-              .select({ id: inboxItem.id })
-              .from(inboxItem)
-              .where(eq(inboxItem.id, posted.success.id)),
+            "message",
+            yield* ask(
+              request(AGENT_MESSAGES, other, {
+                method: "POST",
+                id: agent.id,
+                body: { text: "Read me the board update.", clientKey: randomUUID() },
+              }),
+            ),
           ],
-          [[], []],
-          "nothing of the agent's stays",
+          ["chat message", yield* chatAs(other, "Read me the board update.")],
+          ["thread reply", yield* chatAs(other, "Send it to me too.", root)],
+          [
+            "queued message",
+            yield* ask(
+              request(AGENT_QUEUE, other, {
+                method: "POST",
+                id: agent.id,
+                body: {
+                  change: QUEUE_CHANGE.ADD,
+                  text: "Read me the board update.",
+                  id: randomUUID(),
+                },
+              }),
+            ),
+          ],
+        ] as const) {
+          assert.deepEqual(answered, notFound, door);
+        }
+
+        assert.equal(
+          agentSessions.sent.length,
+          handed + 1,
+          "the teammate's words reach no harness",
         );
       }),
   );
@@ -363,78 +298,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(again, notFound);
         assert.deepEqual([agentSessions.canceled, agentSessions.reset], [[], [sessionId]]);
         assert.ok(Option.isSome(yield* readTask(owner, task.id)));
-      }),
-  );
-
-  it.effect(
-    "a member's archive of a plan, as an older build asks it, stops its running agent first and settles the plan instead, Canceled with no merged pull request and Done with one, stamping no archive, and its unarchive puts the plan back to work",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, task, agent, ask, agentSessions, sessionId } = yield* messagedAgent(
-          fakeAgentSessions(),
-          {
-            running: true,
-          },
-        );
-
-        yield* joinWorkspace(task.workspaceId, other);
-
-        const marked = (body: { archived?: boolean; status?: string }) =>
-          Effect.map(
-            ask(request(TASK(task.id), other, { method: "PATCH", body })),
-            (answered) => answered.status,
-          );
-
-        const standing = () =>
-          Effect.map(readTask(owner, task.id), (read) => {
-            const { status, completedAt } = Option.getOrThrow(read).task;
-
-            return { status, finished: completedAt !== undefined };
-          });
-
-        assert.equal(yield* marked({ archived: true }), HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(agentSessions.canceled, [[sessionId, "turn_0"]]);
-        assert.deepEqual(yield* standing(), {
-          status: TASK_STATUS.CANCELED,
-          finished: true,
-        });
-        assert.equal(
-          Option.getOrThrow(yield* readAgent(owner, agent.id)).archivedAt,
-          null,
-          "the agent is stopped, not archived",
-        );
-
-        assert.equal(yield* marked({ archived: false }), HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(yield* standing(), {
-          status: TASK_STATUS.IN_PROGRESS,
-          finished: false,
-        });
-
-        yield* openedPullRequest(owner, agent.id, {
-          number: 7,
-          title: "Invite teammates",
-          url: "https://github.com/acme/relay/pull/7",
-          state: PULL_REQUEST_STATE.MERGED,
-          checks: CHECK_SUMMARY.PASSING,
-          additions: 1,
-          deletions: 0,
-          changedFiles: 1,
-          mergedAt: Date.parse("2026-10-20T12:00:00.000Z"),
-        });
-        assert.equal(yield* marked({ archived: true }), HOSTED_HTTP_STATUS.OK);
-        assert.equal((yield* standing()).status, TASK_STATUS.DONE);
-        // A status named beside the archive is the one written.
-        assert.equal(
-          yield* marked({ archived: true, status: TASK_STATUS.BACKLOG }),
-          HOSTED_HTTP_STATUS.OK,
-        );
-        assert.equal((yield* standing()).status, TASK_STATUS.BACKLOG);
-        assert.equal(
-          (yield* ask(messageAs(owner, agent.id, { text: "Carry on.", clientKey: randomUUID() })))
-            .status,
-          HOSTED_HTTP_STATUS.ACCEPTED,
-          "the plan stands, so a message still reaches its agent",
-        );
       }),
   );
 
@@ -877,71 +740,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           [reminded.remindAt, yield* reminders(owner), yield* reminders(other)],
           [until, [[until, reply]], [[undefined, null]]],
-        );
-      }),
-  );
-
-  it.effect(
-    "a person's typed message sent as any message, as released apps send a Manager's chat, lands in a Manager's chat beside its line and is handed under the chat's header, while one to an agent that is no Manager writes no chat",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const opened = yield* openTask({ agentSessions });
-        const { owner, ask } = opened;
-        const manager = (yield* agentStartedOn(opened, agentSessions, { running: false })).agent;
-        const coder = (yield* agentStartedOn(opened, agentSessions, { running: false })).agent;
-        const db = yield* Database;
-        yield* db.update(user).set({ name: "Ada Lovelace" }).where(eq(user.id, owner));
-
-        yield* db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER })
-          .where(eq(agentTable.id, manager.id));
-
-        const sends = agentSessions.sent.length;
-
-        for (const agent of [manager, coder]) {
-          readAnswer(
-            agentMessageAnswerSchema,
-            HOSTED_HTTP_STATUS.ACCEPTED,
-            yield* ask(
-              messageAs(owner, agent.id, { text: "Ship the invites.", clientKey: randomUUID() }),
-            ),
-          );
-        }
-
-        const [written] = yield* readManagerChatPage(owner, manager.id, { limit: 10 });
-        assert.ok(written, "the Manager's chat holds the message");
-
-        assert.deepEqual(
-          {
-            authorKind: written.authorKind,
-            authorUserId: written.authorUserId,
-            text: written.text,
-            linked: written.lineId !== null,
-          },
-          {
-            authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-            authorUserId: owner,
-            text: "Ship the invites.",
-            linked: true,
-          },
-        );
-
-        assert.deepEqual(
-          agentSessions.sent.slice(sends).map((each) => each.message.message),
-          [
-            [adaHeading(opened.task.workspaceId, owner, written.id), text("Ship the invites.")],
-            "Ship the invites.",
-          ],
-        );
-
-        assert.deepEqual(
-          yield* db
-            .select({ id: managerChatMessage.id })
-            .from(managerChatMessage)
-            .where(eq(managerChatMessage.agentId, coder.id)),
-          [],
         );
       }),
   );

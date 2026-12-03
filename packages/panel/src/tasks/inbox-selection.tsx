@@ -15,40 +15,16 @@ import { type InboxRemindMany, REMIND_ME, remindManyGroups } from "./inbox-remin
 import { useInboxPresses } from "./inbox-writes.js";
 import type { MarkSaying } from "./use-inbox-read-marks.js";
 
-/**
- * inbox-selection.tsx -- what the Inbox offers for the items chosen in its list, at once: Mark as read or unread, Remind me, and Resolve, which its head draws as glyphs and a chosen row's menu as items.
- *
- * The list chooses its rows as a Mac's list does (`@repo/ui`'s
- * `list-selection.ts`), and while any is chosen its head says how many in
- * the list's name's place, with these acts beside (`SelectionToolbar`), and
- * a right-click on a chosen row offers the same acts under the count
- * (`selectionMenu`). An act stands only where it would change one of the
- * items chosen, and takes only those, as a Mac's menus hide what would do
- * nothing: Mark as read while one is unread, else Mark as unread, one item
- * whose words turn as Mail's do; Remind me always, its times set on every
- * item, with Clear reminders where one holds a reminder
- * (`inbox-remind.tsx`); and Resolve while one is open. Each mark goes as the
- * row's own does, one item at a time (`use-inbox-read-marks.ts`), and
- * answers with one toast once the service did, whose Undo, as ⌘Z, puts each
- * item it took back as it stood, and which names how many it refused. Resolve
- * resolves the open items without an answer as the row's own does, at once,
- * with one toast whose Undo takes them all back before any agent is told
- * (`inbox-close.tsx`). Each act lets the selection go.
- */
-
-/** Marks one listed item read or unread, answering whether the service took it, with what refused it where it did not. */
 export type InboxListMark = (
   listed: InboxListed<InboxAnyHolder>,
   unread: boolean,
   saying?: MarkSaying,
 ) => Promise<Kept>;
 
-/** What the Inbox offers for the items chosen in its list. */
 export interface InboxSelection {
   readonly acts: readonly SelectionGlyphAct[];
 }
 
-/** The acts on the items `listed`, chosen in the Inbox's list; none while none is. */
 export function useInboxSelection({
   listed,
   onClear,
@@ -57,27 +33,20 @@ export function useInboxSelection({
   onRemindMany,
   onPick,
 }: {
-  /** The items chosen, in the order the list draws them. */
   listed: readonly InboxListed<InboxAnyHolder>[];
   onClear: () => void;
-  /** Marks one item read or unread, answering whether the service took it; none where the list offers no mark. */
   onMark?: InboxListMark | undefined;
-  /** Resolves open items without an answer; none where the list offers no resolve. */
   onClose?: InboxResolver | undefined;
-  /** Sets or clears the reminder of several items; none where the list offers no reminder. */
   onRemindMany?: InboxRemindMany | undefined;
-  /** Opens the date picker by the items chosen for a time of the reader's own, handing it to `onAt`. */
   onPick?: ((items: readonly InboxFields[], onAt: (at: number) => void) => void) | undefined;
 }): InboxSelection {
   const toast = useToast();
-  // The items chosen as of the latest draw, which a time picked after the picker opened is set on.
   const chosenNow = useRef(listed);
   chosenNow.current = listed;
   const open = listed.filter(({ item }) => item.status === INBOX_STATUS.OPEN);
 
   const { mark: pressMark } = useInboxPresses();
 
-  // Note that each item's mark goes on its own, there being no act marking several.
   const markAll = (marking: readonly InboxListed<InboxAnyHolder>[], unread: boolean) => {
     if (onMark === undefined || marking.length === 0) return;
 
@@ -120,7 +89,6 @@ export function useInboxSelection({
     onClear();
   };
 
-  // Note that one mark stands, turned as Mail's is: read while any item chosen is unread, else unread.
   const mark = unread.length > 0 ? PANEL_COMMAND.MARK_READ : PANEL_COMMAND.MARK_UNREAD;
   const first = items[0];
 
@@ -151,7 +119,6 @@ export function useInboxSelection({
                 ? undefined
                 : () =>
                     onPick(items, (at) => {
-                      // Note that only the items still chosen as the time is picked take it, since one may have left the list while the picker stood.
                       const still = items.filter((item) =>
                         chosenNow.current.some((each) => each.item.id === item.id),
                       );

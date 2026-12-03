@@ -19,7 +19,9 @@ import {
   holderTask,
   holderWorkspaceId,
   type InboxAnyHolder,
+  type InboxOpened,
   knownAsk,
+  nodOnOpen,
 } from "@repo/features/inbox-list-model";
 import { INBOX_PUSH_PRESS, type InboxPushPress } from "@repo/features/inbox-push-wire";
 import {
@@ -63,9 +65,8 @@ import {
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUZZ,
   buzz,
@@ -330,6 +331,7 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
   groups: readonly Group[],
 ): readonly Group[] {
   const store = useHeldValue(sends);
+  const starts = useStartsOut();
   const reader = useReader();
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
@@ -338,29 +340,114 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
   }, [groups]);
 
   return useMemo(() => {
-    if (store.size === 0) return groups;
+    if (store.size === 0 && starts.size === 0) return groups;
 
     return groups.map((group) => {
-      if (!group.items.some((item) => (store.get(item.id)?.sending.size ?? 0) > 0)) return group;
+      if (!group.items.some((item) => sendingOn(store, starts, item.id).length > 0)) return group;
 
       return {
         ...group,
         items: group.items.map((row) => {
-          const held = store.get(row.id);
+          const sending = sendingOn(store, starts, row.id);
 
-          return held === undefined
+          return sending.length === 0
             ? row
-            : inboxRowSendingDrawn(row, [...held.sending.values()], held.taken, reader);
+            : inboxRowSendingDrawn(row, sending, store.get(row.id)?.taken ?? NONE_TAKEN, reader);
         }),
       };
     });
-  }, [groups, store, reader]);
+  }, [groups, store, starts, reader]);
+}
+
+/** A thread start on its way, drawn as a reply on its way is. */
+type StartSending = Extract<InboxSending, { readonly kind: typeof INBOX_SENDING.REPLY }>;
+
+const NO_STARTS: ReadonlyMap<string, readonly StartSending[]> = new Map();
+
+/**
+ * The thread starts the host holds on their way, by the item each was
+ * started from, as that item draws them, Sending at its thread's end, as a
+ * reply on its way: the host keeps a start until the service answers it,
+ * across a relaunch too (`inbox-starts.ts`).
+ */
+function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
+  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+
+  return useMemo(() => {
+    const starts = data?.starts ?? [];
+
+    if (starts.length === 0) return NO_STARTS;
+    const byItem = new Map<string, StartSending[]>();
+
+    for (const { itemId, key, text, attachments, at } of starts) {
+      const sending: StartSending = {
+        kind: INBOX_SENDING.REPLY,
+        key,
+        text,
+        files: inboxSendingFiles(key, attachments),
+        at,
+      };
+
+      byItem.set(itemId, [...(byItem.get(itemId) ?? []), sending]);
+    }
+
+    return byItem;
+  }, [data]);
+}
+
+/** The refused starts this app kept as Not delivered, by key, so one deleted since is never kept again. */
+const refusedStartsKept = new Set<string>();
+
+/**
+ * Keeps each start the host says the service refused as it was sent again
+ * from a launch before as Not delivered on the item it was started from,
+ * under the task it was started in, with why, once, since no box is left
+ * waiting on its answer. The app's root holds it, so it is kept whatever
+ * screen stands.
+ */
+export function useRefusedStartsKept(): void {
+  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const refused = data?.refused;
+  const readerId = useReader()?.userId;
+
+  useEffect(() => {
+    if (readerId === undefined) return;
+
+    for (const { key, itemId, taskId, text, attachments, at, failure } of refused ?? []) {
+      if (refusedStartsKept.has(key)) continue;
+      refusedStartsKept.add(key);
+      keepUndelivered(readerId, {
+        key,
+        taskId,
+        itemId,
+        text,
+        attachments,
+        files: attachments.length,
+        at,
+        why: refusedWords(failure),
+        startsThread: true,
+      });
+    }
+  }, [readerId, refused]);
+}
+
+/** What `itemId` has on its way: the sends this app holds for it, then the thread starts the host holds. */
+function sendingOn(
+  store: ReturnType<typeof sends.read>,
+  starts: ReadonlyMap<string, readonly InboxSending[]>,
+  itemId: string,
+): readonly InboxSending[] {
+  const held = store.get(itemId)?.sending;
+  const started = starts.get(itemId) ?? [];
+
+  return held === undefined ? started : [...held.values(), ...started];
 }
 
 export function useSendsDrawn<Group extends { readonly items: readonly InboxItem[] }>(
   groups: readonly Group[],
 ): readonly Group[] {
   const store = useHeldValue(sends);
+  const starts = useStartsOut();
   const reader = useReader();
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
@@ -369,23 +456,21 @@ export function useSendsDrawn<Group extends { readonly items: readonly InboxItem
   }, [groups]);
 
   return useMemo(() => {
-    if (store.size === 0) return groups;
+    if (store.size === 0 && starts.size === 0) return groups;
 
     return groups.map((group) => {
-      if (!group.items.some((item) => (store.get(item.id)?.sending.size ?? 0) > 0)) return group;
+      if (!group.items.some((item) => sendingOn(store, starts, item.id).length > 0)) return group;
 
       return {
         ...group,
         items: group.items.map((item) => {
-          const sending = store.get(item.id)?.sending;
+          const sending = sendingOn(store, starts, item.id);
 
-          return sending === undefined
-            ? item
-            : inboxSendingDrawn(item, [...sending.values()], reader);
+          return sending.length === 0 ? item : inboxSendingDrawn(item, sending, reader);
         }),
       };
     });
-  }, [groups, store, reader]);
+  }, [groups, store, starts, reader]);
 }
 
 export interface UndeliveredShown {
@@ -399,17 +484,19 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
   const thread = heldOf(item.id);
   const sending = useHeldValue(thread, (held) => held.sending);
   const startOut = useHeldValue(thread, (held) => held.startOut);
+  const started = useStartsOut().get(item.id);
 
   return useMemo(() => {
     const out = (key: string) =>
       sending.has(key) ||
       startOut === key ||
+      started?.some((each) => each.key === key) === true ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
     const lines = undeliveredOn(all, item.id, out);
 
     return { item: withUndelivered(item, lines, reader), lines };
-  }, [item, all, sending, startOut, reader]);
+  }, [item, all, sending, startOut, started, reader]);
 }
 
 export interface SettledThread {
@@ -522,13 +609,6 @@ export function useThreadAnswer(
   const glance = listed.glance === true;
   const workspaceId = holderWorkspaceId(listed.holder);
 
-  const instantSelect = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
-    [workspaceId],
-  );
-
-  const { data: instant = false } = useQuery({ ...appStateQuery, select: instantSelect });
-
   const onDraft = useCallback(
     (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) =>
       hold(itemId, (was) => ({
@@ -574,6 +654,7 @@ export function useThreadAnswer(
         text: sent.text,
         answers: sent.answers,
         files: inboxSendingFiles(key, sent.attachments),
+        revision: sent.revision,
         at,
       }),
     }));
@@ -739,18 +820,14 @@ export function useThreadAnswer(
   const acknowledge = () => nod(false);
   const settlesOnOpen = acknowledgedOnOpen(inboxRowOf(item), readerId);
 
-  const noddedOn = useRef<{ readonly id: string; readonly revision: number } | undefined>(
-    undefined,
-  );
+  const opened = useRef<InboxOpened | undefined>(undefined);
 
   useEffect(() => {
     if (readerId === undefined || glance) return;
-    const was = noddedOn.current;
+    const opening = nodOnOpen(opened.current, inboxRowOf(item), readerId, heldNow(itemId).draft);
+    opened.current = opening.opened;
 
-    if (was !== undefined && was.id === itemId && was.revision === item.revision) return;
-    noddedOn.current = { id: itemId, revision: item.revision };
-
-    if (settlesOnOpen && emptyDraft(heldNow(itemId).draft)) nod(true);
+    if (opening.nods) nod(true);
   }, [itemId, item.revision, readerId, glance, settlesOnOpen]);
 
   const setAsNew = useCallback(
@@ -764,23 +841,18 @@ export function useThreadAnswer(
     const at = undeliveredLine(key)?.at ?? Date.now();
     let startedId: string | undefined;
     let heard = true;
-    // Note that with Instant surfaces on, the start stands at the thread's end as Sending, as a reply on its way does, until the service answers.
+
+    // Note that the host draws the start at the thread's end as Sending, as a reply on its way is, until the service answers, across a relaunch too (`useStartsOut`).
+    const from =
+      workspaceId !== undefined
+        ? { itemId, workspaceId, taskId: holderTask(listed.holder)?.id ?? null }
+        : undefined;
+
     hold(itemId, (was) => ({
       ...was,
       note: undefined,
       started: { key, words: text, attachments },
       startOut: key,
-      ...(instant
-        ? {
-            sending: new Map(was.sending).set(key, {
-              kind: INBOX_SENDING.REPLY,
-              key,
-              text,
-              files: inboxSendingFiles(key, attachments),
-              at,
-            }),
-          }
-        : undefined),
     }));
     void write(
       () =>
@@ -789,6 +861,7 @@ export function useThreadAnswer(
           text,
           ...(attachments.length === 0 ? undefined : { attachments: [...attachments] }),
           clientKey: key,
+          ...(from === undefined ? undefined : { from }),
         }).then(
           (answer) => {
             if (!("failure" in answer)) startedId = answer.item.id;
@@ -834,8 +907,8 @@ export function useThreadAnswer(
       });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
-      // Note that an instant start let go of Send as new as the box gave up its words, so a choice made since stands.
-      hold(itemId, ({ started: _sent, ...was }) => (instant ? was : { ...was, asNew: false }));
+      // Note that a start let go of Send as new as the box gave up its words, so a choice made since stands.
+      hold(itemId, ({ started: _sent, ...was }) => was);
       onStarted?.(startedId);
     });
   };
@@ -855,7 +928,7 @@ export function useThreadAnswer(
     hold(itemId, (was) => ({
       ...was,
       draft: { ...was.draft, note: "", attachments: [] },
-      ...(instant ? { asNew: false } : undefined),
+      asNew: false,
     }));
     startUnder(text, attachments, key);
 

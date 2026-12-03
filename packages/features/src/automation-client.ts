@@ -16,6 +16,7 @@ import {
   type AutomationRunsView,
   type AutomationRunView,
   type AutomationView,
+  type AutomationWorkspaceRunsView,
   automationChangeParamsSchema,
   automationCreateParamsSchema,
 } from "./automation-view.js";
@@ -128,14 +129,27 @@ export class HostedAutomationClient {
     );
   }
 
+  /** The automation's newest runs, or the page of them fired before the run `before` names. */
   runs(
-    params: AutomationIdParams,
+    params: AutomationIdParams & { readonly before?: string },
   ): Effect.Effect<AutomationRunsView, never, HttpClient.HttpClient> {
     return hostedCall(
       this.#hosted.automations.runs,
-      { id: params.automationId },
+      params.before === undefined
+        ? { id: params.automationId }
+        : { id: params.automationId, before: params.before },
       { as: AUTOMATION_RENAMES },
     );
+  }
+
+  /** The page of a workspace's runs fired before the run `before` names. */
+  workspaceRuns(params: {
+    readonly workspaceId: string;
+    readonly before: string;
+  }): Effect.Effect<AutomationWorkspaceRunsView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.automations.workspaceRuns, params, {
+      as: AUTOMATION_RENAMES,
+    });
   }
 
   #changed(

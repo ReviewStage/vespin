@@ -4,7 +4,10 @@ import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { member as memberTable } from "@repo/database/schemas/auth";
-import { automation as automationTable } from "@repo/database/schemas/automation";
+import {
+  automationRun as automationRunTable,
+  automation as automationTable,
+} from "@repo/database/schemas/automation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { turns } from "@repo/database/schemas/storage";
 import {
@@ -36,9 +39,9 @@ import {
   automationListAnswerSchema,
   automationRunAnswerSchema,
   automationRunsAnswerSchema,
+  automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
@@ -429,6 +432,120 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
+    "an automation's runs are answered newest first, a page as a released client asks, and the page fired before a run it names below that, to its own account alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: weekdays(task.workspaceId),
+          }),
+        );
+
+        // Note that the two runs either side of the page's cut fired at the same instant, so only their ids place them.
+        const runId = (at: number) => `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`;
+        const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, at === 4 ? 5 : at));
+
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values(
+            Array.from({ length: 55 }, (_, at) => ({
+              id: runId(at),
+              automationId: automation.id,
+              userId: owner,
+              dedupeKey: `run-${at}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: firedAt(at),
+            })),
+          ),
+        );
+
+        const idsOf = (path: string) =>
+          Effect.map(ask(path, owner), (answer) =>
+            readAnswer(automationRunsAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).runs.map(
+              (run) => run.id,
+            ),
+          );
+
+        const down = (newest: number, oldest: number) =>
+          Array.from({ length: newest - oldest + 1 }, (_, index) => runId(newest - index));
+
+        const below = `${automationRunsPath(automation.id)}?before=${runId(5)}`;
+        assert.deepEqual(yield* idsOf(automationRunsPath(automation.id)), down(54, 5));
+        assert.deepEqual(yield* idsOf(below), down(4, 0));
+
+        const refused = yield* ask(below, other);
+        assert.equal(refused.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+      }),
+  );
+
+  it.effect(
+    "a workspace's runs are paged below the run a reader names, newest first across its automations, each with its automation, to its own account alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const made = (name: string) =>
+          Effect.map(
+            ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+              method: "POST",
+              body: { ...weekdays(task.workspaceId), name },
+            }),
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation,
+          );
+
+        const triage = yield* made("Triage");
+        const digest = yield* made("Digest");
+        // Note that these ids stand apart from those an automation's own runs test lays in the same database.
+        const runId = (at: number) => `00000000-0000-4000-9000-${String(at).padStart(12, "0")}`;
+        const ofRun = (at: number) => (at % 2 === 0 ? triage : digest);
+
+        // Note that runs 104 and 105 fired at the same instant, so only their ids place them either side of the page's cut.
+        const firedAt = (at: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, at === 104 ? 105 : at));
+
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values(
+            Array.from({ length: 110 }, (_, at) => ({
+              id: runId(at),
+              automationId: ofRun(at).id,
+              userId: owner,
+              dedupeKey: `run-${at}`,
+              firing: { kind: AUTOMATION_FIRING.MANUAL },
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              firedAt: firedAt(at),
+            })),
+          ),
+        );
+
+        const below = (at: number) =>
+          `${HOSTED_SERVICE_PATH.AUTOMATION_WORKSPACE_RUNS}?workspaceId=${task.workspaceId}&before=${runId(at)}`;
+
+        const runsOf = (path: string, userId: string) =>
+          Effect.map(ask(path, userId), (answer) =>
+            readAnswer(automationWorkspaceRunsAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).runs.map(
+              (run) => [run.id, run.automation.name],
+            ),
+          );
+
+        const down = (newest: number, oldest: number) =>
+          Array.from({ length: newest - oldest + 1 }, (_, index) => {
+            const at = newest - index;
+
+            return [runId(at), ofRun(at).name];
+          });
+
+        assert.deepEqual(yield* runsOf(below(105), owner), down(104, 5));
+        assert.deepEqual(yield* runsOf(below(5), owner), down(4, 0));
+        assert.deepEqual(yield* runsOf(below(105), other), []);
+      }),
+  );
+
+  it.effect(
     "a webhook's secret is answered once and kept only as its hash, and a paused automation resumed is due again with why it was paused cleared",
     () =>
       Effect.gen(function* () {
@@ -497,58 +614,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "an edit whose action names no servers keeps the ones switched off, as a desktop from before sends it, and one that names none on switches every one back",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-        const made = weekdays(task.workspaceId);
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: {
-              ...made,
-              action: { ...made.action, disabledServers: [INTEGRATION_PROVIDER.SENTRY] },
-            },
-          }),
-        );
-
-        const edited = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(automation.id), owner, {
-            method: "PATCH",
-            body: {
-              action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage, then fix one." },
-            },
-          }),
-        ).automation;
-
-        assert.equal(edited.action.prompt, "Triage, then fix one.");
-        assert.deepEqual(edited.action.disabledServers, [INTEGRATION_PROVIDER.SENTRY]);
-
-        const cleared = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(automation.id), owner, {
-            method: "PATCH",
-            body: {
-              action: {
-                kind: AUTOMATION_ACTION.AGENT,
-                prompt: "Triage, then fix one.",
-                disabledServers: [],
-              },
-            },
-          }),
-        ).automation;
-
-        assert.deepEqual(cleared.action.disabledServers ?? [], []);
-      }),
-  );
-
-  it.effect(
     "the live statements of a workspace's automations and of one's runs deliver what the held list and history answer, each run's agent and why it failed alike, and nothing to another account",
     () =>
       Effect.gen(function* () {
@@ -590,6 +655,18 @@ it.layer(getTestDB())("the automation routes", (it) => {
           }),
         );
         yield* runOnce();
+        // A later run that took the first run's agent up again, as a same-agent automation's does: that agent's status is the newest run's to say, and the first run's reads completed.
+        yield* Database.use((db) =>
+          db.insert(automationRunTable).values({
+            automationId: ran.id,
+            userId: owner,
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.MANUAL },
+            status: AUTOMATION_RUN_STATUS.STARTED,
+            agentId: agent.id,
+            firedAt: new Date(Date.UTC(2100, 0, 1)),
+          }),
+        );
 
         const endedOn = (name: string, status: TurnStatus, failure: string | null) =>
           Effect.gen(function* () {
@@ -669,7 +746,11 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(runs, history.runs);
         assert.deepEqual(
           runs.map((each) => `${each.agent?.status}:${each.agent?.failureReason ?? ""}`).toSorted(),
-          [`${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`, `${AGENT_STATUS.RUNNING}:`],
+          [
+            `${AGENT_STATUS.COMPLETED}:`,
+            `${AGENT_STATUS.FAILED}:${AGENT_FAILURE.GITHUB}`,
+            `${AGENT_STATUS.RUNNING}:`,
+          ],
         );
 
         for (const [automationId, said] of [

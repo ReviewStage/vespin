@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   RUN_ACTION_WORDS,
   repositoryRunActions,
@@ -14,18 +15,21 @@ import {
   runActionsIn,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
+import { heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useWrite } from "../use-write.js";
 import { useFollowedAgent } from "./use-agent.js";
 
 const QUERY_ROOT = {
-  SETUP: "workspace-sandbox-setup",
   SHELLS: "agent-shells",
 } as const;
 
@@ -59,11 +63,20 @@ export function useAgentRun(agentId: string): readonly OfferedRunAction[] {
     workspaceId !== undefined &&
     runActionsAsked({ machine: agent.machine, repository: agent.repository });
 
-  const { data: setup } = useQuery({
-    queryKey: [QUERY_ROOT.SETUP, accountId, workspaceId],
-    enabled: asks,
-    queryFn: () => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]({ workspaceId: workspaceId ?? "" }),
-  });
+  // Note that the setup is the host's held read, as the panel's run actions button reads it: drawn at once from what the phone kept, and asked again as a teammate saves it.
+  const heldId = asks ? workspaceId : undefined;
+
+  useLiveFollow(heldId, (id) => acts[ACT_KIND.WORKSPACE_SANDBOX_SETUP_FOLLOW]({ workspaceId: id }));
+
+  const setup = heldValue(
+    useHeld(
+      useCallback(
+        (state: AppStateSnapshot) =>
+          heldId === undefined ? undefined : state[LIVE_READ.WORKSPACE_SANDBOX_SETUP][heldId],
+        [heldId],
+      ),
+    ),
+  );
 
   const actions = asks
     ? runActionsIn(

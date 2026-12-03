@@ -15,7 +15,6 @@ import {
   Result,
   Schema,
   Scope,
-  Stream,
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
@@ -75,7 +74,9 @@ import {
   type LaunchOutcome,
   runsOnHost,
   toolEnvOf,
+  withheldExcept,
 } from "./launch.js";
+import { controlLoop, ended, forwardLines, LOOP_SIGNAL } from "./launch-loop.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "./mcp-servers.js";
 import { codexMemoryWatch } from "./out-of-memory.js";
 import {
@@ -102,9 +103,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
-  RUNNER_WARM,
   type RunnerApprovalRequested,
-  type RunnerEnd,
   type TurnFilesSummary,
 } from "./protocol.js";
 import {
@@ -166,8 +165,7 @@ const METHOD = {
 const INVALID_REQUEST = -32600;
 
 const SIGNAL = {
-  LINE: "line",
-  INPUT_CLOSED: "input_closed",
+  ...LOOP_SIGNAL,
   MESSAGE_TAKEN: "message_taken",
   TURN_STARTED: "turn_started",
   TURN_COMPLETED: "turn_completed",
@@ -577,10 +575,6 @@ function turnTierOf(launch: Pick<CodexLaunch, "auth" | "tier">): ServiceTier | n
     : launch.tier;
 }
 
-function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
-  return { end, failure };
-}
-
 interface ThreadSeen {
   readonly context: LaunchContext<CodexConfig>;
   readonly signals: Queue.Queue<Signal>;
@@ -862,8 +856,11 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       env: {
         ...env,
         PATH: pathWithCodexTools(config.executable, env.PATH),
-        [RUNNER_ENV.CLAUDE_TOKEN]: undefined,
-        [RUNNER_ENV.API_KEY]: undefined,
+        ...withheldExcept([
+          RUNNER_ENV.OPENAI_API_KEY,
+          RUNNER_ENV.CURSOR_API_KEY,
+          RUNNER_ENV.GEMINI_API_KEY,
+        ]),
       },
       inRunnerGroup: runsOnHost(env),
     },
@@ -1588,9 +1585,14 @@ function onApiKey(context: LaunchContext<CodexConfig>): boolean {
   return key !== undefined && key !== "";
 }
 
+// Note that an API key a host's launch was handed pays ahead of the machine's own login, which stood aside for it at its limit.
 const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
   context: LaunchContext<CodexConfig>,
 ) {
+  if (onApiKey(context)) {
+    return { kind: CODEX_AUTH.API_KEY, catalog: yield* catalogFile(ultrafastCatalog()) } as const;
+  }
+
   if (runsOnHost(context.env)) {
     const baseUrl = context.env[GATEWAY_ENV.OPENAI_BASE_URL];
 
@@ -1599,10 +1601,6 @@ const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
       ...(baseUrl === undefined || baseUrl === "" ? undefined : { baseUrl }),
       catalog: yield* catalogFile(planCatalog()),
     } as const;
-  }
-
-  if (onApiKey(context)) {
-    return { kind: CODEX_AUTH.API_KEY, catalog: yield* catalogFile(ultrafastCatalog()) } as const;
   }
 
   return {
@@ -1766,26 +1764,13 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     filesSince: (from) => snapshots.summarize(config.cwd, from),
   };
 
-  yield* Stream.fromQueue(context.lines).pipe(
-    Stream.runForEach((text) => Queue.offer(signals, { kind: SIGNAL.LINE, text })),
-    Effect.andThen(Queue.offer(signals, { kind: SIGNAL.INPUT_CLOSED })),
-    Effect.forkScoped,
-  );
+  yield* forwardLines(context, signals);
 
-  const outcome = yield* Effect.gen(function* () {
-    for (;;) {
-      const next =
-        launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm
-          ? yield* Queue.take(signals).pipe(
-              Effect.timeoutOption(Duration.millis(config.warmForMs ?? RUNNER_WARM.IDLE_CAP_MS)),
-            )
-          : Option.some(yield* Queue.take(signals));
-
-      if (Option.isNone(next)) return ended(RUNNER_END.IDLED);
-      const done = yield* takeSignal(launch, next.value);
-
-      if (done !== undefined) return done;
-    }
+  const outcome = yield* controlLoop({
+    signals,
+    config,
+    warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+    take: (signal: Signal) => takeSignal(launch, signal),
   }).pipe(
     Effect.catch((error: AppServerError) =>
       Effect.succeed(ended(RUNNER_END.FAILED, `${error.method}: ${error.detail}`)),

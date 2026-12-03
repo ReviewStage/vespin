@@ -36,11 +36,35 @@ env:
     when:
       notVisible: "Search memories"
     commands:
+      # Note that the folded Duo stands the bar's items in a column at its
+      # side, under Add memory, and that the page behind the sheet holds a
+      # Search of its own, which a bare "Search" pressed, opening nothing
+      # (run 46871980527, light and dark); so the side's is taken where it stands,
+      # chosen once before either press, as `subflows/back.yaml` chooses.
+      - evalScript: ${output.searchBelow = false}
       - runFlow:
           when:
-            visible: "Search"
+            visible:
+              text: "Search"
+              below: "Add memory"
           commands:
-            - tapOn: "Search"
+            - evalScript: ${output.searchBelow = true}
+      - runFlow:
+          when:
+            true: ${output.searchBelow}
+          commands:
+            - tapOn:
+                text: "Search"
+                below: "Add memory"
+      - runFlow:
+          when:
+            true: ${!output.searchBelow}
+          commands:
+            - runFlow:
+                when:
+                  visible: "Search"
+                commands:
+                  - tapOn: "Search"
       - runFlow:
           when:
             true: ${FLOATING_TABS == 'true'}

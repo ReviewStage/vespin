@@ -1,3 +1,4 @@
+import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
   CHECKOUT_IDENTITY_SCRIPT,
   type CheckoutIdentity,
@@ -30,7 +31,6 @@ export const REPOSITORY_REFUSAL = {
 
 const REPOSITORY_SHELL_BOUNDS = {
   CHECKOUT_TIMEOUT: Duration.minutes(5),
-  BATCH_TIMEOUT: Duration.minutes(10),
   BATCH_PARALLEL: 8,
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
@@ -51,70 +51,57 @@ export const GROUP_WRITES = "umask 0002";
 
 const SHARED_CLONE = "-c core.sharedRepository=group";
 
+/**
+ * The clone at the branch into `$partial`, single-branch, as one round
+ * trip; where that fails, a repository made afresh there with its origin
+ * set and put on the branch (`on_branch`), which checks an empty repository
+ * out on the branch unborn and refuses one whose branch is gone, with no
+ * clone of the rest of it.
+ */
+const CLONED_AT_BRANCH = [
+  `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
+  '  rm -rf "$partial"',
+  '  git init --quiet --shared=group "$partial"',
+  `  git -C "$partial" remote add origin "$${SANDBOX_VARIABLE.URL}"`,
+  `  (cd "$partial" && on_branch "$${SANDBOX_VARIABLE.BRANCH}") || { rm -rf "$partial"; exit 1; }`,
+  "fi",
+];
+
 const CHECKOUT_SCRIPT = [
   "set -e",
   GROUP_WRITES,
   LINK_SANDBOX_STATE_FOLDER,
+  CHECKOUT_BRANCH_FUNCTIONS,
   `if [ "$(cat ${SANDBOX_PATH.CHECKOUT_RECORD} 2>/dev/null)" != "$${SANDBOX_VARIABLE.REPOSITORY}" ]; then rm -rf repository; fi`,
   'partial="repository.$$"',
   'rm -rf "$partial"',
-  `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
-  `  head="$(git ls-remote "$${SANDBOX_VARIABLE.URL}" HEAD)"`,
-  '  test -z "$head"',
-  '  rm -rf "$partial"',
-  `  git clone --quiet ${SHARED_CLONE} "$${SANDBOX_VARIABLE.URL}" "$partial"`,
-  `  git -C "$partial" symbolic-ref HEAD "refs/heads/$${SANDBOX_VARIABLE.BRANCH}"`,
-  "fi",
+  ...CLONED_AT_BRANCH,
   'if [ -d repository ]; then rm -rf "$partial"; else mv "$partial" repository; fi',
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
 
-const EXTRA_CHECKOUT_SCRIPT = [
-  "set -e",
-  GROUP_WRITES,
-  `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
-  'if [ -d "$folder/.git" ]; then exit 0; fi',
+/** A clone into `$folder` where none stands there, made beside it and moved in whole. */
+const FOLDER_CLONED = [
   'partial="$folder.$$"',
   'rm -rf "$partial"',
-  `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
-  `  head="$(git ls-remote "$${SANDBOX_VARIABLE.URL}" HEAD)"`,
-  '  test -z "$head"',
-  '  rm -rf "$partial"',
-  `  git clone --quiet ${SHARED_CLONE} "$${SANDBOX_VARIABLE.URL}" "$partial"`,
-  `  git -C "$partial" symbolic-ref HEAD "refs/heads/$${SANDBOX_VARIABLE.BRANCH}"`,
-  "fi",
+  ...CLONED_AT_BRANCH,
   'rm -rf "$folder"',
   'mv "$partial" "$folder"',
-].join("\n");
+];
 
 const WORKSPACE_SYNC_SCRIPT = [
   "set -e",
   GROUP_WRITES,
+  CHECKOUT_BRANCH_FUNCTIONS,
   `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
   'if [ -d "$folder/.git" ]; then',
   '  cd "$folder"',
-  `  if git fetch --quiet origin "$${SANDBOX_VARIABLE.BRANCH}"; then`,
-  `    git checkout --quiet -B "$${SANDBOX_VARIABLE.BRANCH}" FETCH_HEAD`,
-  "    exit 0",
-  "  fi",
-  "  if git rev-parse --quiet --verify HEAD >/dev/null; then exit 1; fi",
-  '  head="$(git ls-remote origin HEAD)"',
-  '  test -z "$head"',
+  `  on_branch "$${SANDBOX_VARIABLE.BRANCH}"`,
   "  exit 0",
   "fi",
   'mkdir -p "$(dirname "$folder")"',
-  ...EXTRA_CHECKOUT_SCRIPT.split("\n").slice(4),
-].join("\n");
-
-const WORKSPACE_BATCH_SCRIPT = [
-  `export ${SANDBOX_VARIABLE.SYNC_ONE}`,
-  "synced() {",
-  '  read -r folder branch url <<< "$1"',
-  `  ${SANDBOX_VARIABLE.FOLDER}="$folder" ${SANDBOX_VARIABLE.BRANCH}="$branch" ${SANDBOX_VARIABLE.URL}="$url" bash -c "$${SANDBOX_VARIABLE.SYNC_ONE}" >/dev/null 2>&1 || echo "failed $folder"`,
-  "}",
-  "export -f synced",
-  `printf '%s\\n' "$${SANDBOX_VARIABLE.SYNC_LIST}" | xargs -r -d '\\n' -n 1 -P ${REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL} bash -c 'synced "$1"' _`,
+  ...FOLDER_CLONED,
 ].join("\n");
 
 export interface WorkspaceSync {
@@ -143,17 +130,8 @@ const WORKSPACE_CLAIM_SCRIPT = [
   LINK_SANDBOX_STATE_FOLDER,
   `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
   `if [ -L "$folder" ] || [ ! -d "$folder/.git" ]; then exit ${NOT_HELD_EXIT}; fi`,
-  `branch="$${SANDBOX_VARIABLE.BRANCH}"`,
-  'refspec="+refs/heads/$branch:refs/remotes/origin/$branch"',
-  'if ! git -C "$folder" config --get-all remote.origin.fetch | grep -qxF "$refspec"; then git -C "$folder" remote set-branches --add origin "$branch"; fi',
-  'if git -C "$folder" fetch --quiet origin "$refspec"; then',
-  '  git -C "$folder" checkout --quiet -B "$branch" --track "origin/$branch"',
-  "else",
-  '  if git -C "$folder" rev-parse --quiet --verify HEAD >/dev/null; then exit 1; fi',
-  '  head="$(git -C "$folder" ls-remote origin HEAD)"',
-  '  test -z "$head"',
-  '  git -C "$folder" symbolic-ref HEAD "refs/heads/$branch"',
-  "fi",
+  CHECKOUT_BRANCH_FUNCTIONS,
+  `(cd "$folder" && on_branch "$${SANDBOX_VARIABLE.BRANCH}")`,
   "rm -rf repository",
   'mv "$folder" repository',
   `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
@@ -298,11 +276,20 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
   yield* underCloneCredential(sandbox, confirmed.fullName, token, access, clone);
 });
 
+/**
+ * A batch of the workspace's repositories synced under one firewall write
+ * of their credentials, each repository its own command, so each one that
+ * lands is `synced` as it lands and a batch cut off keeps what it cloned.
+ * Answers the folders whose sync failed, each alone. Note that it has no
+ * bound of its own: the fill's deadline cuts it off, and every clone that
+ * landed before is kept.
+ */
 export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   "web/syncWorkspaceRepositories",
 )(function* (
   sandbox: RepositorySandbox,
   batch: readonly WorkspaceSync[],
+  synced: (folder: string) => Effect.Effect<void>,
 ): Effect.fn.Return<readonly string[], RepositoryRefusal> {
   const firewall = sandbox.firewall;
 
@@ -313,26 +300,30 @@ export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   const refused = () => new RepositoryRefusal({ reason: REPOSITORY_REFUSAL.CHECKOUT_FAILED });
   const withdrawn = firewall.write({}).pipe(Effect.mapError(refused));
 
-  const run = runInSandbox(
-    sandbox,
-    {
-      command: WORKSPACE_BATCH_SCRIPT,
-      workingDirectory: SANDBOX_PATH.WORKSPACE,
-      env: {
-        ...COMMAND_ENVIRONMENT,
-        [SANDBOX_VARIABLE.SYNC_ONE]: WORKSPACE_SYNC_SCRIPT,
-        [SANDBOX_VARIABLE.SYNC_LIST]: batch
-          .map((each) => [each.folder, each.branch, cloneUrl(each.fullName)].join(" "))
-          .join("\n"),
+  const syncedOne = (each: WorkspaceSync) =>
+    runInSandbox(
+      sandbox,
+      {
+        command: WORKSPACE_SYNC_SCRIPT,
+        workingDirectory: SANDBOX_PATH.WORKSPACE,
+        env: {
+          ...COMMAND_ENVIRONMENT,
+          [SANDBOX_VARIABLE.FOLDER]: each.folder,
+          [SANDBOX_VARIABLE.BRANCH]: each.branch,
+          [SANDBOX_VARIABLE.URL]: cloneUrl(each.fullName),
+        },
       },
-    },
-    REPOSITORY_REFUSAL.CHECKOUT_FAILED,
-  ).pipe(
-    Effect.timeoutOrElse({
-      duration: REPOSITORY_SHELL_BOUNDS.BATCH_TIMEOUT,
-      orElse: () => Effect.fail(refused()),
-    }),
-  );
+      REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+    ).pipe(
+      Effect.flatMap((ran) =>
+        ran.exitCode === 0 ? Effect.as(synced(each.folder), []) : Effect.succeed([each.folder]),
+      ),
+      Effect.catchTag("RepositoryRefusal", () => Effect.succeed([each.folder])),
+    );
+
+  const run = Effect.forEach(batch, syncedOne, {
+    concurrency: REPOSITORY_SHELL_BOUNDS.BATCH_PARALLEL,
+  }).pipe(Effect.map((failed) => failed.flat()));
 
   const clones = batch.map(({ fullName, token, access }) => ({ fullName, token, access }));
 
@@ -344,14 +335,8 @@ export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   );
 
   yield* withdrawn;
-  const ran = yield* ended;
 
-  if (ran.exitCode !== 0) return yield* gitRefusal(ran);
-
-  return ran.stdout
-    .split("\n")
-    .filter((line) => line.startsWith("failed "))
-    .map((line) => line.slice("failed ".length));
+  return yield* ended;
 });
 
 export const prunedWorkspaceFolders = /* @__PURE__ */ Effect.fn("web/pruneWorkspaceFolders")(

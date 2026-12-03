@@ -16,10 +16,11 @@ import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
-import { useFeedPagesLead } from "./place-standing.js";
+import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
+import { showPickedPage, useShowSidebarAct } from "./split-columns.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -166,11 +167,19 @@ export function TabStack() {
   const rail = useSideRail();
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const choosing = useInboxChoosingOn();
-  const feedLead = useFeedPagesLead();
+  const pagesLead = useShowSidebarAct();
 
   const stack = (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
+      // Note that a page pushed in an iPad's page column comes forward, as Mail's message does once picked, because an upright window may stand the list or the sidebar over the column, and a pick there, such as an automation's or a search result's, pushes rather than picks beside the list; a page closing leaves the columns as they stand, and so does the stack's root, whose appearing as the app opens or a place is picked reports the same start of a transition, and which put away the list just brought over it (run 46873381476).
+      screenListeners={({ navigation, route }) => ({
+        transitionStart: (event) => {
+          if (event.data.closing || navigation.getState().routes[0]?.key === route.key) return;
+
+          showPickedPage();
+        },
+      })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,
@@ -179,22 +188,29 @@ export function TabStack() {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(TAB_ROOTS.has(route.name) && {
-          headerLargeTitleEnabled: true,
-          headerLargeTitleStyle: { color: colors.TEXT },
-          headerLargeTitleShadowVisible: false,
-        }),
+        // Note that an iPad names every place inline on its bar's row, as its list columns do (`ListColumn`), so a tab root's large title is a compact window's and the unfolded Duo's alone (STAG-7984's T3).
+        ...(TAB_ROOTS.has(route.name) &&
+          !APP_SIDEBAR && {
+            headerLargeTitleEnabled: true,
+            headerLargeTitleStyle: { color: colors.TEXT },
+            headerLargeTitleShadowVisible: false,
+          }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name, choosing) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
           }),
-        // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
-        ...(feedLead !== undefined &&
+        // Note that a page pushed in an iPad's page column leads with the system's sidebar button beside its back button where the column's bar would hold it, as UIKit stands its own beside a pushed page's Back, since the UIKit bar holding it is hidden; a page's own leading items replace it.
+        ...(pagesLead !== undefined &&
           !TAB_ROOTS.has(route.name) && {
             headerBackVisible: true,
-            unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
+            unstable_headerLeftItems: () => [leadingItem(pagesLead, colors.TEXT)],
           }),
+        // Note that a Search result standing as its detail's root is said last, so a lead given its page above keeps its own items but never brings its Back again.
+        ...(standsAsDetailRoot(route, APP_SIDEBAR && !compact) && {
+          headerBackVisible: false,
+          gestureEnabled: false,
+        }),
       })}
     >
       {agentRouteBar(agentBarReads)}

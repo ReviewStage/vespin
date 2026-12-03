@@ -674,11 +674,15 @@ env:
 - takeScreenshot: agent-line-selected
 # The second turn, finished, ends on its row of acts, whose ⋯ holds Fork to
 # new agent and Rewind conversation to here, since the teammate's line
-# follows it. Note that its ⋯ is found as the "More" under the turn's last
-# words, because the page's own ⋯ in the bar is "More" too and stands first;
-# and as the ⋯ beside the turn's own Share…, because on the folded Duo the
-# bar stands as a rail at the window's side, its ⋯ beside the words, and the
-# tap went to it and opened the page's menu (#11984's run 46847184625).
+# follows it. Note that its ⋯ is found as the "More" under the turn's
+# "Worked for" line and beside its own Share…, because the page's own ⋯ is
+# "More" too: on the folded Duo it stands in the rail at the window's side,
+# right of the turn's words and under their top, and the press went to it
+# and opened the page's menu (#11984's run 46847184625; run 47004709431,
+# once the rail's ⋯ became UIKit's menu). Its footer does not rule the rail
+# out: once the page stands scrolled, the rail's ⋯ stood under the footer's
+# top too and came first (run 47092366571, light and dark), so a side rail's
+# turn ⋯ is held left of the rail's Back as well (`subflows/turn-more.yaml`).
 # Note too that the words are scrolled to clear under the bar (`BELOW`), so
 # the row of acts under them stands well above the dock; a centered scroll
 # left the row under the dock's chips on the dark iPhone, where the tap
@@ -689,10 +693,10 @@ env:
       ELEMENT: ".*71 of the 120 invites sent were accepted.*"
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-- tapOn:
-    text: "More"
-    below: ".*71 of the 120 invites sent were accepted.*"
-    rightOf: "Share…"
+- runFlow:
+    file: subflows/turn-more.yaml
+    env:
+      FOOTER: "Worked for 6m.*"
 - assertVisible: "Fork to new agent"
 - assertVisible: "Rewind conversation to here"
 - waitForAnimationToEnd:
@@ -719,13 +723,40 @@ env:
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Rewind conversation to this message.*"
+# Note that on the folded Duo's short window the teammate's line that follows
+# the turn stands below the window once the turn's words stand under the
+# bar, so it is scrolled to above the dock to be read (`scroll-to.yaml`'s
+# ABOVE, down the transcript), and the turn's words are then scrolled back to
+# under the bar for Fork's More (run 46962114116; a scroll up in run
+# 47041583909 ran to the transcript's top without it, both themes). The choice
+# is made once, since the line stands in view again by the end.
+- evalScript: ${output.digestScrolled = false}
+- runFlow:
+    when:
+      notVisible: "The digest should count pending invites separately from members."
+    commands:
+      - evalScript: ${output.digestScrolled = true}
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "The digest should count pending invites separately from members."
+            ABOVE: "composer-field"
 - assertVisible: "The digest should count pending invites separately from members."
+- runFlow:
+    when:
+      true: ${output.digestScrolled}
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*71 of the 120 invites sent were accepted.*"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
 # Fork opens New agent as the panel's forked draft: headed by the agent and
 # the message's opening words, Start in its bar lit with the field empty,
 # which the fixture answers with a new agent starting.
-- tapOn:
-    text: "More"
-    below: ".*71 of the 120 invites sent were accepted.*"
+- runFlow:
+    file: subflows/turn-more.yaml
+    env:
+      FOOTER: "Worked for 6m.*"
 - tapOn: "Fork to new agent"
 - extendedWaitUntil:
     visible: "Fork of .* at .*71 of the 120.*"

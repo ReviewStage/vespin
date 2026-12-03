@@ -16,6 +16,8 @@ import { sanitizeAnalyticsUrls } from "../src/analytics";
 const SIGN_IN_URL =
   "https://vespin.dev/sign-in.html?state=github.abc&code_challenge=xyz&redirect_uri=luke%3A%2F%2Fauth&expires_at=1700000000&signature=deadbeef";
 
+const INVITATION_URL = "https://vespin.dev/accept-invitation?id=inv_123&email=ada%40example.com";
+
 const AUTH_CODE = "c".repeat(64);
 const LANDING_WITH_CODE = `/?code=${AUTH_CODE}&state=s1&utm_source=hn`;
 const PROJECT_KEY = "phc_site_analytics_test";
@@ -107,10 +109,16 @@ afterAll(() => {
   vi.restoreAllMocks();
 });
 
-test("a sign-in address keeps its path and drops the authorization query", () => {
-  const clean = sanitizeAnalyticsUrls({ $current_url: SIGN_IN_URL });
-  assert.equal(clean.$current_url, "https://vespin.dev/sign-in.html");
-  assert.doesNotMatch(clean.$current_url, /state|code_challenge|signature|redirect_uri|expires_at/);
+test.each([
+  { page: "a sign-in", address: SIGN_IN_URL, path: "https://vespin.dev/sign-in.html" },
+  {
+    page: "an invitation",
+    address: INVITATION_URL,
+    path: "https://vespin.dev/accept-invitation",
+  },
+])("$page address keeps its path and drops its whole query", ({ address, path }) => {
+  const clean = sanitizeAnalyticsUrls({ $current_url: address });
+  assert.equal(clean.$current_url, path);
 });
 
 test("any page's address loses its credential parameters and keeps the rest", () => {

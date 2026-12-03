@@ -1,8 +1,8 @@
 /**
  * reported-failure.ts -- a failure of the app's as a component is handed it: reported by the app that caught it the first time it stands on screen, answering the details a person may copy; or words that are no failure of the app's, which nothing reports.
  *
- * Every component that says a failure in place (`ErrorState`,
- * `FailureNote`, `ErrorLine` and the rows and dialogs that draw one) takes
+ * Every component that says a failure in place (`ErrorState`, `ErrorLine`
+ * and the rows and dialogs that draw one) takes
  * what it says with the failure beneath it, so none can say a failure the
  * app's logs never hear of. This package reaches no reporter of its own:
  * the app hands a `ReportedFailure` it built over its own (the panel's

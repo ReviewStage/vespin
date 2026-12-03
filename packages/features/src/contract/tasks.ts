@@ -43,6 +43,7 @@ import {
   taskStartAnswerSchema,
   taskUpdateRequestSchema,
 } from "../task-wire.js";
+import { MAX_TASK_NUMBER } from "../workspace-key.js";
 import { STOP_REFUSALS } from "./agents.js";
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 
@@ -78,9 +79,6 @@ const taskParams = { id: EffectSchema.String };
 const revisionSeqText = EffectSchema.NumberFromString.pipe(
   EffectSchema.decodeTo(descriptionRevisionSeqSchema),
 );
-
-/** The most a task's number may be, Postgres's integer, so a number past it names no task rather than failing its read. */
-const MAX_TASK_NUMBER = 2_147_483_647;
 
 /** A task's number as a path carries it, read as the whole number from one it must be. */
 const taskNumberText = EffectSchema.NumberFromString.pipe(

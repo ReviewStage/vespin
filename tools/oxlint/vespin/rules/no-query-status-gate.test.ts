@@ -17,7 +17,6 @@ const REPOSITORY_ROOT = path.resolve(
 const PANEL_FILE = path.join(REPOSITORY_ROOT, "packages/panel/src/tasks/example.tsx");
 const ADMIN_FILE = path.join(REPOSITORY_ROOT, "packages/panel/src/admin/example.tsx");
 const APP_FILE = path.join(REPOSITORY_ROOT, "apps/web/src/app/example.tsx");
-const EXCEPTED_FILE = path.join(REPOSITORY_ROOT, "packages/panel/src/tasks/use-feed-threads.ts");
 
 const LIVE =
   'import { useQuery } from "@tanstack/react-query";\nimport { inboxItemsQuery, useHeld } from "../live-reads.js";\n';
@@ -41,10 +40,6 @@ tester.run("no-query-status-gate", noQueryStatusGateRule, {
       code: `${LIVE}const feed = useQuery(inboxItemsQuery());\nconst reading = feed.isPending;`,
       filename: ADMIN_FILE,
     },
-    {
-      code: `${LIVE}const feed = useQuery(inboxItemsQuery());\nconst reading = feed.isPending;`,
-      filename: EXCEPTED_FILE,
-    },
   ],
   invalid: [
     {
@@ -65,11 +60,6 @@ tester.run("no-query-status-gate", noQueryStatusGateRule, {
       code: `${LIVE}const read = inboxItemsQuery();\nconst failed = useQuery(read).isLoading;`,
       filename: PANEL_FILE,
       errors: [{ messageId: "gate", data: { field: "isLoading" } }],
-    },
-    {
-      code: `${LIVE}const feed = useHeld(inboxItemsQuery());`,
-      filename: EXCEPTED_FILE,
-      errors: [{ messageId: "staleException" }],
     },
   ],
 });

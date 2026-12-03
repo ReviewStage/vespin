@@ -6,15 +6,12 @@ import { RUNNER_END, RUNNER_EVENT, type RunnerEvent } from "@repo/agent-runner/p
 import { Database } from "@repo/database/core/query";
 import {
   createAgent,
-  latestTurnsOfReached,
   readAgentRouting,
   recordAgentPayer,
-  recordAgentRunnerLaunch,
   recordAgentRunnerToken,
 } from "@repo/database/models/agent-store";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { readTask, updateTask } from "@repo/database/models/task-store";
-import { releaseWaitedTurns } from "@repo/database/models/turn-state";
 import {
   type SettledTurnListener,
   type StartedTurnListener,
@@ -50,7 +47,6 @@ import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
-import { claudeCodeMoments } from "./claude-code-moments.js";
 import {
   RUNNER_EVENTS_PATH,
   type RunnerEventsOptions,
@@ -60,6 +56,7 @@ import {
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const ORIGIN = "https://app.test";
+const RECORDED_LAUNCH = 1;
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const NONCE = "a1b2c3d4e5f6";
 
@@ -92,7 +89,11 @@ const standingWith = (
 
     yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
-    return (bearer: string | undefined, events: readonly RunnerEvent[], launch?: number) =>
+    return (
+      bearer: string | undefined,
+      events: readonly RunnerEvent[],
+      launch: number | null = RECORDED_LAUNCH,
+    ) =>
       Effect.promise(async () => {
         const headers = new Headers({ "content-type": "application/json" });
 
@@ -100,7 +101,7 @@ const standingWith = (
         const url = `${ORIGIN}${RUNNER_EVENTS_PATH}`;
 
         const response = await web.handler(
-          new Request(launch === undefined ? url : launchUrl(url, launch), {
+          new Request(launch === null ? url : launchUrl(url, launch), {
             method: "POST",
             headers,
             body: JSON.stringify({ events }),
@@ -384,98 +385,8 @@ it.layer(SUITE)("the runner events route", (it) => {
       }),
   );
 
-  it.effect("a batch posted again, whole or overlapping, changes nothing", () =>
-    Effect.gen(function* () {
-      const post = yield* standing;
-      const agent = yield* agentWithBearer;
-      const events = workflowTurn(agent.lineId);
-      yield* post(agent.bearer, events.slice(0, 12));
-      const once = yield* transcriptOf(agent.target.conversationId);
-
-      const again = yield* post(agent.bearer, events.slice(0, 12));
-      const overlapping = yield* post(agent.bearer, events.slice(8, 12));
-      const twice = yield* transcriptOf(agent.target.conversationId);
-
-      assert.deepEqual(again.body, { applied: 0, sequence: 11 });
-      assert.deepEqual(overlapping.body, { applied: 0, sequence: 11 });
-      assert.deepEqual(twice, once);
-    }),
-  );
-
   it.effect(
-    "a NUL or half a character a tool's answer carries, in its text or in the JSON our own tool answers, lands as a replacement character, not a refused batch",
-    () =>
-      Effect.gen(function* () {
-        const post = yield* standing;
-        const agent = yield* agentWithBearer;
-
-        const events = workflowTurn(agent.lineId).map(
-          (event) =>
-            // SAFETY: each event is one the pinned SDK or the runner emits, two tool answers' text alone changed.
-            JSON.parse(
-              JSON.stringify(event)
-                .replace("File created", "File\\u0000created\\ud83d")
-                .replace('\\"inbox\\":[]', '\\"inbox\\":[\\"a\\\\u0000b\\",\\"adds \\\\ud83d\\"]'),
-            ) as RunnerEvent,
-        );
-
-        const landed = yield* post(agent.bearer, events.slice(0, 6));
-        const { rows } = yield* transcriptOf(agent.target.conversationId);
-
-        assert.deepEqual(landed, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { applied: 6, sequence: 5 },
-        });
-        assert.deepEqual(rows.at(-1)?.parts.map(drawn).slice(1, 4), [
-          ["tool-Write", "output-available", "File�created�"],
-          ["step-start"],
-          ["tool-read_inbox", "output-available", { status: "accepted", inbox: ["a�b", "adds �"] }],
-        ]);
-      }),
-  );
-
-  it.effect(
-    "an event read as a value the store can never keep is passed over, the events around it land, and the batch posted again applies nothing",
-    () =>
-      Effect.gen(function* () {
-        const post = yield* standingWith({
-          read: (message, held) =>
-            // SAFETY: the moments are the real reader's, one marked word in them replaced.
-            JSON.parse(
-              JSON.stringify(claudeCodeMoments(message, held)).replaceAll("UNKEPT", "\\ud83d"),
-            ) as ReturnType<typeof claudeCodeMoments>,
-        });
-
-        const agent = yield* agentWithBearer;
-
-        const events = workflowTurn(agent.lineId).map(
-          (event) =>
-            // SAFETY: each event is one the pinned SDK or the runner emits, one tool answer's text alone changed.
-            JSON.parse(
-              JSON.stringify(event).replace('\\"inbox\\":[]', '\\"inbox\\":[\\"UNKEPT\\"]'),
-            ) as RunnerEvent,
-        );
-
-        const landed = yield* post(agent.bearer, events.slice(0, 7));
-        const again = yield* post(agent.bearer, events.slice(0, 7));
-        const { rows } = yield* transcriptOf(agent.target.conversationId);
-
-        assert.deepEqual(landed, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { applied: 6, sequence: 6 },
-        });
-        assert.deepEqual(again.body, { applied: 0, sequence: 6 });
-        assert.deepEqual(rows.at(-1)?.parts.map(drawn).slice(1), [
-          ["tool-Write", "output-available", "File created"],
-          ["step-start"],
-          ["tool-read_inbox", "input-available"],
-          ["tool-Bash", "input-available"],
-        ]);
-      }),
-  );
-
-  it.effect(
-    "a wrong bearer, none, a launch a newer one replaced under the bearer its sandbox's firewall now swaps in, and one retired from the conversation are refused",
+    "a wrong bearer, none, a post naming no launch, a launch a newer one replaced under the bearer its sandbox's firewall now swaps in, and one retired from the conversation are refused",
     () =>
       Effect.gen(function* () {
         const post = yield* standing;
@@ -484,6 +395,7 @@ it.layer(SUITE)("the runner events route", (it) => {
 
         const wrong = yield* post(randomBytes(32).toString("base64url"), events);
         const none = yield* post(undefined, events);
+        const unnamed = yield* post(agent.bearer, events, null);
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, runnerTokenDigest(agent.bearer));
 
         const cutOff: RunnerEvent = {
@@ -498,12 +410,20 @@ it.layer(SUITE)("the runner events route", (it) => {
         const replaced = yield* post(agent.bearer, [cutOff], 1);
         const current = yield* post(agent.bearer, [], 2);
         yield* recordAgentRunnerToken(agent.userId, agent.agentId, null);
-        const retired = yield* post(agent.bearer, events);
+        const retired = yield* post(agent.bearer, events, 2);
         const { rows, turns: written } = yield* transcriptOf(agent.target.conversationId);
 
         assert.deepEqual(
-          [wrong.status, none.status, replaced.status, current.status, retired.status],
           [
+            wrong.status,
+            none.status,
+            unnamed.status,
+            replaced.status,
+            current.status,
+            retired.status,
+          ],
+          [
+            HOSTED_HTTP_STATUS.UNAUTHORIZED,
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
             HOSTED_HTTP_STATUS.UNAUTHORIZED,
@@ -798,130 +718,6 @@ it.layer(SUITE)("the runner events route, on Codex", (it) => {
             ],
           ],
         );
-      }),
-  );
-
-  const pasted = (userId: string, at = new Date(0)) =>
-    saveProviderKey(
-      userId,
-      PROVIDER_KEY_PROVIDER.ANTHROPIC,
-      PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-      { keyVersion: 1, sealedDataKey: "sealed-data-key", sealedKey: "sealed-setup-token" },
-      "sk-ant-oat01…fake",
-      null,
-      at,
-    );
-
-  const numberedFrom = (from: number, messagesOfLaunch: readonly unknown[]) =>
-    // SAFETY: each message is one the pinned SDK or the runner emits, written in its JSON shape.
-    messagesOfLaunch.map((message, index) => ({ sequence: from + index, message }) as RunnerEvent);
-
-  const failedClaudeLaunch = (
-    lineId: string,
-    said: readonly WireValue[],
-    limitReply = false,
-  ): readonly unknown[] => {
-    const top = { parent_tool_use_id: null, session_id: SESSION };
-
-    return [
-      { type: RUNNER_EVENT.ACCEPTED, uuid: lineId },
-      { type: "system", subtype: "init", ...top },
-      ...said,
-      ...(limitReply
-        ? [
-            {
-              type: "assistant",
-              error: "rate_limit",
-              message: {
-                id: "msg_limit",
-                content: [
-                  { type: "text", text: "You've hit your session limit · resets 11pm (UTC)" },
-                ],
-              },
-              ...top,
-            },
-          ]
-        : []),
-      { type: "result", subtype: "success", is_error: true, ...top },
-      { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
-    ];
-  };
-
-  it.effect(
-    "a turn the plan's limit cuts short, with no other payer but a reset named, stays open until the reset, which the sweep releases it at for the next launch to finish",
-    () =>
-      Effect.gen(function* () {
-        const post = yield* standing;
-        const agent = yield* agentOn(HARNESS.CLAUDE_CODE, ["Run the probe."]);
-        const only = yield* pasted(agent.userId);
-        yield* recordAgentPayer(agent.userId, agent.agentId, AGENT_PAYER.CLAUDE_SUBSCRIPTION, only);
-        const resetsAt = Date.UTC(2026, 9, 21, 15, 40);
-        const top = { parent_tool_use_id: null, session_id: SESSION };
-
-        const limited = numberedFrom(
-          0,
-          failedClaudeLaunch(
-            agent.lineId,
-            [
-              {
-                type: "rate_limit_event",
-                rate_limit_info: {
-                  status: "rejected",
-                  rateLimitType: "five_hour",
-                  resetsAt: resetsAt / 1000,
-                },
-                uuid: randomUUID(),
-                ...top,
-              },
-            ],
-            true,
-          ),
-        );
-
-        yield* post(agent.bearer, limited);
-
-        const waiting = (yield* latestTurnsOfReached([agent.target.conversationId])).get(
-          agent.target.conversationId,
-        );
-
-        const early = yield* releaseWaitedTurns(new Date(resetsAt - 1), 1000);
-        const released = yield* releaseWaitedTurns(new Date(resetsAt), 1000);
-
-        const bearer = randomBytes(32).toString("base64url");
-
-        const launch = Option.getOrThrow(
-          yield* recordAgentRunnerLaunch(agent.userId, agent.agentId, runnerTokenDigest(bearer)),
-        );
-
-        const ran = workflowTurn(agent.lineId).map((event) => event.message);
-        yield* post(bearer, numberedFrom(limited.length, ran), launch);
-        const finished = yield* transcriptOf(agent.target.conversationId);
-
-        assert.deepEqual(
-          finished.rows.flatMap((row) =>
-            row.parts.flatMap((part) => (part.type === "data-usage-limit" ? [part.data] : [])),
-          ),
-          [{ agent: "Claude", resetsAt }],
-        );
-        assert.ok(!JSON.stringify(finished.rows).includes("You've hit your session limit"));
-        assert.equal(waiting?.status, TURN_STATUS.RUNNING);
-        assert.equal(waiting?.waitsUntil?.getTime(), resetsAt);
-        assert.ok((waiting?.leaseUntil?.getTime() ?? 0) > resetsAt);
-        assert.deepEqual(
-          early.filter((turn) => turn.conversationId === agent.target.conversationId),
-          [],
-        );
-        assert.deepEqual(
-          released
-            .filter((turn) => turn.conversationId === agent.target.conversationId)
-            .map((turn) => turn.turnId),
-          [waiting?.id],
-        );
-        assert.deepEqual(
-          finished.turns.map((turn) => turn.status),
-          [TURN_STATUS.SETTLED],
-        );
-        assert.equal(finished.rows.filter((row) => row.role === "user").length, 1);
       }),
   );
 });

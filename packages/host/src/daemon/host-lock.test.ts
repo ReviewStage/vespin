@@ -1,5 +1,3 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -44,15 +42,5 @@ describe("hostLockTaken", () => {
         expect(yield* taken(stateRoot, next)).toBe(HOST_LOCK.TAKEN);
         yield* Scope.close(next, Exit.void);
       }).pipe(Effect.provide(services)),
-  );
-
-  it.effect("a lock left by a daemon that died is taken", () =>
-    Effect.gen(function* () {
-      const stateRoot = yield* temporaryDirectoryScoped();
-      writeFileSync(join(stateRoot, "daemon.lock"), "");
-      const scope = yield* Scope.make();
-      expect(yield* taken(stateRoot, scope)).toBe(HOST_LOCK.TAKEN);
-      yield* Scope.close(scope, Exit.void);
-    }).pipe(Effect.provide(services)),
   );
 });

@@ -357,7 +357,8 @@ export const MAXIMUM_START_BODY_BYTES =
 export function base64Bytes(base64: string): number {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
 
-  return Math.floor(base64.length / 4) * 3 - padding;
+  // Note that we floor first, because unpadded input is not a multiple of four.
+  return Math.floor((base64.length * 3) / 4) - padding;
 }
 
 export function isInlinedText(file: {
@@ -950,7 +951,7 @@ export const agentDeleteAnswerSchema = EffectSchema.Struct({
   txid: EffectSchema.optionalKey(agentTxidSchema),
 });
 
-const agentOriginSchema = EffectSchema.Struct({
+export const agentOriginSchema = EffectSchema.Struct({
   prompt: EffectSchema.String,
   subject: EffectSchema.optionalKey(
     EffectSchema.Struct({
@@ -1385,7 +1386,22 @@ const pendingReviewCommentSchema = EffectSchema.Struct({
 
 export type PendingReviewComment = typeof pendingReviewCommentSchema.Type;
 
+/** How a client reads a pull request's conversation in pages, as its query names it: the newest page, past the cursor its last answer named where it names one, or the page older than an entry. */
+export const CONVERSATION_PAGE = {
+  NEWEST: "newest",
+  OLDER: "older",
+} as const;
+
+export type ConversationPage = (typeof CONVERSATION_PAGE)[keyof typeof CONVERSATION_PAGE];
+
+/** The longest cursor or entry id a conversation's page is asked past or below. */
+export const CONVERSATION_CURSOR_MAX_CHARS = 1024;
+
 const conversationEntrySchema = EffectSchema.Struct({
+  /** The entry's id, by which a client joins a page onto those it holds; named only to a client that asked in pages. */
+  id: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS)),
+  ),
   kind: itemKind(EffectSchema.Literals(Object.values(CONVERSATION_ENTRY))),
   by: githubPersonSchema,
   state: EffectSchema.optionalKey(reviewStateSchema),
@@ -1525,6 +1541,14 @@ export const agentOverviewConversationAnswerSchema = EffectSchema.Struct({
         EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_ENTRIES),
       ),
       earlier: countedNumber,
+      /** Where the next newest page is read past, named only to a client that asked in pages. */
+      cursor: EffectSchema.optionalKey(
+        EffectSchema.String.check(EffectSchema.isMaxLength(CONVERSATION_CURSOR_MAX_CHARS)),
+      ),
+      /** The entry the conversation follows, where it carries only those after it: a page read past a cursor whose entries up to it stand as the client holds them. */
+      after: EffectSchema.optionalKey(
+        EffectSchema.String.check(EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS)),
+      ),
       descriptionReactions: EffectSchema.optionalKey(reactionsSchema),
       descriptionSubject: reactionSubjectSchema,
       pendingReview: EffectSchema.optionalKey(

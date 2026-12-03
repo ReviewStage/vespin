@@ -29,6 +29,7 @@ import {
   RelationRow,
   RowList,
   Screen,
+  TRY_AGAIN_WORDS,
   useColors,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -43,7 +44,6 @@ import { TaskMissing } from "./task-missing.js";
 
 const WORDS = {
   CANCEL: "Cancel",
-  TASK_NOT_FOUND: "Task not found",
 } as const;
 
 export const RELATION_KIND_SYMBOL = {
@@ -68,8 +68,6 @@ export function useOpenRelation(): OpenRelation {
 const READING_TASK = readingWords("the task");
 
 const TASK_UNREAD = readFailedWords("the task");
-
-const TRY_AGAIN = "Try again";
 
 export function isRelationKind(word: string | undefined): word is TaskRelationKind {
   return TASK_RELATION_ORDER.some((kind) => kind === word);
@@ -164,7 +162,7 @@ export function TaskRelationScreen({
       <>
         {bar}
         <Screen>
-          <TaskMissing taskId={taskId} notFound={WORDS.TASK_NOT_FOUND} />
+          <TaskMissing taskId={taskId} />
         </Screen>
       </>
     );
@@ -186,7 +184,7 @@ export function TaskRelationScreen({
               title={TASK_UNREAD}
               symbol={GLYPH.TASK}
               readFailed
-              action={{ label: TRY_AGAIN, onPress: retry, look: BUTTON_LOOK.BORDERED }}
+              action={{ label: TRY_AGAIN_WORDS, onPress: retry, look: BUTTON_LOOK.BORDERED }}
             />
           )}
         </Screen>

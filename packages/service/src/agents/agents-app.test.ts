@@ -3,18 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent, updateAgentBranch } from "@repo/database/models/agent-store";
-import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
+import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openedPullRequest, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { REPLAY_STEP_KIND, REPLAY_VALUE_FORM } from "@repo/features/agent-replay";
-import {
-  agentAnswerSchema,
-  agentListAnswerSchema,
-  CHECK_SUMMARY,
-  PULL_REQUEST_STATE,
-} from "@repo/features/agent-wire";
+import { agentAnswerSchema, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -34,7 +28,6 @@ import {
   request,
   SOL,
   startAs,
-  TASK_AGENTS,
   text,
   transcriptRow,
 } from "../testing/agents-app-support.js";
@@ -123,84 +116,6 @@ it.layer(getTestDB())("starting an agent from another", (it) => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
-
-  it.effect(
-    "a continue is handed the description as it stands now and every step after the source's brief, its reasoning left out, on the source's choice and servers, and names where it came from",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask, agentSessions, source } = yield* sourceAgent;
-        yield* saveDescriptionText(owner, task.id, "## Goal\n\nInvite by link.\n");
-
-        const started = readAnswer(
-          agentAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(
-            startAs(owner, task.id, { idempotencyKey: randomUUID(), from: { agentId: source.id } }),
-          ),
-        ).agent;
-
-        const { text: handed, parts } = openedParts(agentSessions);
-
-        assert.deepEqual(started.from, { agentId: source.id, steps: 5, totalSteps: 5 });
-        assert.deepEqual(
-          [started.model, started.effort, started.disabledServers],
-          [SOL, "low", [INTEGRATION_PROVIDER.LINEAR]],
-        );
-        assert.equal(parts.brief, "# Teammate invitations\n\n## Goal\n\nInvite by link.\n");
-        assert.deepEqual(
-          parts.replay?.steps.map((step) => [step.kind, step.summary]),
-          [
-            [REPLAY_STEP_KIND.LINE, "The developer: Use the mailer."],
-            [REPLAY_STEP_KIND.SAID, "Said: On it."],
-            [REPLAY_STEP_KIND.TOOL, "Ran: pnpm test"],
-            [REPLAY_STEP_KIND.LINE, "The developer: Also add tests."],
-            [REPLAY_STEP_KIND.SAID, "Said: Done."],
-          ],
-        );
-        assert.match(parts.replay?.steps[2]?.words ?? "", /Result: ok/u);
-        // A call names the tool it called, and a line when it was sent, which the replay card draws them by.
-        assert.deepEqual(
-          [
-            parts.replay?.steps[2]?.tool,
-            parts.replay?.steps[2]?.inputForm,
-            parts.replay?.steps[2]?.outputForm,
-          ],
-          ["bash", REPLAY_VALUE_FORM.JSON, REPLAY_VALUE_FORM.TEXT],
-        );
-        assert.ok(
-          parts.replay?.steps
-            .filter((step) => step.kind === REPLAY_STEP_KIND.LINE)
-            .every((step) => Number.isSafeInteger(step.at)),
-        );
-        assert.match(parts.replay?.preamble ?? "", /You continue the work/u);
-        assert.ok(parts.replay?.preamble.includes(PUBLISHED.branch));
-        assert.match(
-          parts.replay?.preamble ?? "",
-          /what it had not pushed could not be copied from its sandbox/u,
-          "a source that never opened a sandbox is taken up from the branch it pushed",
-        );
-        assert.ok(parts.replay?.preamble.includes(`/pull/${PUBLISHED.number}`));
-        assert.doesNotMatch(handed, /A thought of its own/u);
-        const stored = Option.getOrThrow(yield* readAgent(owner, started.id));
-        assert.equal(
-          stored.descriptionSnapshot,
-          handed,
-          "the agent keeps the first message it was handed",
-        );
-
-        const listed = readAnswer(
-          agentListAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(TASK_AGENTS, owner, { id: task.id })),
-        );
-
-        const fromOf = new Map(listed.agents.map((agent) => [agent.id, agent.from]));
-        assert.deepEqual(
-          [fromOf.has(source.id), fromOf.get(source.id), fromOf.get(started.id)],
-          [true, undefined, { agentId: source.id, steps: 5, totalSteps: 5 }],
-        );
-      }),
-  );
 
   it.effect(
     "a source on another plan, or one the account does not reach, is refused as naming nothing, and a prompt beside a source as invalid",

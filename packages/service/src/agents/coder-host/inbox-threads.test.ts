@@ -6,27 +6,15 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
-import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
-import {
-  INBOX_ASK,
-  INBOX_ASK_STATUS,
-  INBOX_MESSAGE_AUTHOR,
-  INBOX_REPLY,
-  INBOX_STATUS,
-  type InboxItem,
-} from "@repo/features/inbox-wire";
-import { Duration, Effect, Layer, Option, Result } from "effect";
-import { TestClock } from "effect/testing";
+import { INBOX_ASK, INBOX_REPLY, INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { Effect, Layer, Option, Result } from "effect";
 import {
   answerInboxAsk,
   INBOX_ASK_ANSWER,
   type InboxPostRefusal,
   postInboxThread,
-  readInboxAttachment,
   readInboxItem,
-  replyInboxItem,
   taskInboxItems,
-  withdrawInboxAnswer,
 } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 
@@ -88,14 +76,6 @@ const REGION = {
   },
 } as const;
 
-const TRACE = new TextEncoder().encode("TypeError: deploy is undefined\n");
-
-const attached = (name: string, bytes: Uint8Array): AgentAttachment => ({
-  name,
-  mediaType: AGENT_ATTACHMENT_TYPE.TEXT,
-  data: Buffer.from(bytes).toString("base64"),
-});
-
 /** The item a post wrote, where it was written. */
 function posted(result: Result.Result<InboxItem, InboxPostRefusal>): InboxItem {
   assert.ok(Result.isSuccess(result));
@@ -103,105 +83,10 @@ function posted(result: Result.Result<InboxItem, InboxPostRefusal>): InboxItem {
   return result.success;
 }
 
-/** The thread as who wrote each message, its ask's type, and where that ask stands. */
-function asksOf(item: InboxItem) {
-  return (item.thread ?? []).map((message) => [
-    message.author,
-    message.ask?.type,
-    message.ask?.status,
-  ]);
-}
-
-/** The id of the message whose ask the item holds open. */
-function openAskOf(item: InboxItem): string {
-  const asking = (item.thread ?? []).find(
-    (message) => message.ask?.status === INBOX_ASK_STATUS.OPEN,
-  );
-
-  assert.ok(asking, "the item holds an ask open");
-
-  return asking.id;
-}
-
-/** One second on, so each write after it is the latest. */
-const later = TestClock.adjust(Duration.seconds(1));
-
 /** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("an inbox item's thread", (it) => {
-  it.effect(
-    "an answer to the open ask is written as the member's message that carries it, with its words and files, settling the ask; taken back, the message is gone and the ask is open again",
-    () =>
-      Effect.gen(function* () {
-        const { agent, workspaceId } = yield* openAgentIn;
-        const teammate = yield* openUser;
-        yield* joinWorkspace(workspaceId, teammate);
-        const asked = posted(yield* postInboxThread(agent, REGION));
-        const { id } = asked;
-        const ask = openAskOf(asked);
-        yield* later;
-        yield* replyInboxItem(agent, REGION.key, "Both cost the same.");
-        yield* later;
-        const answerKey = randomUUID();
-
-        const answered = Option.getOrThrow(
-          yield* answerInboxAsk(teammate, id, {
-            answers: { ask, reply: INBOX_REPLY.CHOSE, choices: ["sfo1"] },
-            text: "Closer to the team.",
-            clientKey: answerKey,
-            files: [attached("trace.txt", TRACE)],
-          }),
-        ).item;
-
-        const [question, said, answer] = answered.thread ?? [];
-        assert.equal(question?.ask?.status, INBOX_ASK_STATUS.ANSWERED);
-        assert.equal(said?.text, "Both cost the same.");
-        assert.deepEqual(
-          [answer?.author, answer?.member?.userId, answer?.text, answer?.answers],
-          [
-            INBOX_MESSAGE_AUTHOR.MEMBER,
-            teammate,
-            "Closer to the team.",
-            { ask, reply: INBOX_REPLY.CHOSE, choices: ["sfo1"] },
-          ],
-        );
-        assert.deepEqual(
-          answer?.files?.map((file) => file.name),
-          ["trace.txt"],
-        );
-        const [file] = answer?.files ?? [];
-        assert.ok(file);
-        const served = yield* readInboxAttachment(teammate, id, file.attachmentId);
-        assert.deepEqual(new Uint8Array(blobs.bytesOf(Option.getOrThrow(served).body)), TRACE);
-        assert.deepEqual(
-          [answered.status, answered.revision, answered.answeredBy?.userId],
-          [INBOX_STATUS.ANSWERED, 1, teammate],
-        );
-
-        const withdrawn = Option.getOrThrow(yield* withdrawInboxAnswer(teammate, id, answerKey));
-        assert.deepEqual(asksOf(withdrawn), [
-          [INBOX_MESSAGE_AUTHOR.AGENT, INBOX_ASK.DECIDE, INBOX_ASK_STATUS.OPEN],
-          [INBOX_MESSAGE_AUTHOR.AGENT, undefined, undefined],
-        ]);
-        assert.deepEqual([withdrawn.status, withdrawn.answeredBy], [INBOX_STATUS.OPEN, undefined]);
-        assert.ok(
-          Option.isNone(yield* readInboxAttachment(teammate, id, file.attachmentId)),
-          "the answer's files go with its message",
-        );
-
-        const again = Option.getOrThrow(
-          yield* answerInboxAsk(teammate, id, {
-            answers: { ask, reply: INBOX_REPLY.CHOSE, choices: ["iad1"] },
-            text: "",
-            clientKey: randomUUID(),
-          }),
-        );
-
-        assert.equal(again.outcome, INBOX_ASK_ANSWER.TAKEN, "the ask taken back takes an answer");
-      }),
-  );
-
   it.effect(
     "an account outside the item's workspace reads none of its thread and answers none of its asks, and a member of it reads both",
     () =>

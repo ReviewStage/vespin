@@ -1,19 +1,40 @@
 // row-preview-model.ts -- what a row's long press preview says, a thread's newest messages, a task's Overview at a glance, an agent's latest step, or a Manager's card, and the plain tree of words and marks the app's native module draws it from when the menu opens.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
-import { AGENT_STATUS, type AgentStatus, type PullRequestState } from "@repo/features/agent-wire";
+import {
+  AGENT_STATUS,
+  type AgentPullRequest,
+  type AgentStatus,
+  CHECK_SUMMARY,
+  type CheckSummary,
+  PULL_REQUEST_STATE,
+  type PullRequestState,
+} from "@repo/features/agent-wire";
+import { filesWords } from "@repo/features/changed-files";
 import { markersAsNames } from "@repo/features/file-marker";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import {
+  githubPageKey,
+  type LinkStanding,
+  PULL_REQUEST_MOMENT,
+} from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_CARD_WORDS, type ManagerCardCount } from "@repo/features/manager-overview-model";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle, plainWords } from "@repo/features/plain-words";
-import { pullRequestMarkState } from "@repo/features/pull-request-model";
+import {
+  CHECK_SUMMARY_WORDS,
+  pullRequestMarkLabel,
+  pullRequestMarkState,
+} from "@repo/features/pull-request-model";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
+import { countWords } from "@repo/features/words";
 import { identityLetter } from "@repo/features/workspace-tile";
+import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
@@ -39,11 +60,12 @@ import {
   WORKING_SIDE,
   WORKING_TRACK,
 } from "./mark-look.js";
+import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import type { BrandColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
-import type { StatusTone } from "./tokens/status-tone.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
 import { tileHue } from "./workspace-tile-model.js";
@@ -186,7 +208,31 @@ const ROW_PREVIEW = {
   TASK: "task",
   AGENT: "agent",
   MANAGER: "manager",
+  PULL_REQUEST: "pull-request",
 } as const;
+
+/** What a pull request's preview says beside its facts, as the panel's card says them (`pull-request-card.tsx`). */
+const PULL_REQUEST_WORDS = {
+  CHECKS: (checks: CheckSummary) => `Checks ${CHECK_SUMMARY_WORDS[checks]}`,
+  ADDED: (count: number) => `+${count}`,
+  REMOVED: (count: number) => `\u2212${count}`,
+  ACROSS: (files: number) => `across ${filesWords(files)}`,
+  OPENED_BY: (login: string) => `Opened by ${login}`,
+  BRANCHES: (base: string, head: string) => `${base} \u2190 ${head}`,
+} as const;
+
+/** What a pull request's preview is heard as, its card's lines in order, where VoiceOver reads the lifted card as one element. */
+const PULL_REQUEST_HEARD = {
+  CHECKS: (checks: CheckSummary) => `checks ${CHECK_SUMMARY_WORDS[checks]}`,
+  LINES: (additions: number, deletions: number) =>
+    `${countWords(additions, { one: "addition", many: "additions" })}, ${countWords(deletions, { one: "deletion", many: "deletions" })}`,
+  ACROSS: (files: number) => `across ${filesWords(files)}`,
+  OPENED_BY: (login: string) => `opened by ${login}`,
+  BRANCHES: (base: string, head: string) => `${head} into ${base}`,
+} as const;
+
+/** What parts the pieces of what a preview is heard as. */
+const HEARD_PART = ", ";
 
 /** What a Manager's preview says of where it stands and who started it, as the panel's card says them. */
 const MANAGER_WORDS = {
@@ -273,12 +319,38 @@ type ManagerPreviewFacts = {
   readonly counts: readonly ManagerCardCount[];
 };
 
-/** What a row's long press lifts over its menu, a glance at what the row opens, as the system's own apps lift one: a thread's, a task's, an agent's, or a Manager's. */
+/**
+ * What a pull request's preview draws, a chip's in a line of words: its key
+ * and where it stands, its title, how its checks went, the lines and files
+ * it changes, who opened it and when, and its branches, each only where the
+ * app holds it, its key alone where it holds nothing.
+ */
+type PullRequestPreviewFacts = {
+  /** Its repository's name and its number, `relay#128`. */
+  readonly key: string;
+  readonly title?: string | undefined;
+  /** Where it stands; none where the app holds nothing of it. */
+  readonly standing?:
+    | { readonly state: PullRequestState; readonly queued?: true | undefined }
+    | undefined;
+  /** How its checks went, which only a task's agent's own pull request carries. */
+  readonly checks?: CheckSummary | undefined;
+  readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
+  readonly files?: number | undefined;
+  /** Who opened it, by their GitHub login. */
+  readonly opener?: string | undefined;
+  /** When it was opened, said only while it is open, since a merge's or a close's moment is not its opening. */
+  readonly openedAt?: number | undefined;
+  readonly branches?: { readonly base: string; readonly head: string } | undefined;
+};
+
+/** What a row's long press lifts over its menu, a glance at what the row opens, as the system's own apps lift one: a thread's, a task's, an agent's, a Manager's, or a pull request's chip's. */
 export type RowPreview =
   | ({ readonly kind: typeof ROW_PREVIEW.THREAD } & ThreadPreviewFacts)
   | ({ readonly kind: typeof ROW_PREVIEW.TASK } & TaskPreviewFacts)
   | ({ readonly kind: typeof ROW_PREVIEW.AGENT } & AgentPreviewFacts)
-  | ({ readonly kind: typeof ROW_PREVIEW.MANAGER } & ManagerPreviewFacts);
+  | ({ readonly kind: typeof ROW_PREVIEW.MANAGER } & ManagerPreviewFacts)
+  | ({ readonly kind: typeof ROW_PREVIEW.PULL_REQUEST } & PullRequestPreviewFacts);
 
 /** A thread's preview: its task's ring and name, its title, and its newest messages, each under its writer and time, cut to a few lines, as Mail's preview shows the message a long press lifts. */
 export function threadPreview(facts: ThreadPreviewFacts): RowPreview {
@@ -300,6 +372,73 @@ export function managerPreview(facts: ManagerPreviewFacts): RowPreview {
   return { kind: ROW_PREVIEW.MANAGER, ...facts };
 }
 
+/** A pull request one of a task's agents opened, as the task's rows hold it, which alone says how its checks went; its files and its page where they are held. */
+export type SyncedPullRequest = Pick<
+  AgentPullRequest,
+  "number" | "title" | "state" | "queued" | "checks" | "additions" | "deletions" | "author"
+> & {
+  readonly url?: string | undefined;
+  readonly changedFiles?: number | undefined;
+};
+
+/** The one of a task's agents' pull requests a GitHub page names, by its repository and number, whatever its address adds after them; none where none does. */
+export function syncedPullRequestAt<Synced extends { readonly url?: string | undefined }>(
+  synced: readonly Synced[],
+  page: string,
+): Synced | undefined {
+  const asked = pullRequestAddressOf(page);
+
+  if (asked === undefined) return undefined;
+  const repository = asked.repository.toLowerCase();
+
+  return synced.find((each) => {
+    const held = each.url === undefined ? undefined : pullRequestAddressOf(each.url);
+
+    return held?.number === asked.number && held.repository.toLowerCase() === repository;
+  });
+}
+
+/**
+ * The preview a pull request's chip lifts, as the panel's card fills its
+ * parts (`pull-request-card.tsx`): what the task's agent's own pull request
+ * says where one of its agents opened it, which alone says how its checks
+ * went; what GitHub answered of its page for the rest; and the title its
+ * link was written with where neither names one. Its key alone, from its
+ * address, where the app holds nothing, so a hold lifts at once rather than
+ * waiting on a read. None for a page that is no pull request's.
+ */
+export function pullRequestChipPreview({
+  page,
+  written,
+  standing,
+  synced,
+}: {
+  readonly page: string;
+  readonly written?: string | undefined;
+  readonly standing?: LinkStanding | undefined;
+  readonly synced?: SyncedPullRequest | undefined;
+}): RowPreview | undefined {
+  const asked = pullRequestAddressOf(page);
+
+  if (asked === undefined) return undefined;
+  const read = standing?.pullRequest;
+  const when = read?.when;
+  const files = synced?.changedFiles ?? read?.files;
+
+  return {
+    kind: ROW_PREVIEW.PULL_REQUEST,
+    key: standing?.key ?? githubPageKey(asked),
+    title: synced?.title ?? standing?.title ?? written,
+    standing: synced ?? read,
+    checks: synced?.checks,
+    lines: synced ?? read?.lines,
+    files,
+    opener: synced?.author ?? standing?.opener?.login,
+    openedAt: when?.moment === PULL_REQUEST_MOMENT.OPENED ? when.at : undefined,
+    branches: read?.branches,
+  };
+}
+
 /** What a node of a preview's tree is: a column or a row of nodes, words, a glyph, the working mark, an agent's tile, a person's face, or a hairline. */
 const PREVIEW_NODE = {
   COLUMN: "column",
@@ -317,11 +456,17 @@ const PREVIEW_NODE = {
  * menu opens, from the moment it opens (`SinceWords` in `RowTime.swift`, the
  * same words as `@repo/features/time-format`'s): a row's few letters, "5m"
  * (`sinceText`), a line's words, "5m ago" (`agoText`), or how long a run has
- * gone, "1m 12s" (`workingTime`). Note that the tree carries the moment
+ * gone, "1m 12s" (`workingTime`), or as VoiceOver hears an age, "3 hours
+ * ago" (`sinceHeard`). Note that the tree carries the moment
  * rather than its words, because a row hands its tree over only as it draws,
  * and a row no longer draws again as the minute turns.
  */
-const PREVIEW_TIME = { SINCE: "since", AGO: "ago", RUNNING: "running" } as const;
+const PREVIEW_TIME = {
+  SINCE: "since",
+  AGO: "ago",
+  RUNNING: "running",
+  HEARD: "heard",
+} as const;
 
 /** A piece of a preview's words: words as they stand, or a moment said as `time` says it. */
 type PreviewPiece =
@@ -345,7 +490,7 @@ type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: str
  * the working mark's grid; an agent's tile; a person's face, their photo or
  * their letter on their hue; or a hairline.
  */
-type PreviewNode =
+export type PreviewNode =
   | {
       readonly kind: typeof PREVIEW_NODE.COLUMN | typeof PREVIEW_NODE.ROW;
       readonly spacing: number;
@@ -368,6 +513,8 @@ type PreviewNode =
       readonly ink: string;
       readonly style?: PreviewTextStyle | undefined;
       readonly size?: number | undefined;
+      /** Whether its asset is a picture drawn in its own colors to the size, as a file's type icon, rather than a symbol in the ink. */
+      readonly original?: boolean | undefined;
     })
   | {
       readonly kind: typeof PREVIEW_NODE.WORKING;
@@ -406,12 +553,14 @@ type PreviewNode =
     }
   | { readonly kind: typeof PREVIEW_NODE.RULE; readonly ink: string };
 
-/** A preview's tree: its width, its inset, its ground, and its nodes in a column. */
+/** A preview's tree: its width, its inset, its ground, its nodes in a column, and what it is heard as where its card stands as one element. */
 export type PreviewTree = {
   readonly width: number;
   readonly padding: number;
   readonly ground: string;
   readonly root: PreviewNode;
+  /** Its card's lines in order, as VoiceOver hears it where the lifted card is one element, such as a held chip's (`ContextMenuView`); none where each line is heard on its own. */
+  readonly heard?: PreviewWords | undefined;
 };
 
 /** What a preview is drawn in: the theme's inks, a status tone's, the reader's text scale for marks drawn at a size of their own (`useScaledSize`), whether the theme is dark, and the screen's pixel ratio a photo is asked for at. */
@@ -868,6 +1017,153 @@ function managerNodes(
   ];
 }
 
+/** The lines a pull request adds and removes, in green and red, then across how many files, muted; or its files alone where its lines are not known. */
+function changedNode(
+  lines: PullRequestPreviewFacts["lines"],
+  files: number | undefined,
+  look: PreviewLook,
+): PreviewNode | undefined {
+  if (lines === undefined) return files === undefined ? undefined : line(filesWords(files), look);
+
+  const count = (words: string, ink: string): PreviewNode => ({
+    kind: PREVIEW_NODE.TEXT,
+    words,
+    style: TYPE_ROLE.ROW_LINE,
+    ink,
+    digits: true,
+    fixed: true,
+  });
+
+  return row(SPACE.TIGHT, [
+    count(PULL_REQUEST_WORDS.ADDED(lines.additions), look.tone(STATUS_TONE.COMPLETE)),
+    count(PULL_REQUEST_WORDS.REMOVED(lines.deletions), look.tone(STATUS_TONE.DANGER)),
+    files === undefined ? undefined : line(PULL_REQUEST_WORDS.ACROSS(files), look),
+  ]);
+}
+
+/**
+ * A pull request's preview's nodes: its mark for where it stands and its key
+ * and state's word as its path, `relay#128 · Open`, the pull request glyph
+ * muted where it is not known; its title as the heading; and under a rule
+ * its checks while it may still merge, the lines and files it changes, who
+ * opened it, and its branches, `main ← topic`, as GitHub writes them.
+ */
+function pullRequestNodes(
+  facts: PullRequestPreviewFacts,
+  look: PreviewLook,
+): readonly (PreviewNode | undefined)[] {
+  const { standing, checks, opener, branches } = facts;
+
+  const mark =
+    standing === undefined ? undefined : PULL_REQUEST_LOOK[pullRequestMarkState(standing)];
+
+  const open =
+    standing?.state === PULL_REQUEST_STATE.OPEN || standing?.state === PULL_REQUEST_STATE.DRAFT;
+
+  // Note that checks are said only while it may still merge, as the panel's card says them, and none where none ran.
+  const checked =
+    !open || checks === undefined || checks === CHECK_SUMMARY.NONE
+      ? undefined
+      : CHECK_SUMMARY_LOOK[checks];
+
+  const details = [
+    checked === undefined || checks === undefined
+      ? undefined
+      : row(GLYPH_GAP.COMPACT, [
+          toneGlyph(checked.symbol, checked.tone, TYPE_ROLE.ROW_LINE, look),
+          line(PULL_REQUEST_WORDS.CHECKS(checks), look),
+        ]),
+    changedNode(facts.lines, facts.files, look),
+    opener === undefined
+      ? undefined
+      : line(
+          timedLineOf([
+            said(PULL_REQUEST_WORDS.OPENED_BY(opener)),
+            moment(PREVIEW_TIME.AGO, open ? facts.openedAt : undefined),
+          ]),
+          look,
+        ),
+    branches === undefined
+      ? undefined
+      : line(PULL_REQUEST_WORDS.BRANCHES(branches.base, branches.head), look),
+  ].filter((node) => node !== undefined);
+
+  return [
+    path(
+      mark === undefined
+        ? {
+            kind: PREVIEW_NODE.GLYPH,
+            ...previewGlyph(GLYPH.PULL_REQUEST),
+            ink: look.colors.TEXT_MUTED,
+            style: TYPE_ROLE.ROW_LINE,
+          }
+        : toneGlyph(mark.symbol, mark.tone, TYPE_ROLE.ROW_LINE, look),
+      lineOf([facts.key, standing === undefined ? undefined : pullRequestMarkLabel(standing)]),
+      look,
+    ),
+    facts.title === undefined ? undefined : heading(facts.title, look),
+    details.length === 0 ? undefined : rule(look),
+    ...details,
+  ];
+}
+
+/** The pieces of what a preview is heard as that say something, each part set apart by a comma, a moment among them kept for the native module to say. */
+function heardOf(parts: readonly (readonly PreviewPiece[] | undefined)[]): readonly PreviewPiece[] {
+  return parts
+    .filter((part) => part !== undefined)
+    .flatMap((part, index) => (index === 0 ? part : [{ words: HEARD_PART }, ...part]));
+}
+
+/**
+ * What a pull request's preview is heard as, its card's lines in order:
+ * "relay#128, Open, Invite a teammate by email, checks passing, 412
+ * additions, 37 deletions across 14 files, opened by ada 3 hours ago,
+ * agent/invite-by-email into main", each part only where its line stands.
+ */
+function pullRequestHeard(facts: PullRequestPreviewFacts): readonly PreviewPiece[] {
+  const { standing, checks, lines, files, opener, branches } = facts;
+
+  const open =
+    standing?.state === PULL_REQUEST_STATE.OPEN || standing?.state === PULL_REQUEST_STATE.DRAFT;
+
+  const changed =
+    lines === undefined
+      ? files === undefined
+        ? undefined
+        : filesWords(files)
+      : [
+          PULL_REQUEST_HEARD.LINES(lines.additions, lines.deletions),
+          files === undefined ? undefined : PULL_REQUEST_HEARD.ACROSS(files),
+        ]
+          .filter((part) => part !== undefined)
+          .join(" ");
+
+  return heardOf([
+    said(facts.key),
+    said(standing === undefined ? undefined : pullRequestMarkLabel(standing)),
+    said(facts.title),
+    said(
+      !open || checks === undefined || checks === CHECK_SUMMARY.NONE
+        ? undefined
+        : PULL_REQUEST_HEARD.CHECKS(checks),
+    ),
+    said(changed),
+    opener === undefined
+      ? undefined
+      : [
+          { words: PULL_REQUEST_HEARD.OPENED_BY(opener) },
+          ...(open && facts.openedAt !== undefined
+            ? [{ words: " " }, { time: PREVIEW_TIME.HEARD, at: facts.openedAt }]
+            : []),
+        ],
+    said(
+      branches === undefined
+        ? undefined
+        : PULL_REQUEST_HEARD.BRANCHES(branches.base, branches.head),
+    ),
+  ]);
+}
+
 /** A preview's nodes, by the kind of row it glances at. */
 function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode | undefined)[] {
   switch (preview.kind) {
@@ -879,6 +1175,8 @@ function nodesOf(preview: RowPreview, look: PreviewLook): readonly (PreviewNode 
       return agentNodes(preview, look);
     case ROW_PREVIEW.MANAGER:
       return managerNodes(preview, look);
+    case ROW_PREVIEW.PULL_REQUEST:
+      return pullRequestNodes(preview, look);
   }
 }
 
@@ -896,5 +1194,53 @@ export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree
     padding: SPACE.EDGE,
     ground: look.colors.GROUND,
     root: column(SPACE.ROW, nodes),
+    heard: preview.kind === ROW_PREVIEW.PULL_REQUEST ? pullRequestHeard(preview) : undefined,
   };
+}
+
+/**
+ * The mark a suggestion's row leads with, as the native list draws it: the
+ * entity's own mark, as the chip a pick writes leads with it (a person's
+ * face, an agent's harness tile, a Manager's face, a status ring, an ask's
+ * or a machine's glyph in its tone, a file's type icon in its own colors), else its kind's glyph in the muted
+ * ink, each at the scaled glyph size, as `SuggestionMark` draws it.
+ */
+export function suggestionMark(
+  glyph: Glyph,
+  mark: ChipMark | undefined,
+  look: PreviewLook,
+): PreviewNode {
+  const size = MARK_SIZE.GLYPH * look.scale;
+
+  switch (mark?.kind) {
+    case CHIP_MARK.FACE:
+      return face(mark.name, mark.picture, size, look);
+    case CHIP_MARK.HARNESS:
+      return agentTile(mark.harness, size, look);
+    case CHIP_MARK.MANAGER:
+      return agentTile(undefined, size, look, mark.face);
+    case CHIP_MARK.GLYPH:
+    case CHIP_MARK.MACHINE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        ...previewGlyph(mark.glyph),
+        ink: look.tone(mark.tone),
+        size,
+      };
+    case CHIP_MARK.FILE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: mark.asset,
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    default:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        ...previewGlyph(glyph),
+        ink: look.colors.TEXT_MUTED,
+        size,
+      };
+  }
 }

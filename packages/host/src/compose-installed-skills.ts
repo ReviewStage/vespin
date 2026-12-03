@@ -4,13 +4,20 @@ import type {
   installedSkillInstallAnswerSchema,
   installedSkillWrittenAnswerSchema,
 } from "@repo/features/installed-skill-route-wire";
-import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
-import { declaredWrite, type EntityPool } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import {
+  INSTALLED_SKILL_CALL_FAILURE,
+  type InstalledSkillContentView,
+} from "@repo/features/installed-skill-view";
+import type { LIVE_READ } from "@repo/features/live-wire";
+import { skillDrawsAtOnce } from "@repo/features/pending-skills-model";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { Data, Effect, Option, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INSTALLED_SKILL_ACTS, INSTALLED_SKILL_FOLLOWS } from "./contract/index.js";
+import { type HeldFetch, heldFetch } from "./held-fetch.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -19,11 +26,14 @@ import {
   SKILL_MADE,
   skillRemoved,
   skillRowOf,
+  skillUpdated,
+  skillWorkspace,
 } from "./installed-skills-follow.js";
 import type { HeldSlice } from "./live-collection.js";
 import type { RunMode } from "./run-mode.js";
+import type { WindowFocus } from "./window-focus.js";
 
-export type InstalledSkillsClient = Pick<
+type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
   | "liveRead"
   | "read"
@@ -43,6 +53,8 @@ export interface InstalledSkillsDependencies {
   client: InstalledSkillsClient;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
+  /** The windows coming forward, on which each skill View holds is read again. */
+  focus: WindowFocus;
 }
 
 export interface InstalledSkillsComposer extends Composer {
@@ -60,6 +72,24 @@ type InstalledSkillWritten = typeof installedSkillWrittenAnswerSchema.Type;
 
 interface Unmade {
   readonly failure: string;
+}
+
+/** Which skill one read whole is: the workspace View stands in, and the skill. */
+class SkillContentKey extends Data.Class<{
+  readonly workspaceId: string;
+  readonly skillId: string;
+}> {}
+
+/** What a skill read whole holds after an ask: the answer, but a failure over an answer it held leaves that answer standing, and a skill gone takes its place. */
+function contentOver(
+  answer: InstalledSkillContentView,
+  held: InstalledSkillContentView | undefined,
+): Option.Option<InstalledSkillContentView> {
+  if (!("failure" in answer) || answer.failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND) {
+    return Option.some(answer);
+  }
+
+  return held !== undefined && !("failure" in held) ? Option.none() : Option.some(answer);
 }
 
 function madeSkills(view: InstalledSkillsMade | Unmade): view is InstalledSkillsMade {
@@ -98,7 +128,26 @@ export function composeInstalledSkills(
       held: dependencies.held,
     });
 
-    return composed(dependencies, gate, http, skills);
+    const contents = yield* heldFetch<typeof LIVE_READ.INSTALLED_SKILL_CONTENT, SkillContentKey>({
+      // Note that a skill read whole is held for the session alone and never kept on the device: a skill's own words may carry a credential the service's check does not catch.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
+      empty: NO_KEYS_HELD,
+      path: ({ workspaceId, skillId }) => [workspaceId, skillId],
+      gate,
+      focus: dependencies.focus,
+      fetch: ({ skillId }, held) =>
+        Effect.map(
+          gate()
+            ? Effect.provideService(client.read(skillId), HttpClient.HttpClient, http)
+            : Effect.succeed<InstalledSkillContentView>(UNANSWERED),
+          (answer: InstalledSkillContentView) => contentOver(answer, held),
+        ),
+      denied: (view) =>
+        "failure" in view && view.failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND,
+      tell: liveTold(kernel.emit, INSTALLED_SKILL_FOLLOWS.INSTALLED_SKILL_CONTENT_FOLLOW),
+    });
+
+    return composed(dependencies, gate, http, skills, contents);
   });
 }
 
@@ -107,6 +156,7 @@ function composed(
   gate: () => boolean,
   http: HttpClient.HttpClient,
   skills: HeldSlice<string>,
+  contents: HeldFetch<SkillContentKey, InstalledSkillContentView>,
 ): InstalledSkillsComposer {
   const { client, pool } = dependencies;
 
@@ -141,13 +191,27 @@ function composed(
       return view;
     });
 
+  const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
+
+  // Note that a skill no read holds has nothing to draw over, so its save waits on the service.
+  const savedAtOnce = (skillId: string) => skillWorkspace(pool, skillId) !== undefined;
+
   const acts: InstalledSkillsComposer["acts"] = {
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
     INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
-    INSTALLED_SKILLS_UPDATE: ({ skillId, form }) =>
-      drawnWritten(asked(client.update(skillId, form))),
+    // Note that a skill saved is read whole again wherever View holds it, so its words are never the ones from before the save.
+    INSTALLED_SKILLS_UPDATE: (update) =>
+      Effect.tap(
+        Effect.suspend(() =>
+          gate() && savedAtOnce(update.skillId)
+            ? pool.write(updated, { ...update, drawn: skillDrawsAtOnce(update.form) })
+            : drawnWritten(asked(client.update(update.skillId, update.form))),
+        ),
+        (view) =>
+          "failure" in view ? Effect.void : contents.wake((key) => key.skillId === update.skillId),
+      ),
     INSTALLED_SKILLS_INSTALL: (install) => drawnMade(asked(client.install(install))),
     INSTALLED_SKILLS_IMPORT: (folder) => drawnMade(asked(client.importFolder(folder))),
     INSTALLED_SKILLS_REMOVE: declaredWrite(
@@ -158,7 +222,17 @@ function composed(
       hold: ({ workspaceId }) => skills.hold(workspaceId),
       retry: ({ workspaceId }) => skills.retry(workspaceId),
     },
+    INSTALLED_SKILL_CONTENT_FOLLOW: {
+      hold: (key) => contents.hold(new SkillContentKey(key)),
+      retry: (key) => contents.retry(new SkillContentKey(key)),
+    },
   };
 
-  return { methods: {}, acts, lifetime: Effect.void, open: skills.open, reset: skills.end };
+  return {
+    methods: {},
+    acts,
+    lifetime: Effect.void,
+    open: Effect.andThen(skills.open, contents.open),
+    reset: Effect.andThen(skills.end, contents.end),
+  };
 }

@@ -15,7 +15,7 @@
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { agentStillWriting, agentsOfTask } from "@repo/features/task-agents-model";
+import { taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
   isTaskSettled,
   type TaskManagerRef,
@@ -33,7 +33,7 @@ import {
   settleStopWords,
   type TaskNames,
 } from "@repo/features/tasks-model";
-import { isManager } from "@repo/features/workspace-managers-model";
+import { managerEligible } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
 import type { ConfirmAct } from "@repo/ui/confirm-state";
 import { useQuery } from "@tanstack/react-query";
@@ -129,15 +129,6 @@ function standingTasksOf(rows: TaskRows, taskIds: readonly string[]): readonly T
   });
 }
 
-/** How many of the task's agents are starting or running, read off the agents the list follows, else its count of them. */
-function workingAgents(rows: TaskRows, task: TaskSummary): number {
-  const listed = rows.agents();
-
-  return listed === undefined
-    ? (task.agents?.working ?? 0)
-    : agentsOfTask(listed, task.id).filter((agent) => agentStillWriting(agent.status)).length;
-}
-
 /** What the window knows a standing's people by, which main draws them by until the list carries them: the member assigned's name, and the Manager picked. */
 interface StandingNames {
   readonly assigneeName?: string | undefined;
@@ -177,14 +168,15 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const sendStandingRow = standingDoors.send;
   const collections = useTaskListCollections();
 
-  // Whether the Manager a task is under now could be put back by Undo: none, or a Manager the list holds unarchived.
+  // Whether the Manager a task is under now could be put back by Undo: none, or one the list holds that the service would admit (`managerEligible`).
   const managerRestorable = (taskId: string): boolean => {
-    const managerId = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.agentId;
+    const task = standingTasksOf(standingDoors.rows(), [taskId])[0];
+    const managerId = task?.manager?.agentId;
 
-    if (managerId === undefined) return true;
+    if (task === undefined || managerId === undefined) return true;
     const manager = collections.agents.get(managerId);
 
-    return manager !== undefined && isManager(manager) && manager.archivedAt === undefined;
+    return manager !== undefined && managerEligible(manager, task.workspaceId);
   };
 
   // A change of where a task stands, its status, priority, or assignee, is
@@ -326,7 +318,10 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     const rows = standingDoors.rows();
     const changed = tasks.filter((task) => asked.some((change) => change.taskId === task.id));
 
-    const working = changed.reduce((count, task) => count + workingAgents(rows, task), 0);
+    const working = changed.reduce(
+      (count, task) => count + taskAgentsWorking(rows.agents(), task),
+      0,
+    );
 
     if (working === 0) return false;
     setHeld({

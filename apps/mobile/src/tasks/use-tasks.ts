@@ -4,13 +4,10 @@ import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import { PERSON_PAGE_WORDS } from "@repo/features/person-page-words";
-import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
+import { READ_MARK } from "@repo/features/read-mark";
+import { readMarkStay } from "@repo/features/read-mark-stay";
 import { searchTokens } from "@repo/features/search-tokens";
-import {
-  agentStillWriting,
-  agentsOfTask,
-  inAgentListOrder,
-} from "@repo/features/task-agents-model";
+import { inAgentListOrder, taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
   type ChildTaskCount,
   childTaskCounts,
@@ -167,13 +164,8 @@ function workingAgentsIn(
   listed: readonly ListedAgent[] | undefined,
   tasks: readonly TaskSummary[],
 ): (taskId: string) => number {
-  return (taskId) => {
-    if (listed !== undefined) {
-      return agentsOfTask(listed, taskId).filter((agent) => agentStillWriting(agent.status)).length;
-    }
-
-    return tasks.find((task) => task.id === taskId)?.agents?.working ?? 0;
-  };
+  return (taskId) =>
+    taskAgentsWorking(listed, tasks.find((task) => task.id === taskId) ?? { id: taskId });
 }
 
 type HeldStatuses = ReadonlyMap<string, TaskStatus>;
@@ -1228,19 +1220,29 @@ export function useTasksListKept(): boolean {
   return kept;
 }
 
-export function useTaskReadOnOpen(taskId: string | undefined): void {
+export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | undefined): void {
   const acts = useHostActs();
+  const taskId = task?.id;
+  const activityAt = task?.agents?.activityAt;
+
+  const looks = useMemo(
+    () =>
+      readMarkStay((taskId, readMark) => {
+        acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }).catch(refused("The look"));
+      }),
+    [acts],
+  );
+
   useEffect(() => {
     if (taskId === undefined) return;
+    looks.open(taskId);
 
-    const look = (readMark: ReadMark) => {
-      acts[ACT_KIND.TASKS_MARK_READ]({ taskId, readMark }).catch(refused("The look"));
-    };
+    return () => looks.seen(taskId);
+  }, [looks, taskId]);
 
-    look(READ_MARK.READ);
-
-    return () => look(READ_MARK.SEEN);
-  }, [acts, taskId]);
+  useEffect(() => {
+    if (taskId !== undefined) looks.moved(taskId, activityAt);
+  }, [looks, taskId, activityAt]);
 }
 
 interface HeldStatus {

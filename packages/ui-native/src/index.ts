@@ -99,6 +99,8 @@ export {
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
+export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
+
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
@@ -123,12 +125,15 @@ export {
 export {
   type AttachedPicture,
   AttachedPictures,
+  type ComposerHeadParts,
+  composerHead,
   EditingLine,
   HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
   MentionSuggestions,
+  type SkillOffered,
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
@@ -142,7 +147,9 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
-export { DiffView } from "./diff-view.js";
+export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
+
+export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
@@ -153,6 +160,8 @@ export {
   type DocumentFieldOpening,
   OPENS_AT_START,
 } from "./document-field.js";
+
+export type { DocumentComments } from "./document-field-comments.js";
 
 export { editedBlocks, type FieldLine, fieldLines } from "./document-field-model.js";
 
@@ -167,6 +176,7 @@ export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
   FailureNoticeBars,
+  FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
   type FailureNotices,
@@ -267,9 +277,9 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
-export { keptMembers, useKept } from "./kept.js";
+export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { KeyHeardContext } from "./key-heard.js";
+export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -370,6 +380,14 @@ export {
 } from "./model-choice-sheet.js";
 
 export { NewerAskCard } from "./newer-ask-card.js";
+
+export {
+  type FieldOffer,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  useOfferTrees,
+} from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
@@ -495,6 +513,7 @@ export {
   type PreviewMessage,
   previewMessages,
   type RowPreview,
+  syncedPullRequestAt,
   taskPreview,
   threadPreview,
 } from "./row-preview-model.js";
@@ -617,11 +636,13 @@ export {
 } from "./system-asks.js";
 
 export {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
   FailedReadRow,
   FieldRow,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
@@ -669,6 +690,9 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  GAP_STANDING,
+  type GapReads,
+  type GapStanding,
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
@@ -683,10 +707,12 @@ export {
   delegatedWorker,
   drawnCallIds,
   type EndPress,
+  type GapCursor,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   rowsNear,
   type SaidFile,
   type ShownFile,
@@ -700,6 +726,7 @@ export {
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
+  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,
@@ -738,9 +765,12 @@ export {
   adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
+  SWITCHER_SETTINGS,
   type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
+  switcherHeard,
+  switcherLetterGlyph,
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,

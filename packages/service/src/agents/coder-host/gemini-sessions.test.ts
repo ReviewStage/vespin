@@ -8,6 +8,7 @@ import {
   createAgent,
   readAgentRouting,
   recordAgentNativeSession,
+  runnerLaunchOf,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
 import {
@@ -15,9 +16,14 @@ import {
   parseKeyRing,
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
-import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setProviderKeyStatus,
+} from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { experimentInTestWorkspace, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -30,9 +36,10 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
-import type { WireRecord } from "@repo/wire";
+import { TURN_STATUS, type WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
@@ -58,8 +65,9 @@ import { CODER_TOOL_SET } from "./tool-set.js";
  * on `agy`'s own model and mode; `agy`'s session resumed from the sandbox's
  * own disk once it stopped; the launch on the account's Google AI plan, its
  * sign-in written under the agent's home and the key passed over, and a
- * plan refused passed over for the key or refused as signed out; and
- * nothing launched in a workspace with Gemini off. Synthetic accounts, keys,
+ * plan refused passed over for the key or refused as signed out; a
+ * message to an agent on a plan since found ineligible refused as a launch
+ * would be; and nothing launched in a workspace with Gemini off. Synthetic accounts, keys,
  * and sign-ins throughout.
  */
 
@@ -73,6 +81,15 @@ const PLAN_TOKEN =
   '{"access_token":"ya29.fixture-plan-access","refresh_token":"1//fixture-plan-refresh"}';
 
 const PLAN_AUTH_STATE = '{"authType":"oauth-personal"}';
+
+/** The conversation's open turns settled, as a run's events settle its turn before its runner's END. */
+const turnsSettled = (conversationId: string) =>
+  Effect.flatMap(Database, (db) =>
+    db
+      .update(turns)
+      .set({ status: TURN_STATUS.SETTLED, settledAt: new Date(0) })
+      .where(and(eq(turns.conversationId, conversationId), isNull(turns.settledAt))),
+  );
 
 /** The credentials an account keeps, saved in this order: its Google AI plan, standing or refused, and its Gemini key. */
 interface Credentials {
@@ -210,6 +227,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     eventsUrl: "https://app.test/api/agents/runner-events",
     linesUrl: "https://app.test/api/agents/runner-lines",
     mcpUrl: "https://app.test/api/agents/mcp",
+    mcpToolTimeoutSeconds: 800,
     transcriptsUrl: "https://app.test/api/agents/runner-transcripts",
     picturesUrl: "https://app.test/api/agents/runner-pictures",
     tokenUrl: "https://app.test/api/agents/runner-token",
@@ -302,11 +320,13 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         // A sandbox stopped as its run ends is made again from the image on the drive it kept, which holds agy's sessions, so its own is resumed.
         sequence.next = 12;
         yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
 
         const ended = yield* runnerEnded({
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 11,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(services(api)));
 
         assert.equal(ended, RUNNER_ENDED.LEFT);
@@ -317,10 +337,12 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         // turn's delivery again opens one on the drive it kept, so its own is resumed still.
         sequence.next = 22;
         yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
         yield* runnerEnded({
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
           sequence: 21,
+          launch: yield* runnerLaunchOf(agent.id),
         }).pipe(Effect.provide(services(api)));
         api.failCreate.remaining = 1;
         yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "And the emails."));
@@ -419,19 +441,39 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
       }),
   );
 
-  it.effect("an agent in a workspace with Gemini off is refused and nothing is launched", () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const { userId, agent } = yield* openAgent(false);
-      const api = runnerSandboxApi();
-      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-      const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+  it.effect(
+    "a message to an agent running on its plan is refused as ineligible once a turn found the plan ineligible, as a launch on it would be",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const { userId, agent } = yield* openAgent(true, { plan: "standing" });
+        const api = runnerSandboxApi();
 
-      assert.deepEqual(
-        opened.outcome === SESSION_SEND_OUTCOME.FAILED ? [opened.outcome, opened.status] : opened,
-        [SESSION_SEND_OUTCOME.FAILED, 422],
-      );
-      assert.deepEqual([api.commands.length, api.sandboxes.length], [0, 0]);
-    }),
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* runnerTook(agent.id);
+
+        const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        assert.ok(plan !== undefined);
+        yield* setProviderKeyStatus(
+          userId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          plan.sealedKey,
+          PROVIDER_KEY_STATUS.INELIGIBLE,
+          new Date(0),
+        );
+
+        const sent = yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
+
+        assert.deepEqual(
+          [sent.outcome, sent.outcome === SESSION_SEND_OUTCOME.FAILED && sent.planRefusal],
+          [SESSION_SEND_OUTCOME.FAILED, PLAN_REFUSAL.INELIGIBLE],
+        );
+      }),
   );
 });

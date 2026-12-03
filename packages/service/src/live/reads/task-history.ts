@@ -1,24 +1,6 @@
-/**
- * task-history.ts -- one task's newest page of description history bound: its one statement, the tables it reads, the topics that wake it, and who it admits.
- *
- * The statement reads what `listRevisions` reads for its newest page: the
- * newest revisions, one past the page among them to say whether an older
- * page stands, with the member and the agent as their rows name them now,
- * and the revision a restore brought back, under the same account and rule
- * of who may read it, so a task the account does not reach is no rows. It
- * reads no clock, as a live read must (`live-statement.ts`). Older pages are read through
- * `listRevisions`.
- *
- * It is woken by a revision written or moved on, and by the task and its
- * agents, all of which name the task. Note that an editor's own name, read
- * beside each revision, wakes no history, because an account's row names
- * only it and its workspaces, and waking every open history in a workspace
- * on each of its writes is not worth a rename: one shows at the hold's end.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskSeenBy } from "@repo/database/models/workspace-store";
+import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
@@ -41,10 +23,8 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 
-/** The revision a restore brought back, read beside the restore that names it. */
 const restored = alias(descriptionRevision, "restored");
 
-/** The newest revisions as `listRevisions` reads its newest page, one past the page among them. */
 function revisionsStatement(userId: string, taskId: string) {
   const newest = queryBuilder
     .select({ seq: descriptionRevision.seq })
@@ -62,12 +42,10 @@ function revisionsStatement(userId: string, taskId: string) {
         actor: descriptionRevision.actor,
         editorId: outerJoined(user.id),
         editorName: outerJoined(user.name),
-        // No revision is written on a call any more; a released desktop still decodes the key.
         liveSessionId: sql<string | null>`null::text`,
         agentId: descriptionRevision.agentId,
         agentModel: outerJoined(agentTable.model),
         agentTitle: agentTable.title,
-        // No call stands to name, since we take no calls; a released desktop still decodes the key.
         callId: sql<string | null>`null::text`,
         changes: descriptionRevision.changes,
         restoredFrom: descriptionRevision.restoredFrom,
@@ -83,11 +61,7 @@ function revisionsStatement(userId: string, taskId: string) {
         .select(selection)
         .from(descriptionRevision)
         .innerJoin(task, eq(task.id, descriptionRevision.taskId))
-        // Note that membership is a join, as the record's live read reads it, rather than the held read's subquery.
-        .innerJoin(
-          member,
-          and(eq(member.organizationId, task.organizationId), eq(member.userId, userId)),
-        )
+        .innerJoin(member, taskReachedByJoin(userId))
         .leftJoin(agentTable, eq(agentTable.id, descriptionRevision.agentId))
         .leftJoin(user, eq(user.id, descriptionRevision.userId))
         .leftJoin(
@@ -98,11 +72,7 @@ function revisionsStatement(userId: string, taskId: string) {
           ),
         )
         .where(
-          and(
-            eq(descriptionRevision.taskId, taskId),
-            taskSeenBy(userId),
-            inArray(descriptionRevision.seq, newest),
-          ),
+          and(eq(descriptionRevision.taskId, taskId), inArray(descriptionRevision.seq, newest)),
         ),
   );
 }

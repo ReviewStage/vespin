@@ -100,11 +100,9 @@ import {
   connectWorkspaceGitHub,
   type FakeGitHub,
   githubReaching,
-  handedRepositoryMint,
   type InstallationFixture,
   openGithubUser,
   type RepositoryScript,
-  type SentToGitHub,
   standingGithubRow,
 } from "../testing/github-app-fake.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
@@ -123,6 +121,9 @@ import { hostedFetchAsClient } from "./hosted-client.js";
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
 export const AGENT_MESSAGES = "/api/agents/messages";
+
+/** Where a change to an agent's queue lands. */
+export const AGENT_QUEUE = "/api/agents/queue";
 
 /** A person's message to a Manager's chat, by the flattened key the router's public path is named by here. */
 export const AGENT_CHAT_MESSAGES = "/api/agents/chat-messages";
@@ -930,23 +931,6 @@ const publishedPullRequestDrafted =
   };
 
 const publishedPullRequest = publishedPullRequestDrafted(() => false);
-
-/** What GitHub was asked on the way to a repository token: the installation read, the reach's read of the one repository and the token minted for it, the listing (which a reach never pages), and the repository's own token. */
-export function reachRequests(sent: readonly SentToGitHub[], installationId: number) {
-  const app = `https://api.github.com/app/installations/${installationId}`;
-  const mints = sent.filter((one) => one.url === `${app}/access_tokens`);
-
-  return {
-    installationReads: sent.filter((one) => one.url === app).length,
-    repositoryReads: sent.filter((one) =>
-      /^\/repos\/[^/]+\/[^/]+$/u.test(new URL(one.url).pathname),
-    ).length,
-    reachMints: mints.filter((one) => !handedRepositoryMint(one)).length,
-    listings: sent.filter((one) => new URL(one.url).pathname === "/installation/repositories")
-      .length,
-    repositoryMints: mints.filter(handedRepositoryMint).length,
-  };
-}
 
 export const AGENT_PULL_REQUEST_ACTION = "/api/agents/pull-request-action";
 export const AGENT_PULL_REQUEST_VIEWED = "/api/agents/pull-request-viewed";

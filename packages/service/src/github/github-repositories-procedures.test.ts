@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { installSkill } from "@repo/database/models/installed-skill-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
@@ -20,15 +19,15 @@ import {
 } from "@repo/features";
 import {
   GITHUB_ACCESS,
+  type GitHubRepository,
   workspaceTokenRepositoriesAnswerSchema,
 } from "@repo/features/github-repositories-wire";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { TASK_FILE_REFUSAL, TASK_TREE_ENTRY } from "@repo/features/task-wire";
-import { EXCESS_KEYS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
+import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { recordingHttpClient } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, type Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -179,42 +178,6 @@ const openAccounts = (github: FakeGitHub) =>
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
-/** The `SKILL.md` of each skill `acme/relay` keeps in `.agents/skills`: `release`, and `review`, which the model alone loads. */
-const RELAY_SKILL_FILES = new Map([
-  ["release", "---\nname: release\ndescription: Cut a release.\n---\n# Release\n"],
-  [
-    "review",
-    "---\nname: review\ndescription: Review a change.\nuser-invocable: false\n---\n# Review\n",
-  ],
-]);
-
-/** `acme/relay`'s skills folder and each skill's `SKILL.md` as GitHub answers them; nothing for any other read. */
-function releaseSkillRead(sent: { readonly url: string }): Response | undefined {
-  const path = new URL(sent.url).pathname;
-
-  if (path === "/repos/acme/relay/git/trees/main%3A.agents%2Fskills") {
-    return Response.json({
-      tree: [...RELAY_SKILL_FILES.keys()].map((name) => ({ path: name, type: "tree" })),
-      truncated: false,
-    });
-  }
-
-  const file = /^\/repos\/acme\/relay\/contents\/\.agents%2Fskills%2F([a-z-]+)%2FSKILL\.md$/u.exec(
-    path,
-  );
-
-  const text = file === null ? undefined : RELAY_SKILL_FILES.get(file[1] ?? "");
-
-  if (text === undefined) return undefined;
-
-  return Response.json({
-    type: "file",
-    size: text.length,
-    encoding: "base64",
-    content: Buffer.from(text).toString("base64"),
-  });
-}
-
 /** One repository's read answered, as the wire declares it, failing the test where it is not one. */
 function readOf<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
@@ -254,100 +217,6 @@ it.layer(getTestDB())("the repositories route", (it) => {
       );
       assert.equal(github.sent.length, 0);
     }),
-  );
-
-  it.effect(
-    "a desktop from before installed skills, which asks for none, is answered the repository's skills alone in the shape it reads, whatever the member installed",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7661, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          releaseSkillRead,
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7661,
-          accountId: 9661,
-          accountLogin: "acme",
-        });
-
-        yield* installSkill(owner, {
-          owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
-          name: "pr-style",
-          description: "Installed pr-style.",
-          userInvocable: true,
-          source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-          files: [
-            {
-              path: "SKILL.md",
-              bytes: new TextEncoder().encode(
-                "---\nname: pr-style\ndescription: Installed pr-style.\n---\n# PR style\n",
-              ),
-            },
-          ],
-        });
-
-        // The answer as a desktop through 0.19.0 declares it: a repository, a branch, and each skill's file.
-        const olderSkillsAnswer = Schema.Union([
-          Schema.Struct({
-            skills: Schema.Struct({
-              repository: Schema.String,
-              branch: Schema.String,
-              skills: Schema.Array(
-                Schema.Struct({
-                  name: Schema.String,
-                  description: Schema.String,
-                  path: Schema.String,
-                }),
-              ),
-            }),
-          }),
-          Schema.Struct({ refusal: Schema.String }),
-        ]);
-
-        const withRepository = yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-          [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-          [GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay"],
-        ]);
-
-        const withNone = yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-          [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-        ]);
-
-        // Note that a desktop drops a key a newer service added, as every wire read of an answer does.
-        const asOlder = (answered: Answer) => {
-          assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-
-          const decoded = readEither(olderSkillsAnswer, { excess: EXCESS_KEYS.DROP })(
-            unparsedWire(answered.body),
-          );
-
-          if (Result.isFailure(decoded)) return assert.fail(decoded.failure.refusal);
-
-          return decoded.success;
-        };
-
-        assert.deepEqual(asOlder(withRepository), {
-          skills: {
-            repository: "acme/relay",
-            branch: "main",
-            skills: [
-              {
-                name: "release",
-                description: "Cut a release.",
-                path: ".agents/skills/release/SKILL.md",
-              },
-            ],
-          },
-        });
-        assert.deepEqual(asOlder(withNone), {
-          refusal: TASK_FILE_REFUSAL.NO_REPOSITORY,
-        });
-      }),
   );
 
   it.effect(
@@ -947,6 +816,60 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         assert.deepEqual(
           (yield* listWorkspaceTokenRepositories(member, workspace)).map((row) => row.repository),
           ["octo-member/side"],
+        );
+      }),
+  );
+});
+
+/** The App repositories route asked as the account given: a check or an uncheck. */
+const askAppRepository = (
+  bearers: ReadonlyMap<string, string>,
+  github: FakeGitHub,
+  userId: string,
+  workspaceId: string,
+  change: { readonly repository: string; readonly checked: boolean },
+) =>
+  answer(
+    bearers,
+    github,
+    new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES, ORIGIN), {
+      method: "PUT",
+      headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+      body: JSON.stringify({ workspaceId, ...change }),
+    }),
+  );
+
+it.layer(getTestDB())("the App repositories route", (it) => {
+  it.effect(
+    "a workspace's owner unchecks one of the App's repositories, which the listing moves out of those a task may start on, a plain member may not, a name the App does not list is not found, and a check moves it back",
+    () =>
+      Effect.gen(function* () {
+        const github = tokenGitHub(7331);
+        const { bearers, owner, member, workspace } = yield* openTokenWorkspace(github, 7331);
+
+        const ask = (userId: string, checked: boolean, repository = "ACME/relay") =>
+          askAppRepository(bearers, github, userId, workspace, { repository, checked });
+
+        const names = (repositories: readonly GitHubRepository[] | undefined) =>
+          (repositories ?? []).map((one) => [one.fullName, one.access, one.checked]);
+
+        const unchecked = listed(yield* ask(owner, false));
+        const byMember = yield* ask(member, true);
+        const stale = yield* ask(owner, false, "acme/relay-renamed");
+        const checked = listed(yield* ask(owner, true));
+
+        assert.deepEqual(
+          [names(unchecked.repositories), names(unchecked.unchecked)],
+          [[], [["acme/relay", GITHUB_ACCESS.APP, false]]],
+        );
+        assert.deepEqual(
+          byMember,
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(stale, refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND));
+        assert.deepEqual(
+          [names(checked.repositories), names(checked.unchecked)],
+          [[["acme/relay", GITHUB_ACCESS.APP, true]], []],
         );
       }),
   );

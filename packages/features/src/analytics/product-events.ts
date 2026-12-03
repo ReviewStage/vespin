@@ -6,13 +6,13 @@ import {
   type AppSettingId,
 } from "@repo/wire/app-settings";
 import { Option, Schema } from "effect";
+import { readHostVersion } from "../host-wire.js";
 import {
   MIRROR_FAILURE,
   MIRROR_STEP,
   type MirrorFailure,
   type MirrorStep,
 } from "../mirror-steps.js";
-import { parseReleaseVersion } from "./release-version.js";
 
 /**
  * What the desktop may count about its own use, and the one reader both sides
@@ -77,7 +77,7 @@ export const PRODUCT_EVENT = {
   PULL_REQUEST_DRAWN: "pull_request:drawn",
   /** A tap on the iOS app, anywhere in its windows, counted once a tap by how long from its finger lifting, as the system stamped it, to JavaScript hearing of it, on a rung of `productLagMilliseconds`: how far the JS thread stood behind the finger; never what was touched or where. */
   TAP_LAG: "tap:lag",
-  /** A stretch of keys typed in an iOS composer, counted once the keys stop, by how many keys, on a rung of `productLoadCount`, and how long from each key landing in the field to JavaScript hearing it, its 95th percentile and its longest, each on a rung of `productLagMilliseconds`; never the words. */
+  /** A stretch of keys typed in an iOS composer, counted once the keys stop, by how many keys, on a rung of `productLoadCount`, and how long from each key landing in the field to JavaScript hearing it, its 95th percentile and its longest, each on a rung of `productLagMilliseconds`, and which composer it was typed in (`PRODUCT_KEY_SURFACE`) where the composer names itself; never the words. */
   KEY_LAG: "key:lag",
   /** A row's long press menu opened on the iOS app, counted once an open by how long from the finger landing to SwiftUI building the menu, as the system stamped both, on a rung of `productLagMilliseconds`; never which row or what the menu holds. Note that SwiftUI builds a row's menu as the press begins to lift it, well before the long press's hold is over (about 150 ms on the rig), so it reads how long the main thread kept the finger waiting rather than the hold. */
   MENU_SHOWN: "menu:shown",
@@ -198,6 +198,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   PICTURE_KIND: "picture_kind",
   PICTURE_BYTES: "picture_bytes",
   SOURCE_MS: "source_ms",
+  DISPLAY_MS: "display_ms",
   LAUNCHED_IN: "launched_in",
   LONG_TASKS: "long_tasks",
   LONG_TASK_MS: "long_task_ms",
@@ -223,6 +224,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   LONGEST_LAG_MS: "longest_lag_ms",
   /** How many keys a stretch typed, on a rung of `productLoadCount` (`key:lag`). */
   KEYS: "keys",
+  /** Which composer a stretch of keys was typed in (`key:lag`), one of `PRODUCT_KEY_SURFACE`; never which thread, agent, or task. */
+  KEY_SURFACE: "key_surface",
   /** How long from the finger landing to a row's menu being built, on a rung of `productLagMilliseconds` (`menu:shown`). */
   MENU_MS: "menu_ms",
 } as const;
@@ -473,7 +476,9 @@ export const PRODUCT_EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   INSTANT_SURFACES: "instant-surfaces",
+  UNIFIED_SURFACES: "unified-surfaces",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
@@ -956,6 +961,17 @@ export const PRODUCT_OPENED_FROM = {
 
 export type ProductOpenedFrom = (typeof PRODUCT_OPENED_FROM)[keyof typeof PRODUCT_OPENED_FROM];
 
+/** Which iOS composer a stretch of keys was typed in: a reply in a Manager's thread, an agent's own box, New task, New agent, or an Inbox ask's; never which one of them. */
+export const PRODUCT_KEY_SURFACE = {
+  THREAD_REPLY: "thread_reply",
+  AGENT: "agent",
+  NEW_TASK: "new_task",
+  NEW_AGENT: "new_agent",
+  INBOX_ASK: "inbox_ask",
+} as const;
+
+export type ProductKeySurface = (typeof PRODUCT_KEY_SURFACE)[keyof typeof PRODUCT_KEY_SURFACE];
+
 /** Where a picture drawn came from: the copy an earlier read left on the phone, a read through the service downloaded straight into a file, or one read as its bytes. */
 export const PRODUCT_PICTURE_FROM = {
   KEPT: "kept",
@@ -1122,6 +1138,7 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: ProductPictureKind;
   [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: ProductPictureBytes;
   [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: ProductOpenMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: ProductLoadMilliseconds;
   [PRODUCT_EVENT_PROPERTY.COLD_READS]: ProductLoadCount;
@@ -1143,6 +1160,7 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.LAG_MS]: ProductLagMilliseconds;
   [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: ProductLagMilliseconds;
   [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: ProductKeySurface;
   [PRODUCT_EVENT_PROPERTY.MENU_MS]: ProductLagMilliseconds;
 }
 
@@ -1167,6 +1185,7 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.READ_MS
   | typeof PRODUCT_EVENT_PROPERTY.SHOWN_MS
   | typeof PRODUCT_EVENT_PROPERTY.SOURCE_MS
+  | typeof PRODUCT_EVENT_PROPERTY.DISPLAY_MS
   | typeof PRODUCT_EVENT_PROPERTY.STANDING_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS
@@ -1245,6 +1264,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.SIZE_BUCKET]: Object.values(PRODUCT_ATTACHMENT_SIZE),
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: Object.values(PRODUCT_HEADING_FROM),
   [PRODUCT_EVENT_PROPERTY.OPENED_FROM]: Object.values(PRODUCT_OPENED_FROM),
+  [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: Object.values(PRODUCT_KEY_SURFACE),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 /**
@@ -1434,10 +1454,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.PICTURE_SHOWN]: [
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
     PRODUCT_EVENT_PROPERTY.SOURCE_MS,
+    PRODUCT_EVENT_PROPERTY.DISPLAY_MS,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
   [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
-  [PRODUCT_EVENT.KEY_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.KEY_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD, PRODUCT_EVENT_PROPERTY.KEY_SURFACE],
   [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
@@ -1630,7 +1651,7 @@ const DEPLOYMENT_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
  * of free text.
  */
 function isProductBuildVersion(value: string): boolean {
-  return parseReleaseVersion(value) !== undefined || DEPLOYMENT_COMMIT_PATTERN.test(value);
+  return readHostVersion(value) !== undefined || DEPLOYMENT_COMMIT_PATTERN.test(value);
 }
 
 const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
@@ -1657,6 +1678,7 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.READ_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: openReader,
+  [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: launchReader,

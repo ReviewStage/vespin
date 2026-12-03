@@ -3,60 +3,72 @@
  */
 
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
+import { ACT_KIND } from "@repo/host/acts";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { actMutation } from "../act-mutations.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useManagerWorkspaces } from "../task-list-collections.js";
-import { appStateQuery } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
-
-/** Whether Instant surfaces is on in any workspace the account is in, for a feed that lists every workspace's. */
-const INSTANT_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.INSTANT_SURFACES);
 
 /** No Manager thread, before the threads read lands. */
 const NO_THREADS: readonly ManagerThreadView[] = [];
 
-/** The feed's Manager threads, and whether their read is still to land. */
+/** The feed's Manager threads, whether their read is still to land, and the read of the page older than them where one stands and is drawn. */
 export interface FeedThreads {
   readonly threads: readonly ManagerThreadView[];
   readonly pending: boolean;
+  readonly older: (() => void) | undefined;
+  /** Whether the last read of the page older than the threads failed, which `older` asks again. */
+  readonly olderFailed: boolean;
 }
 
 /**
  * The Manager chat threads the reader is in, of the Managers of
  * `workspaceId`, every workspace's where it names none. Note that the read
  * is the account's, every workspace's, so it is kept to the one the Inbox
- * lists, as its items are. Where Instant surfaces is on in the workspace
- * the feed is about, `workspaceId` or else a Manager feed's own
- * `managerWorkspaceId`, or in any workspace for the feed of every
- * workspace's, which names neither, the threads draw from what the host
- * holds (`useHeld`), kept from a launch before included, so they stand in
- * the feed's first frame and the feed's order never waits on the service;
- * otherwise from the query's own answer, as before.
+ * lists, as its items are. The threads draw from what the host holds
+ * (`useHeld`), kept from a launch before included, so they stand in the
+ * feed's first frame and the feed's order never waits on the service. The
+ * page older than the threads held is read as the reader scrolls past them
+ * (`older`), once at a time, and laid below them by the host.
  */
 export function useFeedThreads(
   readerId: string | undefined,
   workspaceId: string | undefined,
-  managerWorkspaceId?: string | undefined,
 ): FeedThreads {
-  const query = managerThreadsQuery(readerId);
-  const read = useQuery(query);
-  const held = useHeld(query);
+  const held = useHeld(managerThreadsQuery(readerId));
   const managerWorkspaces = useManagerWorkspaces();
+  const page = heldValue(held);
+  const pending = held.standing === HELD_STANDING.NEVER;
+  const before = page?.before;
+  const every = page?.threads ?? NO_THREADS;
 
-  // Note that a Manager's own feed is about the Manager's workspace, so it is gated there rather than anywhere.
-  const gatedIn = workspaceId ?? managerWorkspaceId;
+  // Note that each cursor is asked once, whatever its answer, so a page that failed is asked again only once the reader scrolls to it anew, and a callback that is the same until the cursor moves never asks it again as the read settles.
+  const asked = useRef<number | undefined>(undefined);
+  /** The cursor last asked, whose answer alone settles whether the older page failed. */
+  const latest = useRef<number | undefined>(undefined);
+  // Note that a failure is held by the cursor it failed at, so it stands only while that cursor is the one the threads end at.
+  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
 
-  const instantHere = useWorkspaceExperiment(gatedIn, EXPERIMENT.INSTANT_SURFACES);
-  const instantAnywhere = useQuery({ ...appStateQuery, select: INSTANT_ANYWHERE }).data === true;
+  const { mutate: readOlder } = useMutation({
+    ...actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
+    // Note that only the latest ask settles the failure, so one a moved cursor superseded never takes the current page's Try again away.
+    onSettled: (answer, _error, variables) => {
+      if (variables.before !== latest.current) return;
+      const failed = answer === undefined || "failure" in answer;
 
-  const instant = gatedIn === undefined ? instantAnywhere : instantHere;
+      if (failed) asked.current = undefined;
+      setFailedAt(failed ? variables.before : undefined);
+    },
+  });
 
-  const every = (instant ? heldValue(held) : read.data)?.threads ?? NO_THREADS;
-  const pending = instant ? held.standing === HELD_STANDING.NEVER : read.isPending;
+  const readBefore = useCallback(() => {
+    if (before === undefined || asked.current === before) return;
+    asked.current = before;
+    latest.current = before;
+    readOlder({ before });
+  }, [before, readOlder]);
 
   const threads = useMemo(
     () =>
@@ -66,5 +78,10 @@ export function useFeedThreads(
     [every, managerWorkspaces, workspaceId],
   );
 
-  return { threads, pending };
+  return {
+    threads,
+    pending,
+    older: before === undefined ? undefined : readBefore,
+    olderFailed: before !== undefined && failedAt === before,
+  };
 }

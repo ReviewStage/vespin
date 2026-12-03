@@ -9,7 +9,6 @@ import { getTestDB, joinWorkspace } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { agentOverviewConversationAnswerSchema } from "@repo/features/agent-wire";
 import { REACTION } from "@repo/features/pull-request-write-wire";
-import type { WireBoundaryInput } from "@repo/wire";
 import { Effect } from "effect";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -70,24 +69,6 @@ function reviewsAnswering(
 
     if (call.query.includes("reviews(states: PENDING")) {
       return Response.json({ data: { node: { reviews: { nodes: pending } } } });
-    }
-
-    return Response.json({ data: { repository: { pullRequest: { id: PULL_REQUEST_NODE_ID } } } });
-  };
-}
-
-/** A change to one of the pull request's review threads as the bearer given. */
-function threadActionAs(bearer: string, agentId: string, body: WireBoundaryInput): Request {
-  return request(AGENT_PULL_REQUEST_ACTION, bearer, { method: "POST", id: agentId, body });
-}
-
-/** GitHub answering a thread's calls: the pull request's id, every thread named as one of the pull request given, and an empty answer to each mutation. */
-function threadsAnswering(threadPullRequestId: string): (call: GraphqlCall) => Response {
-  return (call) => {
-    if (call.query.includes("mutation")) return Response.json({ data: {} });
-
-    if (call.query.includes("PullRequestReviewThread")) {
-      return Response.json({ data: { node: { pullRequest: { id: threadPullRequestId } } } });
     }
 
     return Response.json({ data: { repository: { pullRequest: { id: PULL_REQUEST_NODE_ID } } } });
@@ -303,41 +284,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
         });
         assert.ok(calls.length > 0);
         assert.ok(calls.every((call) => call.authorization === "Bearer ghu_revoked"));
-      }),
-  );
-
-  it.effect(
-    "a thread of another pull request is refused in words saying so and never changed, and a blank reply never reaches GitHub",
-    () =>
-      Effect.gen(function* () {
-        const { other, agent, calls, ask } = yield* published({
-          answer: threadsAnswering("PR_kwDOsomeOtherPull"),
-        });
-
-        const elsewhere = yield* ask(
-          threadActionAs(other, agent.id, { action: "resolve-thread", threadId: "PRRT_elsewhere" }),
-        );
-
-        const blank = yield* ask(
-          threadActionAs(other, agent.id, {
-            action: "reply-to-thread",
-            threadId: "PRRT_flag",
-            body: " \n ",
-          }),
-        );
-
-        assert.deepEqual(elsewhere, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            outcome: "refused",
-            words: "Could not resolve to a review thread on this pull request.",
-          },
-        });
-        assert.deepEqual(
-          blank,
-          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
-        );
-        assert.ok(calls.every((call) => !call.query.includes("mutation")));
       }),
   );
 

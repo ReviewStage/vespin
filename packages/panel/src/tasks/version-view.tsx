@@ -5,9 +5,9 @@ import {
   versionDiff,
 } from "@repo/features/description-version-diff";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { Description } from "@repo/features/task-wire";
+import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
-import { readFailedWords } from "@repo/features/words";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import type { PortActKind } from "@repo/host/contract";
 import {
   BUTTON_VARIANT,
@@ -39,11 +39,7 @@ import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-
 import { DocumentScroll } from "./document-frame.js";
 import { type MentionedTask, useMentionLink } from "./task-mentions.js";
 import { TextTitle } from "./task-title.js";
-import {
-  type DescriptionHistoryControl,
-  HISTORY_READ,
-  type ViewedVersion,
-} from "./use-description-history.js";
+import type { DescriptionHistoryControl, ViewedVersion } from "./use-description-history.js";
 import { useOpenLink } from "./use-open-link.js";
 
 /**
@@ -198,7 +194,7 @@ function VersionSkeleton({
   section: number | undefined;
 }): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the version…">
+    <SkeletonRegion label={readingWords("the version")}>
       <VersionText>
         {title === undefined || section !== undefined ? null : <TextTitle name={title} />}
         {PAGE_SKELETON.map((unit) => (

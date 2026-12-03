@@ -10,11 +10,17 @@
  * read of its own to ask again. The ones the reader pinned stand under Pinned too
  * (`pinnedManagersOf`), each where its pin stands, as the same read
  * carries the reader's pins. The reader's own Chief of Staff is never among
- * them, and is found apart (`useChiefOfStaff`), heading the sidebar's places.
+ * them, and is found apart (`useChiefOfStaff`), heading the sidebar's list,
+ * though a task may stand under it, so it is among the Managers the reader
+ * may put a task under (`useManagerChoices`).
  */
 
 import { AGENT_KIND, type ListedAgent, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { chiefOfStaffOf, workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import {
+  chiefOfStaffOf,
+  managerChoicesOf,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { and, eq, isNull, isUndefined, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { Struct } from "effect";
@@ -27,6 +33,9 @@ import {
   type TaskAgentsControl,
 } from "./use-agents.js";
 
+/** No Managers, while the live list carries none yet. */
+const NO_MANAGERS: readonly ListedAgent[] = [];
+
 /** The workspace's Managers as the sidebar draws them. */
 interface WorkspaceManagers {
   /** The Managers; none while the live list carries no agents yet. */
@@ -34,18 +43,23 @@ interface WorkspaceManagers {
 }
 
 /**
- * The Managers of `workspaceId` while `listed` (the reader signed in) and the window's live task list carries its agents (`carried`).
- * Note that the live query holds the workspace's unarchived Managers alone,
- * so a step of any other agent's turn tells it nothing.
+ * The Managers a task of `workspaceId` may stand under while `listed` (the
+ * reader signed in) and the window's live task list carries its agents
+ * (`carried`), as `managerEligible` admits them, the reader's own Chief of
+ * Staff among them; none until the read is ready. Note that the live query
+ * holds those Managers alone, so a step of any other agent's turn tells it
+ * nothing; its predicate narrows the read as `managerEligible` does, which
+ * its callers then decide by, since a hook's live query cannot be keyed on
+ * a function's `where`.
  */
-export function useWorkspaceManagers(
+function useEligibleManagers(
   workspaceId: string | undefined,
   listed: boolean,
   carried: boolean,
-): WorkspaceManagers {
+): readonly ListedAgent[] | undefined {
   const collections = useTaskListCollections();
 
-  const { data: held } = useLiveQuery((q) =>
+  const { data: held, isReady } = useLiveQuery((q) =>
     !listed || !carried || workspaceId === undefined
       ? undefined
       : q
@@ -60,29 +74,56 @@ export function useWorkspaceManagers(
           ),
   );
 
+  return held === undefined || !isReady ? undefined : held;
+}
+
+/** The Managers of `workspaceId` the workspace shares (`workspaceManagersOf`), drawn from the Managers it may stand under (`useEligibleManagers`). */
+export function useWorkspaceManagers(
+  workspaceId: string | undefined,
+  listed: boolean,
+  carried: boolean,
+): WorkspaceManagers {
+  const eligible = useEligibleManagers(workspaceId, listed, carried);
+
   const managers = useMemo(
     () =>
-      held === undefined || workspaceId === undefined
+      eligible === undefined || workspaceId === undefined
         ? undefined
-        : workspaceManagersOf(held, workspaceId),
-    [held, workspaceId],
+        : workspaceManagersOf(eligible, workspaceId),
+    [eligible, workspaceId],
   );
 
   return { managers };
+}
+
+/**
+ * The Managers a task of `workspaceId` may be put under (`managerChoicesOf`):
+ * the reader's own Chief of Staff, then the Managers the workspace shares;
+ * none until the live list carries its agents. Note that it reads the live
+ * list's agents whatever the window's gates.
+ */
+export function useManagerChoices(workspaceId: string | undefined): readonly ListedAgent[] {
+  const eligible = useEligibleManagers(workspaceId, true, true);
+
+  return useMemo(
+    () =>
+      eligible === undefined || workspaceId === undefined
+        ? NO_MANAGERS
+        : managerChoicesOf(eligible, workspaceId),
+    [eligible, workspaceId],
+  );
 }
 
 /** The reader's Chief of Staff as the window holds it. */
 export interface ChiefOfStaff {
   /** The Manager that serves the reader in the workspace; none while the live list carries no agents yet, or carries none that serves them. */
   readonly agent: ListedAgent | undefined;
-  /** Whether the live list carries the workspace's agents, so a Chief of Staff it holds none of is not there rather than unread. */
-  readonly read: boolean;
 }
 
 /**
  * The reader's own Chief of Staff in `workspaceId` while `listed` (the
  * reader signed in) and the live task list carries its agents (`carried`):
- * the Manager the sidebar heads its places with and the window opens on
+ * the Manager the sidebar heads its list with and the window opens on
  * (`chiefOfStaffOf`). Note that the live query holds the workspace's
  * Managers alone, as the Managers section's does, so no other agent's turn
  * tells it anything.
@@ -96,7 +137,7 @@ export function useChiefOfStaff(
   const collections = useTaskListCollections();
   const reads = listed && carried && workspaceId !== undefined && readerId !== undefined;
 
-  const { data: held } = useLiveQuery((q) =>
+  const { data: held, isReady } = useLiveQuery((q) =>
     !reads
       ? undefined
       : q
@@ -111,15 +152,17 @@ export function useChiefOfStaff(
           ),
   );
 
+  // Note that the Chief of Staff is read only once the live list carries every agent (`carried`) and the query over it is ready, so a list still filling reads as unread, never as none.
+  const read = reads && isReady && held !== undefined;
+
   return useMemo(
     () => ({
       agent:
-        held === undefined || workspaceId === undefined || readerId === undefined
+        !read || held === undefined || workspaceId === undefined || readerId === undefined
           ? undefined
           : chiefOfStaffOf(held, workspaceId, readerId),
-      read: reads && held !== undefined,
     }),
-    [held, workspaceId, readerId, reads],
+    [held, read, workspaceId, readerId],
   );
 }
 

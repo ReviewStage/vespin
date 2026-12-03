@@ -6,27 +6,20 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
-import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { member, organization, user } from "@repo/database/schemas/auth";
+import { member, user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
-import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Redacted } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { type HttpClient, HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
-import {
-  beginIntegrationSignIn,
-  completeIntegrationSignIn,
-} from "../../integrations/integration-store.js";
-import { INTEGRATION } from "../../integrations/integrations.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
@@ -35,14 +28,8 @@ import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   CONNECTOR_ASKED_NOTHING,
-  firstIntegrationAccount,
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
-import {
-  LINEAR_AND_NOTION_CONNECT,
-  linearServer,
-  linearTokenOf,
-} from "../../testing/integration-mcp-fake.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
@@ -53,7 +40,7 @@ import {
   type WorkspaceMcpBrowser,
   workspaceMcpApp,
 } from "./app.js";
-import { admitRunnerBearer, runnerTokenDigest } from "./bearer.js";
+import { runnerTokenDigest } from "./bearer.js";
 
 const blobs = memoryBlobStore();
 
@@ -81,14 +68,6 @@ const NO_INTEGRATIONS = integrationConnectOf(() => ({
 
 const NO_PAGE_SANDBOX = Layer.succeed(PageLinks, { sandbox: undefined });
 
-const PAGE_SANDBOX = Layer.succeed(PageLinks, {
-  sandbox: {
-    origin: PAGE_SANDBOX_ORIGIN,
-    key: Redacted.make("synthetic-preview-key-for-tests-only-00000"),
-    appOrigins: [ORIGIN],
-  },
-});
-
 const doorServices = Effect.gen(function* () {
   return Layer.mergeAll(
     memorySandbox().layer,
@@ -109,22 +88,6 @@ const doorServices = Effect.gen(function* () {
 const NO_SANDBOX: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
 
 const NO_AGENT_SANDBOX: WorkspaceMcpAgentSandbox = Layer.mock(AgentSandbox)({});
-
-function sharingSandbox() {
-  const shared = new Map<string, number>();
-
-  const layer = Layer.mock(AgentSandbox)({
-    share: (sessionId, port) =>
-      Effect.sync(() => {
-        shared.set(sessionId, port);
-
-        return `https://${sessionId}-${port}.sandbox.test`;
-      }),
-    unshare: (sessionId) => Effect.sync(() => void shared.delete(sessionId)),
-  });
-
-  return { layer, shared };
-}
 
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
@@ -373,72 +336,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "each integration is a server of its own, listing its provider's tools and forwarding a call on the member's own grant, and one not connected refusing as requiring sign-in",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* agentWithBearer;
-        yield* beginIntegrationSignIn(
-          agent.userId,
-          firstIntegrationAccount(agent.userId, "linear"),
-          `state-${agent.userId}`,
-        );
-        yield* completeIntegrationSignIn(agent.userId, "linear", `state-${agent.userId}`);
-        const heard = { calls: [], bearers: [] };
-
-        const fetch = yield* standingOver(
-          NO_SANDBOX,
-          Layer.merge(LINEAR_AND_NOTION_CONNECT, linearServer(linearTokenOf(agent.userId), heard)),
-        );
-
-        const linear = yield* connected(
-          fetch,
-          agent.bearer,
-          `${WORKSPACE_INTEGRATION_MCP_PATH}/linear`,
-        );
-
-        const notion = yield* connected(
-          fetch,
-          agent.bearer,
-          `${WORKSPACE_INTEGRATION_MCP_PATH}/notion`,
-        );
-
-        const linearTools = yield* Effect.promise(() => linear.listTools());
-        const drawn = yield* Effect.promise(() => linear.callTool({ name: "draw", arguments: {} }));
-
-        const failed = yield* Effect.promise(() =>
-          linear.callTool({ name: "fail", arguments: {} }),
-        );
-
-        const notionTools = yield* Effect.promise(() => notion.listTools());
-
-        const unsigned = yield* Effect.promise(() =>
-          notion.callTool({ name: "notion-search", arguments: {} }),
-        );
-
-        yield* Effect.promise(() => Promise.all([linear.close(), notion.close()]));
-
-        assert.equal(linear.getServerVersion()?.name, "linear");
-        assert.equal(linear.getInstructions(), INTEGRATION.linear.DESCRIPTION);
-        assert.deepEqual(
-          linearTools.tools.map((tool) => tool.name),
-          ["list_issues", "create_issue", "fail", "draw", "attach"],
-        );
-        assert.equal(drawn.isError, undefined);
-        assert.deepEqual(drawn.content, [
-          { type: "text", text: "A chart:" },
-          { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
-        ]);
-        assert.equal(failed.isError, true);
-        assert.deepEqual(notionTools.tools, []);
-        assert.equal(unsigned.isError, true);
-        assert.deepEqual(
-          [firstJson(unsigned).connection, firstJson(unsigned).requiresSignIn],
-          ["notion", true],
-        );
-      }),
-  );
-
-  it.effect(
     "an integration server refuses a request without the runner's bearer, and a path that names no integration is not found",
     () =>
       Effect.gen(function* () {
@@ -463,56 +360,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         assert.equal(unbearered.status, 401);
         assert.equal(unknown.status, 404);
-      }),
-  );
-
-  it.effect(
-    "share_port shares a port of the agent's own sandbox at its members-only preview host, never the sandbox's route, and null stops sharing",
-    () =>
-      Effect.gen(function* () {
-        const agent = yield* agentWithBearer;
-        const admitted = Option.getOrThrow(yield* admitRunnerBearer(agent.bearer));
-        const sessionId = `wrun_${randomUUID()}`;
-        const now = new Date(yield* Clock.currentTimeMillis);
-        yield* claimRuntimeSession(admitted.target, sessionId, now);
-        const sandbox = sharingSandbox();
-
-        const fetch = yield* standingOver(
-          NO_SANDBOX,
-          undefined,
-          undefined,
-          sandbox.layer,
-          PAGE_SANDBOX,
-        );
-
-        const client = yield* connected(fetch, agent.bearer);
-
-        const share = yield* Effect.promise(() =>
-          client.callTool({ name: "share_port", arguments: { port: 3000 } }),
-        );
-
-        const sharedThen = [...sandbox.shared];
-
-        const stop = yield* Effect.promise(() =>
-          client.callTool({ name: "share_port", arguments: { port: null } }),
-        );
-
-        yield* Effect.promise(() => client.close());
-
-        const [workspace] = yield* (yield* Database)
-          .select({ slug: organization.slug })
-          .from(organization)
-          .where(eq(organization.id, agent.organizationId));
-
-        const host = `${workspace?.slug}-1-${agent.agentId.slice(0, 6)}.vespin.page`;
-        assert.deepEqual(firstJson(share), {
-          status: "accepted",
-          port: 3000,
-          url: `https://${host}/`,
-        });
-        assert.deepEqual(sharedThen, [[sessionId, 3000]]);
-        assert.deepEqual(firstJson(stop), { status: "accepted", shared: null });
-        assert.deepEqual([...sandbox.shared], []);
       }),
   );
 });

@@ -17,6 +17,7 @@ import {
   TRANSCRIPT_COPY,
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
@@ -352,16 +353,22 @@ export function useAgentActions(
   const unarchive = useAgentUnarchive(agent.id, agents);
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
   const manager = agent.kind === AGENT_KIND.MANAGER;
-  const renamable = agents.onUnarchive === undefined;
+  const listed = agents.onUnarchive === undefined;
+  // Note that a Chief of Staff keeps its name and is never archived or deleted, so it is offered none of the three.
+  const lasting = isChiefOfStaff(agent);
+  const renamable = listed && !lasting;
+  const deleting = lasting ? undefined : deletion.action;
+
+  const archiving = lasting
+    ? undefined
+    : agent.archivedAt === undefined
+      ? archive.action
+      : unarchive;
 
   const settings = useManagerSettingsDialog(
     agent,
     agents,
-    {
-      archive: agent.archivedAt === undefined ? archive.action : unarchive,
-      archiving: archive.reading,
-      deletion: deletion.action,
-    },
+    { renamable, archive: archiving, archiving: archive.reading, deletion: deleting },
     shown,
   );
 
@@ -414,8 +421,8 @@ export function useAgentActions(
     },
   };
 
-  const faced = manager && renamable;
-  const editsFace = faced && faceIn === FACE_IN.EDITOR;
+  const faced = manager && listed;
+  const editsFace = faced && renamable && faceIn === FACE_IN.EDITOR;
 
   const face: AgentFaceEdit | undefined = editsFace
     ? {
@@ -460,7 +467,7 @@ export function useAgentActions(
                 />
               ),
             },
-      onSettings: manager && agents.onUnarchive === undefined ? settings.ask : undefined,
+      onSettings: manager && listed ? settings.ask : undefined,
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
       onOpenLocal:
         agent.archivedAt !== undefined || local || onOpenLocal === undefined
@@ -472,8 +479,8 @@ export function useAgentActions(
           : () => onOpenBrowser(agent.id),
       run: agent.archivedAt !== undefined ? undefined : run,
       onOpenInSlack: slackUrl === undefined ? undefined : () => appPlatform().openWeb(slackUrl),
-      archive: agent.archivedAt === undefined ? archive.action : unarchive,
-      deletion: deletion.action,
+      archive: archiving,
+      deletion: deleting,
       links,
     },
     subject,

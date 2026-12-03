@@ -1,25 +1,3 @@
-/**
- * manager-chat-tools.ts -- a Manager's own chat as its tools read it and react on it: `chat_read_messages`, `chat_read_thread`, `chat_search`, and `chat_react`, as Slack's tools read a channel and react in it.
- *
- * A Manager's chat is its rows (`@repo/database/models/manager-chat-messages`):
- * people's messages and the Manager's own, each going by a short id the
- * Manager names (`message_id`), and each reply standing in its thread's
- * root's thread. These tools read it as Slack's own tools read a channel:
- * the newest messages at the chat's top, one thread whole, or the messages
- * a search finds, each with its id and, for a reply, its thread's root's id
- * (`thread_ts`), so the Manager answers in the right thread with
- * `chat_send`, its reactions, each kind with who gave it, and whether its
- * words were edited since it was sent, which a read answers as they now
- * stand, as Slack's `edited` marks a message. The Manager
- * gives a reaction or takes its own off (`chat_react`), as Slack's
- * `reactions.add` and `reactions.remove` do, of any emoji by a name Slack
- * gives it (`reactionNamed`); a reaction, a member's or its own, opens no
- * turn.
- *
- * Every read is the calling Manager's own chat, as its starter reaches it,
- * and nothing of another agent's or another workspace's.
- */
-
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type ManagerChatMessage,
@@ -46,36 +24,29 @@ import { logStoreFailure } from "../../http/store-failure.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
 
-/** How many messages a read answers where it names no limit, and the most it may name. */
 const CHAT_LIMIT = {
   DEFAULT: 20,
   MAX: 100,
 } as const;
 
-/** The most matches a search by score ranks, the newest; past them it says so (`SEARCH_POOL_NOTE`). */
 const SEARCH_POOL = 500;
 
-/** What a search by score says where more matches stand than it ranked. */
 const SEARCH_POOL_NOTE = `Ranked the newest ${SEARCH_POOL} matches only; sort by timestamp to page through every match.`;
 
-/** How much of each message a read answers: everything, or its id, sender, words, and thread alone. */
 const RESPONSE_FORMAT = {
   DETAILED: "detailed",
   CONCISE: "concise",
 } as const;
 
-/** How a search's results are ordered: by how often they hold the keywords, or newest first. */
 const SEARCH_SORT = {
   SCORE: "score",
   TIMESTAMP: "timestamp",
 } as const;
 
-/** Who sent the Manager's own messages, as its reads name them, and as `from` names them. */
 const YOU = "you";
 
 const ME = "me";
 
-/** Why a read was refused, in words the model can act on. */
 const CHAT_REFUSAL = {
   NOT_MANAGER: "Not read: only a Manager has a chat.",
   UNREADABLE: "Not read: the input does not match the tool's schema.",
@@ -177,7 +148,6 @@ const REACT_CHAT_INPUT = Schema.Struct({
   ),
 });
 
-/** `chat_read_messages` as a Manager is offered it. */
 export const READ_CHAT_MESSAGES_TOOL = {
   name: AGENT_TOOL.READ_CHAT_MESSAGES,
   description:
@@ -187,7 +157,6 @@ export const READ_CHAT_MESSAGES_TOOL = {
   inputSchema: READ_CHAT_INPUT,
 } as const;
 
-/** `chat_read_thread` as a Manager is offered it. */
 export const READ_CHAT_THREAD_TOOL = {
   name: AGENT_TOOL.READ_CHAT_THREAD,
   description:
@@ -197,7 +166,6 @@ export const READ_CHAT_THREAD_TOOL = {
   inputSchema: READ_THREAD_INPUT,
 } as const;
 
-/** `chat_search` as a Manager is offered it. */
 export const SEARCH_CHAT_TOOL = {
   name: AGENT_TOOL.SEARCH_CHAT,
   description:
@@ -206,7 +174,6 @@ export const SEARCH_CHAT_TOOL = {
   inputSchema: SEARCH_CHAT_INPUT,
 } as const;
 
-/** `chat_react` as a Manager is offered it. */
 export const REACT_CHAT_TOOL = {
   name: AGENT_TOOL.REACT_CHAT,
   description:
@@ -215,7 +182,6 @@ export const REACT_CHAT_TOOL = {
   inputSchema: REACT_CHAT_INPUT,
 } as const;
 
-/** The Manager whose chat a call reads: its id and its starter's account, which reaches the chat; none for an agent of any other kind. */
 interface ChatOwner {
   readonly userId: string;
   readonly agentId: string;
@@ -229,7 +195,6 @@ function ownerOf(call: AgentCall): ChatOwner | undefined {
     : undefined;
 }
 
-/** A message's reactions as a read answers them, as Slack's do: each kind given, first given first, with how many gave it and who, the Manager as `you`; none where none was given. */
 function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined) {
   if (given === undefined || given.length === 0) return undefined;
   const users = new Map<string, string[]>();
@@ -247,7 +212,6 @@ function reactionsShown(given: readonly ManagerChatReactionGiven[] | undefined) 
   };
 }
 
-/** A message as a read answers it, in the format asked: its id, sender, words as they now stand, thread's root where it is a reply, whether it was edited, and reactions where it was given any; and, detailed, when it was sent and last edited, and its thread's replies where it is a root. */
 function shown(
   message: ManagerChatMessage,
   format: string | undefined,
@@ -277,7 +241,6 @@ function shown(
   };
 }
 
-/** A time a read names, read as a date; none where it names none, and a refusal for one no date reads. */
 function timeOf(field: string, value: string | undefined): Result.Result<Date | undefined, string> {
   if (value === undefined) return Result.succeed(undefined);
   const at = new Date(value);
@@ -287,7 +250,6 @@ function timeOf(field: string, value: string | undefined): Result.Result<Date | 
     : Result.succeed(at);
 }
 
-/** A cursor a read names, read as the count of messages before it; none where it names none, and a refusal for one no read answered. */
 function cursorOf(cursor: string | undefined): Result.Result<number, string> {
   if (cursor === undefined) return Result.succeed(0);
   const at = Number(cursor);
@@ -297,7 +259,6 @@ function cursorOf(cursor: string | undefined): Result.Result<number, string> {
     : Result.fail(CHAT_REFUSAL.BAD_CURSOR);
 }
 
-/** The time window a read names, each end read as a date, or the refusal of the first no date reads. */
 function windowOf(
   oldest: string | undefined,
   latest: string | undefined,
@@ -315,7 +276,6 @@ function windowOf(
   });
 }
 
-/** A read of the caller's own chat with its input, answered as `answer` makes of it, refused with why where the input, the caller, or the store fails it. */
 function readChatWith<Input>(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -338,7 +298,6 @@ function readChatWith<Input>(
   );
 }
 
-/** The messages a read answers, each with its thread's replies where it is a root and its reactions, and the cursor of the next page where one may stand. */
 const answered = (
   owner: ChatOwner,
   messages: readonly ManagerChatMessage[],
@@ -370,7 +329,6 @@ const answered = (
     }),
   );
 
-/** One call of `chat_read_messages`: the messages at the chat's top, newest first, a page at a time. */
 export function runReadChatMessages(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -384,7 +342,6 @@ export function runReadChatMessages(
     if (Result.isFailure(from)) return Effect.succeed(agentToolRejected(from.failure));
     const limit = read.limit ?? CHAT_LIMIT.DEFAULT;
 
-    // Note that a cursor is the seq the page before it ended at, so a message written since moves nothing a reader paged past.
     return Effect.flatMap(
       queryManagerChat(owner.userId, owner.agentId, {
         top: true,
@@ -405,7 +362,6 @@ export function runReadChatMessages(
   });
 }
 
-/** One call of `chat_read_thread`: the thread's root, then its replies oldest first, a page at a time; the thread a reply stands in where its id names a reply. */
 export function runReadChatThread(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -426,7 +382,6 @@ export function runReadChatThread(
       const [parent, ...replies] = yield* readManagerChatThread(owner.userId, owner.agentId, root);
       const { after, before } = window.success;
 
-      // Note that the parent always leads the thread, and the window and the page fall on its replies.
       const inWindow = replies.filter(
         (reply) =>
           (after === undefined || reply.createdAt >= after) &&
@@ -447,14 +402,12 @@ export function runReadChatThread(
   });
 }
 
-/** How many times a message's words hold the keywords, each counted. */
 function scoreOf(message: ManagerChatMessage, keywords: readonly string[]): number {
   const words = message.text.toLowerCase();
 
   return keywords.reduce((sum, keyword) => sum + words.split(keyword).length - 1, 0);
 }
 
-/** One call of `chat_search`: the chat's messages, replies included, that hold every keyword and pass the filters, the best matches or the newest first, a page at a time. */
 export function runSearchChat(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -492,7 +445,6 @@ export function runSearchChat(
       ...(window.success.before === undefined ? undefined : { sentBefore: window.success.before }),
     };
 
-    // Note that newest first pages through every match in the store, one past the page saying whether more stand.
     if (read.sort === SEARCH_SORT.TIMESTAMP || keywords.length === 0) {
       return Effect.flatMap(
         queryManagerChat(owner.userId, owner.agentId, {
@@ -510,7 +462,6 @@ export function runSearchChat(
       );
     }
 
-    // Note that a ranking weighs the newest matches up to the pool, and says so where more stand past it.
     return Effect.flatMap(
       queryManagerChat(owner.userId, owner.agentId, { ...filtered, limit: SEARCH_POOL + 1 }),
       (found) => {
@@ -534,7 +485,6 @@ export function runSearchChat(
   });
 }
 
-/** One call of `chat_react`: the Manager's reaction added to a message of its chat, or taken off it, which a message given it already, or never given it, answers alike. */
 export function runReactChat(
   call: AgentCall,
   input: UnparsedWireValue,

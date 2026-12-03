@@ -1,22 +1,3 @@
-/**
- * settings-fixture.ts -- the synthetic account a fixture run's Settings, Admin, and Automations profiles sign in as, and the answers its pages read in place of the service's.
- *
- * A fixture run signs in to nothing, so Settings draws its signed-out line on
- * every page that reads the account, and Admin and Automations stand nowhere.
- * Under one of these profiles the window's document holds a synthetic
- * account instead, the owner of the fixture's first workspace and an admin of
- * Acme, signed in and an admin of the service, with the experiments its pages stand
- * behind turned on; the window opens on the page the profile names; and each
- * read those pages ask is answered here, through the act door (`act.ts`), as
- * main would answer it with the service behind it. The workspaces' members
- * are held under every profile, laid on the document as the host lays them,
- * since the window reads them wherever it stands, and a task names its
- * creator from the same people. Every person, address,
- * and repository here is invented, and no credential, token, or key is: a
- * stored key is drawn by its hint alone, as the service only ever answers it,
- * and an expired sign-in by its status, which carries nothing secret.
- */
-
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS, type AccountSnapshot } from "@repo/credentials/snapshot";
 import type {
   AllowedCommandsWriteAnswerView,
@@ -103,16 +84,13 @@ import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
 import { fixtureClient } from "./tasks-fixture-loader.js";
 
-/** When the fixture stands, from which every instant here is counted: a fixed one, never the clock. */
 const NOW = Date.parse("2026-10-24T09:00:00Z");
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The fixture's workspaces, by the ids `tasks-fixture.ts` gives them. */
 const WORKSPACE = { PERSONAL: "workspace-personal", ACME: "workspace-acme" } as const;
 
-/** The account signed in: the owner of the fixture's first workspace, which is named for it. */
 const ACCOUNT_ID = "user-ada";
 
 const ACCOUNT: AccountSnapshot = {
@@ -123,17 +101,14 @@ const ACCOUNT: AccountSnapshot = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-/** An admin of the service, read, so Admin stands rather than waiting on the read. */
 const ADMIN_ACCESS = { admin: true } as const;
 
-/** The account's own experiments the staged pages stand behind: Rewind restores files', Turn changes', and Computer use's. Memory's is its workspaces' (`tasks-fixture.ts`). */
 const STAGED_EXPERIMENTS = {
   [EXPERIMENT.REWIND_FILES]: true,
   [EXPERIMENT.TURN_CHANGES]: true,
   [EXPERIMENT.COMPUTER_USE]: true,
 } as const;
 
-/** The staged hosts, by id. */
 const FIXTURE_HOST = {
   ONLINE: "7d3c2a10-0000-4000-8000-000000000001",
   OLD: "7d3c2a10-0000-4000-8000-000000000002",
@@ -145,7 +120,6 @@ const FIXTURE_HOST = {
   UPDATE_FAILED: "7d3c2a10-0000-4000-8000-000000000009",
 } as const;
 
-/** The staged hosts that beat just now, so they read online: every one but the one staged offline. */
 const BEATING_HOSTS = [
   FIXTURE_HOST.ONLINE,
   FIXTURE_HOST.OLD,
@@ -156,10 +130,8 @@ const BEATING_HOSTS = [
   FIXTURE_HOST.UPDATE_FAILED,
 ] as const;
 
-/** Where the staged install commands fetch their script. */
 const STAGED_INSTALL_SCRIPT = "https://app.test/install.sh";
 
-/** The page each Settings profile opens on, and the workspace it shows where that is not the sidebar's first. */
 const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, SettingsLink>([
   [RUN_PROFILE.SETTINGS_ACCOUNT, { page: SETTINGS_VIEW.ACCOUNT }],
   [RUN_PROFILE.SETTINGS_PREFERENCES, { page: SETTINGS_VIEW.PREFERENCES }],
@@ -174,7 +146,6 @@ const SETTINGS_LINKS: ReadonlyMap<string, SettingsLink> = new Map<string, Settin
   [RUN_PROFILE.SETTINGS_MEMORY, { page: SETTINGS_VIEW.MEMORY, workspaceId: WORKSPACE.ACME }],
 ]);
 
-/** Every profile the account is signed in under: Settings', Admin's, and Automations'. */
 const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
   ...SETTINGS_LINKS.keys(),
   RUN_PROFILE.ADMIN,
@@ -183,21 +154,13 @@ const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AUTOMATIONS_RUNS,
 ]);
 
-/** The profiles the account is signed in under and nothing more is staged for: the voice profiles', whose teammate's call is told from the reader's own by the account. */
 const ACCOUNT_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AGENT_VOICE,
   RUN_PROFILE.AGENT_VOICE_LIVE,
 ]);
 
-/* ----- Settings › Workspace ----- */
-
-/** Someone by id and name, as a task names its creator and a member is listed. */
 type Person = Pick<WorkspaceMember, "userId" | "name">;
 
-/**
- * The fixture's people, by id and the name their account holds, as a task
- * names who created it: the account, and the teammates its workspaces share.
- */
 export const FIXTURE_PERSON = {
   ADA: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
   MAYA: { userId: "user-maya", name: "Maya Okafor" },
@@ -205,19 +168,16 @@ export const FIXTURE_PERSON = {
   PRIYA: { userId: "user-priya", name: "Priya Raman" },
 } as const satisfies Record<string, Person>;
 
-/** A member of a fixture workspace, with no picture, as the service answers one who signed in without one. */
 function member(person: Person, role: WorkspaceMember["role"]): WorkspaceMember {
   return { ...person, email: `${person.userId.replace("user-", "")}@example.com`, role };
 }
 
-/** The account's own workspace: the account, and two teammates it brought in. */
 const PERSONAL_MEMBERS: readonly WorkspaceMember[] = [
   member(FIXTURE_PERSON.ADA, WORKSPACE_ROLE.OWNER),
   member(FIXTURE_PERSON.THEO, WORKSPACE_ROLE.MEMBER),
   member(FIXTURE_PERSON.PRIYA, WORKSPACE_ROLE.MEMBER),
 ];
 
-/** Acme's team, whose owner is someone else and whose admin the account is. */
 const ACME_MEMBERS: readonly WorkspaceMember[] = [
   member(FIXTURE_PERSON.MAYA, WORKSPACE_ROLE.OWNER),
   member(FIXTURE_PERSON.ADA, WORKSPACE_ROLE.ADMIN),
@@ -225,16 +185,11 @@ const ACME_MEMBERS: readonly WorkspaceMember[] = [
   member(FIXTURE_PERSON.PRIYA, WORKSPACE_ROLE.MEMBER),
 ];
 
-/** Each workspace's members: the account's own and Acme's team. */
 const MEMBERS: ReadonlyMap<string, readonly WorkspaceMember[]> = new Map([
   [WORKSPACE.PERSONAL, PERSONAL_MEMBERS],
   [WORKSPACE.ACME, ACME_MEMBERS],
 ]);
 
-/**
- * The workspaces as the Settings profiles list them, from the list the tasks
- * profiles draw: each counting its members.
- */
 export function settingsTasksView(
   profile: string,
   list: ListedTasksView,
@@ -243,7 +198,6 @@ export function settingsTasksView(
 
   return {
     ...list,
-    // Note that Memory's page and Agents' Always allowed name the agents that kept their memories and commands, so the list carries them, as it carries every task's agents.
     ...(profile === RUN_PROFILE.SETTINGS_MEMORY || profile === RUN_PROFILE.SETTINGS_AGENTS
       ? { taskAgents: [...(list.taskAgents ?? []), ...MEMORY_AGENTS] }
       : undefined),
@@ -254,12 +208,10 @@ export function settingsTasksView(
   };
 }
 
-/** Each workspace's members as the host holds them read (`LIVE_READ.WORKSPACE_MEMBERS`), one object for every delivery. */
 const HELD_MEMBERS: AppWorkspaceMembers = Object.fromEntries(
   [...MEMBERS].map(([workspaceId, members]) => [workspaceId, { rows: { members } }]),
 );
 
-/** Each workspace's pending invitations as the host holds them read (`LIVE_READ.WORKSPACE_INVITATIONS`): one in Acme, none elsewhere, one object for every delivery. */
 const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
   [...MEMBERS.keys()].map((workspaceId) => [
     workspaceId,
@@ -280,9 +232,6 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
   ]),
 );
 
-/* ----- Settings › Integrations ----- */
-
-/** Where each account stands: GitHub, Notion's two, and Sentry connected; Linear's and Slack's sign-ins expired. */
 const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
   integrationAccount(INTEGRATION_PROVIDER.GITHUB, "github", INTEGRATION_STATUS.CONNECTED, "ada"),
   integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Acme"),
@@ -306,7 +255,6 @@ function integrationAccount(
   return { provider, connection, status, label };
 }
 
-/** Each provider's first account's word, which a provider with none answers disconnected. */
 function integrationStatuses(): Record<IntegrationProvider, IntegrationStatus> {
   // SAFETY: the entries are one per provider in INTEGRATION_PROVIDER_LIST, which lists every IntegrationProvider.
   const statuses = Object.fromEntries(
@@ -320,16 +268,12 @@ function integrationStatuses(): Record<IntegrationProvider, IntegrationStatus> {
   return statuses;
 }
 
-/** The tools a connected server lists, a few of each, as its server describes them. */
 const TOOLS = [
   { name: "search", description: "Find pages, issues, and messages by their words." },
   { name: "read", description: "Read one item whole, by its id or address." },
   { name: "create", description: "Create an item where the account may write." },
 ] as const;
 
-/* ----- Settings › Agents ----- */
-
-/** The models the service offers, Claude's and Codex's. */
 const MODELS: readonly CatalogModel[] = [
   {
     id: "anthropic/claude-opus-5.5",
@@ -352,7 +296,6 @@ const MODELS: readonly CatalogModel[] = [
   },
 ];
 
-/** Every connected staged server's tools, as the host holds them for the windows. */
 const STAGED_TOOLS: AppIntegrationTools = Object.fromEntries(
   INTEGRATION_ACCOUNTS.flatMap((account) =>
     account.status === INTEGRATION_STATUS.CONNECTED
@@ -361,13 +304,10 @@ const STAGED_TOOLS: AppIntegrationTools = Object.fromEntries(
   ),
 );
 
-/* ----- Settings › Skills ----- */
-
 function skillId(n: number): string {
   return `5d2b7c1e-4a3f-4e8b-9c6d-${String(n).padStart(12, "0")}`;
 }
 
-/** A workspace's skills as its members see them: its own, then the account's. */
 function skills(workspaceId: string): InstalledSkillSummary[] {
   return [
     {
@@ -422,7 +362,6 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
   ];
 }
 
-/** One staged skill read whole: its `SKILL.md`, its frontmatter naming it, and its one file; none for an id no staged skill has. */
 function skillContent(id: string) {
   const skill = skills("").find((each) => each.id === id);
 
@@ -440,7 +379,6 @@ function skillContent(id: string) {
     "",
   ].join("\n");
 
-  // Note that a skill read from GitHub carries a script beside it, as one installed before skills kept their SKILL.md alone does.
   const script =
     skill.source.type === INSTALLED_SKILL_SOURCE.GITHUB
       ? [{ path: "scripts/merged.sh", bytes: 412 }]
@@ -449,7 +387,6 @@ function skillContent(id: string) {
   return { id, skillFile, files: [{ path: "SKILL.md", bytes: skillFile.length }, ...script] };
 }
 
-/** The skills the fixture's pasted source holds, each with the words a draft of it fills in. */
 const SOURCE_SKILLS = [
   {
     name: "frontend-design",
@@ -468,7 +405,6 @@ const SOURCE_SKILLS = [
   },
 ] as const;
 
-/** What Create skill's Fill drafts of a source: the skill chosen, or the one its line names, filled in; else the source's skills to choose from. */
 function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
   const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
   const found = SOURCE_SKILLS.find((each) => each.name === named);
@@ -494,7 +430,6 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
   };
 }
 
-/** A skill Create skill made in the scope asked, or Edit saved over its own, as the service answers it. */
 function writtenSkill(
   id: string,
   name: string,
@@ -510,8 +445,6 @@ function writtenSkill(
     skill: { ...base, id, name, description, source: { type: INSTALLED_SKILL_SOURCE.TEXT } },
   };
 }
-
-/* ----- Settings › Memory ----- */
 
 function memory(
   n: number,
@@ -536,18 +469,14 @@ function memory(
 
 const { ADA, MAYA, THEO } = FIXTURE_PERSON;
 
-/** The Acme task the agents that kept some of the memories work on (`tasks-fixture.ts`). */
 const USAGE_ALERTS = { taskId: "2b8c4e6a-0d3f-4a51-9c79-3e4f5a6b7c82", taskName: "Usage alerts" };
 
-/** The agents that kept some of the memories, by id. */
 const MEMORY_AGENT = {
   CLAUDE: "5d9f3b7c-2e4a-4f6b-8c0d-3e5f7a9b1c2d",
   CODEX: "6e0b4c8d-3f5a-4a7c-9d1e-4f6b8a0c2d3e",
-  /** A Manager, which works on no task, so the task list names it not and the service does. */
   MANAGER: "8a2c6e0f-5b7d-4c9e-8f3a-6b8d0f2a4c5e",
 } as const;
 
-/** An agent on the Usage alerts task, as the task list carries it, which names the memories it kept. */
 function memoryAgent(id: string, title: string, model: string, agoDays: number): ListedAgent {
   return {
     id,
@@ -564,7 +493,6 @@ function memoryAgent(id: string, title: string, model: string, agoDays: number):
   };
 }
 
-/** The agents Memory's page names: one on Claude, one on Codex, so each wears its harness's mark. */
 const MEMORY_AGENTS: readonly ListedAgent[] = [
   memoryAgent(
     MEMORY_AGENT.CLAUDE,
@@ -580,13 +508,6 @@ const MEMORY_AGENTS: readonly ListedAgent[] = [
   ),
 ];
 
-/**
- * The workspace's memories, the most recently kept first, as the service
- * lists them: some used by agents often, some kept in the last week, and
- * some no agent has been handed in thirty days, so each of the page's views
- * holds a few; and some run to several sentences, as agents' often do, so a
- * row cuts its words short.
- */
 const MEMORIES: readonly MemorySummary[] = [
   memory(
     7,
@@ -663,9 +584,6 @@ const MEMORIES: readonly MemorySummary[] = [
   ),
 ];
 
-/* ----- Acme's Slack bot ----- */
-
-/** The repositories Acme's GitHub reaches, which the Slack bot's pickers list. */
 const ACME_REPOSITORIES = ["relay", "web", "api"].map((name, index) => ({
   owner: "acme",
   name,
@@ -675,7 +593,6 @@ const ACME_REPOSITORIES = ["relay", "web", "api"].map((name, index) => ({
   updatedAt: Date.parse("2026-10-06T11:00:00Z") - index * 86_400_000,
 }));
 
-/** Acme's Slack bot as the staged page last changed it: connected, a default repository, and the team's channels. */
 let acmeSlackBot: WorkspaceSlackBot = {
   configured: true,
   team: { id: "T0ACME", name: "Acme" },
@@ -690,9 +607,6 @@ let acmeSlackBot: WorkspaceSlackBot = {
   ],
 };
 
-/* ----- Settings › Cloud environment's Variables ----- */
-
-/** Acme's environment variables, secrets and configs, as an add, an edit, and a delete leave them. */
 let acmeVariables: readonly WorkspaceVariable[] = [
   {
     name: "DATABASE_URL",
@@ -729,14 +643,100 @@ let acmeVariables: readonly WorkspaceVariable[] = [
   { name: "SENTRY_AUTH_TOKEN", secret: true, createdAt: NOW - 9 * DAY, updatedAt: NOW - 2 * HOUR },
 ];
 
-/** The variables a write leaves, in name order as the service answers them. */
+const STAGED_USAGE_SHARES = [
+  {
+    userId: FIXTURE_PERSON.MAYA.userId,
+    amountMicroUsd: 6_100_000,
+    weights: [3, 5, 8, 2, 0, 0, 6, 9, 7],
+  },
+  { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000, weights: [4, 3, 4, 5, 1, 1, 4] },
+  {
+    userId: FIXTURE_PERSON.THEO.userId,
+    amountMicroUsd: 1_800_000,
+    weights: [0, 0, 6, 0, 0, 3, 0, 2],
+  },
+  { userId: null, amountMicroUsd: 250_000, weights: [0, 0, 0, 0, 1] },
+] as const;
+
+function stagedDailyUsage(month: string, through: number, scale: number) {
+  const first = Date.parse(`${month}-01T00:00:00Z`);
+  const days = Math.floor((through - first) / DAY) + 1;
+
+  return STAGED_USAGE_SHARES.flatMap(({ userId, amountMicroUsd, weights }) => {
+    const total = Math.round(amountMicroUsd * scale);
+
+    const shares = Array.from(
+      { length: days },
+      (_, at): number => weights[at % weights.length] ?? 0,
+    );
+
+    const sum = shares.reduce((all, share) => all + share, 0);
+    const amounts = shares.map((share) => Math.floor((total * share) / sum));
+    const last = shares.findLastIndex((share) => share > 0);
+
+    amounts[last] = (amounts[last] ?? 0) + total - amounts.reduce((all, each) => all + each, 0);
+
+    return amounts.flatMap((amount, at) =>
+      amount === 0
+        ? []
+        : [
+            {
+              day: new Date(first + at * DAY).toISOString().slice(0, 10),
+              userId,
+              amountMicroUsd: amount,
+            },
+          ],
+    );
+  });
+}
+
+function stagedAgent(
+  index: number,
+  title: string,
+  repository: string,
+  person: Person,
+  amountMicroUsd: number,
+) {
+  return {
+    agentId: `7a1c0e00-0000-4000-8000-00000000000${index}`,
+    title,
+    taskId: null,
+    repository,
+    userId: person.userId,
+    amountMicroUsd,
+    sessions: Math.round(amountMicroUsd / 260_000),
+    billedMinutes: Math.round(amountMicroUsd / 5_600),
+  };
+}
+
+function stagedTokens(
+  person: Person,
+  model: string,
+  turns: number,
+  inputTokens: number,
+  cachedInputTokens: number,
+  outputTokens: number,
+  listPriceMicroUsd: number | null,
+) {
+  return {
+    userId: person.userId,
+    model,
+    turns,
+    inputTokens,
+    outputTokens,
+    cachedInputTokens,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    listPriceMicroUsd,
+  };
+}
+
 function variablesAnswer(variables: readonly WorkspaceVariable[]) {
   acmeVariables = [...variables].sort((one, other) => one.name.localeCompare(other.name));
 
   return { variables: acmeVariables };
 }
 
-/** A variable as a write by the account leaves it: a new one added now, one that stood changed now; a config's value kept, a secret's never. */
 function writtenVariable(
   name: string,
   value: string,
@@ -744,7 +744,6 @@ function writtenVariable(
 ): WorkspaceVariable {
   const was = acmeVariables.find((variable) => variable.name === name);
 
-  // Note that a new variable is what `secret` says, a secret by default, and one that stood stays a secret once it is one.
   const isSecret = was === undefined ? (secret ?? true) : was.secret !== false || secret === true;
 
   const kept = isSecret ? {} : { value };
@@ -765,9 +764,6 @@ function writtenVariable(
   return { ...rest, secret: isSecret, updatedAt: NOW, updatedBy: FIXTURE_PERSON.ADA, ...kept };
 }
 
-/* ----- Settings › Cloud environment's scripts ----- */
-
-/** The agents whose sandboxes Acme's scripts last ran in, as Settings › Cloud setup names them. */
 const SETUP_RUN_AGENT = {
   LOGIN: {
     id: "8f0c5a1e-3b7d-4c2a-9e61-5d4f2b8a7c10",
@@ -781,15 +777,8 @@ const SETUP_RUN_AGENT = {
   },
 } as const;
 
-/** Acme's sandbox size, as a choice leaves it: four vCPUs. */
 let acmeSandboxSize: WorkspaceSandboxSizeAnswer = { vcpus: 4 };
 
-/**
- * Acme's sandbox setup, as a save leaves it: an install script, setup
- * scripts for two of its repositories, and run actions for one, each script
- * with how it last ran: the install script cleanly, `acme/api`'s setup
- * script failing, and `acme/relay`'s saved since its run.
- */
 let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   install: {
     script: [
@@ -832,7 +821,6 @@ let acmeSandboxSetup: WorkspaceSandboxSetupAnswer = {
   ],
 };
 
-/** The setup a run actions save leaves, an empty list removing the repository's, an action keeping its id only where it is already the repository's and only once, as the service keeps them. */
 function runActionsAnswer(repository: string, actions: readonly RunActionPut[]) {
   const others = (acmeSandboxSetup.runActions ?? []).filter(
     (each) => each.repository.toLowerCase() !== repository.toLowerCase(),
@@ -864,7 +852,6 @@ function runActionsAnswer(repository: string, actions: readonly RunActionPut[]) 
   return acmeSandboxSetup;
 }
 
-/** The setup a save leaves, an empty script removing it, its repositories in name order as the service answers them. */
 function sandboxSetupAnswer(repository: string | undefined, script: string) {
   const removes = script.trim() === "";
 
@@ -881,7 +868,6 @@ function sandboxSetupAnswer(repository: string | undefined, script: string) {
     each.repository.toLowerCase() === repository.toLowerCase();
 
   const others = acmeSandboxSetup.setups.filter((each) => !named(each));
-  // A save keeps the script's last run, which ran before it.
   const lastRun = acmeSandboxSetup.setups.find(named)?.lastRun;
 
   const saved = {
@@ -902,17 +888,13 @@ function sandboxSetupAnswer(repository: string | undefined, script: string) {
   return acmeSandboxSetup;
 }
 
-/* ----- The act door ----- */
-
 type StagedAnswer<Kind extends PortActKind> = (
   payload: PortActPayload<Kind>,
 ) => PortActResult<Kind>;
 
 type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
-/** Every read the staged pages ask, answered as the service would answer it for this account. */
 const ANSWERS: StagedAnswers = {
-  // How the staged Mac names the apps it always allows, as Settings › Machines and an agent's `@` list read them.
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({
     machines: [
       {
@@ -923,11 +905,9 @@ const ANSWERS: StagedAnswers = {
       },
     ],
   }),
-  // This Mac's computer use as its helper reads it: Screen Recording allowed, Accessibility still to allow.
   [ACT_KIND.COMPUTER_USE_STATUS]: () => ({
     permissions: { screenRecording: true, accessibility: false },
   }),
-  // A box waiting on its code, as a pairing's link opened over Settings › Hosts reads it.
   [ACT_KIND.HOSTS_PAIRING_READ]: () => ({
     name: "fra-02",
     platform: DEVICE_PLATFORM.LINUX,
@@ -951,7 +931,6 @@ const ANSWERS: StagedAnswers = {
       if (channel.id !== channelId) return channel;
       const { repository: _named, ...plain } = channel;
       const joined = member ?? channel.member;
-      // A channel the bot left keeps no repository, as the service forgets it.
       const kept = !joined || repository === null ? undefined : (repository ?? channel.repository);
 
       return kept === undefined
@@ -981,14 +960,12 @@ const ANSWERS: StagedAnswers = {
   },
   [ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]: ({ name }) =>
     variablesAnswer(acmeVariables.filter((variable) => variable.name !== name)),
-  // The workspace's members' machines, by name, or one member's: the account's own as Hosts stages them, and a teammate's Mac.
   [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ userId }) => ({
     machines: STAGED_WORKSPACE_MACHINES.filter(
       (machine) => userId === undefined || machine.userId === userId,
     ),
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => acmeSandboxSetup,
-  // Billing on, not set up, $12.40 of sandbox usage against the $10 included.
   [ACT_KIND.WORKSPACE_BILLING_STATUS]: () => ({
     live: true,
     setUp: false,
@@ -996,6 +973,119 @@ const ANSWERS: StagedAnswers = {
     usage: [{ kind: "sandbox_session", amountMicroUsd: 12_400_000 }],
     includedMicroUsd: 10_000_000,
     owedMicroUsd: 2_400_000,
+  }),
+  [ACT_KIND.WORKSPACE_BILLING_MEMBERS]: () => ({
+    live: true,
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, amountMicroUsd: 6_100_000 },
+      { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000 },
+      { userId: FIXTURE_PERSON.THEO.userId, amountMicroUsd: 1_800_000 },
+      { userId: null, amountMicroUsd: 250_000 },
+    ],
+  }),
+  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => ({
+    live: true,
+    month,
+    months: ["2026-10", "2026-09", "2026-08"],
+    generatedAt: NOW,
+    days:
+      month === "2026-10"
+        ? stagedDailyUsage(month, NOW, 1)
+        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
+  }),
+  [ACT_KIND.WORKSPACE_BILLING_BREAKDOWN]: ({ month = "2026-10" }) => ({
+    month,
+    repositories: [
+      { repository: "acme/relay", amountMicroUsd: 6_850_000, sessions: 41, billedMinutes: 1_212 },
+      { repository: "acme/web", amountMicroUsd: 3_300_000, sessions: 23, billedMinutes: 604 },
+      { repository: "acme/api", amountMicroUsd: 2_000_000, sessions: 12, billedMinutes: 361 },
+      { repository: null, amountMicroUsd: 250_000, sessions: 1, billedMinutes: 48 },
+    ],
+    agents: [
+      stagedAgent(
+        0,
+        "Fix the relay's reconnect backoff",
+        "acme/relay",
+        FIXTURE_PERSON.MAYA,
+        2_400_000,
+      ),
+      stagedAgent(1, "Usage alerts", "acme/relay", FIXTURE_PERSON.ADA, 1_900_000),
+      stagedAgent(
+        2,
+        "Move checkout to the new pricing table",
+        "acme/web",
+        FIXTURE_PERSON.MAYA,
+        1_550_000,
+      ),
+      stagedAgent(3, "Flaky export test", "acme/api", FIXTURE_PERSON.THEO, 1_200_000),
+      stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
+    ],
+  }),
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => ({
+    month,
+    rows: [
+      stagedTokens(
+        FIXTURE_PERSON.MAYA,
+        "anthropic/claude-opus-5.5",
+        214,
+        48_200_000,
+        41_300_000,
+        910_000,
+        18_640_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.MAYA,
+        "openai/gpt-6-astra",
+        63,
+        9_700_000,
+        7_100_000,
+        240_000,
+        2_910_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.ADA,
+        "anthropic/claude-sonnet-5.5",
+        158,
+        22_400_000,
+        19_800_000,
+        520_000,
+        5_380_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.ADA,
+        "cursor/composer-2.5",
+        37,
+        3_100_000,
+        2_600_000,
+        110_000,
+        null,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.THEO,
+        "anthropic/claude-opus-5.5",
+        41,
+        7_900_000,
+        6_800_000,
+        160_000,
+        3_060_000,
+      ),
+    ],
+  }),
+  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-10" }) => ({
+    month,
+    agentsStarted: 38,
+    pullRequestsMerged: 21,
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, agentsStarted: 17, pullRequestsMerged: 11 },
+      { userId: FIXTURE_PERSON.ADA.userId, agentsStarted: 14, pullRequestsMerged: 8 },
+      { userId: FIXTURE_PERSON.THEO.userId, agentsStarted: 7, pullRequestsMerged: 3 },
+    ],
+    repositories: [
+      { repository: "acme/relay", agentsStarted: 19, pullRequestsMerged: 12 },
+      { repository: "acme/web", agentsStarted: 11, pullRequestsMerged: 6 },
+      { repository: "acme/api", agentsStarted: 7, pullRequestsMerged: 3 },
+      { repository: null, agentsStarted: 1, pullRequestsMerged: 0 },
+    ],
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
@@ -1010,13 +1100,11 @@ const ANSWERS: StagedAnswers = {
     runActionsAnswer(repository, actions),
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
-  // Note that Create skill's paste is drafted, and its writes answered, as the service would, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
     writtenSkill(skillId(9), form.name, form.description, scope),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>
     writtenSkill(id, form.name, form.description, undefined),
-  // The command-line tool installed on this Mac, as Settings' MCP page's Install asks, without running the install script: a fixture run reaches no network and installs nothing.
   [ACT_KIND.CLI_INSTALL]: () => ({
     outcome: CLI_INSTALL_OUTCOME.INSTALLED,
     version: "0.1.0",
@@ -1025,15 +1113,10 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.ADMIN_READ]: fixtureAdminRead,
 };
 
-/**
- * The page a Settings profile opens Settings on at launch, with the
- * workspace it shows where that is not the sidebar's; none under any other.
- */
 export function settingsLaunchLink(profile: string): SettingsLink | undefined {
   return SETTINGS_LINKS.get(profile);
 }
 
-/** The clients the account allowed: an outside agent on this computer that refreshed lately, one on the web that never has, and the vespin command, signed in. */
 const STAGED_MCP_CLIENTS: AppMcpClients = {
   [ACCOUNT_ID]: {
     rows: {
@@ -1053,7 +1136,6 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
           allowedAt: NOW - 9 * DAY,
           lastRefreshedAt: null,
         },
-        // The vespin command, signed in, which Settings › CLI shows and Connected leaves out.
         {
           clientId: FIRST_PARTY_OAUTH_CLIENT_ID.CLI,
           name: `${PRODUCT_NAME} CLI`,
@@ -1066,7 +1148,6 @@ const STAGED_MCP_CLIENTS: AppMcpClients = {
   },
 };
 
-/** The account's staged credentials, as the host holds them: no API key, Claude's plan connected, and the ChatGPT sign-in OpenAI no longer honors. */
 const STAGED_KEYS: AppProviderKeys = {
   [ACCOUNT_ID]: {
     rows: {
@@ -1100,10 +1181,8 @@ const STAGED_KEYS: AppProviderKeys = {
   },
 };
 
-/** The models the staged account is offered, as the host holds them. */
 const STAGED_MODELS: AppModels = { [ACCOUNT_ID]: { rows: { models: MODELS } } };
 
-/** The staged account's preferences row, as the host holds it: Opus on high, chapters on Sonnet, and Slack notifications on. */
 const STAGED_PREFERENCES: AppAccountPreferences = {
   [ACCOUNT_ID]: {
     rows: {
@@ -1115,7 +1194,6 @@ const STAGED_PREFERENCES: AppAccountPreferences = {
   },
 };
 
-/** Each staged workspace's repositories as the host holds them, Acme's its three and every other workspace's none. */
 const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
   [WORKSPACE.PERSONAL, WORKSPACE.ACME, EVERY_WORKSPACE].map((workspace) => [
     workspace,
@@ -1129,7 +1207,6 @@ const STAGED_REPOSITORIES: AppRepositoryLists = Object.fromEntries(
   ]),
 );
 
-/** The account's staged hosts, as the host holds them for Settings › Hosts: a Mac, a box on each update phase, and one gone quiet. */
 const STAGED_HOSTS: AppHosts = {
   [ACCOUNT_ID]: {
     rows: {
@@ -1148,7 +1225,6 @@ const STAGED_HOSTS: AppHosts = {
   },
 };
 
-/** The apps the staged Mac always allows, by bundle id and name: enough of them that the list folds. */
 const STAGED_ALLOWED_APPS = [
   { bundleId: "com.apple.Notes", name: "Notes" },
   { bundleId: "com.apple.calculator", name: "Calculator" },
@@ -1161,23 +1237,14 @@ const STAGED_ALLOWED_APPS = [
   { bundleId: "com.apple.iWork.Keynote", name: "Keynote" },
 ] as const;
 
-/** The desktop's own capabilities, which This Mac's page is drawn by in the profile that opens it. */
 const DESKTOP_CAPABILITIES = [
   HOST_CAPABILITY.MACHINE_COMMANDS,
   HOST_CAPABILITY.MICROPHONE,
   HOST_CAPABILITY.DESKTOP_APP,
 ];
 
-/** A Mac the account signed in on that runs no agents, whose app has gone quiet. */
 const STAGED_LAPTOP = "7d3c2a10-0000-4000-8000-0000000000a1";
 
-/**
- * The account's staged machines with their own settings for agents, as the
- * host holds them for Settings › Machines: the Mac that runs its agents,
- * online, asking before each command and always allowing two apps, the
- * default machine, and a laptop that only runs the app, offline, running
- * no commands and using no apps.
- */
 const STAGED_MACHINES: AppMachines = {
   [ACCOUNT_ID]: {
     rows: [
@@ -1211,10 +1278,8 @@ const STAGED_MACHINES: AppMachines = {
   },
 };
 
-/** A teammate's Mac, as their profile lists it. */
 const TEAMMATE_MAC = "7d3c2a10-0000-4000-8000-0000000000b1";
 
-/** The workspace's members' machines by name, as a profile and the `@` list read them: the account's Linux box and its Mac online, its laptop quiet, and a teammate's Mac online. */
 const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
   {
     id: FIXTURE_HOST.ONLINE,
@@ -1246,14 +1311,8 @@ const STAGED_WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [
   },
 ];
 
-/** An agent no list the window holds names, as one archived on a task the window never read is, so its command's row draws a plain agent chip. */
 const UNLISTED_AGENT = "7f1c5d9e-4a6b-4b8d-0e2f-5a7c9b1d3e4f";
 
-/**
- * The commands the account always allows, earliest first, as the service
- * answers them: two a Claude Code agent kept, one added by hand, and one
- * whose agent no list names, since Codex agents keep none. A staged write lays its answer here.
- */
 let stagedCommands: readonly AllowedCommand[] = [
   {
     id: "8a2d6e0f-5b7c-4c9e-8f3a-6b8d0c2e4f5a",
@@ -1281,25 +1340,16 @@ let stagedCommands: readonly AllowedCommand[] = [
   },
 ];
 
-/** The commands as the host holds them for the account. */
 function heldCommands(commands: readonly AllowedCommand[]): AppAllowedCommands {
   return { [ACCOUNT_ID]: { rows: { commands } } };
 }
 
-/** The staged commands as the host holds them, one object until a write moves them. */
 let stagedAllowedCommands = heldCommands(stagedCommands);
 
-/** A command added by hand now, as the service keeps one. */
 function addedByHand(prefix: readonly string[], id: string = crypto.randomUUID()): AllowedCommand {
   return { id, prefix, agentId: null, addedAt: Date.now() };
 }
 
-/**
- * The staged commands after one write, as the service keeps them: an add
- * stands last, unless its words are kept already; an edit takes the new
- * words and stands last as added by hand, or goes where they are kept; and
- * a removal goes.
- */
 function allowedCommandWritten(write: AllowedCommandWriteParams): AllowedCommandsWriteAnswerView {
   if ("add" in write) {
     if (!stagedCommands.some((each) => samePrefix(each.prefix, write.add))) {
@@ -1315,7 +1365,6 @@ function allowedCommandWritten(write: AllowedCommandWriteParams): AllowedCommand
   }
 
   stagedAllowedCommands = heldCommands(stagedCommands);
-  // Note that the document is laid at once, as the host lays a write's answer, since nothing else delivers it under a fixture run.
   fixtureClient()?.setQueryData(appStateQuery.queryKey, (doc) =>
     doc === undefined ? doc : { ...doc, [LIVE_READ.ALLOWED_COMMANDS]: stagedAllowedCommands },
   );
@@ -1323,7 +1372,6 @@ function allowedCommandWritten(write: AllowedCommandWriteParams): AllowedCommand
   return { commands: stagedCommands };
 }
 
-/** The account's staged GitHub token, as the host holds it: a made-up hint, never a token. */
 const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   [ACCOUNT_ID]: {
     rows: {
@@ -1339,7 +1387,6 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
   },
 };
 
-/** Each staged workspace's token repositories, as the host holds them: one a teammate added to Acme, and none in the personal workspace. */
 const STAGED_TOKEN_REPOSITORIES: AppTokenRepositories = {
   [WORKSPACE.ACME]: {
     rows: [
@@ -1354,12 +1401,10 @@ const STAGED_TOKEN_REPOSITORIES: AppTokenRepositories = {
   [WORKSPACE.PERSONAL]: { rows: [] },
 };
 
-/** The staged workspace's memories, as the host holds them for Settings › Memory, aged on the window's clock as staging begins; one object across deliveries. */
 let stagedMemories: AppMemories | undefined;
 
 function memoriesStaged(): AppMemories {
   if (stagedMemories !== undefined) return stagedMemories;
-  // Note that New and Unused are read against the window's own clock, which no staged instant stands still for, so every instant moves by how far it stands past the fixture's, as the hosts' beats are aged.
   const shift = Date.now() - NOW;
 
   const rows = MEMORIES.map((each) => ({
@@ -1374,15 +1419,8 @@ function memoriesStaged(): AppMemories {
   return stagedMemories;
 }
 
-/** The staged workspace's skills and the account's own, as the host holds them for Settings › Skills; one object across deliveries. */
 const STAGED_SKILLS: AppInstalledSkills = { [WORKSPACE.ACME]: { rows: skills(WORKSPACE.ACME) } };
 
-/**
- * The staged workspaces' own integrations, as the host holds them for
- * Settings › Workspace and an automation's editor: Acme's Sentry installed
- * and its Slack bot connected as the staged page first draws it, and the
- * personal workspace's offered with neither; one object across deliveries.
- */
 const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   [WORKSPACE.ACME]: {
     rows: {
@@ -1412,19 +1450,16 @@ const STAGED_WORKSPACE_INTEGRATIONS: AppWorkspaceIntegrations = {
   },
 };
 
-/** Acme's Slack channels, as the host holds Slack's list of them for an owner's Settings › Workspace; one object across deliveries. */
 const STAGED_SLACK_CHANNELS: AppSlackChannels = {
   [WORKSPACE.ACME]: {
     rows: (acmeSlackBot.channels ?? []).map(({ repository: _repository, ...channel }) => channel),
   },
 };
 
-/** The staged hosts' beats, every one but the one staged offline beating as the window first stages them, so they read online; one object across deliveries. */
 let stagedBeats: AppDevicePresences | undefined;
 
 function beatsStaged(): AppDevicePresences {
   if (stagedBeats !== undefined) return stagedBeats;
-  // Note that the beats are aged on the window's own clock, which no staged instant stands still for, so they beat as staging begins.
   const at = Date.now();
   stagedBeats = {
     [ACCOUNT_ID]: {
@@ -1435,7 +1470,6 @@ function beatsStaged(): AppDevicePresences {
   return stagedBeats;
 }
 
-/** The staged integrations as the host holds them for the account signed in, one object across deliveries. */
 const STAGED_INTEGRATIONS: AppIntegrations = {
   [ACCOUNT_ID]: {
     rows: {
@@ -1446,23 +1480,6 @@ const STAGED_INTEGRATIONS: AppIntegrations = {
   },
 };
 
-/**
- * Main's document as these profiles draw it: the fixture workspaces'
- * members held read, the account signed in alone under the voice
- * profiles, and under the signed-in profiles the account signed in, an
- * admin of the service, with the staged pages' experiments on, the
- * staged hosts beating, and its integrations, credentials, GitHub token,
- * servers' tools, the staged workspaces' token repositories, invitations,
- * own integrations, and Acme's Slack channels, and the staged workspace's
- * memories and skills held. The members are held under every profile rather
- * than only the signed-in ones, because ⌘K's People, a task's assignee and
- * creator faces, and the person page read them wherever the window stands;
- * so are the staged experiments, because a task's agent draws its turns'
- * files and offers its files back on Rewind by the reader's own choice.
- * Each slice laid over is one object across deliveries, but the settings,
- * which carry main's own, so a delivery that moves nothing of them draws
- * nothing again.
- */
 export function settingsAppState(profile: string, state: AppStateSnapshot): AppStateSnapshot {
   const held = {
     ...state,
@@ -1500,11 +1517,6 @@ export function settingsAppState(profile: string, state: AppStateSnapshot): AppS
   };
 }
 
-/**
- * The desktop's own slices, laid over a run in a browser tab so This Mac's
- * page is drawn: its capabilities, the microphone allowed, and Computer use
- * on with the staged apps always allowed.
- */
 function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
   const settings = state.settings;
 
@@ -1531,7 +1543,6 @@ function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
   };
 }
 
-/** Main's settings with the staged experiments on, one object for each of main's. */
 const STAGED_SETTINGS = new WeakMap<
   NonNullable<AppStateSnapshot["settings"]>,
   NonNullable<AppStateSnapshot["settings"]>
@@ -1549,11 +1560,6 @@ function stagedSettings(
   return staged;
 }
 
-/**
- * What these profiles answer an act with, in place of main, held in a box so
- * an act that answers nothing is told from one left to main; none for a kind
- * their pages do not read, and under any other profile.
- */
 export function settingsActAnswer(
   profile: string,
   kind: PortActKind,

@@ -4,6 +4,7 @@ import type { ManagerFace } from "@repo/features/manager-face";
 import { pullRequestsOfRow, TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type {
   ListedPullRequest,
+  TaskPullRequestLine,
   TaskPullRequests,
   TaskStatus,
   TaskSummary,
@@ -486,6 +487,40 @@ export function useTaskPullRequestsRow(taskId: string | undefined): TaskPullRequ
   return useTaskPullRequestsOf(taskId === undefined ? NO_IDS : [taskId]).find(
     (listed) => listed.taskId === taskId,
   );
+}
+
+/**
+ * Every pull request a task's agents opened, archived agents' among them,
+ * as their rows hold each whole, its files changed among it: each agent's
+ * every one where the rows are kept on disk; else the one each agent's row
+ * marks, then the task's list of the rest, which leaves archived agents'
+ * out and holds no files, so a lookup finds the whole record first. Each
+ * is held to the task asked for, since a read moving to another task holds
+ * over the last task's rows until the new one answers.
+ */
+export function useTaskAgentPullRequests(
+  taskId: string | undefined,
+): readonly (AgentPullRequest | TaskPullRequestLine)[] {
+  const { stored } = useTaskListRowsSource();
+  const named = stored || taskId === undefined ? NO_IDS : [taskId];
+  const marked = useAgentPullRequestsOnTasks(named);
+  const listed = useTaskPullRequestsRow(stored ? undefined : taskId)?.pullRequests ?? NO_ROWS;
+
+  const agents = useKeptAgentRows(
+    stored && taskId !== undefined
+      ? { kind: AGENT_WINDOW.ON_TASKS, taskIds: [taskId], archived: true }
+      : undefined,
+  );
+
+  return useMemo(() => {
+    if (taskId === undefined) return NO_ROWS;
+
+    if (stored) return agents.filter((agent) => agent.taskId === taskId).flatMap(pullRequestsOfRow);
+
+    const own = marked.filter((each) => each.taskId === taskId).map((each) => each.pullRequest);
+
+    return [...own, ...listed];
+  }, [taskId, stored, agents, marked, listed]);
 }
 
 export function useAgentPullRequestRow(agentId: string | undefined): ListedPullRequest | undefined {

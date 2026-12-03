@@ -1,4 +1,6 @@
 import { READ_MARK, type ReadMark, readsUnread } from "@repo/features/read-mark";
+import { readMarkStay } from "@repo/features/read-mark-stay";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionSectionEdit,
@@ -6,12 +8,17 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { STATUS_TONE } from "@repo/ui";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { createStore, useSelector } from "@tanstack/react-store";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import { showToast } from "../toast.js";
+
+/** What a look the service refused says, its mark put back as it stood. */
+const LOOK_REFUSED = "Couldn't mark this task as read.";
 
 /**
  * use-task-looks.ts -- what changed since the developer last looked at a task: the open description's sections, and the sidebar's unread tasks.
@@ -181,46 +188,58 @@ export function useTaskLooks(
 
   const taskId = task?.id;
   const activityAt = row?.agents?.activityAt;
-  // Note that a look is sent with `mutate` and no `onError`, quiet whatever comes back, since no person pressed for it, and
+  // Note that a look is quiet on a failure, since no person pressed for it, and
   // its calls alone are held, so a look going out and landing draws nothing: the window's shell and its sidebar hold.
-  const { mutate: markTaskRead } = useMutationCalls(actMutation(ACT_KIND.TASKS_MARK_READ));
+  const { mutateAsync: markTaskRead } = useMutationCalls(actMutation(ACT_KIND.TASKS_MARK_READ));
 
+  // Note that a refusal, which the host has already taken back over the row, is said in a toast.
   const lookAtTask = useCallback(
-    (taskId: string, readMark: ReadMark) => markTaskRead({ taskId, readMark }),
+    (taskId: string, readMark: ReadMark) => {
+      markTaskRead({ taskId, readMark }).then(
+        (marked) => {
+          if (marked) return;
+          showToast({
+            replayUnmasked: true,
+            words: LOOK_REFUSED,
+            tone: STATUS_TONE.DANGER,
+            failure: {
+              surface: FAILURE_SURFACE.ACT,
+              act: ACT_KIND.TASKS_MARK_READ,
+              cause: marked,
+              about: { taskId },
+            },
+          });
+        },
+        () => undefined,
+      );
+    },
     [markTaskRead],
   );
+
+  const stay = useMemo(() => readMarkStay(lookAtTask), [lookAtTask]);
 
   useEffect(() => {
     if (taskId === undefined) return;
     watchedStore.setState(() => taskId);
-    lookAtTask(taskId, READ_MARK.READ);
+    stay.open(taskId);
 
     return () => {
       watchedStore.setState(() => undefined);
-      lookAtTask(taskId, READ_MARK.SEEN);
+      stay.seen(taskId);
     };
-  }, [taskId, lookAtTask]);
-
-  // Note that the agents' activity the plan opened with is read by the look opening it, so only a move during the stay is a look of its own.
-  const seenActivity = useRef<{ taskId: string; activityAt: number | undefined } | undefined>(
-    undefined,
-  );
+  }, [taskId, stay]);
 
   useEffect(() => {
-    const seen = seenActivity.current;
-    seenActivity.current = taskId === undefined ? undefined : { taskId, activityAt };
-
-    if (taskId === undefined || seen?.taskId !== taskId || seen.activityAt === activityAt) return;
-    lookAtTask(taskId, READ_MARK.SEEN);
-  }, [taskId, activityAt, lookAtTask]);
+    if (taskId !== undefined) stay.moved(taskId, activityAt);
+  }, [taskId, activityAt, stay]);
 
   const dismiss = useCallback(() => {
     setVisit((held) =>
       held.taskId === taskId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
     );
 
-    if (taskId !== undefined) lookAtTask(taskId, READ_MARK.SEEN);
-  }, [taskId, lookAtTask]);
+    if (taskId !== undefined) stay.seen(taskId);
+  }, [taskId, stay]);
 
   // The same looks across draws while neither moves, so the plan they are handed to is not drawn again for new ones.
   const { changed } = current;

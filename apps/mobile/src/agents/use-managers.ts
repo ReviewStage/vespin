@@ -1,4 +1,9 @@
-import { managerCreateRefusalWords, messageFailureWords } from "@repo/features/agent-refusal-words";
+import {
+  managerCreateRefusalWords,
+  messageFailureWords,
+  type RefusedCall,
+  startRefusalWords,
+} from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -13,14 +18,15 @@ import {
   newLineHolds,
   paneNewLineOf,
 } from "@repo/features/new-line-model";
-import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
+import { READ_MARK } from "@repo/features/read-mark";
+import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
 import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
-import type { MessageFaces } from "@repo/ui-native";
+import { BUZZ, type MessageFaces } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,9 +34,10 @@ import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentWindowRead } from "../tasks/task-windows.js";
-import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
-import { useWrite } from "../use-write.js";
+import { runsOnOf } from "../tasks/use-start.js";
+import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
+import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
 
@@ -68,31 +75,27 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   return { managers, read: window.status !== WINDOW_READ.READING };
 }
 
+export function useMarkManagerRead(): (agentId: string) => void {
+  const acts = useHostActs();
+  const write = useWrite();
+
+  return useCallback(
+    (agentId) =>
+      void write(() => acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ }), {
+        refused: (answer) =>
+          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
+      }),
+    [acts, write],
+  );
+}
+
 export interface ManagerChatMark {
   readonly newAfter: number | undefined;
   readonly newOverOwn: boolean;
   readonly markUnread: ((messageId: string, sentAt: number) => void) | undefined;
-}
-
-interface ChatStay {
-  readonly agentId: string | undefined;
-  readonly newAfter: number | undefined;
-  readonly newOverOwn: boolean;
-}
-
-type ChatMarkRead = Pick<ListedAgent, "saidAt" | "readThrough" | "markedUnread">;
-
-function openedStay(agentId: string | undefined, mark: ChatMarkRead | undefined): ChatStay {
-  const said =
-    mark?.saidAt !== undefined && mark.readThrough !== undefined && mark.saidAt > mark.readThrough;
-
-  const marked = mark?.markedUnread === true;
-
-  return {
-    agentId,
-    newAfter: marked || said ? mark?.readThrough : undefined,
-    newOverOwn: marked,
-  };
 }
 
 export function useManagerChatLooks(
@@ -102,45 +105,35 @@ export function useManagerChatLooks(
   const write = useWrite();
   const agentId = agent?.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
   const saidAt = agent?.saidAt;
-  const [stay, setStay] = useState(() => openedStay(agentId, agent));
+  const [stay, setStay] = useState(() => openedChatStay(agentId, agent));
 
-  if (stay.agentId !== agentId) setStay(openedStay(agentId, agent));
+  if (stay.agentId !== agentId) setStay(openedChatStay(agentId, agent));
 
-  const markedUnread = useRef(false);
+  const looks = useMemo(
+    () =>
+      readMarkStay((agentId, readMark) => {
+        acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark }).catch(lookRefused);
+      }),
+    [acts],
+  );
 
   useEffect(() => {
     if (agentId === undefined) return;
-    markedUnread.current = false;
+    looks.open(agentId);
 
-    const look = (readMark: ReadMark) => {
-      if (markedUnread.current) return;
-      acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark }).catch(lookRefused);
-    };
-
-    look(READ_MARK.READ);
-
-    return () => look(READ_MARK.SEEN);
-  }, [acts, agentId]);
-
-  const seen = useRef<{ agentId: string; saidAt: number | undefined } | undefined>(undefined);
+    return () => looks.seen(agentId);
+  }, [looks, agentId]);
 
   useEffect(() => {
-    const was = seen.current;
-    seen.current = agentId === undefined ? undefined : { agentId, saidAt };
-
-    if (agentId === undefined || was?.agentId !== agentId || was.saidAt === saidAt) return;
-
-    if (markedUnread.current) return;
-    acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN }).catch(lookRefused);
-  }, [acts, agentId, saidAt]);
+    if (agentId !== undefined) looks.moved(agentId, saidAt);
+  }, [looks, agentId, saidAt]);
 
   const markUnread = useCallback(
     (messageId: string, sentAt: number) => {
       if (agentId === undefined) return;
       const before = stay;
-      const held = markedUnread.current;
-      markedUnread.current = true;
-      setStay({ agentId, newAfter: unreadThroughOf(sentAt), newOverOwn: true });
+      const letGo = looks.holdUnread(agentId);
+      setStay(unreadChatStay(agentId, sentAt));
 
       void write(
         () =>
@@ -153,18 +146,15 @@ export function useManagerChatLooks(
           refused: (answer) =>
             "failure" in answer ? messageFailureWords(answer.failure) : undefined,
           unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
         },
       ).then((went) => {
         if (went) return;
-
-        markedUnread.current = held;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
-
-        if (held) return;
-        acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.SEEN }).catch(lookRefused);
+        letGo();
       });
     },
-    [acts, agentId, stay, write],
+    [acts, agentId, stay, looks, write],
   );
 
   const current = stay.agentId === agentId;
@@ -283,7 +273,10 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
 }
 
-export type ManagerMade = { readonly agentId: string } | { readonly refused: string };
+/** What came of a Create: why it was refused, or that it stands as Starting while it goes (`pending-managers.ts`). */
+export type ManagerMade = { readonly refused: string } | { readonly pending: true };
+
+const MANAGER_PENDING = { pending: true } as const;
 
 function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   return (
@@ -297,22 +290,34 @@ function sameAsk(one: ManagerAsk, other: ManagerAsk): boolean {
   );
 }
 
+function createRefusalWords(refused: RefusedCall): string {
+  return managerCreateRefusalWords(refused.failure) ?? startRefusalWords(refused, null);
+}
+
+/**
+ * Creates a Manager in `workspaceId`. It answers at once that the Manager
+ * stands as Starting in DMs while it goes, `onMade` told the Manager the
+ * service made, and a refusal said in the
+ * failure notice, whose Try again asks for it again under the same key.
+ */
 export function useCreateManager(
   workspaceId: string | undefined,
+  onMade: (agentId: string) => void,
 ): (ask: ManagerAsk) => Promise<ManagerMade> {
   const acts = useHostActs();
+  const write = useWrite();
   const sent = useRef<{ readonly ask: ManagerAsk; readonly key: string } | undefined>(undefined);
 
   return async (ask) => {
     if (workspaceId === undefined) {
-      return { refused: startRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }) };
+      return { refused: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }) };
     }
 
     const was = sent.current;
     const key = was !== undefined && sameAsk(was.ask, ask) ? was.key : randomUUID();
     sent.current = { ask, key };
 
-    const answer = await acts[ACT_KIND.AGENTS_CREATE_MANAGER]({
+    const request = {
       idempotencyKey: key,
       workspaceId,
       name: ask.name,
@@ -321,17 +326,50 @@ export function useCreateManager(
       model: ask.choice.model,
       effort: ask.choice.effort,
       ...(ask.face === undefined ? undefined : { face: ask.face }),
-    }).catch((cause: unknown) => {
-      console.error("The Manager's Create did not go.", cause);
+    };
 
-      return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
-    });
+    const create = () =>
+      acts[ACT_KIND.AGENTS_CREATE_MANAGER](request).catch((cause: unknown) => {
+        console.error("The Manager's Create did not go.", cause);
 
-    if ("failure" in answer) {
-      return { refused: managerCreateRefusalWords(answer.failure) ?? startRefusalWords(answer) };
-    }
+        return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+      });
 
-    return { agentId: answer.agent.id };
+    let made: string | undefined;
+    void write(
+      () => {
+        managerAsked({
+          key,
+          workspaceId,
+          name: ask.name,
+          face: ask.face,
+          model: ask.choice.model,
+          effort: ask.choice.effort,
+          at: Date.now(),
+        });
+
+        return create().then((answer) => {
+          if ("failure" in answer) managerLetGo(key);
+          else {
+            made = answer.agent.id;
+            managerMade(key, made);
+          }
+
+          return answer;
+        });
+      },
+      {
+        refused: (answer) => ("failure" in answer ? createRefusalWords(answer) : undefined),
+        unanswered: createRefusalWords({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+        retry: true,
+        went: BUZZ.SUCCESS,
+        done: () => {
+          if (made !== undefined) onMade(made);
+        },
+      },
+    );
+
+    return MANAGER_PENDING;
   };
 }
 

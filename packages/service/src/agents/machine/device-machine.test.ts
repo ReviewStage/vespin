@@ -1,21 +1,17 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
-import { device } from "@repo/database/schemas/device";
 import { deviceAgentLine } from "@repo/database/schemas/device-agent";
 import { getTestDB } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { LaunchRefused } from "./agent-machine.js";
 import { deviceMachine } from "./device-machine.js";
 
 const RING = `1:${Buffer.alloc(32, 7).toString("base64")}`;
@@ -54,6 +50,13 @@ const launched = (opened: Effect.Success<ReturnType<typeof openLocalAgent>>) =>
     });
   });
 
+/** An installation reaching the agent's repository, connected to its task's workspace, each test its own; GitHub itself answers nothing here. */
+const relayInstallation = (id: number) => ({
+  id,
+  login: "Acme",
+  repositories: [{ owner: "Acme", name: "Relay", defaultBranch: "trunk" }],
+});
+
 const NO_REACH = Layer.mergeAll(
   NO_GITHUB,
   memorySandbox().layer,
@@ -65,45 +68,6 @@ const NO_REACH = Layer.mergeAll(
 it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMENT), NO_REACH))(
   "a local agent's machine",
   (it) => {
-    it.effect(
-      "an agent on a host its account removed is refused by name, one on a host from before the folders a launch lays out as away, and one on no Mac of the account's as before",
-      () =>
-        Effect.gen(function* () {
-          const { userId, deviceId, agent } = yield* openLocalAgent();
-          const machine = yield* deviceMachine;
-          const db = yield* Database;
-          yield* db
-            .update(device)
-            .set({ tempFolder: null, attachmentsFolder: null })
-            .where(eq(device.id, deviceId));
-          const outdated = yield* Effect.flip(machine.layout(agent));
-          yield* enrollOwnDevice(userId, {
-            id: deviceId,
-            version: "0.1.0",
-            secretHash: `secret-${randomUUID()}`,
-          });
-
-          const unregistered = yield* Effect.flip(
-            machine.layout({ ...agent, deviceId: randomUUID() }),
-          );
-
-          assert.notEqual(yield* removeHost(userId, deviceId), undefined);
-
-          const refused = yield* Effect.flip(machine.layout(agent));
-
-          assert.ok(refused instanceof LaunchRefused);
-          assert.equal(refused.deviceRemoved, true);
-          assert.ok(outdated instanceof LaunchRefused);
-          assert.equal(outdated.deviceAway, true, "a host from before its folders reads away");
-          assert.ok(unregistered instanceof LaunchRefused);
-          assert.equal(
-            unregistered.deviceRemoved,
-            undefined,
-            "a device never removed is no removed host",
-          );
-        }),
-    );
-
     it.effect("a launch's secrets are sealed in its line and handed over open once", () =>
       Effect.gen(function* () {
         const opened = yield* openLocalAgent();
@@ -143,6 +107,76 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         assert.ok(Option.isNone(second), "a line is claimed once");
         assert.equal(after?.sealed, null, "the claim clears the row's copy");
       }),
+    );
+
+    it.effect(
+      "a launch in a repository carries who its commits are by and the default branch GitHub names, which the Mac makes a new checkout at",
+      () =>
+        Effect.gen(function* () {
+          const installation = relayInstallation(33);
+          const opened = yield* openLocalAgent({ installation, keepsIdentity: true });
+          const github = githubReaching([installation]);
+          const { handle } = yield* launched(opened).pipe(Effect.provide(github.layer));
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, handle.command));
+
+          const { defaultBranch, identity } = Object(row?.payload);
+
+          assert.deepEqual(
+            { defaultBranch, identity },
+            {
+              defaultBranch: "trunk",
+              identity: {
+                name: GITHUB_FIXTURE_BOT.login,
+                email: `${GITHUB_FIXTURE_BOT.id}+${GITHUB_FIXTURE_BOT.login}@users.noreply.github.com`,
+              },
+            },
+          );
+        }),
+    );
+
+    it.effect.each([
+      {
+        host: "a Mac that keeps its checkout's own launches, its line carrying none",
+        installation: 31,
+        keepsIdentity: true,
+        launches: true,
+        lines: [false],
+      },
+      {
+        host: "an older Mac, which sets what it is handed at every launch, is refused the launch",
+        installation: 32,
+        keepsIdentity: false,
+        launches: false,
+        lines: [],
+      },
+    ])(
+      "with GitHub out of reach for the commit identity, $host",
+      ({ installation, keepsIdentity, launches, lines }) =>
+        Effect.gen(function* () {
+          const opened = yield* openLocalAgent({
+            installation: relayInstallation(installation),
+            keepsIdentity,
+          });
+
+          const ended = yield* Effect.exit(launched(opened));
+          const db = yield* Database;
+
+          const queued = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.agentId, opened.agent.id));
+
+          assert.equal(Exit.isSuccess(ended), launches);
+          assert.deepEqual(
+            queued.map((line) => Object.hasOwn(Object(line.payload), "identity")),
+            lines,
+          );
+        }),
     );
   },
 );

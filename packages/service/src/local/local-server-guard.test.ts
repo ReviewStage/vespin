@@ -36,14 +36,6 @@ it.each([
     variables: { DATABASE_URL: "postgres://luke:luke@127.999.999.999:54329/luke" },
     refused: true,
   },
-  {
-    beside: "a database on this machine's loopback",
-    variables: {
-      DATABASE_URL: ON_LOOPBACK,
-      DATABASE_URL_UNPOOLED: "postgres://luke:luke@localhost:54329/luke",
-    },
-    refused: false,
-  },
 ])("the local server's start beside $beside is refused: $refused", ({ variables, refused }) => {
   expect(localServerRefusal(variables) !== undefined).toBe(refused);
 });

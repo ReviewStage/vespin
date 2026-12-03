@@ -644,6 +644,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   let onMediaElsewhere = EventDispatcher()
   let onMediaFailed = EventDispatcher()
   let onCaret = EventDispatcher()
+  let onCommentOpen = EventDispatcher()
+  let onBlockComment = EventDispatcher()
   let onComment = EventDispatcher()
 
   private let textView = UITextView(usingTextLayoutManager: true)
@@ -653,6 +655,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   private let tables = NSHashTable<UIView>.weakObjects()
   /// The page the field stands in scrolling, which tells each picture whether it stands near the window.
   private var pageScrolled: NSKeyValueObservation?
+  /// The count of each block's open comment threads, standing at its first line's trailing edge.
+  private let comments = CommentMarks()
+
   private let placeholderLabel = UILabel()
   /// The mark of an empty last list item, which no layout fragment draws.
   private let endMark = EndMarkView()
@@ -691,7 +696,34 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   /// The edit menu's Comment on the words selected, which tells JavaScript the field's words and the selection in them; none where the document takes no comments.
-  var comment: CommentActRecord?
+  var comment: CommentActRecord? {
+    didSet { layComments() }
+  }
+
+  /// Comment on the caret's block, which the ⋯ at its trailing edge offers while the field holds the keyboard, as Notion's block handle stands on the block being typed in; none where no thread can be placed on a block.
+  var blockComment: CommentActRecord? {
+    didSet { followCaret() }
+  }
+
+  /// The blocks of the document as read a thread can be started on, whose words the comment sheet can quote; the ⋯ stands on these alone, never on a rule.
+  var commentable: Set<Int> = [] {
+    didSet { followCaret() }
+  }
+
+  /// The block of the document as read the caret stands in while the field holds the keyboard and offers Comment on a block, whose words keep room for its ⋯; none otherwise.
+  private var caretBlock: Int?
+
+  /// The caret's block's ⋯, a menu of what may be done to the block: Comment on it. It stands apart from the edit menu, which offers Comment on the words selected.
+  private lazy var blockMenu: UIButton = {
+    var configuration = UIButton.Configuration.plain()
+    configuration.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote))
+    configuration.contentInsets = .zero
+    let button = UIButton(configuration: configuration)
+    button.showsMenuAsPrimaryAction = true
+    button.accessibilityLabel = "Block actions"
+    button.isHidden = true
+    return button
+  }()
 
   /// Whether the field grows to its words inside the page that holds it, as a description edited in place stands in its task's list, rather than scrolling them itself; it then tells JavaScript the height its words ask for.
   /// How far over the keyboard the caret's line keeps clear while something stands over the field's foot, such as what an `@` offers docked over the keyboard; none while nothing does. Note that the caret's line is brought back into sight as it comes and goes, once the page has laid out around it (`offerSettle`).
@@ -721,8 +753,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// The height the field was last laid out at, so a change of it is seen.
   private var laidHeight: CGFloat = 0
 
-  /// A focus asked for before the field stood in a window, as a page's list builds its rows only once they come in sight, laid once it does.
+  /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, or that UIKit refused the keyboard, laid once the field next lays out or comes to a window.
   private var focusWhenShown: (() -> Void)?
+
+  /// Whether the focus waiting is one UIKit refused, laid again only once.
+  private var retrying = false
 
   /// The opening last taken, so each is laid once.
   private var openedNonce = 0
@@ -827,6 +862,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
     tellHeight()
     media.reckonNear()
+    layComments()
+    takeWaitingFocus()
     let line = ceil(bodyFont().lineHeight)
     placeholderLabel.frame = CGRect(
       x: textView.textContainerInset.left,
@@ -973,9 +1010,14 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     set {}
   }
 
+  /// The name a flow finds the field by, which the text view carries too, so a find of the words by it reaches the element that reads and types them.
+  override var accessibilityIdentifier: String? {
+    didSet { textView.accessibilityIdentifier = accessibilityIdentifier }
+  }
+
   /// The views standing in the words that VoiceOver reaches beside them.
   private func standingViews() -> [UIView] {
-    media.shownViews() + tables.allObjects
+    media.shownViews() + tables.allObjects + comments.shown + (blockMenu.isHidden ? [] : [blockMenu])
   }
 
   /// Takes what each picture the lines name holds, drawing again only the pictures that changed.
@@ -1000,6 +1042,130 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     layout.textViewportLayoutController.layoutViewport()
     tellHeight()
     media.reckonNear()
+    layComments()
+  }
+
+  /// Takes each block's count of open comment threads: the words of a block that gained or lost one end short of it or no longer do, and every count stands where its block's first line does.
+  func takeComments(_ records: [CommentMarkRecord]) {
+    let changed = comments.take(records)
+    if !changed.isEmpty { restyle(changed) }
+    layComments()
+  }
+
+  /// Lays each paragraph of `blocks` in its style again, which holds its words short of a count where one stands; only their looks, never their words or the caret. Note that a paragraph's room for a count or the ⋯ may wrap its words anew, so those paragraphs are laid out again, the height the words ask for told, and the counts below them moved with them.
+  private func restyle(_ blocks: Set<Int>) {
+    let storage = textView.textStorage
+    var touched: NSRange?
+    quiet = true
+    storage.beginEditing()
+    storage.enumerateAttribute(lineKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+      guard let facts = value as? LineFacts, let from = facts.from, blocks.contains(from) else { return }
+      storage.addAttribute(.paragraphStyle, value: paragraphStyle(facts), range: range)
+      touched = touched.map { NSUnionRange($0, range) } ?? range
+    }
+    storage.endEditing()
+    quiet = false
+    guard let touched else { return }
+    relay(touched)
+    tellHeight()
+    layComments()
+  }
+
+  /// Lays out again the words in `range` alone, never the words around them.
+  private func relay(_ range: NSRange) {
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
+      let start = content.location(content.documentRange.location, offsetBy: range.location),
+      let end = content.location(start, offsetBy: range.length),
+      let laid = NSTextRange(location: start, end: end)
+    else { return }
+    layout.invalidateLayout(for: laid)
+    layout.ensureLayout(for: laid)
+  }
+
+  /// Moves the ⋯ to the block the caret now stands in, once UIKit's own handling of the move is done, laying the words of the block it leaves and the one it comes to in their styles again, so only the caret's block keeps room for it.
+  private func followCaret() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      let at = self.textView.isFirstResponder && self.blockComment != nil ? self.blockAtCaret() : nil
+      let next = at.flatMap { self.commentable.contains($0) ? $0 : nil }
+      // Note that words the keyboard holds as marked, mid-composition, are never laid again under it; the next move of the caret follows it.
+      guard next != self.caretBlock, self.textView.markedTextRange == nil else {
+        self.layBlockMenu()
+        return
+      }
+      let left = self.caretBlock
+      self.caretBlock = next
+      self.restyle(Set([left, next].compactMap { $0 }))
+      self.layComments()
+    }
+  }
+
+  /// The block of the document as read the caret's paragraph came from; none for a block made in the field, which the document as read holds nowhere yet.
+  private func blockAtCaret() -> Int? {
+    let string = textView.textStorage.string as NSString
+    let at = min(textView.selectedRange.location, string.length)
+    return heldFacts(string.paragraphRange(for: NSRange(location: at, length: 0)))?.from
+  }
+
+  /// Stands the ⋯ at the start of the caret's block's first line's trailing room, in a column of its own inside the counts' column, so it never shares a press with a count, its own block's or a neighbor's, its menu offering Comment on the block.
+  private func layBlockMenu() {
+    guard let block = caretBlock, let act = blockComment, let room = blockRooms(of: [block])[block] else {
+      blockMenu.isHidden = true
+      return
+    }
+    if blockMenu.superview !== textView { textView.addSubview(blockMenu) }
+    let trailing = textView.bounds.width - textView.textContainerInset.right
+    blockMenu.frame = room.control(at: trailing - CommentSpace.width * 2)
+    blockMenu.configuration?.baseForegroundColor = look.placeholder
+    blockMenu.menu = UIMenu(children: [
+      UIAction(title: act.title, image: glyphImage(act.glyph)) { [weak self] _ in
+        self?.onBlockComment(["block": block])
+      },
+    ])
+    blockMenu.isHidden = false
+  }
+
+  /// Where each of `blocks` stands, as TextKit 2 lays it out, in the text view's space: the middle of its first line, and its own top and bottom, which the controls beside it keep inside.
+  private func blockRooms(of blocks: Set<Int>) -> [Int: BlockRoom] {
+    guard let layout = textView.textLayoutManager, let content = layout.textContentManager else { return [:] }
+    var rooms: [Int: BlockRoom] = [:]
+    for (block, at) in firstLines(of: blocks) {
+      guard let location = content.location(content.documentRange.location, offsetBy: at),
+        let fragment = layout.textLayoutFragment(for: location)
+      else { continue }
+      let line = fragment.textLineFragments.first?.typographicBounds.height ?? bodyFont().lineHeight
+      let frame = fragment.layoutFragmentFrame.offsetBy(dx: 0, dy: textView.textContainerInset.top)
+      rooms[block] = BlockRoom(middle: frame.minY + line / 2, top: frame.minY, bottom: frame.maxY)
+    }
+    return rooms
+  }
+
+  /// Stands each block's count at the trailing edge of its first line, as TextKit 2 lays the line out, in the text view's space, so it scrolls with the words.
+  private func layComments() {
+    // Note that the caret's block's ⋯ moves with the words as the counts do.
+    layBlockMenu()
+    guard !comments.marks.isEmpty else { return }
+    let rooms = blockRooms(of: Set(comments.marks.keys))
+    let trailing = textView.bounds.width - textView.textContainerInset.right
+    let glyph = comment.flatMap { act in
+      UIImage(named: act.glyph, in: nil, with: UIImage.SymbolConfiguration(textStyle: .footnote))
+    }
+
+    comments.lay(in: textView, look: look, glyph: glyph, place: { block in
+      rooms[block]?.control(at: trailing - CommentSpace.width)
+    }, open: { [weak self] block in self?.onCommentOpen(["block": block]) })
+  }
+
+  /// Where each of `blocks` starts in the words: the first character whose line came from that block.
+  private func firstLines(of blocks: Set<Int>) -> [Int: Int] {
+    let storage = textView.textStorage
+    var found: [Int: Int] = [:]
+    storage.enumerateAttribute(lineKey, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+      guard let facts = value as? LineFacts, let from = facts.from, blocks.contains(from), found[from] == nil else { return }
+      found[from] = range.location
+      if found.count == blocks.count { stop.pointee = true }
+    }
+    return found
   }
 
   func focus() {
@@ -1008,8 +1174,44 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       return
     }
 
-    textView.becomeFirstResponder()
+    takeKeyboard(again: { [weak self] in self?.focus() })
+  }
+
+  /// Takes the keyboard, then lays `place`, such as the caret where a press landed, and brings the caret's line into sight; where UIKit refuses the keyboard, keeps `again` to lay once the field next lays out or comes to a window, and moves nothing. Note that its answer is read rather than taken on trust, because on the folded iPhone Duo a press opened the field without the keyboard, and the page, scrolled to a caret the field never held, ran on to the description's end (STAG-9133). Every way the field takes the keyboard goes through it.
+  @discardableResult
+  func takeKeyboard(again: @escaping () -> Void, then place: (() -> Void)? = nil) -> Bool {
+    let took = textView.becomeFirstResponder()
+    guard took else {
+      // Note that a refusal is laid again once, on the field's next layout or move to a window, and then let go, so a field UIKit keeps refusing never asks on every layout.
+      let first = !retrying
+      NSLog("[Vespin] document field refused the keyboard%@: %@", first ? "" : " again, letting go", focusState())
+      focusWhenShown = first ? again : nil
+      retrying = first
+      return false
+    }
+
+    retrying = false
+
+    place?()
     revealCaret()
+    return true
+  }
+
+  /// Where the field stands as it asks for the keyboard, for the log of a refusal: its place in the window, whether that window is key, the window's first responder, the page's scroll, and any ancestor hidden or taking no touches.
+  private func focusState() -> String {
+    var hidden: [String] = []
+    var view: UIView? = textView
+    while let current = view {
+      if current.isHidden || current.alpha < 0.01 || !current.isUserInteractionEnabled {
+        hidden.append("\(type(of: current))(hidden \(current.isHidden), alpha \(current.alpha), touches \(current.isUserInteractionEnabled))")
+      }
+      view = current.superview
+    }
+    let first = FirstResponderFinder.current().map { "\(type(of: $0))" } ?? "none"
+    let placed = window.map { "\(convert(bounds, to: $0))" } ?? "no window"
+    let page = holdingScrollView().map { "\($0.contentOffset.y) of \($0.contentSize.height) in \($0.bounds.height)" } ?? "no page"
+    let key = window?.isKeyWindow ?? false
+    return "placed \(placed), key \(key), first \(first), editable \(textView.isEditable), can \(textView.canBecomeFirstResponder), page \(page), hidden [\(hidden.joined(separator: ", "))]"
   }
 
   override func didMoveToWindow() {
@@ -1018,12 +1220,27 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     pageScrolled = holdingScrollView().map { page in
       page.observe(\.contentOffset) { [weak self] _, _ in self?.media.reckonNear() }
     }
+    // Note that a refused focus goes with the field as it leaves the window, as when its page is left, so it never takes the keyboard on a page come back to.
+    if window == nil, retrying {
+      focusWhenShown = nil
+      retrying = false
+    }
     guard window != nil else { return }
     // Note that a height told before the field stood in a window may not have reached the page, so it is told again.
     toldHeight = nil
     setNeedsLayout()
-    guard let focus = focusWhenShown else { return }
+    takeWaitingFocus()
+  }
+
+  /// Lays a focus asked for before the field could take it, once the field stands in a window at its width.
+  private func takeWaitingFocus() {
+    guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
     focusWhenShown = nil
+    // Note that a refused focus gives way to any other responder that took the keyboard meanwhile, so it never takes it from another field.
+    if retrying, let other = FirstResponderFinder.current(), other !== textView {
+      retrying = false
+      return
+    }
     DispatchQueue.main.async(execute: focus)
   }
 
@@ -1040,7 +1257,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Takes the keyboard with the caret where a press on the words as read landed: on the line at `index`, `x` and `y` points in from its first line's start, as near as the words drawn here allow, else at the line's start.
   func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
-    guard window != nil else {
+    // Note that the press is measured only once the field has its width, because a field that has none yet lays each paragraph on one line, so a press below a paragraph's first line fell into the block after it.
+    guard window != nil, bounds.width > 0 else {
       focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
       return
     }
@@ -1053,20 +1271,25 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       location = NSMaxRange(string.paragraphRange(for: NSRange(location: location, length: 0)))
     }
 
+    let again: () -> Void = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
+
     guard let start = textView.position(from: textView.beginningOfDocument, offset: min(location, string.length)) else {
-      textView.becomeFirstResponder()
+      takeKeyboard(again: again)
       return
     }
 
     let top = textView.caretRect(for: start).minY
     let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
     let landed = textView.closestPosition(to: point) ?? start
-    textView.becomeFirstResponder()
-    textView.selectedRange = NSRange(location: textView.offset(from: textView.beginningOfDocument, to: landed), length: 0)
-    revealCaret()
+    takeKeyboard(again: again) { [weak self] in
+      guard let self else { return }
+      self.textView.selectedRange = NSRange(location: self.textView.offset(from: self.textView.beginningOfDocument, to: landed), length: 0)
+    }
   }
 
   func blur() {
+    focusWhenShown = nil
+    retrying = false
     textView.resignFirstResponder()
   }
 
@@ -1115,16 +1338,23 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     tellCaret()
     // Note that a field grown to its words tells its new height as a key wraps a line or takes one away.
     tellHeight()
+    // Note that a key that wraps a line moves the counts below it with the words.
+    layComments()
     // Note that the bar is marked again once the typed words hold their looks, which they take only now.
     updateBar()
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
+    // Note that a focus still waiting is let go once the field holds the keyboard, however it came to, so it never moves the caret later.
+    focusWhenShown = nil
+    retrying = false
     onFocusChange(["focused": true])
+    followCaret()
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
+    followCaret()
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -1141,6 +1371,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
 
     updateBar()
+    followCaret()
     keepCaretClear()
     guard !quiet else { return }
     tellCaret()
@@ -1419,6 +1650,16 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       style.paragraphSpacing = 0
     case .heading, .paragraph, .rule, .locked:
       break
+    }
+
+    // Note that a block a count stands beside ends its words short of the count, as the read rows stand the count beside a block's words, and the caret's block short of its ⋯ too.
+    if let from = facts.from {
+      // Note that the ⋯ stands in a column of its own inside the counts', so the caret's block keeps room for both.
+      if from == caretBlock {
+        style.tailIndent = -(CommentSpace.tail + CommentSpace.width)
+      } else if comments.marks[from] != nil {
+        style.tailIndent = -CommentSpace.tail
+      }
     }
 
     return style
@@ -2482,5 +2723,22 @@ extension DocumentFieldView: NSTextLayoutManagerDelegate {
     in textElement: NSTextElement
   ) -> NSTextLayoutFragment {
     ItemMarkFragment(textElement: textElement, range: textElement.elementRange)
+  }
+}
+
+/// The app's first responder, found by the one action every responder answers, which UIKit sends to the first responder alone.
+private final class FirstResponderFinder: NSObject {
+  static weak var found: UIResponder?
+
+  static func current() -> UIResponder? {
+    found = nil
+    UIApplication.shared.sendAction(#selector(UIResponder.vespinDocumentClaimFirstResponder), to: nil, from: nil, for: nil)
+    return found
+  }
+}
+
+extension UIResponder {
+  @objc fileprivate func vespinDocumentClaimFirstResponder() {
+    FirstResponderFinder.found = self
   }
 }

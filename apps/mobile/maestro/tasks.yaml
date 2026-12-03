@@ -21,12 +21,15 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
-# The fixture's two empty sections stand as their headers alone, each with
-# its + (New task in it), as the desktop's sidebar keeps an empty section.
-# Note that the folded Duo's short window stands them below its fold, so a
+# The fixture's two empty sections stand as their headers, as the desktop's
+# sidebar keeps an empty section: on an iPhone with the Add task row that
+# ends each of Home's sections, and on an iPad with the header's + (New task
+# in it), as the desktop's stands.
+# Note that a phone's Home stands Automations and Unread over Pinned, and
+# the folded Duo's short window stands them below its fold, so a
 # phone's list is drawn down to them (run 46795759643), and back up to
 # Pinned once they are seen, so the rows below are looked for from the
 # list's head, as on a taller phone.
@@ -35,11 +38,24 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "New task in Ideas"
+          element:
+            text: "Add task"
+            below: "Ideas"
           direction: DOWN
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
-- assertVisible: "New task in Ideas"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          text: "Add task"
+          below: "Ideas"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "New task in Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
 - runFlow:
@@ -84,14 +100,7 @@ env:
 # A long press offers Done under the row menu's Status, as the panel's row
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
-# Note that the menu is waited for by an item only a menu stands, and its
-# Status is taken as the one nearest under its Mark as read or unread,
-# because every row's status ring is heard as Status too, and a tap on
-# Status over the menu went to the first row's ring behind it, which put the
-# menu away (run 46764081866, iPhone and Duo). Neither the last in the tree,
-# which Maestro ranks by place, so a ring under the menu stood last, nor a
-# ring found as its row's child, which went to the row's title (run
-# 46782648274), takes the menu's own.
+# Note that the menu is waited for by an item only a menu stands.
 # Note too that a row may stand below the fold of a short window, the folded
 # iPhone Duo's, so the list is scrolled to it.
 - runFlow:
@@ -100,9 +109,17 @@ env:
       ROW: Launch checklist
       ITEM: Rename
 - takeScreenshot: tasks-menu
+# Note that the menu's Status is told from the rows' own rings, heard as
+# Status too, by standing right of a ring: a ring stands at the list's
+# leading edge, the menu's items well inside it. Neither the tree's order nor
+# Mark as read and Priority above and below tell them apart, since the held
+# row's ring stood level with the menu's Status (runs 46871980527,
+# 46965723820 and 47004709431, iPhone, iPad and Duo).
 - tapOn:
     text: "Status"
     below: "Mark as (un)?read"
+    rightOf:
+      id: "task-row"
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -117,6 +134,17 @@ env:
           file: subflows/to-row.yaml
           env:
             ROW: Usage alerts
+      # Note that Usage alerts is the last task Home lists, so a scroll down
+      # stops with it low on the window, its top over the Search tab's
+      # while its row runs under it, which `to-row.yaml`'s check of top
+      # edges reads as clear, and its swipe's Mark done stood under the tab
+      # and opened Search (run 46961297240, dark); the list is drawn up to
+      # its end, where the room it keeps for the floating round stands the
+      # row over the bar.
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 30%"
+          duration: 800
       - waitForAnimationToEnd
       - swipe:
           from: "Usage alerts"
@@ -134,6 +162,8 @@ env:
       - tapOn:
           text: "Status"
           below: "Mark as (un)?read"
+          rightOf:
+            id: "task-row"
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
@@ -286,6 +316,8 @@ env:
 - tapOn:
     text: "Status"
     below: "Mark as (un)?read"
+    rightOf:
+      id: "task-row"
 - tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"
@@ -302,7 +334,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - takeScreenshot: tasks-row-read
 # A task opens on its Overview: its path in the bar, its name, its chips, and
 # who created it,
@@ -463,7 +495,16 @@ env:
       BESIDE: ${FLOATING_TABS}
 - tapOn: "Status, .*"
 - takeScreenshot: task-status-menu
-- tapOn: "Todo"
+# Note that the menu's Todo is the one right of a status ring, because a
+# ring hears its status as its words, and the sub-task Invite email copy's
+# ring, at the list's leading edge, comes before the menu in the tree, where
+# Maestro takes the first, so its Todo was tapped and put the menu away (run
+# 47040415268, iPhone and iPad), as a row menu's Status is taken
+# above.
+- tapOn:
+    text: "Todo"
+    rightOf:
+      text: "Status"
 - waitForAnimationToEnd
 - assertVisible: "Status, Todo"
 - takeScreenshot: task-status-set
@@ -600,7 +641,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd

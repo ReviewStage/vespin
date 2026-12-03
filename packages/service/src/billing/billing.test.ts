@@ -2,17 +2,44 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { recordUsageCharges, type UsageCharge } from "@repo/database/models/usage-charges";
 import {
   recordMetronomeCustomer,
   recordStripeCustomer,
 } from "@repo/database/models/workspace-billing";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/database/testing";
+import { turns } from "@repo/database/schemas/storage";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAgentConversation,
+  openAgentOnOwnTask,
+  openedPullRequest,
+  openWorkspace,
+  WORKSPACE_ROLE,
+} from "@repo/database/testing";
+import { USAGE_KIND } from "@repo/database/usage-vocabulary";
+import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { inArray } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
-import { billingPortal, billingSetup, billingStatus } from "./billing.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
+import {
+  billingActivity,
+  billingBreakdown,
+  billingDailyUsage,
+  billingMemberUsage,
+  billingPortal,
+  billingSetup,
+  billingStatus,
+  billingTokens,
+} from "./billing.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 
 const ORIGIN = "https://vespin.test";
@@ -55,6 +82,39 @@ const openAccount = Effect.gen(function* () {
 
   return id;
 });
+
+/** A sandbox session's charge to the workspace, for the member or no one, of the amount, in mid-November 2026. */
+function sessionCharge(
+  organizationId: string,
+  userId: string | null,
+  amountMicroUsd: number,
+): UsageCharge {
+  return {
+    organizationId,
+    userId,
+    kind: USAGE_KIND.SANDBOX_SESSION,
+    sourceId: `sbx_${randomUUID()}`,
+    figures: {
+      sandboxName: `agent-sandbox-${randomUUID()}`,
+      status: "stopped",
+      region: "iad1",
+      vcpus: 4,
+      memoryMb: 8192,
+      startedAt: null,
+      stoppedAt: null,
+      durationMs: 60_000,
+      billedMinutes: 1,
+      activeCpuMs: null,
+      ingressBytes: null,
+      egressBytes: null,
+      cpuMicroUsdPerHour: 128_000,
+      memoryMicroUsdPerGbHour: 21_200,
+      transferMicroUsdPerGb: 150_000,
+    },
+    amountMicroUsd,
+    occurredAt: new Date("2026-11-15T12:00:00Z"),
+  };
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -140,5 +200,294 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
 
       assert.deepEqual(fake.sent, []);
     }),
+  );
+
+  it.effect(
+    "answers an owner every member's usage, summing to the status's total, and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+
+        const [owner, member, outsider] = [
+          yield* openAccount,
+          yield* openAccount,
+          yield* openAccount,
+        ];
+
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        yield* recordUsageCharges([
+          sessionCharge(acme, owner, 1_000_000),
+          sessionCharge(acme, member, 250_000),
+          sessionCharge(acme, member, 50_000),
+          sessionCharge(acme, null, 7_000),
+        ]);
+
+        const services = environment(true);
+        const owners = yield* billingMemberUsage(owner, acme).pipe(Effect.provide(services));
+
+        assert.deepEqual(
+          new Map(owners.members.map((row) => [row.userId, row.amountMicroUsd])),
+          new Map([
+            [owner, 1_000_000],
+            [member, 300_000],
+            [null, 7_000],
+          ]),
+        );
+
+        const status = yield* billingStatus(owner, acme).pipe(Effect.provide(services));
+
+        assert.equal(
+          owners.members.reduce((sum, row) => sum + row.amountMicroUsd, 0),
+          status.usage.reduce((sum, row) => sum + row.amountMicroUsd, 0),
+        );
+
+        assert.deepEqual(yield* billingMemberUsage(member, acme).pipe(Effect.provide(services)), {
+          live: true,
+          members: [{ userId: member, amountMicroUsd: 300_000 }],
+        });
+
+        assert.deepEqual(
+          yield* billingMemberUsage(outsider, acme).pipe(Effect.provide(services), Effect.flip),
+          HOSTED_REFUSAL.NOT_FOUND,
+        );
+      }),
+  );
+
+  it.effect(
+    "answers a month's usage by day, every member's to an owner and a member their own alone, offering this month though it holds none",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-03T00:00:00Z"));
+
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        yield* recordUsageCharges([
+          sessionCharge(acme, owner, 1_000_000),
+          { ...sessionCharge(acme, member, 250_000), occurredAt: new Date("2026-10-02T00:00:00Z") },
+          sessionCharge(acme, member, 50_000),
+        ]);
+
+        const services = environment(true);
+
+        const owners = yield* billingDailyUsage(owner, acme, "2026-11").pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(
+          new Map(owners.days.map((row) => [row.userId, [row.day, row.amountMicroUsd]])),
+          new Map([
+            [owner, ["2026-11-15", 1_000_000]],
+            [member, ["2026-11-15", 50_000]],
+          ]),
+        );
+        assert.deepEqual(owners.months, ["2026-12", "2026-11", "2026-10"]);
+
+        const members = yield* billingDailyUsage(member, acme, undefined).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(
+          { month: members.month, months: members.months, days: members.days },
+          { month: "2026-12", months: ["2026-12", "2026-11", "2026-10"], days: [] },
+        );
+
+        const november = yield* billingDailyUsage(member, acme, "2026-11").pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(november.days, [
+          { day: "2026-11-15", userId: member, amountMicroUsd: 50_000 },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "answers a month's usage by repository and agent, every member's to an owner and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        /** A session's charge in a sandbox opened for a new agent of the member's. */
+        const ranAgent = Effect.fnUntraced(function* (userId: string, amountMicroUsd: number) {
+          const agentId = yield* openAgentOnOwnTask(userId, acme);
+          const charge = sessionCharge(acme, userId, amountMicroUsd);
+
+          yield* recordSandboxOwner({
+            sandboxName: charge.figures.sandboxName,
+            organizationId: acme,
+            agentId,
+            userId,
+            createdAt: charge.occurredAt,
+          });
+          yield* recordUsageCharges([charge]);
+
+          return agentId;
+        });
+
+        const owners = yield* ranAgent(owner, 1_000_000);
+        const members = yield* ranAgent(member, 250_000);
+
+        const all = yield* billingBreakdown(owner, acme, undefined);
+
+        assert.deepEqual(
+          all.agents.map((row) => row.agentId),
+          [owners, members],
+        );
+        assert.deepEqual(
+          all.repositories.map((row) => [row.repository, row.amountMicroUsd]),
+          [["acme/api", 1_250_000]],
+        );
+
+        const own = yield* billingBreakdown(member, acme, "2026-11");
+
+        assert.deepEqual(
+          own.agents.map((row) => row.agentId),
+          [members],
+        );
+        assert.deepEqual(
+          own.repositories.map((row) => [row.repository, row.amountMicroUsd]),
+          [["acme/api", 250_000]],
+        );
+      }),
+  );
+
+  it.effect(
+    "answers a month's tokens with their list-price estimate, every member's to an owner and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const db = yield* Database;
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        /** A settled turn on the model of 1,000 input and 100 output tokens, in a new agent of the member's. */
+        const ranTurn = Effect.fnUntraced(function* (userId: string, model: string) {
+          const conversationId = yield* openAgentConversation(userId, acme);
+          const at = new Date("2026-11-10T00:00:00Z");
+
+          yield* db.insert(turns).values({
+            userId,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            model,
+            usage: {
+              inputTokens: 1_000,
+              outputTokens: 100,
+              cachedInputTokens: 0,
+              reasoningTokens: 0,
+            },
+            queuedAt: at,
+            startedAt: at,
+            settledAt: at,
+          });
+        });
+
+        yield* ranTurn(owner, "anthropic/priced");
+        yield* ranTurn(member, "anthropic/unpriced");
+
+        // $1 a thousand input tokens and $10 a thousand output tokens, so the owner's turn comes to $2.
+        const catalog = modelCatalogOf([
+          {
+            id: "anthropic/priced",
+            name: "Priced",
+            provider: "anthropic",
+            efforts: ["high"],
+            pricing: { inputUsd: 0.001, outputUsd: 0.01 },
+          },
+          { id: "anthropic/unpriced", name: "Unpriced", provider: "anthropic", efforts: ["high"] },
+        ]);
+
+        const all = yield* billingTokens(owner, acme, undefined).pipe(Effect.provide(catalog));
+
+        assert.deepEqual(
+          new Map(all.rows.map((row) => [row.userId, [row.model, row.listPriceMicroUsd]])),
+          new Map([
+            [owner, ["anthropic/priced", 2_000_000]],
+            [member, ["anthropic/unpriced", null]],
+          ]),
+        );
+
+        const own = yield* billingTokens(member, acme, "2026-11").pipe(Effect.provide(catalog));
+
+        assert.deepEqual(
+          own.rows.map((row) => [row.userId, row.inputTokens, row.outputTokens, row.turns]),
+          [[member, 1_000, 100, 1]],
+        );
+      }),
+  );
+
+  it.effect(
+    "answers a month's work, a pull request two members' agents share counted once in all, and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-03T00:00:00Z"));
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+        const owners = yield* openAgentOnOwnTask(owner, acme);
+        const members = yield* openAgentOnOwnTask(member, acme);
+        const ownersSecond = yield* openAgentOnOwnTask(owner, acme);
+        const db = yield* Database;
+
+        // Both agents started in December, whatever day the test runs on.
+        yield* db
+          .update(agentTable)
+          .set({ createdAt: new Date("2026-12-01T00:00:00Z") })
+          .where(inArray(agentTable.id, [owners, members, ownersSecond]));
+
+        const merged = {
+          number: 7,
+          title: "Expire stale invitations",
+          url: "https://github.com/acme/api/pull/7",
+          state: PULL_REQUEST_STATE.MERGED,
+          checks: CHECK_SUMMARY.NONE,
+          additions: 1,
+          deletions: 1,
+          changedFiles: 1,
+          mergedAt: Date.parse("2026-12-02T00:00:00Z"),
+        };
+
+        yield* openedPullRequest(owner, owners, merged);
+        yield* openedPullRequest(member, members, merged);
+        // The owner's second agent names the same pull request's repository in other case: still one pull request.
+        yield* openedPullRequest(owner, ownersSecond, merged, "Acme/API");
+
+        const all = yield* billingActivity(owner, acme, undefined);
+
+        assert.deepEqual(
+          {
+            agentsStarted: all.agentsStarted,
+            pullRequestsMerged: all.pullRequestsMerged,
+            members: new Map(all.members.map((row) => [row.userId, row.pullRequestsMerged])),
+            repositories: all.repositories,
+          },
+          {
+            agentsStarted: 3,
+            pullRequestsMerged: 1,
+            members: new Map([
+              [owner, 1],
+              [member, 1],
+            ]),
+            repositories: [{ repository: "acme/api", agentsStarted: 3, pullRequestsMerged: 1 }],
+          },
+        );
+
+        const own = yield* billingActivity(member, acme, "2026-12");
+
+        assert.deepEqual(
+          own.members.map((row) => [row.userId, row.agentsStarted, row.pullRequestsMerged]),
+          [[member, 1, 1]],
+        );
+      }),
   );
 });

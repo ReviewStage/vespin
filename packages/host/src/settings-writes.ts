@@ -1,12 +1,13 @@
 /**
- * settings-writes.ts -- the Settings writes drawn at once over the fetched reads they change: a provider key saved, removed, or reordered, an always-allowed command written, and an MCP client revoked.
+ * settings-writes.ts -- the Settings writes drawn at once over the fetched reads they change: a provider key saved, removed, reordered, or renamed, the GitHub token saved or removed, an always-allowed command written, and an MCP client revoked.
  *
  * Each read is fetched whole (`heldFetch`) and stands beside the pool
  * (`fetch-beside.ts`) on a kind of its own, so each write here is drawn
  * over it the moment it is asked, stands until the service answers, and is
  * taken back where the service refused it, its caller hearing the refusal
  * as it did before. A key saved is drawn by its hint alone
- * (`pastedKeyHint`), never the key, so its secret never stands over a row.
+ * (`pastedKeyHint`), as a GitHub token is (`pastedTokenHint`), never the
+ * key, so its secret never stands over a row.
  * A row the service has not made yet is drawn under an id the host mints,
  * and the service's answer, laid on the read whole, replaces it.
  */
@@ -14,13 +15,17 @@
 import type {
   AllowedCommandsWriteAnswerView,
   AllowedCommandWriteParams,
+  GitHubTokenAnswerView,
+  GitHubTokenSaveParams,
   ProviderKeyRemoveParams,
   ProviderKeySaveParams,
   ProviderKeysAnswerView,
+  SubscriptionLabelParams,
   SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
+import { GITHUB_TOKEN_STATUS, pastedTokenHint } from "@repo/features/github-token-wire";
 import type { McpClientsView } from "@repo/features/mcp-client-view";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import {
@@ -32,7 +37,12 @@ import {
 } from "@repo/features/provider-key-wire";
 import type { Refused, WriteDeclaration } from "@repo/sync";
 import { Effect } from "effect";
-import type { AppAllowedCommandList, AppProviderKeyList, AppSending } from "./app-state.js";
+import type {
+  AppAllowedCommandList,
+  AppGitHubToken,
+  AppProviderKeyList,
+  AppSending,
+} from "./app-state.js";
 import { type FetchedChange, type FetchedWrite, fetchedKind } from "./fetch-beside.js";
 
 /** The account's provider keys and plans, as their fetched read stands beside the pool. */
@@ -41,8 +51,14 @@ export const PROVIDER_KEYS_KIND = fetchedKind<AppProviderKeyList>();
 /** The account's always-allowed commands, as their fetched read stands beside the pool. */
 export const ALLOWED_COMMANDS_KIND = fetchedKind<AppAllowedCommandList>();
 
+/** The account's GitHub token, as its fetched read stands beside the pool. */
+export const GITHUB_TOKEN_KIND = fetchedKind<AppGitHubToken>();
+
 /** The account's MCP clients, as their fetched read stands beside the pool. */
 export const MCP_CLIENTS_KIND = fetchedKind<McpClientsAnswer>();
+
+/** The one key every token write stands on, so a save and a removal reach the service in the order asked. */
+const TOKEN_KEY = "token";
 
 /** The one key every command write stands on, so they reach the service in the order asked. */
 const COMMANDS_KEY = "commands";
@@ -263,6 +279,100 @@ export function subscriptionsReordered(
     keys: (order) => [order.provider],
     change: reorderedOver,
     send: (order) => Effect.map(send(order), keysAnswered),
+  };
+}
+
+/** The credential `rename` names given its new name, or its default where it names none. */
+function renamedOver(rename: SubscriptionLabelParams): FetchedChange<AppProviderKeyList> {
+  const named = (row: { readonly provider: string; readonly id?: string | undefined }) =>
+    row.provider === rename.provider && row.id === rename.subscriptionId;
+
+  const key = (row: AppSending<ProviderKeySummary>): AppSending<ProviderKeySummary> => {
+    if (!named(row)) return row;
+    const { label: _was, ...bare } = row;
+
+    return rename.label === null ? bare : { ...bare, label: rename.label };
+  };
+
+  const plan = (row: AppSending<SubscriptionKeySummary>): AppSending<SubscriptionKeySummary> => {
+    if (!named(row)) return row;
+    const { label: _was, ...bare } = row;
+
+    return rename.label === null ? bare : { ...bare, label: rename.label };
+  };
+
+  return (rows) =>
+    rename.kind === PROVIDER_KEY_KIND.API_KEY
+      ? { ...rows, keys: rows.keys.map(key) }
+      : {
+          ...rows,
+          ...(rows.subscriptions !== undefined && { subscriptions: rows.subscriptions.map(plan) }),
+        };
+}
+
+/** A key or plan renamed, under its new name at once, sent as `send` asks. */
+export function subscriptionRenamed(
+  send: (rename: SubscriptionLabelParams) => Effect.Effect<ProviderKeysAnswerView>,
+): FetchedWrite<AppProviderKeyList, SubscriptionLabelParams, ProviderKeysAnswerView> {
+  return {
+    kind: PROVIDER_KEYS_KIND,
+    keys: (rename) => [rename.provider],
+    change: renamedOver,
+    send: (rename) => Effect.map(send(rename), keysAnswered),
+  };
+}
+
+/** A token write's answer as the pool takes it: refused where the service refused it or GitHub kept nothing. */
+function tokenAnswered(answer: GitHubTokenAnswerView) {
+  return "failure" in answer || answer.rejected !== undefined
+    ? { refused: answer }
+    : { answer, txid: undefined };
+}
+
+/**
+ * The token `save` keeps, drawn by its hint and sending, under no login
+ * until GitHub names whose it is. Note that the hint is taken as the write
+ * is asked, so nothing of the token stands in the change.
+ */
+function tokenSavedOver(save: GitHubTokenSaveParams, made: MadeNow): FetchedChange<AppGitHubToken> {
+  const hint = pastedTokenHint(save.token);
+  const at = made.now();
+
+  return () => ({
+    token: {
+      login: "",
+      hint,
+      status: GITHUB_TOKEN_STATUS.VERIFIED,
+      statusAt: at,
+      addedAt: at,
+      expiresAt: null,
+      sending: true,
+    },
+  });
+}
+
+/** The account's GitHub token saved, drawn by its hint at once, sent as `send` asks, which lays the service's answer on the read. */
+export function githubTokenSaved(
+  send: (save: GitHubTokenSaveParams) => Effect.Effect<GitHubTokenAnswerView>,
+  made: MadeNow,
+): FetchedWrite<AppGitHubToken, GitHubTokenSaveParams, GitHubTokenAnswerView> {
+  return {
+    kind: GITHUB_TOKEN_KIND,
+    keys: () => [TOKEN_KEY],
+    change: (save) => tokenSavedOver(save, made),
+    send: (save) => Effect.map(send(save), tokenAnswered),
+  };
+}
+
+/** The account's GitHub token removed, gone at once, sent as `send` asks, which lays the service's answer on the read. */
+export function githubTokenRemoved(
+  send: () => Effect.Effect<GitHubTokenAnswerView>,
+): FetchedWrite<AppGitHubToken, undefined, GitHubTokenAnswerView> {
+  return {
+    kind: GITHUB_TOKEN_KIND,
+    keys: () => [TOKEN_KEY],
+    change: () => () => ({ token: null }),
+    send: () => Effect.map(send(), tokenAnswered),
   };
 }
 

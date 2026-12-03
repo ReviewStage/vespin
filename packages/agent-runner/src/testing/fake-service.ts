@@ -17,12 +17,33 @@ export const ANSWER = {
 
 export type Answer = (typeof ANSWER)[keyof typeof ANSWER];
 
+/** Our MCP server as the MCP SDK's client reaches it: its handshake taken and `tools/list` answering the tools given. */
+function mcpAnswer(tools: readonly unknown[], init: RequestInit): Response {
+  if (init.method !== "POST") return new Response(null, { status: 405 });
+  const asked = JSON.parse(String(init.body));
+
+  if (asked.id === undefined) return new Response(null, { status: 202 });
+
+  const result =
+    asked.method === "initialize"
+      ? {
+          protocolVersion: asked.params.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: "team", version: "1" },
+        }
+      : { tools };
+
+  return Response.json({ jsonrpc: "2.0", id: asked.id, result });
+}
+
 export function makeFakeService(options: {
   readonly url: string;
   readonly firstSequence: number;
   readonly answers?: readonly Answer[] | undefined;
   readonly watchFor?: string | undefined;
   readonly picturesUrl?: string | undefined;
+  /** Our MCP server's address, whose `tools/list` answers `tools`. */
+  readonly mcp?: { readonly url: string; readonly tools: readonly unknown[] } | undefined;
 }) {
   const answers = options.answers ?? [];
   const applied: RunnerEvent[] = [];
@@ -40,6 +61,8 @@ export function makeFakeService(options: {
 
       return Response.json({ picture } satisfies RunnerPictureAnswer);
     }
+
+    if (url === options.mcp?.url) return mcpAnswer(options.mcp.tools, init);
 
     assert.equal(url, options.url);
     bearers.push(new Headers(init.headers).get("authorization"));

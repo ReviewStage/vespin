@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
-import { readAccountPreferences } from "@repo/database/models/account-store";
 import {
   agentTaskId,
   archiveAgent,
@@ -48,7 +47,6 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -86,6 +84,7 @@ import {
   unparsedWire,
   type WireBoundaryInput,
 } from "@repo/wire";
+import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
 import { afterAll, test } from "vitest";
@@ -106,7 +105,6 @@ import {
 } from "../../core.js";
 import {
   recordingProductAnalytics,
-  SERVER_AGENT_STARTER,
   SERVER_AUTOMATION_CHANGE_ACTION,
   SERVER_AUTOMATION_SOURCE,
   SERVER_EVENT,
@@ -993,69 +991,42 @@ test("read_agent reads a teammate's agent on another task of the caller's worksp
   assert.equal(agentSessions.sent.length, 0, "a read sends nothing");
 });
 
-test("start_agent starts an agent on the caller's own task as the deployment acting for its starter, answering the title it goes by, telling it which agent started it, that it reports back with message_agent, and that threads to the developer are that agent's, leaves the starter's default as it stood, and starts once under the call's key", async () => {
-  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
-  const { caller } = agents;
+test("list_agents and read_agent say an agent whose turn its usage limit holds is waiting, and until when, rather than plain running with no activity", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
-  const call = await peerCaller(hostOf(), caller, agentSessions.services);
-  const prompt = "Write the migration that adds the invitation's expiry.";
-  const startsBefore = countedWith(caller.userId, SERVER_EVENT.AGENT_START).length;
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const { teammates } = agents;
+  const target = { userId: teammates.userId, conversationId: teammates.conversationId };
+  const resetsAt = Date.parse("2027-01-15T14:00:00.000Z");
+  const held = "Claude usage limit reached; resumes at 2027-01-15T14:00:00.000Z";
 
-  const started = await call(
-    AGENT_TOOL.START_AGENT,
-    {
-      ...MODE,
-      runsOn: IN_THE_CLOUD,
-      taskId: caller.taskId,
-      branch: DEFAULT_BRANCH,
-      prompt,
-      model: OPUS,
-      effort: "low",
-    },
-    "call-start",
+  // The runner's turn hit its harness's limit, so the turn is held open until the reset, as the runner's events hold it.
+  const turnId = await turnOn(teammates, false);
+  await database.run(
+    Effect.gen(function* () {
+      yield* writer.consume(target, {
+        conversationId: sessionKey(target.conversationId),
+        turnId,
+        kind: RUN_EVENT.USAGE_LIMIT_REACHED,
+        sequence: 2,
+        notice: { agent: USAGE_LIMIT_AGENT.CLAUDE, resetsAt },
+      });
+      yield* writer.holdTurn(target, { turnId, until: new Date(resetsAt) });
+    }),
   );
 
-  assert.equal(started.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(started));
-  assert.ok(isRecord(started.agent) && isWireString(started.agent.id));
-  const startedId = started.agent.id;
-  const stored = Option.getOrThrow(await database.run(readAgent(caller.userId, startedId)));
-  assert.equal(stored.taskId, tasks.invitations);
-  // The agent is answered with the name its starter names it by, its model's name while it has no title.
-  assert.equal(started.agent.title, stored.title ?? AGENT_CHOICE_NAME);
-  assert.deepEqual([stored.model, stored.effort], [OPUS, "low"]);
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  assert.ok(Array.isArray(listed.agents), JSON.stringify(listed));
+  const reading = listed.agents.find((agent) => isRecord(agent) && agent.id === teammates.id);
+  assert.ok(isRecord(reading), JSON.stringify(listed));
+  assert.equal(reading.status, AGENT_STATUS.RUNNING);
+  assert.equal(reading.waiting, held);
+  assert.equal(reading.activity, held);
 
-  assert.equal(agentSessions.sent.length, 1);
-  const [opening] = agentSessions.sent;
-  assert.equal(opening?.path, SESSIONS_PATH);
-  assert.equal(opening?.headers.get(HEADER.ACCOUNT), caller.userId);
-  const message = sentWords(opening?.body);
-  assert.ok(message.startsWith(prompt), message);
-  assert.ok(message.includes(START_NOTE_HEADING.AGENT), message);
-  assert.ok(message.includes(`"${caller.name}"`) && message.includes(caller.id), message);
-  // It reports back by message.
-  assert.ok(
-    message.includes(`Message it with ${AGENT_TOOL.MESSAGE_AGENT}, its agentId ${caller.id}, `),
-    message,
-  );
-  // An agent's own pick of a model is no member's new default.
-  assert.equal((await database.run(readAccountPreferences(caller.userId)))?.agent, undefined);
-
-  const again = await call(
-    AGENT_TOOL.START_AGENT,
-    { ...CHOSEN, runsOn: IN_THE_CLOUD, taskId: caller.taskId, branch: DEFAULT_BRANCH, prompt },
-    "call-start",
-  );
-
-  assert.ok(isRecord(again.agent));
-  assert.equal(again.agent.id, startedId);
-  assert.equal(agentSessions.sent.length, 1, "the same call run again starts no second agent");
-  // Counted once under its starter's member, as an agent's start rather than theirs.
-  assert.deepEqual(
-    countedWith(caller.userId, SERVER_EVENT.AGENT_START)
-      .slice(startsBefore)
-      .map((properties) => ("started_by" in properties ? properties.started_by : undefined)),
-    [SERVER_AGENT_STARTER.AGENT],
-  );
+  const read = await call(AGENT_TOOL.READ_AGENT, { agentId: teammates.id });
+  assert.ok(isRecord(read.agent), JSON.stringify(read));
+  assert.equal(read.agent.waiting, held);
+  assert.deepEqual(tailTexts(read), [held]);
 });
 
 /** A Manager the account started in the workspace, on no task, its session recorded as the store hook records it. */

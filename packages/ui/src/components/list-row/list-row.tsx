@@ -112,6 +112,13 @@ export interface ListRowFold {
   readonly label: string;
 }
 
+/** A key that opens the row from anywhere in the app: its chord drawn beside the row's ⋯ while the row is pointed at or focused, as a place's row draws one, and its keys said to a reader on the press. */
+export interface ListRowShortcut {
+  readonly chord: ReactNode;
+  /** The keys as `aria-keyshortcuts` names them (`commandKeyshortcuts`). */
+  readonly keys: string;
+}
+
 export interface ListRowNest {
   readonly position: number;
   readonly size: number;
@@ -195,7 +202,17 @@ const MAIN_CLASS =
 const MAIN_APART_CLASS =
   "ui-list-row-main col-[leading-start/text-end] row-1 m-0 grid min-w-0 grid-cols-subgrid items-center border-0 bg-transparent text-start text-inherit [font:inherit]";
 
-const END_APART_CLASS = "row-1 cursor-press";
+const END_PARTS_CLASS =
+  "ui-list-row-end col-[end] flex min-w-0 items-center justify-self-end gap-icon-gap";
+
+/*
+ * Note that an end pressed apart from the row's press holds the gap before it
+ * as its own start padding, not a margin, because the press before it stops at
+ * the words' track with no padding of its own (`list-row.css`): the title then
+ * runs, and fades, up to one icon gap short of the metadata, as it does where
+ * the end stands inside the press, and the gap still presses the row.
+ */
+const END_APART_CLASS = `${END_PARTS_CLASS} ps-icon-gap row-1 cursor-press`;
 
 const METADATA_CONTROL = "a, button, [role='button'], [role='link']";
 
@@ -207,8 +224,7 @@ const LEADING_CLASS = `ui-list-row-leading col-[leading] me-icon-gap inline-flex
 
 const LEADING_TONED_CLASS = `ui-list-row-leading col-[leading] me-icon-gap inline-flex text-tone-ink [&>.ui-provider-mark]:text-foreground [&>svg]:size-control-icon ${GLYPH_PLACE_CONTROL}`;
 
-const END_CLASS =
-  "ui-list-row-end col-[end] ms-icon-gap flex min-w-0 items-center justify-self-end gap-icon-gap";
+const END_CLASS = `${END_PARTS_CLASS} ms-icon-gap`;
 
 const CHEVRON_CLASS =
   "ui-list-row-chevron inline-flex flex-none text-muted-foreground transition-opacity duration-(--ui-duration-hover) ease-plain [&>svg]:size-ui-12";
@@ -461,6 +477,7 @@ export function ListRow({
   titleLines = LIST_ROW_TITLE_LINES.ONE,
   actions,
   actionsAt = LIST_ROW_ACTIONS.ALWAYS,
+  shortcut,
   onPress,
   onPoint,
   onOpenInTab,
@@ -513,6 +530,7 @@ export function ListRow({
   titleLines?: ListRowTitleLines;
   actions?: ReactNode;
   actionsAt?: ListRowActions;
+  shortcut?: ListRowShortcut | undefined;
   onPress?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   onPoint?: ((over: boolean) => void) | undefined;
   onOpenInTab?: (() => void) | undefined;
@@ -775,6 +793,14 @@ export function ListRow({
     </>
   );
 
+  // Note that the chord is hidden from a reader, who hears the keys on the press instead.
+  const chord =
+    shortcut === undefined || onPress === undefined ? null : (
+      <span className="ui-list-row-shortcut inline-flex items-center" aria-hidden="true">
+        {shortcut.chord}
+      </span>
+    );
+
   const press = onPress ? (
     <button
       ref={pressRef}
@@ -782,6 +808,7 @@ export function ListRow({
       className={apart ? MAIN_APART_BUTTON_CLASS : MAIN_BUTTON_CLASS}
       {...(checked === undefined ? {} : { role: "checkbox", "aria-checked": checked })}
       aria-current={current}
+      aria-keyshortcuts={shortcut?.keys}
       aria-labelledby={namedBy}
       aria-describedby={describedAs === undefined ? undefined : describedId}
       aria-description={chosen && describedAs === undefined ? SELECTION_WORDS.SELECTED : undefined}
@@ -852,7 +879,7 @@ export function ListRow({
       {apart ? (
         // biome-ignore lint/a11y/noStaticElementInteractions: a pointer's press on the metadata beside the row's press is the row's own, which the keyboard reaches on the press itself.
         // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard presses the row on its press, the metadata's own controls on themselves.
-        <span className={`${END_CLASS} ${END_APART_CLASS}`} onClick={pressFromEnd}>
+        <span className={END_APART_CLASS} onClick={pressFromEnd}>
           {endParts}
         </span>
       ) : null}
@@ -869,8 +896,11 @@ export function ListRow({
           className="ui-list-row-actions row-1 flex items-center gap-ui-4"
         >
           {actions}
+          {chord}
         </div>
-      ) : null}
+      ) : chord === null ? null : (
+        <div className="ui-list-row-actions row-1 flex items-center gap-ui-4">{chord}</div>
+      )}
       {moreDrawn ? (
         <div className="ui-list-row-more row-1 flex items-center">
           {rowMenu.button({
@@ -894,7 +924,9 @@ export function ListRow({
     [opens, ref, placeRef],
   );
 
-  const actsOnHover = actionsAt === LIST_ROW_ACTIONS.HOVER || (moreDrawn && !said(actions));
+  // Note that a shortcut's chord shows only while the row is pointed at or focused, as a place's row shows its own.
+  const actsOnHover =
+    actionsAt === LIST_ROW_ACTIONS.HOVER || chord !== null || (moreDrawn && !said(actions));
 
   return (
     <>
@@ -922,7 +954,7 @@ export function ListRow({
         data-menu-open={menuOpen || rowMenu.open ? "true" : undefined}
         data-depth={depth === 0 ? undefined : depth}
         data-opens={press === undefined ? undefined : "true"}
-        data-acts={said(actions) ? "true" : undefined}
+        data-acts={said(actions) || chord !== null ? "true" : undefined}
         data-more={moreDrawn ? "true" : undefined}
         data-fold={fold === undefined ? undefined : "true"}
         data-fold-held={foldHeld ? "true" : undefined}

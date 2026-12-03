@@ -1,4 +1,4 @@
-# description-edit.yaml -- a task's description edited in place on its page, as the desktop and Notion edit one: a press on its words putting the caret there, its blocks drawn with no syntax, a table as a card, the bar over the keyboard, a person mentioned from an `@`, a list's item moved in and back out, Done, and a word selected and formatted from the edit menu's Format.
+# description-edit.yaml -- a task's description edited in place on its page, as the desktop and Notion edit one: a press on its words putting the caret there, its blocks drawn with no syntax, a table as a card, the bar over the keyboard, a person mentioned from an `@`, a list's item moved in and back out, Done, a list's second item pressed, and a word selected and formatted from the edit menu's Format.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -19,7 +19,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -79,6 +79,10 @@ env:
 - inputText: " "
 - tapOn: "Mention"
 - inputText: "Ad"
+# The `@` word stands on the paragraph pressed, before the Goal heading under
+# it, never at the heading's end, where a press mid-paragraph once put the
+# caret a block late. The field is read as its words, each line its own.
+- assertVisible: '(?s).*Only an admin can add[^\n]*@Ad[^\n]*\nGoal.*'
 - assertVisible:
     text: "Ada Lovelace"
     below: "People"
@@ -213,6 +217,54 @@ env:
     notVisible:
       id: "description-words"
     timeout: 10000
+# A press on a list's second item puts the caret in that item, never in
+# the item before it, where it once went, the press's place read from the
+# item's own words rather than the list's. The Goal list's second item is
+# pressed and two letters typed there, read on that item's line. Note that
+# the list pressed is one near the description's top, since the field's
+# words reach Maestro only up to their first 512 characters.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "The teammate joins the workspace.*"
+          direction: UP
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "The teammate joins the workspace.*"
+            DIRECTION: UP
+            BESIDE: "true"
+- tapOn: "The teammate joins the workspace.*"
+- extendedWaitUntil:
+    visible:
+      id: "description-words"
+    timeout: 10000
+- waitForAnimationToEnd
+- inputText: "zq"
+- assertVisible: '(?s).*\nThe teammate[^\n]*zq[^\n]*\nA withdrawn.*'
+- waitForAnimationToEnd
+- takeScreenshot: description-edit-second-item
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
 # A word selected opens the system's edit menu, its Format after the
 # system's own acts: Bold, Italic, Strikethrough, Code and Link, then Turn
 # into, in the panel's words. Note that the menu's next page is the system's
@@ -256,6 +308,9 @@ env:
     id: "description-words"
     point: "8%,2%"
 - waitForAnimationToEnd
+# The caret on a word with no `@` offers nothing, though the field's last
+# session ended on an `@` word: what that session's caret stood in goes with it.
+- assertNotVisible: "Files and folders"
 - tapOn:
     id: "description-words"
     point: "8%,2%"

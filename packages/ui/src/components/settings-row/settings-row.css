@@ -1,26 +1,7 @@
-/* settings-row.css -- what a settings row's utilities (`settings-row.tsx`,
-   `../../shadcn/item.tsx`) cannot say: how it gives way where it is narrow,
-   and a finger's press across a switch's row. At any width a card's or a
-   list's row keeps its controls on the name's line only while its words keep
-   a legible stretch beside them, and drops them below the words, starting
-   where the words start, wherever they would leave less, a leading mark
-   staying beside the words and the row's end (its ⋯, a chevron) staying on
-   the name's line. Each row is a container of its own
-   (`@container/ui-settings-row`), so under 380px the name keeps to one
-   line, fading where it is cut. A compact row keeps its controls beside its
-   words at any width, and a row that labels its switch keeps the switch
-   beside them. A row pressed whole stands its controls over its press. */
-
 @layer components {
-  /* The mark a provider's or a service's row leads with, which an indented
-     row and what a row grows under its line stand past, read inside the row
-     by a placeholder's mark (`SETTINGS_ROW_MARK_WIDTH`) as by the theme's
-     `settings-row-mark`, `settings-row-words-inset`, and
-     `settings-row-indent`. */
   .ui-settings-row {
     --ui-settings-row-mark-size: 20px;
     --ui-settings-row-words-inset: calc(var(--ui-settings-row-mark-size) + var(--ui-space-12));
-    /* Where controls dropped below the words start: under the words. */
     --ui-settings-row-drop-inset: 0px;
   }
 
@@ -28,10 +9,6 @@
     --ui-settings-row-drop-inset: var(--ui-settings-row-words-inset);
   }
 
-  /* What a row grows under its line (`below`) stands a step under the
-     row's gap. A fold's (`SettingsFoldRow`) stands its body in that room
-     instead, the gap and the step drawn as the body's own padding, so the
-     room the fold takes is its body's alone. */
   .ui-settings-row-below {
     margin-block-start: var(--ui-space-8);
   }
@@ -44,11 +21,6 @@
     padding-block-start: calc(var(--ui-space-4) + var(--ui-space-8));
   }
 
-  /* A meter under a row's words (`SettingsRowMeter`): its gap above and its
-     thin bar, which hang below the words into room the row's line keeps
-     for them, so the mark and the end stay centered on the name and its
-     state as on a row with none, and the row's padding below the bar
-     matches its padding above the name. */
   .ui-settings-row {
     --ui-settings-row-meter-block: calc(var(--ui-space-8) + var(--ui-space-2));
   }
@@ -57,30 +29,15 @@
     padding-block-end: var(--ui-settings-row-meter-block);
   }
 
-  /* Note that it is kept shorter than a state line usually runs, so it
-     underlines the words rather than standing past them. */
   .ui-settings-row-meter {
     max-inline-size: calc(var(--ui-space-96) + var(--ui-space-32));
     margin-block-end: calc(-1 * var(--ui-settings-row-meter-block));
   }
 
-  /* Note that the end's display stays here rather than in a utility,
-     because its section takes it away where it holds only the room of a
-     glyph no row of the section draws (settings-section.css), and a rule in
-     this layer cannot undo a utility. */
   .ui-settings-row-end {
     display: flex;
   }
 
-  /* A row that ends in a glyph-wide press, a ⋯, a fold's chevron, a link
-     row's ›, or the room of one it lacks, lets that box stand past the
-     row's padding by the glyph's inset in it, so the glyph's own ink ends
-     where a button, a switch, or a picker ends on the rows around it, while
-     the press keeps its whole box and its hover's fill. Note that the fill
-     still stands inside the row's padding, and a flush card draws its ring
-     inside the control, so neither is cut at the card's edge or corner; and
-     that the room of a ⋯ moves with it, so a value beside it stays in one
-     column with the values of the rows that end in a ⋯. */
   .ui-settings-row-end:has(
     > :last-child:is(
         .ui-button[data-icon-only="true"],
@@ -91,59 +48,36 @@
     margin-inline-end: calc((var(--ui-control-icon) - var(--ui-control-height)) / 2);
   }
 
-  /* The room of a ⋯ a row lacks (`SettingsRowActSlot`) is kept only where
-     the row's controls are a value, a role or a sum, so its value stands in
-     one column with the values of the rows that end in a ⋯. Beside any
-     other control, a button, a switch, a picker, a ✓, it stands nowhere,
-     gap and all, so that control ends at the card's padding as every row's
-     last control does, whatever its neighbors end in. */
   .ui-settings-row-line:not(:has(.ui-settings-row-controls .ui-settings-row-value))
-  > .ui-settings-row-end:not(:has(> :not(.ui-settings-row-act-slot))) {
+    > .ui-settings-row-end:not(:has(> :not(.ui-settings-row-act-slot))) {
     display: none;
   }
 
-  /* Note that the gaps, the subject's share of the line, and the title's
-     wrap stay here rather than in utilities, because the rules below undo
-     them, and a rule in this layer cannot undo a utility. The line holds the
-     words and controls (`main`) and the row's end, which never drops. */
   .ui-settings-row-line,
   .ui-settings-row-main {
     gap: var(--ui-space-12);
   }
 
-  /* Controls that wrap between each other wrap toward the line's end, but
-     for a dropped row's, below. */
   .ui-settings-row-controls {
     justify-content: flex-end;
   }
 
-  /* The words and the mark leading them, which stay on one line together
-     wherever the controls stand. */
   .ui-settings-row-subject {
     flex: 1 1 0;
   }
 
-  /* The label and what rides its line, kept whole and wrapping between. */
   .ui-settings-row-title {
     flex-wrap: wrap;
     gap: var(--ui-space-2) var(--ui-space-6);
   }
 
-  /* Note that a card's or a list's row asks a legible stretch for its words
-     as the subject's basis, so where the controls would leave the words less
-     the line wraps rather than squeezing them a letter wide; where the
-     controls leave more, the subject grows past its basis and pushes them to
-     the line's end. A wrapped line starts at the drop inset, under the words,
-     while the subject is pulled back over it by as much, so the words and
-     the mark stand where they always do and the inset costs the line on the
-     name's line nothing. Dropped controls that still cannot share one line
-     wrap between each other from that start, never ragged at the end. */
   .ui-settings-row:not(
-    [data-density="compact"],
-    [data-labels-control="true"],
-    [data-controls="beside"],
-    [data-controls="beside-until-narrow"]
-  ) .ui-settings-row-main {
+      [data-density="compact"],
+      [data-labels-control="true"],
+      [data-controls="beside"],
+      [data-controls="beside-until-narrow"]
+    )
+    .ui-settings-row-main {
     flex-wrap: wrap;
     gap: var(--ui-space-8) var(--ui-space-12);
     padding-inline-start: var(--ui-settings-row-drop-inset);
@@ -170,32 +104,17 @@
     justify-content: flex-start;
   }
 
-  /* Note that a row that keeps its controls beside its words keeps them
-     whole, because the words are what give way there, wrapping in their
-     column. */
   .ui-settings-row:is([data-controls="beside"], [data-controls="beside-until-narrow"])
-  .ui-settings-row-controls {
+    .ui-settings-row-controls {
     flex: none;
   }
 
-  /* A container query cannot read a custom property, so the contract's
-     width is written here (`tokens/profiles.css`); a range rather than a
-     379px maximum, so a fractional width under 380px stays narrow too.
-     Note that a narrow row keeps its end (a status, Reconnect, a ⋯) on the
-     name's line and gives the name way, fading it where it is cut as a
-     list row's is, so only the description grows the row taller; the end
-     drops below the words only where the words could not keep their
-     legible stretch beside it, as at any width. */
-  /* off-scale: 380px, where a row's control and words stop fitting on one line (tokens/profiles.css) */
   @container ui-settings-row (width < 380px) {
-    /* Note that a row keeping its controls beside its words only while it
-       is wide, so a list's ends line up, drops them below its words here as
-       every card's row does, so its name is not cut to a few letters beside
-       them. */
     .ui-settings-row[data-controls="beside-until-narrow"]:not(
         [data-density="compact"],
         [data-labels-control="true"]
-      ) .ui-settings-row-main {
+      )
+      .ui-settings-row-main {
       flex-wrap: wrap;
       gap: var(--ui-space-8) var(--ui-space-12);
       padding-inline-start: var(--ui-settings-row-drop-inset);
@@ -234,18 +153,12 @@
       .ui-settings-row-label:not(:has(input, textarea)) {
       display: block;
       min-width: 0;
-      /* Note that the fade stands in padding, because a name that fits ends
-         before it and keeps its last letter whole, and one cut short ends
-         inside it. */
       padding-inline-end: var(--ui-label-fade);
       overflow: hidden;
       white-space: nowrap;
       mask-image: linear-gradient(to left, transparent, #000 var(--ui-label-fade));
     }
 
-    /* Note that a name an account's words follow (`AccountWords`) is a
-       provider's, short, so it stays whole and the account's words fade
-       instead, a short step off it, rather than past the name's own fade. */
     .ui-settings-row:not([data-density="compact"], [data-labels-control="true"])
       .ui-settings-row-title:has(> .ui-account-words) {
       column-gap: var(--ui-space-6);
@@ -260,9 +173,6 @@
     }
   }
 
-  /* A row whose words label its switch is pressed whole under a finger: the
-     label's press reaches across the row, and the switch and a link in the
-     description stand above it, answering their own presses. */
   @media (hover: none) and (pointer: coarse) {
     .ui-settings-row[data-labels-control="true"] > .ui-settings-row-body {
       position: relative;
@@ -284,14 +194,6 @@
     }
   }
 
-  /* A row pressed whole (`SettingsLinkRow`) is the box its press reaches
-     over, its controls, a link in its description, and its error's copy
-     standing over the press, so a press on one is that control's own and
-     opens nothing. Note that the press's reach is lifted over the words,
-     because a narrow row's name fades under a mask, which stacks it over
-     a reach left in place, so a press on the name would miss the row; and
-     that the row is isolated, so neither stands over what the page lays
-     above the row. */
   .ui-settings-row[data-pressed-whole="true"] {
     position: relative;
     isolation: isolate;
@@ -311,10 +213,6 @@
     z-index: 2;
   }
 
-  /* The card's hover wash, on the press's reach, a step inside the card's
-     edge, while the pointer rests on the row and not on a control standing
-     over it. Note that it is a rule rather than a utility, because the
-     reach is the press's own box; its pressed fill, a utility, wins over it. */
   @media (hover: hover) {
     .ui-settings-row[data-pressed-whole="true"]
       > .ui-card-press:not(:disabled):hover
@@ -323,9 +221,6 @@
     }
   }
 
-  /* A fold's head row is pressed whole (`SettingsFoldRow`,
-     `SettingsRowsFold`), so the pointer says so over all of it but what it
-     grows below, the fold's body among them, which folds nothing. */
   .ui-settings-row[data-folds="true"] {
     cursor: var(--ui-cursor-press);
   }
@@ -334,13 +229,6 @@
     cursor: auto;
   }
 
-  /* Note that the glyph a mark holds is sized here rather than by a utility
-     on the mark, because the glyph is another component's, whose own
-     utilities a parent's child selector in the utilities layer would beat. */
-  /* The mark's one cell is held at the mark's own size, so a control wider
-     than the mark, a run action's icon button, centers on it and overhangs
-     both sides alike rather than growing its track and standing off center
-     to the end. */
   .ui-settings-row-mark {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }

@@ -289,7 +289,7 @@ function ConfirmDialogs(): React.JSX.Element {
           gate="Acme"
           question={{
             title: "Delete Acme?",
-            body: "Deletes it and everything in it for every member. This can't be undone.",
+            body: "Deletes it and everything in it for every member. This cannot be undone.",
             verb: "Delete workspace",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,
@@ -307,7 +307,21 @@ function ConfirmDialogs(): React.JSX.Element {
           other={{ verb: "Keep it and finish", onPress: () => undefined }}
           question={{
             title: "Delete Acme?",
-            body: "You chose Just me. Others joined Acme, so deleting it deletes it for them too. This can't be undone.",
+            body: "You chose Just me. Others joined Acme, so deleting it deletes it for them too. This cannot be undone.",
+            verb: "Delete and finish",
+            running: "Deleting",
+            loss: CONFIRM_LOSS.IRREVERSIBLE,
+          }}
+        >
+          <ConfirmConsequences lines={["Grace Hopper and Alan Turing joined it."]} />
+        </Asking>
+        <Asking
+          label="Finish setup, name typed…"
+          gate="Acme"
+          other={{ verb: "Keep it and finish", onPress: () => undefined }}
+          question={{
+            title: "Delete Acme?",
+            body: "You chose Just me. Others joined Acme, so deleting it deletes it for them too. This cannot be undone.",
             verb: "Delete and finish",
             running: "Deleting",
             loss: CONFIRM_LOSS.IRREVERSIBLE,

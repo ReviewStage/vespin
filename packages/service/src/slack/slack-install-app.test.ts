@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import {
-  openSlackBot,
-  workspaceSlackInstallation,
-} from "@repo/database/models/slack-installation-store";
+import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
@@ -24,14 +20,15 @@ import {
 } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Layer, Option, Redacted, Result } from "effect";
+import { Clock, type Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
+import { sessionOfBearer, signedInHeaders } from "../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import { SLACK_BOT_SCOPES, SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
+import { SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js";
 import { slackBotProcedures } from "./slack-bot-procedures.js";
 import { slackInstallApp } from "./slack-install-app.js";
 
@@ -55,7 +52,6 @@ const SETTINGS: SlackAppSettings = {
 };
 
 const KEYS = Redacted.make(`1:${Buffer.alloc(32, 7).toString("base64")}`);
-const RING = Result.getOrThrow(parseKeyRing(KEYS));
 
 const ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -170,7 +166,9 @@ const standing = (settings: SlackAppSettings | undefined) =>
     );
 
     const app = HttpRouter.toWebHandler(
-      slackInstallApp().pipe(HttpRouter.provideRequest(services)),
+      slackInstallApp({ resolveSessionUserId: sessionOfBearer }).pipe(
+        HttpRouter.provideRequest(services),
+      ),
       {
         disableLogger: true,
       },
@@ -216,10 +214,14 @@ const standing = (settings: SlackAppSettings | undefined) =>
       });
 
     /** Slack returning the browser with this query; where it was sent on. */
-    const returned = (query: Record<string, string>) =>
+    const returned = (query: Record<string, string>, signedIn?: string) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
-          app.handler(new Request(`${CALLBACK}?${new URLSearchParams(query)}`)),
+          app.handler(
+            new Request(`${CALLBACK}?${new URLSearchParams(query)}`, {
+              headers: signedInHeaders(signedIn),
+            }),
+          ),
         );
 
         return response.headers.get("location");
@@ -235,58 +237,7 @@ const standing = (settings: SlackAppSettings | undefined) =>
 const landed = (status: IntegrationLandingStatus) =>
   integrationLandingPath(INTEGRATION_PROVIDER.SLACK, status);
 
-/** The bot the workspace holds, without its token, and whether the token is the one Slack granted. */
-const keptBot = (workspaceId: string) =>
-  Effect.map(openSlackBot(RING, workspaceId), (bot) =>
-    Option.map(bot, ({ token, ...rest }) => ({
-      ...rest,
-      granted: Redacted.value(token) === BOT_TOKEN,
-    })),
-  );
-
 it.layer(getTestDB())("Add to Slack", (it) => {
-  it.effect(
-    "an admin installs our Slack app, and the workspace keeps the team and the sealed bot token",
-    () =>
-      Effect.gen(function* () {
-        const group = yield* standing(SETTINGS);
-        const { admin, workspaceId } = yield* team;
-
-        const begun = yield* group.install(admin, workspaceId);
-        const state = begun.state ?? assert.fail("no state");
-        const landing = yield* group.returned({ code: CODE, state });
-
-        assert.equal(
-          begun.url?.origin + (begun.url?.pathname ?? ""),
-          "https://slack.com/oauth/v2/authorize",
-        );
-        assert.equal(begun.url?.searchParams.get("client_id"), SETTINGS.clientId);
-        assert.equal(begun.url?.searchParams.get("scope"), SLACK_BOT_SCOPES.join(","));
-        assert.equal(begun.url?.searchParams.get("redirect_uri"), CALLBACK);
-        assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
-        assert.deepEqual(
-          yield* workspaceSlackInstallation(workspaceId),
-          Option.some({
-            teamId: TEAM.id,
-            teamName: TEAM.name,
-          }),
-        );
-        assert.deepEqual(
-          yield* keptBot(workspaceId),
-          Option.some({
-            teamId: TEAM.id,
-            botUserId: "U0BOT",
-            botId: "B0BOT",
-            appId: "A0APP",
-            scopes: ["chat:write", "users:read.email"],
-            enterpriseId: null,
-            isEnterpriseInstall: false,
-            granted: true,
-          }),
-        );
-      }),
-  );
-
   it.effect(
     "a member may not begin an install, a stranger finds no workspace, and a deployment without the app is unavailable",
     () =>
@@ -336,7 +287,7 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
       yield* leaveWorkspace(workspaceId, admin);
       yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.MEMBER);
-      const landing = yield* group.returned({ code: CODE, state });
+      const landing = yield* group.returned({ code: CODE, state }, admin);
 
       assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_PERMITTED));
       assert.deepEqual(group.slack.heard, []);

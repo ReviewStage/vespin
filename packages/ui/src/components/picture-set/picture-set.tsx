@@ -12,12 +12,11 @@ import {
 } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ImageOffIcon } from "../../icons/icons.js";
-import { RetryIcon } from "../../icons/lucide-glyphs.js";
 import { PICTURE_STATE, type PictureState } from "../../picture-read.js";
 import type { ReportedFailure } from "../../reported-failure.js";
-import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { CARD_CORNER, CARD_ELEMENT, CARD_PADDING, Card } from "../card/card.js";
 import { PictureTile } from "../picture-tile/picture-tile.js";
+import { RetryButton } from "../retry-button/retry-button.js";
 import { Spinner } from "../spinner/spinner.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
@@ -30,8 +29,6 @@ export const PICTURE_SET_SHOWN = 6;
 const WAITING_RATIO = 16 / 10;
 
 const READING_LABEL = "Reading the picture";
-
-const RETRY = "Retry";
 
 const PICTURE = { one: "picture", many: "pictures" } as const;
 
@@ -99,14 +96,7 @@ function FailedStandIn({
       </span>
       {onRetry === undefined ? null : (
         <span className={FAILED_RETRY}>
-          <Button
-            variant={BUTTON_VARIANT.QUIET}
-            icon={<RetryIcon />}
-            turns
-            onClick={() => onRetry()}
-          >
-            {RETRY}
-          </Button>
+          <RetryButton onRetry={() => onRetry()} />
         </span>
       )}
     </span>

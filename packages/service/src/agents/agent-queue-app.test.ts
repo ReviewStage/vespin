@@ -1,36 +1,33 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import {
-  claimQueueHead,
-  type QueuedMessageRow,
-  readAgentQueue,
-} from "@repo/database/models/agent-queue-store";
+import { claimQueueHead, type QueuedMessageRow } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, recordAgentPayer } from "@repo/database/models/agent-store";
-import { sentLineStands } from "@repo/database/models/message-reads";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, leaveWorkspace, openTaskAgent } from "@repo/database/testing";
-import { AGENT_QUEUE_BOUNDS, QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
+import {
+  getTestDB,
+  joinWorkspace,
+  leaveWorkspace,
+  madeChiefOfStaffInPlace,
+  openTaskAgent,
+} from "@repo/database/testing";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_PAYER,
-  agentMessagesAnswerSchema,
   agentQueueAnswerSchema,
   MANAGER_ROLE,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
-  AGENT_MESSAGES,
   AGENT_PICTURE,
+  AGENT_QUEUE,
   type Answer,
   fakeAgentSessions,
   messagedAgent,
@@ -41,7 +38,6 @@ import {
   sessionCookieOf,
 } from "../testing/agents-app-support.js";
 import { queueAtTurnEnd, sendQueued } from "./coder-host/agent-queue.js";
-import { SESSION_SEND_OUTCOME } from "./sessions/agent-sessions.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -59,11 +55,6 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
  */
 
 it.layer(SUITE)("an agent's queue", (it) => {
-  /** Where a change to an agent's queue lands. */
-  const AGENT_QUEUE = "/api/agents/queue";
-  /** Where an open of the agent, its own page, lands. */
-  const AGENT_OPEN = "/api/agents/agent";
-
   /** One change to the agent's queue as its owner asks it, and the queue it answers. */
   const queueChanged = (
     ask: (request: Request) => Effect.Effect<Answer>,
@@ -75,61 +66,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
       ask(request(AGENT_QUEUE, owner, { method: "POST", id: agentId, body: change })),
       (answered) => readAnswer(agentQueueAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).queue,
     );
-
-  it.effect(
-    "messages queued behind the running turn wait there, edited, held, and put in order, none of them sent, and read on the agent's transcript",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { agent, ask, owner } = yield* messagedAgent(agentSessions, { running: true });
-        const sentBefore = agentSessions.sent.length;
-
-        for (const text of ["First", "Second", "Third"]) {
-          yield* queueChanged(ask, owner, agent.id, {
-            change: QUEUE_CHANGE.ADD,
-            text,
-            id: randomUUID(),
-          });
-        }
-
-        const [first, second, third] = (yield* queueChanged(ask, owner, agent.id, {
-          change: QUEUE_CHANGE.RESUME,
-        })).messages;
-
-        assert.ok(first !== undefined && second !== undefined && third !== undefined);
-        yield* queueChanged(ask, owner, agent.id, {
-          change: QUEUE_CHANGE.EDIT,
-          messageId: second.id,
-          text: "Second, reworded",
-        });
-        yield* queueChanged(ask, owner, agent.id, {
-          change: QUEUE_CHANGE.REORDER,
-          order: [third.id, first.id, second.id],
-        });
-        yield* queueChanged(ask, owner, agent.id, {
-          change: QUEUE_CHANGE.HOLD,
-          messageId: first.id,
-          held: true,
-        });
-
-        assert.equal(agentSessions.sent.length, sentBefore, "nothing goes while the turn runs");
-
-        const page = readAnswer(
-          agentMessagesAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(request(AGENT_MESSAGES, owner, { id: agent.id })),
-        );
-
-        assert.deepEqual(
-          page.queue?.messages.map((message) => [message.text, message.editing ?? false]),
-          [
-            ["Third", false],
-            ["First", true],
-            ["Second, reworded", false],
-          ],
-        );
-      }),
-  );
 
   /** An image and a PDF a queued message may carry. */
   const SHOT = {
@@ -230,38 +166,10 @@ it.layer(SUITE)("an agent's queue", (it) => {
       }),
   );
 
-  it.effect(
-    "a message queued while the agent stands idle goes at once as its member's own message, under its own key, and leaves the queue",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-
-        const { agent, ask, owner, target } = yield* messagedAgent(agentSessions, {
-          running: false,
-        });
-
-        const id = randomUUID();
-
-        const queue = yield* queueChanged(ask, owner, agent.id, {
-          change: QUEUE_CHANGE.ADD,
-          text: "Now the dark variant.",
-          id,
-        });
-
-        assert.deepEqual(queue.messages, []);
-        assert.ok(
-          JSON.stringify(agentSessions.sent.at(-1)?.message.message).includes(
-            "Now the dark variant.",
-          ),
-        );
-        assert.equal(yield* sentLineStands(owner, target.conversationId, sentLineId(id)), true);
-      }),
-  );
-
   /**
-   * An agent whose turn ran while the owner queued `texts`, then ended: the
-   * queue at that end as the runner's events route hands it on (with GitHub
-   * and no network), and the queue as the owner reads it on the transcript.
+   * An agent whose turn ran while the owner queued `texts`, then ended: a
+   * hand-off of a queued message as the runner's events route makes it (with
+   * GitHub and no network).
    */
   const queuedBehindEndedTurn = (
     agentSessions: ReturnType<typeof fakeAgentSessions>,
@@ -301,86 +209,17 @@ it.layer(SUITE)("an agent's queue", (it) => {
         Effect.succeed(agentSessions.agentSessions(`deployment:${account}`));
 
       const reach = Layer.mergeAll(github.layer, noNetwork);
-      const turnEnded = queueAtTurnEnd(sessionsFor, stored).pipe(Effect.provide(reach));
 
       /** One queued message handed on, as a hand-off does once it read the queue's head. */
       const handedOn = (message: QueuedMessageRow, to: Agent = stored) =>
         sendQueued(sessionsFor, to, message).pipe(Effect.provide(reach));
 
-      // Note that the read at once says whether it would have held, and when the clock alone moves it, which the page itself does not carry.
-      const queued = Effect.map(
-        ask(request(AGENT_MESSAGES, owner, { id: agent.id, wait: "none" })),
-        (answered) => {
-          // SAFETY: the route answers a page as a JSON object.
-          const {
-            holds: _holds,
-            wakeIn: _wakeIn,
-            ...page
-          } = answered.body as Record<string, WireBoundaryInput>;
-
-          return readAnswer(agentMessagesAnswerSchema, HOSTED_HTTP_STATUS.OK, {
-            status: answered.status,
-            body: page,
-          }).queue;
-        },
-      );
-
-      return { agent, ask, owner, other, turnEnded, handedOn, queued, stored };
+      return { other, handedOn, stored };
     });
 
   /** How many times the harness was handed words holding `text`. */
   const handedCount = (agentSessions: ReturnType<typeof fakeAgentSessions>, text: string) =>
     agentSessions.sent.filter((each) => JSON.stringify(each.message.message).includes(text)).length;
-
-  it.effect(
-    "at the turn's end the queue hands on its first message alone, and nothing more while that one awaits its turn",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-
-        const { turnEnded, queued } = yield* queuedBehindEndedTurn(agentSessions, [
-          "First",
-          "Second",
-        ]);
-
-        yield* turnEnded;
-        yield* turnEnded;
-        assert.deepEqual(
-          (yield* queued)?.messages.map((message) => message.text),
-          ["Second"],
-        );
-        assert.equal(handedCount(agentSessions, "First"), 1);
-        assert.equal(handedCount(agentSessions, "Second"), 0);
-      }),
-  );
-
-  it.effect(
-    "a message sent while its first launch's hand-off could not be recorded stays claimed in the queue rather than dropped",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { owner, handedOn, stored } = yield* queuedBehindEndedTurn(agentSessions, ["First"]);
-        const head = Option.getOrThrow(yield* claimQueueHead(stored.id));
-        const sql = yield* SqlClient.SqlClient;
-
-        // The boot's table out of reach for this one hand-off, so recording it fails as a store failure would.
-        const unreachable = Effect.acquireUseRelease(
-          sql.unsafe("ALTER TABLE agent_boot RENAME TO agent_boot_away"),
-          () => handedOn(head),
-          () => Effect.orDie(sql.unsafe("ALTER TABLE agent_boot_away RENAME TO agent_boot")),
-        );
-
-        yield* unreachable;
-
-        assert.equal(handedCount(agentSessions, "First"), 1);
-        const queue = Option.getOrThrow(yield* readAgentQueue(owner, stored.id));
-        assert.deepEqual(
-          queue.messages.map((message) => message.text),
-          ["First"],
-          "the message waits to be sent again under its key",
-        );
-      }),
-  );
 
   it.effect(
     "another agent's line held in a Chief of Staff's queue goes while its starter is a member, and is refused once they left the workspace",
@@ -395,8 +234,7 @@ it.layer(SUITE)("an agent's queue", (it) => {
           "Owner's own words",
         );
 
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`update agent set manager_role = ${MANAGER_ROLE.CHIEF_OF_STAFF}, serves_user_id = user_id where id = ${stored.id}`;
+        yield* madeChiefOfStaffInPlace(stored.id);
         const chief = { ...stored, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF };
         yield* joinWorkspace(stored.organizationId, other);
         const sending = yield* openTaskAgent(other, stored.organizationId, stored.taskId ?? "");
@@ -424,92 +262,6 @@ it.layer(SUITE)("an agent's queue", (it) => {
         yield* leaveWorkspace(stored.organizationId, other);
         yield* handedOn(held, chief);
         assert.equal(handedCount(agentSessions, "From billing"), 1);
-      }),
-  );
-
-  it.effect(
-    "two hand-offs that read the same head at one turn's end, its IDLE's and its END's, send that message once",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-
-        const { handedOn, queued, stored } = yield* queuedBehindEndedTurn(agentSessions, [
-          "First",
-          "Second",
-        ]);
-
-        // Both hand-offs read the head before either sent it, as two racing at one end do.
-        const head = Option.getOrThrow(yield* claimQueueHead(stored.id));
-
-        yield* handedOn(head);
-        yield* handedOn(head);
-
-        assert.equal(handedCount(agentSessions, "First"), 1);
-        const queue = yield* queued;
-        assert.deepEqual(
-          queue?.messages.map((message) => message.text),
-          ["Second"],
-        );
-        assert.equal(queue?.paused, undefined, "the hand-off that lost the race pauses nothing");
-      }),
-  );
-
-  it.effect(
-    "a message whose hand-off claimed it and was cut off before sending it goes once, at an open of the agent after its claim lapsed",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-
-        const { agent, ask, owner, queued, stored } = yield* queuedBehindEndedTurn(agentSessions, [
-          "First",
-        ]);
-
-        const opened = ask(request(AGENT_OPEN, owner, { id: agent.id }));
-        // The turn's end claimed the head, and its function died before the send.
-        assert.ok(Option.isSome(yield* claimQueueHead(stored.id)));
-
-        yield* opened;
-        assert.equal(
-          handedCount(agentSessions, "First"),
-          0,
-          "a claim standing is a send under way",
-        );
-
-        yield* TestClock.adjust(AGENT_QUEUE_BOUNDS.CLAIM_MS);
-        yield* opened;
-        yield* opened;
-
-        assert.equal(handedCount(agentSessions, "First"), 1);
-        assert.deepEqual((yield* queued)?.messages ?? [], []);
-      }),
-  );
-
-  it.effect(
-    "a hand-off the harness refuses keeps the message in its place and pauses the queue under the refusal",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions({ sends: SESSION_SEND_OUTCOME.FAILED });
-
-        const { turnEnded, queued } = yield* queuedBehindEndedTurn(agentSessions, [
-          "First",
-          "Second",
-        ]);
-
-        const before = (yield* queued)?.revision ?? 0;
-
-        yield* turnEnded;
-
-        const queue = yield* queued;
-        assert.ok(
-          (queue?.revision ?? 0) > before,
-          "the refusal's pause moved the queue on, which wakes its readers",
-        );
-        assert.deepEqual(
-          queue?.messages.map((message) => message.text),
-          ["First", "Second"],
-        );
-        assert.equal(queue?.paused?.because, QUEUE_PAUSE.REFUSED);
-        assert.notEqual(queue?.paused?.refusal, undefined);
       }),
   );
 

@@ -1,4 +1,4 @@
-# description-media.yaml -- a description's table, file, picture and diagram drawn in its field as its page reads them, the table as its grid, a PDF as its card, a picture at its own place in its line, and a Mermaid diagram as its picture under its head, while the words are edited in place.
+# description-media.yaml -- a description's comment counts, table, file, picture and diagram drawn in its field as its page reads them, a block's count of open threads at its first line's end, the table as its grid, a PDF as its card, a picture at its own place in its line, and a Mermaid diagram as its picture under its head, while the words are edited in place.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -9,7 +9,8 @@ env:
 # Launched on the host's Inbox fixture, as every flow is, so no server is
 # reached; the fixture's Teammate invitations holds a table, then a PDF,
 # "Invite flow spec", and a picture, "The invite page", and, as
-# `descriptionDiagram` asks of this flow alone, ends with a Mermaid diagram.
+# `descriptionDiagram` asks of this flow alone, ends with a Mermaid diagram
+# under a heading an open thread is on.
 - launchApp:
     clearState: true
     arguments:
@@ -21,7 +22,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -36,7 +37,10 @@ env:
 # waited on by its id, since an iPad's Done is heard as Done alone. Note that an
 # iPhone centers the words to press, clear of the floating tab bar, and an
 # iPad scrolls its detail column beside the list and draws them up from its
-# foot.
+# foot. Each press must raise the keyboard, its space key in sight, with the
+# words pressed still in sight over it: on the folded Duo a press once opened
+# the field with no keyboard, the page run on to the description's end
+# (STAG-9133).
 # The field draws the table, which stands right over the Links heading, as
 # its grid, each cell read as its words, where it once drew a card of the
 # table's first line.
@@ -67,6 +71,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - assertVisible: "Send the invite"
 - takeScreenshot: description-media-table
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
@@ -115,6 +120,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - assertVisible: "Invite flow spec.*"
 - takeScreenshot: description-media-file
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
@@ -168,6 +174,7 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - assertVisible: "The invite page"
 - takeScreenshot: description-media-picture
 # Done, in the page's bar on the iPhone and the detail column's on an iPad,
@@ -218,7 +225,107 @@ env:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "space"
 - extendedWaitUntil:
     visible: "Diagram"
     timeout: 10000
+# The diagram's heading still stands its count, just over the diagram's head.
+- assertVisible:
+    text: "1 comment"
+    above: "Diagram"
 - takeScreenshot: description-media-diagram
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
+# A press on Context's paragraph puts the description in its field there,
+# and lines typed there stand in the words, which stay one element of their
+# own beside the pictures, cells and counts the field lists. The count of the
+# open thread on Context, the description's first block, stands at its
+# line's trailing edge in the field, as the read rows stand it, heard as its
+# count of comments, in sight above the caret's line.
+# Note that Context's field comes last, since once its typed lines were
+# saved the page stood at the description's end (run 46991503940), and
+# every press before it walks the page down from its top. Note too that an
+# iPad's scroll up stops as the paragraph's top edge comes in under the bar,
+# so one more swipe draws it down clear of the bar, as description-comment's
+# block step does; the press otherwise landed on the bar (run 47022992242).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Only an admin can add.*"
+          direction: UP
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Only an admin can add.*"
+            DIRECTION: UP
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 60%"
+          duration: 1200
+- waitForAnimationToEnd
+- tapOn: "Only an admin can add.*"
+- extendedWaitUntil:
+    visible:
+      id: "description-words"
+    timeout: 10000
+- inputText: "A line typed above. "
+- pressKey: Enter
+- inputText: "And another."
+- waitForAnimationToEnd
+- assertVisible:
+    id: "description-words"
+    text: "(?s).*A line typed above.*And another.*"
+# Note that the lines stand in the paragraph pressed, never run on into the
+# heading after it, as a press laid before the field had its width ran them
+# into Goal (STAG-9944).
+- assertNotVisible:
+    id: "description-words"
+    text: "(?s).*GoalA line typed above.*"
+- assertVisible: "1 comment"
+- takeScreenshot: description-media-comments
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
+# At rest, the follow-up pull request's chip, which `descriptionDiagram`
+# stands merged, draws and is heard by its state, in its state's color. Note
+# that it is shot last, since its scroll draws the pictures' and diagram's
+# rows, which lay out anew as they come back into sight and moved the page
+# under a press made after it (run 47050388193).
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: ".*#131.*"
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- takeScreenshot: description-media-chip

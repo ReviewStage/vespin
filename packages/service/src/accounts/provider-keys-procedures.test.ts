@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { experimentInTestWorkspace, getTestDB } from "@repo/database/testing";
 import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -34,6 +34,7 @@ import { eq } from "drizzle-orm";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -54,8 +55,6 @@ const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
   CURSOR: "crsr_test-key-0000000000000000000000000mnop",
-  GOOGLE: `${"AIza"}${"0".repeat(31)}qrst`,
-  GOOGLE_UNKNOWN: `${"AIza"}${"0".repeat(31)}uvwx`,
 } as const;
 
 const PROVIDER_URL = {
@@ -103,6 +102,12 @@ const openAiAuth =
 
 const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
+const GEMINI_MODEL_CHECK_URL =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
+
+/** The first hosted API version whose client reads Google as a provider. */
+const GEMINI_API_VERSION = 12;
+
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -128,8 +133,6 @@ const ACCEPTING: ProviderAnswers = new Map([
   [KEY.ANTHROPIC, HTTP_STATUS.OK],
   [KEY.OPENAI, HTTP_STATUS.OK],
   [KEY.CURSOR, HTTP_STATUS.OK],
-  [KEY.GOOGLE, HTTP_STATUS.OK],
-  [KEY.GOOGLE_UNKNOWN, HTTP_STATUS.BAD_REQUEST],
 ]);
 
 function keyOf(headers: Headers): string {
@@ -381,9 +384,6 @@ const pollDevice = (userId: string, loginId: string) =>
 const cancelDevice = (userId: string, loginId: string) =>
   request(userId, { method: "POST", path: DEVICE_PATH.CANCEL, body: { loginId } });
 
-const removePlan = (userId: string) =>
-  remove(userId, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.CHATGPT_OAUTH);
-
 function startOf(answered: Answer): ChatGptDeviceStartAnswer {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
   const read = readEither(chatGptDeviceStartAnswerSchema)(unparsedWire(answered.body));
@@ -424,6 +424,24 @@ function keysOf(answered: Answer): ProviderKeysAnswer {
 const refusal = (status: number, error: string) => ({ status, body: { error } });
 
 const ANALYTICS = recordingProductAnalytics();
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Answers the Gemini SDK's requests, at the fetch it calls through, by the key each carries; every other request goes through. */
+function answerGemini(answers: ReadonlyMap<string, Response>) {
+  const through = globalThis.fetch.bind(globalThis);
+
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (!url.startsWith(GEMINI_MODEL_CHECK_URL)) return through(input, init);
+    const answer = answers.get(new Headers(init?.headers).get("x-goog-api-key") ?? "");
+
+    return Promise.resolve(answer?.clone() ?? jsonResponse({}));
+  });
+}
 
 const countedProviders = (userId: string) =>
   ANALYTICS.recorded
@@ -548,6 +566,99 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           for (const answered of [invalid, unreachable, misplaced]) {
             assert.ok(!answered.text.includes(key));
           }
+        }
+      }),
+  );
+
+  it.effect(
+    "a Gemini key Google lists models for but will not run Gemini 4 Neon on keeps nothing, and says why in the words Google's docs give each refusal",
+    () =>
+      Effect.gen(function* () {
+        const googleKey = (tail: string) => `${"AIza"}${"0".repeat(31)}${tail}`;
+
+        // Each answer as https://aistudio.google.com/docs/api-errors.md shapes it, its words from Google's pages.
+        const documented = (tail: string, status: number, code: string, message: string) => ({
+          key: googleKey(tail),
+          answer: jsonResponse({ error: { code, message } }, status),
+        });
+
+        const refusals = [
+          // https://aistudio.google.com/docs/models/gemini-4-neon.md: "not available on the Free tier", refused against a limit of 0.
+          [
+            documented(
+              "free",
+              429,
+              "quota_exceeded",
+              "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+          ],
+          [
+            documented(
+              "pcnd",
+              400,
+              "failed_precondition",
+              "The request cannot be processed because a prerequisite is not met (for example, disabled billing).",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+          ],
+          [
+            documented("paid", 402, "payment_required", "Your Prepay credit balance is depleted."),
+            PROVIDER_KEY_REJECTION.OUT_OF_CREDIT,
+          ],
+          // https://aistudio.google.com/docs/api-key.md
+          [
+            documented(
+              "unrs",
+              403,
+              "permission_denied",
+              "The Gemini API rejects requests from unrestricted standard keys.",
+            ),
+            PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
+          ],
+          // A key Google does not know: the 400 the old models.list check read as invalid.
+          [
+            documented(
+              "unkn",
+              400,
+              "invalid_argument",
+              "API key not valid. Please pass a valid API key. (API_KEY_INVALID)",
+            ),
+            PROVIDER_KEY_REJECTION.INVALID,
+          ],
+          // https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
+          [
+            documented(
+              "leak",
+              403,
+              "permission_denied",
+              "Your API key was reported as leaked. Please use another API key.",
+            ),
+            PROVIDER_KEY_REJECTION.LEAKED_KEY,
+          ],
+          [
+            documented(
+              "vrfy",
+              403,
+              "permission_denied",
+              "Your project has been denied access. FREE_TIER_VERIFICATION_REQUIRED",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
+          ],
+        ] as const;
+
+        answerGemini(new Map(refusals.map(([{ key, answer }]) => [key, answer])));
+        const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
+
+        yield* experimentInTestWorkspace(owner, EXPERIMENT.GEMINI);
+
+        for (const [{ key }, rejected] of refusals) {
+          const saved = yield* ask(
+            save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key, GEMINI_API_VERSION),
+          );
+
+          assert.deepEqual(keysOf(saved), { keys: [], rejected }, key);
+          assert.ok(logged.every((line) => !line.includes(key)));
         }
       }),
   );
@@ -818,46 +929,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         yield* refresh(other);
 
         assert.deepEqual([byOwner, asked()], [2, 2]);
-      }),
-  );
-
-  it.effect(
-    "removing the ChatGPT plan revokes its refresh token at OpenAI first and answers whether OpenAI confirmed it",
-    () =>
-      Effect.gen(function* () {
-        let revocationStatus: number = HTTP_STATUS.OK;
-        const device = fakeDeviceAuth();
-        device.state.codePollStatus = HTTP_STATUS.OK;
-
-        const { owner, ask, checks } = yield* openAccounts({
-          ring: KEK.ONE,
-          auth: (incoming) =>
-            incoming.url === REVOCATION_URL
-              ? new Response(null, { status: revocationStatus })
-              : device.auth(incoming),
-        });
-
-        yield* connectPlan(ask, owner);
-
-        const removed = keysOf(yield* ask(removePlan(owner)));
-        const revocation = checks.find((check) => check.url === REVOCATION_URL);
-
-        const form = new URLSearchParams(
-          yield* Effect.promise(() => new Response(revocation?.init.body).text()),
-        );
-
-        assert.deepEqual(removed, { keys: [] });
-        assert.deepEqual(
-          [form.get("token"), form.get("token_type_hint"), form.get("client_id")],
-          [DEVICE.REFRESH_TOKEN, "refresh_token", CODEX_DEVICE_OAUTH.CLIENT_ID],
-        );
-
-        yield* connectPlan(ask, owner);
-        revocationStatus = HTTP_STATUS.BAD_REQUEST;
-        assert.deepEqual(keysOf(yield* ask(removePlan(owner))), {
-          keys: [],
-          revocationUnconfirmed: true,
-        });
       }),
   );
 

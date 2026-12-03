@@ -1,17 +1,25 @@
-// stack-bar-menu.tsx -- a bar's menu in the native stack's bar, such as a page's ⋯ or a list's View options: SwiftUI's menu hosted in it, or the bar's own menu where the window stands its bars as a side rail, as the folded iPhone Duo's.
+// stack-bar-menu.tsx -- a bar's menu in the native stack's bar, such as a page's ⋯, a list's View options, or a tab root's workspace switcher: SwiftUI's menu hosted in it, or the bar's own menu where the window stands its bars as a side rail, as the folded iPhone Duo's.
 
 import {
   type BarMenu,
   type BarMenuEntry,
   type BarMenuGroup,
   choiceLook,
+  GLYPH,
   type Glyph,
   glyphSymbol,
   isMenuEntry,
+  MARK_SIZE,
   MENU_ICON,
   type MenuChoice,
   type MenuLead,
+  type MenuPhotoFile,
   StackBarMenu,
+  SWITCHER_SETTINGS,
+  type SwitcherWorkspace,
+  switcherHeard,
+  switcherLetterGlyph,
+  type WorkspaceSwitcher,
 } from "@repo/ui-native";
 import {
   type NativeStackHeaderItem,
@@ -20,7 +28,8 @@ import {
   type NativeStackHeaderItemMenuSubmenu,
   Stack,
 } from "expo-router";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
+import { type ImageSourcePropType, PixelRatio } from "react-native";
 
 /** One item of the bar's own menu: an act or a choice, or a menu within it. */
 type NativeMenuItem = NativeStackHeaderItemMenuAction | NativeStackHeaderItemMenuSubmenu;
@@ -197,4 +206,121 @@ export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
       {item.menu.items.map(toolbarItem)}
     </Stack.Toolbar.Menu>
   );
+}
+
+/** What a tab root's switcher is drawn from. */
+type Switcher = ComponentProps<typeof WorkspaceSwitcher>;
+
+/**
+ * A picture kept on this device as the bar's own menu draws it in its own
+ * colors, at `size` points, so the bar's loader reads it at that size rather
+ * than the file's own.
+ */
+function photoIcon(photo: MenuPhotoFile, size: number) {
+  const icon: ImageSourcePropType = {
+    uri: photo,
+    width: size,
+    height: size,
+    scale: PixelRatio.get(),
+  };
+
+  return { icon, iconRenderingMode: "original" as const };
+}
+
+/**
+ * What a workspace stands as in the bar's own menu, at `size`: its photo or
+ * its owner's picture where it is kept as a file; nothing while that file is
+ * on its way, so its letter never shows where a photo is coming; else its
+ * letter in the system's filled square, in the menu's ink.
+ */
+function workspaceIcon(workspace: SwitcherWorkspace, size: number) {
+  if (workspace.menuPhoto !== undefined) return photoIcon(workspace.menuPhoto, size);
+
+  if (workspace.menuPhotoComing === true) return {};
+
+  return { icon: glyphSymbol(switcherLetterGlyph(workspace)) };
+}
+
+/**
+ * The switcher as the bar's own menu, in `WorkspaceSwitcherItem`'s order:
+ * every workspace, its name over who shares it and what waits there, the
+ * chosen one checked; then its acts; then Settings under who is signed in.
+ * The button itself stands as the chosen workspace's photo, or its letter
+ * while none is kept, never its words, which would fill the bar, marked by
+ * the system's indicator badge in the attention ink while a thread waits in
+ * another workspace.
+ * Note that each workspace is told apart by its place as well as its name
+ * (the bar's menu ids, `patches/react-native-screens`), so two of one name
+ * never stand for each other.
+ */
+function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
+  const { workspaces, chosen, onChoose, account, actions, waitingElsewhere = false } = switcher;
+  const heard = switcherHeard(chosen, waitingElsewhere);
+
+  return (
+    <Stack.Toolbar.Menu
+      {...(chosen.menuPhoto === undefined
+        ? { icon: glyphSymbol(switcherLetterGlyph(chosen)) }
+        : photoIcon(chosen.menuPhoto, MARK_SIZE.ROW_MARK))}
+      accessibilityLabel={heard}
+    >
+      <Stack.Toolbar.Label>{heard}</Stack.Toolbar.Label>
+      {/* Note that an empty badge is the system's indicator, its dot alone (the react-native-screens patch's `indicatorBadge`), the bar's own counterpart of the hosted tile's waiting mark. */}
+      {waitingElsewhere ? <Stack.Toolbar.Badge style={{ backgroundColor: attention }} /> : null}
+      <Stack.Toolbar.Menu inline>
+        {workspaces.map((workspace) => (
+          <Stack.Toolbar.MenuAction
+            key={workspace.id}
+            {...workspaceIcon(workspace, MARK_SIZE.MENU_PHOTO)}
+            {...(workspace.line === undefined ? {} : { subtitle: workspace.line })}
+            isOn={workspace.id === chosen.id}
+            onPress={() => onChoose(workspace.id)}
+          >
+            {workspace.name}
+          </Stack.Toolbar.MenuAction>
+        ))}
+      </Stack.Toolbar.Menu>
+      {actions.length === 0 ? null : (
+        <Stack.Toolbar.Menu inline>
+          {actions.map((action) => (
+            <Stack.Toolbar.MenuAction
+              key={action.label}
+              icon={glyphSymbol(action.symbol)}
+              onPress={action.onPress}
+            >
+              {action.label}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
+      )}
+      {account === undefined ? null : (
+        <Stack.Toolbar.Menu inline title={account.signedInAs ?? ""}>
+          <Stack.Toolbar.MenuAction
+            {...(account.menuPhoto === undefined
+              ? { icon: glyphSymbol(GLYPH.SETTINGS) }
+              : photoIcon(account.menuPhoto, MARK_SIZE.MENU_PHOTO))}
+            onPress={account.onPress}
+          >
+            {SWITCHER_SETTINGS}
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
+      )}
+    </Stack.Toolbar.Menu>
+  );
+}
+
+/**
+ * A tab root's workspace switcher as the bar's own menu, for a window that
+ * stands a side rail, as the folded iPhone Duo's: a child of the tab root's
+ * trailing `Stack.Toolbar`, led by the chosen workspace's photo or its letter
+ * in the system's filled square, the nearest the bar's own button draws to
+ * the hosted switcher's tile, and marked as that tile is, in `attention`, the
+ * waiting mark's ink. Note that the Duo folds a tab root's bar into its rail
+ * once the large title folds away, and the rail keeps the bar's trailing
+ * items alone, dropping a leading one even as the bar's own menu, so the
+ * switcher stood nowhere there (runs 46791156367 and 47036110090). A call,
+ * since the bar reads its children by their type.
+ */
+export function railSwitcher(switcher: Switcher, attention: string): ReactElement {
+  return nativeSwitcher(switcher, attention);
 }

@@ -1,5 +1,6 @@
-import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
+import { Config, Context, Effect, Layer, Option, type Redacted } from "effect";
 import { text } from "../core.js";
+import { presentSecret } from "../environment.js";
 
 export const BILLING_ENVIRONMENT = {
   BILLING_LIVE: "BILLING_LIVE",
@@ -33,12 +34,6 @@ export class BillingEnvironment extends Context.Service<
   BillingEnvironment,
   BillingEnvironmentValues
 >()("BillingEnvironment") {}
-
-function presentSecret(read: Option.Option<Redacted.Redacted>): Redacted.Redacted | undefined {
-  const value = text(Option.getOrUndefined(Option.map(read, Redacted.value)));
-
-  return value === undefined ? undefined : Redacted.make(value);
-}
 
 export const billingEnvironment = Layer.effect(
   BillingEnvironment,

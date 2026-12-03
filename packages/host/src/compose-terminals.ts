@@ -20,6 +20,7 @@ import {
   RELAY_SOCKET_END,
   socketEnding,
   TERMINAL_RELAY_FRAME,
+  TYPED_WHILE_AWAY_MAX_BYTES,
   terminalRelayServiceFrameSchema,
 } from "@repo/features/terminal-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, RefusedRefusal, readParams } from "@repo/gateway";
@@ -45,20 +46,17 @@ import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-conce
 import type { HostKernel } from "./host-kernel.js";
 import type { RunMode } from "./run-mode.js";
 
-export const TERMINAL_RECONNECT = {
+const TERMINAL_RECONNECT = {
   FIRST: Duration.millis(500),
   LONGEST: Duration.seconds(10),
 } as const;
 
-export const TERMINAL_OPENING_RETRY = {
+const TERMINAL_OPENING_RETRY = {
   FIRST: Duration.seconds(1),
   LONGEST: Duration.seconds(30),
 } as const;
 
-export type TerminalClient = Pick<
-  HostedTerminalClient,
-  "list" | "create" | "rename" | "kill" | "resume"
->;
+type TerminalClient = Pick<HostedTerminalClient, "list" | "create" | "rename" | "kill" | "resume">;
 
 export interface TerminalsDependencies {
   kernel: Pick<HostKernel, "hostedServiceBaseUrl" | "emit"> & {
@@ -114,8 +112,6 @@ interface Connection {
   paused: boolean;
   typedWhileAway: Uint8Array[];
 }
-
-const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
 
 const readServiceFrame = readEither(Schema.fromJsonString(terminalRelayServiceFrameSchema));
 

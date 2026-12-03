@@ -16,8 +16,8 @@ const STYLE_RULE = {
   BAR_CORNER: "bar-corner",
   GRID_COLUMNS: "grid-columns",
   EDGE_CLIP: "edge-clip",
+  EDGE_RING: "edge-ring",
   FOLD_MOTION: "fold-motion",
-  STILL_MARK: "still-mark",
 } as const;
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
 
@@ -94,15 +94,15 @@ export const STYLE_RULES: Readonly<
       "a box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip): Chromium clips a layer it composites apart, a playing video's among them, at the box's outer corner and paints it over the border's curve, so the box keeps its border and `@repo/ui`'s `EdgeClip` clips inside it",
     backlog: true,
   },
+  [STYLE_RULE.EDGE_RING]: {
+    refuses:
+      "a card's or a sheet's edge (`--ui-color-card-edge`, or its theme alias `--color-card-edge`) drawn past its box, as a box-shadow ring that is not `inset`, an outline, or a `ring-*`/`shadow-*`/`outline-*` utility: it falls on whatever stands beside the box, and a neighbor painted after it covers it (the Settings list's ground cut the sheet's left edge off on the web), so the edge is a border inside the box, as `@repo/ui`'s `Card` draws it. A stylesheet counts one per selector the rule names, so a box joining a counted rule is refused too",
+    backlog: true,
+  },
   [STYLE_RULE.FOLD_MOTION]: {
     refuses:
       "a fold that moves: a transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), since every fold opens and closes at once, its chevron turned with no turn between",
     backlog: true,
-  },
-  [STYLE_RULE.STILL_MARK]: {
-    refuses:
-      "a working mark that moves outside the window's one lap: an animation, a transition, or a mask (an animated image's among them) on the mark or its cells (`.ui-working-mark`, `-dot`, `-track`) not keyed to the lap's holder (`.ui-working-mark[data-lap]`), in a sheet, or any motion or mask in a class string naming them, since every repeated mark stands still (#11151): a lap played on every mark a list draws costs the renderer and the GPU by the mark",
-    backlog: false,
   },
 };
 
@@ -628,35 +628,6 @@ function movesFold(declaration: CssDeclaration, block: CssBlock): boolean {
   return splitTopLevel(resolvedSelector(block), /,/u).some(targetsFoldPart);
 }
 
-const WORKING_MARK = /\.ui-working-mark(?:-dot|-track)?(?![\w-])/u;
-
-const MARK_MOTION_PROPERTY = /^(?:transition|animation|(?:-webkit-)?mask)(?:-[a-z-]+)?$/u;
-
-const LAPPING_MARK = /\.ui-working-mark(?![\w-])[^\s>+~]*\[data-lap(?![\w-])/u;
-
-function movesMark(declaration: CssDeclaration, block: CssBlock): boolean {
-  if (!MARK_MOTION_PROPERTY.test(declaration.property)) return false;
-  return splitTopLevel(resolvedSelector(block), /,/u).some((selector) => {
-    const { compounds, combinators } = compoundsOf(selector);
-    const bare = compounds.map(withoutNegations);
-    const mark = bare.findLastIndex((compound) => WORKING_MARK.test(compound));
-    if (mark === -1 || bare.slice(0, mark + 1).some((compound) => LAPPING_MARK.test(compound))) {
-      return false;
-    }
-    return combinators.slice(mark).every((combinator) => combinator === " " || combinator === ">");
-  });
-}
-
-const WORKING_MARK_CLASS = /^ui-working-mark(?:-dot|-track)?$/u;
-
-const MARK_MOTION_UTILITY =
-  /^(?:animate-|transition(?:-|$)|mask-|\[(?:transition|animation|(?:-webkit-)?mask)(?:-[a-z-]+)?:)/u;
-
-function movingMarkClass(tokens: readonly string[]): string | undefined {
-  if (!tokens.some((token) => WORKING_MARK_CLASS.test(token))) return undefined;
-  return tokens.find((token) => MARK_MOTION_UTILITY.test(utilityOf(token)));
-}
-
 const ITEMS_PLACEMENT = /^(?:place|justify)-items$/u;
 
 const COLUMNS_NAMED = /^grid(?:-template(?:-columns)?)?$/u;
@@ -712,6 +683,26 @@ function edgeClipBlock(block: CssBlock): string | undefined {
   );
   if (corner === undefined || edge === undefined || clip === undefined) return undefined;
   return `${selectorOf(block)} { ${edge.property}; ${corner.property}; ${clip.property}: ${clip.value.trim()} }`;
+}
+
+const CARD_EDGE = /--(?:ui-)?color-card-edge(?![\w-])/u;
+const RING_PROPERTY = /^(?:-webkit-)?box-shadow$/u;
+const OUTLINE_PROPERTY = /^outline(?:-color)?$/u;
+const OUTSIDE_EDGE_UTILITY = /^(?:ring|shadow|outline)-/u;
+
+/** Whether a declaration draws the card's edge past its box: a box-shadow layer that is not `inset`, or an outline. */
+function drawsEdgeOutside({ property, value }: CssDeclaration): boolean {
+  if (OUTLINE_PROPERTY.test(property)) return CARD_EDGE.test(value);
+  if (!RING_PROPERTY.test(property)) return false;
+  return splitTopLevel(value, /,/u).some(
+    (layer) => CARD_EDGE.test(layer) && !/\binset\b/u.test(layer),
+  );
+}
+
+/** Each selector of a block that draws the card's edge past its box, one apiece, so a box added to a counted rule still grows its file's count. */
+function edgeRingSelectors(block: CssBlock): readonly string[] {
+  if (!block.declarations.some(drawsEdgeOutside)) return [];
+  return splitTopLevel(selectorOf(block), /,/u);
 }
 
 function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | undefined {
@@ -912,10 +903,16 @@ function classViolations(
   if (grid !== undefined) violations.push({ rule: STYLE_RULE.GRID_COLUMNS, line, excerpt: grid });
   const edge = edgeClipClasses(tokens);
   if (edge !== undefined) violations.push({ rule: STYLE_RULE.EDGE_CLIP, line, excerpt: edge });
-  const moving = movingMarkClass(tokens);
-  if (moving !== undefined) violations.push({ rule: STYLE_RULE.STILL_MARK, line, excerpt: moving });
   for (const token of tokens) {
     if (HAS_VARIANT.test(token)) violations.push({ rule: STYLE_RULE.HAS, line, excerpt: token });
+    const utility = utilityOf(token);
+    if (
+      OUTSIDE_EDGE_UTILITY.test(utility) &&
+      /card-edge/u.test(utility) &&
+      !/inset/u.test(utility)
+    ) {
+      violations.push({ rule: STYLE_RULE.EDGE_RING, line, excerpt: token });
+    }
     const rule = classRuleOf(token, names);
     if (rule !== undefined) violations.push({ rule, line, excerpt: token });
     const rounded = RADIUS_UTILITY.exec(utilityOf(token));
@@ -1007,6 +1004,9 @@ export function styleViolations(
       if (edge !== undefined) {
         violations.push({ rule: STYLE_RULE.EDGE_CLIP, line: block.line, excerpt: edge });
       }
+      for (const selector of edgeRingSelectors(block)) {
+        violations.push({ rule: STYLE_RULE.EDGE_RING, line: block.line, excerpt: selector });
+      }
       const grid = autoColumnGrid(block);
       if (grid !== undefined) {
         violations.push({
@@ -1020,8 +1020,7 @@ export function styleViolations(
           cssRuleOf(declaration, block) ??
           (widensCrumb(declaration, block, capped) ? STYLE_RULE.CRUMB_WIDTH : undefined) ??
           (roundsBar(declaration, block, file) ? STYLE_RULE.BAR_CORNER : undefined) ??
-          (movesFold(declaration, block) ? STYLE_RULE.FOLD_MOTION : undefined) ??
-          (movesMark(declaration, block) ? STYLE_RULE.STILL_MARK : undefined);
+          (movesFold(declaration, block) ? STYLE_RULE.FOLD_MOTION : undefined);
         if (rule === undefined) continue;
         violations.push({
           rule,

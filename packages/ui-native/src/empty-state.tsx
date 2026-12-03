@@ -10,6 +10,7 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { VERB } from "@repo/features/words";
 import { useAccessibilitySize } from "./accessibility.js";
 import { BUTTON_LOOK, Button, type ButtonLook } from "./button.js";
 import { font } from "./font.js";
@@ -20,7 +21,7 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 
 /** What a press to read or send again says, as the app says it everywhere: the panel's Retry in the phone's words. */
-export const TRY_AGAIN_WORDS = "Try again";
+export const TRY_AGAIN_WORDS = VERB.TRY_AGAIN;
 
 /** The room around a column's words while it waits for a pick, in points. */
 const EMPTY_SPACING = 12;

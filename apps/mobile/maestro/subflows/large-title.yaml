@@ -9,7 +9,7 @@
 # iPhone 18 Pro), while the inline title stands centered in the switcher's
 # row and the tab bar's item further in. The rest's check finds it there, so
 # a device whose margins differ fails loudly rather than passing blind, and
-# the scroll's check fails wherever it stays, as the Activity feed's did in
+# the scroll's check fails wherever it stays, as the Inbox feed's did in
 # TestFlight 107 (y 119 under a switcher at 68, x 16 left of its 22).
 # Note too that the inline title is checked by the scrolled screenshot
 # alone, since nothing Maestro names tells it from the tab bar's item: both
@@ -21,30 +21,66 @@
 # This is a compact window's path alone: a split view's list stands its
 # title in its own column's bar, with no stack bar to collapse into.
 appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - extendedWaitUntil:
     visible: "${FIRST}"
     timeout: 30000
 - waitForAnimationToEnd
 # At rest, the large title stands under the bar at its leading edge.
-- assertVisible:
-    text: "${TITLE}"
-    below:
-      id: "workspace-switcher"
-    leftOf:
-      id: "workspace-switcher"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - assertVisible:
+          text: "${TITLE}"
+          below:
+            id: "workspace-switcher"
+          leftOf:
+            id: "workspace-switcher"
+# Note that the folded iPhone Duo's switcher is the bar's own menu, which
+# carries no id (`stackBarSwitcher`), so the title is placed by what the
+# switcher is heard as there.
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertVisible:
+          text: "${TITLE}"
+          below:
+            text: "Workspace: .*"
+          leftOf:
+            text: "Workspace: .*"
 - takeScreenshot: ${SHOT}-rest
 - scroll
 - scroll
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}-scrolled
 # Scrolled, the large title is gone from under the bar,
-- assertNotVisible:
-    text: "${TITLE}"
-    below:
-      id: "workspace-switcher"
-    leftOf:
-      id: "workspace-switcher"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - assertNotVisible:
+          text: "${TITLE}"
+          below:
+            id: "workspace-switcher"
+          leftOf:
+            id: "workspace-switcher"
+# Note that the folded iPhone Duo's switcher is the bar's own menu, which
+# carries no id (`stackBarSwitcher`), so the title is placed by what the
+# switcher is heard as there.
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertNotVisible:
+          text: "${TITLE}"
+          below:
+            text: "Workspace: .*"
+          leftOf:
+            text: "Workspace: .*"
 # and the title still stands somewhere, so one gone outright fails. Note
 # that the tab bar's item keeps the tab's name too, so this holds only that
 # the words did not vanish, never where they stand.

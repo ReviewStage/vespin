@@ -57,36 +57,6 @@ import { useMcpClientRevoke } from "./mcp-clients-section.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 
-/**
- * cli-section.tsx -- Settings › our MCP & CLI's CLI section: the `vespin` command's sign-in, with Sign out everywhere, in its ⋯, once it holds one, and its install, to copy and, in the desktop app, run here as VS Code installs `code`.
- *
- * The section stands as the MCP section over it does: what is connected
- * first, then how to connect. Until the command signs in, a line says so
- * over one setup told as steps (`OutsideSteps`): install it, then sign in
- * from a terminal, with the wait for its sign-in under them, as Connect an
- * app is told. Once it has, its sign-in's row stands first and the install's
- * row under it. The install holds `npm i -g vespin` in `@repo/ui`'s
- * `CopyField`; a browser tab shows that alone.
- * Where the client runs the install itself (`HOST_CAPABILITY.CLI_INSTALL`,
- * the desktop app once its build names a release), the row ends in Install,
- * which runs the service's install script in this Mac's account. Once it
- * lands, the row's line says the version installed, or that `~/.local/bin`
- * needs adding to the PATH, and the button becomes Reinstall; an install
- * that did not land says why in the row's failure line, in the script's own
- * words.
- *
- * The sign-in reads the command's grant from the clients the account allowed
- * (`LIVE_READ.MCP_CLIENTS`, the MCP section's read, which this section
- * narrows to `vespin-cli` and that one leaves out of its list). With none, it shows
- * `vespin login` to copy. With one, its row names the account and when the
- * command was last active, and Sign out everywhere, in the row's ⋯, revokes the grant, asking
- * first in the confirm dialog as an agent's Disconnect does: every token the
- * command holds for the account goes, so every computer it is signed in on
- * is signed out, though an access token it already holds keeps working until
- * it expires. A grant revoked while the page shows stays signed out here
- * until the read no longer lists it, unless the command signs in again.
- */
-
 const SECTION = {
   CAPTION: CLI_WORDS.CAPTION,
 } as const;
@@ -112,7 +82,6 @@ const PAGE_LINE = {
   NOT_SIGNED_IN: CLI_WORDS.NOT_SIGNED_IN,
 } as const;
 
-/** The section as it stands while the sign-in is read: the sign-in's row, then the install's, ending in Install where the client runs it. */
 function sectionSkeleton(installs: boolean): readonly SettingsSectionSkeletonLayout[] {
   return [
     {
@@ -125,7 +94,6 @@ function sectionSkeleton(installs: boolean): readonly SettingsSectionSkeletonLay
   ];
 }
 
-/** The install row's line once the command is installed: its version, and where the shell will not find it, that its folder needs adding. */
 function InstalledLine({ version, onPath }: { version: string; onPath: boolean }) {
   return onPath ? (
     `Installed, version ${version}`
@@ -136,7 +104,6 @@ function InstalledLine({ version, onPath }: { version: string; onPath: boolean }
   );
 }
 
-/** The command's install where the client runs it: pressed, out, and how it last went. */
 interface CliInstall {
   readonly busy: boolean;
   readonly onPress: () => void;
@@ -146,10 +113,8 @@ interface CliInstall {
   readonly failed: string | undefined;
 }
 
-/** The install the client runs, its last answer held while a new one is out. */
 function useCliInstall(): CliInstall {
   const cliInstall = useMutation(actMutation(ACT_KIND.CLI_INSTALL));
-  // Note that the last answer stays drawn while a new install is out, so it is held here rather than read off the mutation, which forgets it as one starts.
   const [answer, setAnswer] = useState<CliInstallAnswer | undefined>(undefined);
 
   const install = {
@@ -169,7 +134,6 @@ function useCliInstall(): CliInstall {
   };
 }
 
-/** Install's own press, where the client runs it: Install, or Reinstall once it has. */
 function InstallPress({ install }: { install: CliInstall }): React.JSX.Element {
   return (
     <Button
@@ -183,7 +147,6 @@ function InstallPress({ install }: { install: CliInstall }): React.JSX.Element {
   );
 }
 
-/** The npm install, to copy. */
 function NpmInstallCommand(): React.JSX.Element {
   return (
     <CopyField
@@ -197,7 +160,6 @@ function NpmInstallCommand(): React.JSX.Element {
   );
 }
 
-/** `vespin login`, to copy. */
 function LoginCommand(): React.JSX.Element {
   return (
     <CopyField
@@ -211,7 +173,6 @@ function LoginCommand(): React.JSX.Element {
   );
 }
 
-/** The install's row, once the command is signed in or its sign-in could not be read: the npm install to copy, and, where the client runs it, Install and how it went. */
 function InstallRow({ installs }: { installs: boolean }): React.JSX.Element {
   const install = useCliInstall();
   const { installed, failed } = install;
@@ -239,11 +200,6 @@ function InstallRow({ installs }: { installs: boolean }): React.JSX.Element {
   );
 }
 
-/**
- * The command not signed in: install it, then sign in from a terminal, as
- * steps, and the wait for its sign-in under them. Install's step says how
- * the client's own install went, and checks off once it lands.
- */
 function SetUpSteps({ installs }: { installs: boolean }): React.JSX.Element {
   const install = useCliInstall();
   const { installed, failed } = install;
@@ -287,7 +243,6 @@ function SetUpSteps({ installs }: { installs: boolean }): React.JSX.Element {
   );
 }
 
-/** When the command signed in, and when it was last active, where it has been. */
 function GrantLine({ grant }: { grant: McpClient }): React.JSX.Element {
   return (
     <>
@@ -307,7 +262,6 @@ function GrantLine({ grant }: { grant: McpClient }): React.JSX.Element {
   );
 }
 
-/** The command signed in: the account it is signed in as, when it was last active, and Sign out everywhere. */
 function SignedInRow({
   email,
   grant,
@@ -317,11 +271,9 @@ function SignedInRow({
   email: string;
   grant: McpClient;
   onSignedOut: () => void;
-  /** Hears that a sign-out drawn at once was refused, so the command stands signed in again. */
   onRefused: () => void;
 }): React.JSX.Element {
-  // Note that the row is never drawn revoked: it leaves the section once its grant does.
-  const { rejection, confirm } = useMcpClientRevoke(
+  const confirm = useMcpClientRevoke(
     grant.clientId,
     PAGE_LINE.SIGN_OUT_REFUSED,
     onSignedOut,
@@ -337,7 +289,6 @@ function SignedInRow({
         row={{
           label: <ReplayMask>{email}</ReplayMask>,
           description: <GrantLine grant={grant} />,
-          error: refusedShown(rejection, FAILURE_SURFACE.MCP_CLIENT_REVOKE),
         }}
       />
       <ConfirmDialog
@@ -354,16 +305,10 @@ function SignedInRow({
   );
 }
 
-/** The command's grant among the clients the account allowed, where it holds one. */
 function cliGrant(clients: readonly McpClient[]): McpClient | undefined {
   return clients.find((client) => client.clientId === FIRST_PARTY_OAUTH_CLIENT_ID.CLI);
 }
 
-/**
- * The CLI section for the account signed in: the command's sign-in, or that
- * it has none yet, then how to install it, as the MCP section over it stands
- * its agents over Connect an app.
- */
 export function CliSection(): React.JSX.Element {
   const installs =
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.CLI_INSTALL) }).data ===
@@ -374,7 +319,6 @@ export function CliSection(): React.JSX.Element {
   const read = useQuery(mcpClientsQuery(accountId));
   const retry = useMutation(mcpClientsRetryMutation());
   const rows = read.data;
-  // The grant signed out while the page shows, by when it was allowed, which stands signed out until the read drops it or a new sign-in replaces it.
   const [signedOutAt, setSignedOutAt] = useState<number | null | undefined>(undefined);
 
   if (rows === undefined && !read.isError) {

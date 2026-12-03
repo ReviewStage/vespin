@@ -11,18 +11,6 @@ import { ComputerUsePermissionRows } from "./computer-use-section.js";
 import { PERMISSION_STANDING, PermissionRow, type PermissionStanding } from "./permission-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/**
- * permissions-section.tsx -- This Mac's Permissions: everything macOS lets the app do here, each drawn the same way (`PermissionRow`).
- *
- * Notifications, which say a command waits while the app is behind; the
- * microphone, which dictation hears; and, where Computer use is on, Screen
- * Recording and Accessibility, which let agents see and use apps. Each says
- * what the app needs it for, and at its end whether macOS allows it, with
- * Allow… or Open System Settings. A permission whose standing the app
- * cannot read is left out, but for the microphone, which says so.
- */
-
-/** Where the microphone stands, as its row reads macOS's answer. */
 function microphoneStanding(status: MicrophoneStatus): PermissionStanding {
   switch (status) {
     case MICROPHONE_STATUS.GRANTED:
@@ -42,9 +30,7 @@ export function PermissionsSection({
   computerUse,
 }: {
   notifications: NotificationsControl;
-  /** The microphone, on a platform whose microphone the app asks for itself; none elsewhere. */
   microphone?: MicrophoneControl | undefined;
-  /** Whether Computer use is on, which lists its two grants. */
   computerUse: boolean;
 }): React.JSX.Element {
   const standing = microphone === undefined ? undefined : microphoneStanding(microphone.status);

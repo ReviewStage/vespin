@@ -58,6 +58,22 @@ env:
     env:
       ELEMENT: "Thought Weighing a resend against a new invite"
       BESIDE: ${FLOATING_TABS}
+# Note that a phone then scrolls the turn's foot, which stands under the
+# thought, clear above the composer before pressing the thought, because
+# the transcript runs on under the docked composer, where Maestro still
+# counts a row as shown: on the folded Duo the thought stood at 573 to 601
+# pt over the pill's 586, so the tap at its middle landed in the composer
+# and left it folded (run 46965723820, light and dark). A row held above
+# the composer's field by its top or middle can still be half under the
+# glass, while the foot standing there puts the thought a whole line and
+# more over it.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Worked for .*"
+      ABOVE: "composer-field"
 - tapOn: "Thought Weighing a resend against a new invite"
 # Note that the opened thought's words are one element taller than the
 # folded Duo's transcript (518 pt against some 500, run 46763338728), so
@@ -68,7 +84,7 @@ env:
       ELEMENT: ".*Keeping the row and replacing the link.*"
       BESIDE: ${FLOATING_TABS}
       PARTIAL: "true"
-- assertNotVisible: "Reading the whole thought…"
+- assertNotVisible: "Reading the whole thought"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-thinking-cut-open

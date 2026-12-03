@@ -41,7 +41,7 @@ import {
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
-import { useCloseSheet, useCloseSheetThen } from "../close-sheet.js";
+import { useCloseSheet } from "../close-sheet.js";
 import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
@@ -192,11 +192,14 @@ function FaceRow({
 export function NewManagerScreen() {
   const router = useRouter();
   const leave = useCloseSheet();
-  const leaveThen = useCloseSheetThen();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
   const model = useModelPick(workspace?.id);
-  const create = useCreateManager(workspace?.id);
+
+  const create = useCreateManager(workspace?.id, (agentId) =>
+    router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.DMS)),
+  );
+
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState("");
   const [picks, setPicks] = useState<readonly string[] | undefined>(undefined);
@@ -232,7 +235,8 @@ export function NewManagerScreen() {
       create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
         if ("refused" in made) return made.refused;
 
-        leaveThen(() => router.push(iosRouteOnTab(iosAgentRoute(made.agentId), IOS_TAB.DMS)));
+        // Note that the sheet closes at once and the Manager stands in DMs as Starting while it goes.
+        leave();
 
         return undefined;
       }),

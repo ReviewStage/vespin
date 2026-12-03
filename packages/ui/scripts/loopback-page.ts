@@ -1,10 +1,15 @@
-// loopback-page.ts -- writes or checks the loopback sign-in page's art: `AuthPage` rendered to markup, the stylesheet it draws with, and the site's favicon, for the desktop and the command line to serve as one document.
+// loopback-page.ts -- writes or checks the one-document auth page art: `AuthPage` rendered to markup, the stylesheet it draws with, and the site's favicon, for the loopback sign-in page and the preview pages to serve.
 
 import { Buffer } from "node:buffer";
 import { readFile, writeFile } from "node:fs/promises";
 import { argv, exit } from "node:process";
 import { fileURLToPath } from "node:url";
-import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
+import {
+  AUTH_PAGE_MARK,
+  AUTH_PAGE_TONE,
+  type AuthPageMark,
+  type AuthPageTone,
+} from "@repo/features/auth-page-document";
 import { compile, optimize } from "@tailwindcss/node";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,13 +27,17 @@ import { MARK_PROVIDER, type MarkProvider } from "../src/marks/provider-mark.js"
  * left as slots, the Tailwind and `--ui-*` rules those elements use and no
  * others, Geist's Latin face as a data URL, and the site's own favicon.
  *
- * Its output is `@repo/credentials`' generated module, which the repository
+ * The preview pages a shared port answers before its app does are served
+ * by the service on the preview's own origin, apart from the site's bundle,
+ * so they draw the same art.
+ *
+ * Its output is `@repo/features`' generated module, which the repository
  * check keeps in step with `@repo/ui` (`--check`).
  */
 
 /** Where the art is written: the module the loopback page reads. */
 const OUT = fileURLToPath(
-  new URL("../../credentials/src/generated/loopback-page-art.ts", import.meta.url),
+  new URL("../../features/src/generated/auth-page-art.ts", import.meta.url),
 );
 
 /** The site's favicon, the one vespin.dev's tab wears. */
@@ -42,20 +51,35 @@ const GEIST_LATIN = fileURLToPath(
 /** Where the stylesheet's imports resolve from. */
 const UI_SRC = fileURLToPath(new URL("../src/", import.meta.url));
 
-/** The slots the page's words go into, which no word of a page can spell. */
-const SLOT = { TITLE: "@@loopback-title@@", DESCRIPTION: "@@loopback-description@@" } as const;
+/**
+ * The slots the page's words go into, which no word of a page can spell:
+ * the title, the line under it, where the action goes, and the action's
+ * label and address.
+ */
+const SLOT = {
+  TITLE: "@@loopback-title@@",
+  DESCRIPTION: "@@loopback-description@@",
+  ACTION: "@@auth-page-action@@",
+  ACTION_LABEL: "@@auth-page-action-label@@",
+  ACTION_HREF: "@@auth-page-action-href@@",
+} as const;
 
-/** Whose mark a loopback page's ring holds: the identity provider signed in with, or the app's own. */
-const LOOPBACK_MARK = { VESPIN: "vespin", GOOGLE: "google", GITHUB: "github" } as const;
-
-type LoopbackMark = (typeof LOOPBACK_MARK)[keyof typeof LOOPBACK_MARK];
+/** Where `AuthPage`'s action begins in its markup. */
+const ACTION_OPENING = '<div class="ui-auth-action ';
 
 /** The provider each mark draws, the app's own where none. */
 const MARK_PROVIDER_OF = {
-  [LOOPBACK_MARK.VESPIN]: undefined,
-  [LOOPBACK_MARK.GOOGLE]: MARK_PROVIDER.GOOGLE,
-  [LOOPBACK_MARK.GITHUB]: MARK_PROVIDER.GITHUB,
-} as const satisfies Record<LoopbackMark, MarkProvider | undefined>;
+  [AUTH_PAGE_MARK.VESPIN]: undefined,
+  [AUTH_PAGE_MARK.GOOGLE]: MARK_PROVIDER.GOOGLE,
+  [AUTH_PAGE_MARK.GITHUB]: MARK_PROVIDER.GITHUB,
+} as const satisfies Record<AuthPageMark, MarkProvider | undefined>;
+
+/** The badge each tone draws: none for the neutral one. */
+const BADGE_TONE_OF = {
+  [AUTH_PAGE_TONE.COMPLETE]: AUTH_PAGE_TONE.COMPLETE,
+  [AUTH_PAGE_TONE.DANGER]: AUTH_PAGE_TONE.DANGER,
+  [AUTH_PAGE_TONE.NONE]: undefined,
+} as const;
 
 /**
  * The sheet the page is drawn with, as the site's entry composes it
@@ -76,6 +100,7 @@ const ENTRY_CSS = `
 @import "./tokens/brand.css";
 @import "./tokens/status-tone.css";
 @import "./tokens/motion-tokens.css";
+@import "./components/button/button.css";
 @import "./components/card/card.css";
 @import "./components/auth-page/auth-page.css";
 @import "./marks/product-mark.css";
@@ -93,29 +118,72 @@ const ENTRY_CSS = `
 }
 `;
 
-/** One page's markup, its words left as slots. */
-function markup(mark: LoopbackMark, tone: LandingTone): string {
+/** One page as `AuthPage` renders it, its words left as slots, with or without its action. */
+function rendered(mark: AuthPageMark, tone: AuthPageTone, withAction: boolean): string {
   return renderToStaticMarkup(
     createElement(AuthPage, {
-      mark: createElement(AuthMark, { provider: MARK_PROVIDER_OF[mark], tone }),
+      mark: createElement(AuthMark, {
+        provider: MARK_PROVIDER_OF[mark],
+        tone: BADGE_TONE_OF[tone],
+      }),
       title: SLOT.TITLE,
       description: SLOT.DESCRIPTION,
+      action: withAction ? { label: SLOT.ACTION_LABEL, href: SLOT.ACTION_HREF } : undefined,
     }),
   );
 }
 
-/** Every page's markup, by mark then tone. */
-function pages(): Record<LoopbackMark, Record<LandingTone, string>> {
-  const byTone = (mark: LoopbackMark) => ({
-    [LANDING_TONE.COMPLETE]: markup(mark, LANDING_TONE.COMPLETE),
-    [LANDING_TONE.DANGER]: markup(mark, LANDING_TONE.DANGER),
-  });
+/**
+ * The action's markup and the page's without it, the action's place a slot:
+ * the page rendered with its action is the one without it, the action set
+ * in at its opening. Note that we assert this, because a page whose action
+ * moved or wrapped what follows it would leave the slot in the wrong place.
+ */
+function splitAction(mark: AuthPageMark, tone: AuthPageTone) {
+  const without = rendered(mark, tone, false);
+  const withAction = rendered(mark, tone, true);
+  const start = withAction.indexOf(ACTION_OPENING);
+  const after = without.slice(start);
+
+  if (start < 0 || !without.startsWith(withAction.slice(0, start)) || !withAction.endsWith(after))
+    throw new Error("AuthPage's action is no longer a block set in between its other parts");
 
   return {
-    [LOOPBACK_MARK.VESPIN]: byTone(LOOPBACK_MARK.VESPIN),
-    [LOOPBACK_MARK.GOOGLE]: byTone(LOOPBACK_MARK.GOOGLE),
-    [LOOPBACK_MARK.GITHUB]: byTone(LOOPBACK_MARK.GITHUB),
+    page: without.slice(0, start) + SLOT.ACTION + after,
+    action: withAction.slice(start, withAction.length - after.length),
   };
+}
+
+/** Every page's markup, by mark then tone, and the action every one of them sets in. */
+function pages() {
+  const actions = new Set<string>();
+
+  const pageOf = (mark: AuthPageMark, tone: AuthPageTone) => {
+    const { page, action } = splitAction(mark, tone);
+
+    actions.add(action);
+
+    return page;
+  };
+
+  const byTone = (mark: AuthPageMark) => ({
+    [AUTH_PAGE_TONE.COMPLETE]: pageOf(mark, AUTH_PAGE_TONE.COMPLETE),
+    [AUTH_PAGE_TONE.DANGER]: pageOf(mark, AUTH_PAGE_TONE.DANGER),
+    [AUTH_PAGE_TONE.NONE]: pageOf(mark, AUTH_PAGE_TONE.NONE),
+  });
+
+  const markup = {
+    [AUTH_PAGE_MARK.VESPIN]: byTone(AUTH_PAGE_MARK.VESPIN),
+    [AUTH_PAGE_MARK.GOOGLE]: byTone(AUTH_PAGE_MARK.GOOGLE),
+    [AUTH_PAGE_MARK.GITHUB]: byTone(AUTH_PAGE_MARK.GITHUB),
+  };
+
+  const [action, ...others] = actions;
+
+  if (action === undefined || others.length > 0)
+    throw new Error("AuthPage's action no longer draws the same on every page");
+
+  return { markup, action };
 }
 
 /** The classes the markup spells, which are the utilities the sheet keeps. */
@@ -141,6 +209,9 @@ async function stylesheet(classes: readonly string[]): Promise<string> {
 
 /** Biome's line width, past which it moves a member's value under its key. */
 const LINE_WIDTH = 100;
+
+/** A key shorter than this keeps its value on its own line however long, as Biome's short-key rule does (indent width plus 3). */
+const SHORT_KEY = 5;
 
 /** `words` as a string literal in Biome's quotes: double, unless it holds more double quotes than single. */
 function quoted(words: string): string {
@@ -174,7 +245,8 @@ function membersOf(record: Readonly<Record<string, string>>): readonly Member[] 
 /**
  * `members` as an object literal in the shape Biome formats the committed
  * file to, so the check reads the bytes Biome would keep: bare keys, a comma
- * after every member, and a value too long for its key's line moved under it.
+ * after every member, and a value too long for its key's line moved under it
+ * unless the key is short.
  */
 function literal(members: readonly Member[], depth = 0): string {
   const indent = "  ".repeat(depth + 1);
@@ -184,7 +256,9 @@ function literal(members: readonly Member[], depth = 0): string {
 
     const line = `${indent}${key}: ${quoted(value)},`;
 
-    return line.length <= LINE_WIDTH ? line : `${indent}${key}:\n${indent}  ${quoted(value)},`;
+    return line.length <= LINE_WIDTH || key.length < SHORT_KEY
+      ? line
+      : `${indent}${key}:\n${indent}  ${quoted(value)},`;
   });
 
   return `{\n${lines.join("\n")}\n${"  ".repeat(depth)}}`;
@@ -192,8 +266,13 @@ function literal(members: readonly Member[], depth = 0): string {
 
 /** The generated module's source. */
 async function source(): Promise<string> {
-  const markupByMark = pages();
-  const documents = Object.values(markupByMark).flatMap((byTone) => Object.values(byTone));
+  const { markup: markupByMark, action } = pages();
+
+  const documents = [
+    action,
+    ...Object.values(markupByMark).flatMap((byTone) => Object.values(byTone)),
+  ];
+
   const style = await stylesheet(candidates(documents));
   const favicon = (await readFile(FAVICON, "utf8")).trim();
 
@@ -201,6 +280,7 @@ async function source(): Promise<string> {
     ["SLOT", membersOf(SLOT)],
     ["STYLE", style],
     ["FAVICON", `data:image/svg+xml;base64,${Buffer.from(favicon).toString("base64")}`],
+    ["ACTION", action],
     [
       "MARKUP",
       Object.entries(markupByMark).map(([mark, byTone]): Member => [mark, membersOf(byTone)]),
@@ -211,9 +291,10 @@ async function source(): Promise<string> {
     "// Generated by packages/ui/scripts/loopback-page.ts. Do not edit by hand: change\n" +
     "// `@repo/ui`'s AuthPage, AuthMark, or theme and re-run it.\n" +
     "//\n" +
-    "// The loopback sign-in page's art: AuthPage's markup with its words as\n" +
-    "// slots, by mark then tone, the sheet it draws with, and the site's favicon.\n\n" +
-    `export const LOOPBACK_PAGE_ART = ${literal(art)} as const;\n`
+    "// The one-document auth page's art: AuthPage's markup with its words as\n" +
+    "// slots, by mark then tone, the sheet it draws with, the site's favicon,\n" +
+    "// and the action a page may set in.\n\n" +
+    `export const AUTH_PAGE_ART = ${literal(art)} as const;\n`
   );
 }
 
@@ -224,7 +305,7 @@ if (argv.includes("--check")) {
 
   if (kept !== wanted) {
     console.error(
-      "error: the loopback sign-in page no longer matches @repo/ui's AuthPage; run pnpm --dir packages/ui exec tsx scripts/loopback-page.ts",
+      "error: the one-document auth page art no longer matches @repo/ui's AuthPage; run pnpm --dir packages/ui exec tsx scripts/loopback-page.ts",
     );
     exit(1);
   }

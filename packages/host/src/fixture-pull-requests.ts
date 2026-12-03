@@ -1,21 +1,3 @@
-/**
- * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, the two standing in one stack, and one second in its merge queue, each with the repository's reviewers and labels to pick from; and how a change made to one moves it.
- *
- * The Inbox fixture lays them on the document where the host holds a pull
- * request's parts by its repository (`LIVE_READ.REPOSITORY_PULL_REQUEST`,
- * its checks, its conversation), each under the fixture's workspace, the
- * agent's repository, and its number, so the iPhone's pull request screen
- * reads them as it reads a live run's. A fixture run asks GitHub nothing, so
- * a change a screen makes is answered as made (`fixture-inbox.ts`'s act
- * door) and handed back here as a move (`pullRequestMovedBy`), which the run
- * keeps and lays over the parts: merged, out of the merge queue, into it,
- * closed, reopened, or turned to a draft and back, and its title as it was
- * last edited. The ready one's files changed are answered too
- * (`fixtureChanges`), one of them marked viewed, a long generated file among
- * them, so a flow opens Files changed and times its longest diff. Every
- * person, repository, and line here is invented.
- */
-
 import {
   type AgentChangedFile,
   type AgentOverviewPullRequest,
@@ -33,6 +15,7 @@ import {
   REVIEW_DECISION,
   REVIEW_STATE,
   type ReviewState,
+  type ReviewThread,
 } from "@repo/features/agent-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -68,7 +51,6 @@ import {
 import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state.js";
 import { FIXTURE_IDS } from "./fixture-stage.js";
 
-/** The repository the invitations agent the Inbox fixture stages works in (`fixture-inbox.ts`), in the fixture's workspace. */
 const REPOSITORY = "ada/relay";
 
 const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
@@ -76,7 +58,6 @@ const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** When the fixture's chunk landed, which every instant here is counted back from. */
 const LANDED = Date.now();
 
 const ADA: GitHubPerson = { login: "ada", bot: false };
@@ -84,20 +65,14 @@ const GRACE: GitHubPerson = { login: "grace", bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
-/** The member reading, whose pending review the queued pull request holds. */
 const MEMBER: GitHubPerson = { login: "dana", bot: false };
 
-/** The pull requests, by their numbers. */
 export const FIXTURE_PULL_REQUEST = {
-  /** Open, its checks green and approved, ready to merge at once. */
   READY: 128,
-  /** Open, a check failed and another still running, changes asked for. */
   FAILING: 127,
-  /** Open, its checks green and approved, second in the merge queue. */
   QUEUED: 126,
 } as const;
 
-/** How a change a screen made moved a pull request. */
 export const PULL_REQUEST_MOVE = {
   MERGED: "merged",
   DEQUEUED: "dequeued",
@@ -110,16 +85,13 @@ export const PULL_REQUEST_MOVE = {
 
 export type PullRequestMove = (typeof PULL_REQUEST_MOVE)[keyof typeof PULL_REQUEST_MOVE];
 
-/** What a fixture run's changes left of one pull request: the last move of where it stands, and the title it was last given. */
 export interface PullRequestMoved {
   readonly move?: PullRequestMove | undefined;
   readonly title?: string | undefined;
 }
 
-/** What a fixture run's changes left, by the pull request's number. */
 export type PullRequestMoves = ReadonlyMap<number, PullRequestMoved>;
 
-/** How a change moves where its pull request stands, as GitHub would take it; none for a change that moves no state. */
 function pullRequestMoveOf(request: PullRequestActionRequest): PullRequestMove | undefined {
   switch (request.action) {
     case PULL_REQUEST_ACTION.MERGE:
@@ -141,7 +113,6 @@ function pullRequestMoveOf(request: PullRequestActionRequest): PullRequestMove |
   }
 }
 
-/** What `moved` becomes once `request` lands, as GitHub would take it: a new title kept, or where it stands moved; none for a change that moves nothing a screen draws. */
 export function pullRequestMovedBy(
   moved: PullRequestMoved | undefined,
   request: PullRequestActionRequest,
@@ -152,10 +123,8 @@ export function pullRequestMovedBy(
   return move === undefined ? undefined : { ...moved, move };
 }
 
-/** The review threads a fixture run resolved, true, or opened again, false, by GitHub's id for each. */
 export type ThreadResolves = ReadonlyMap<string, boolean>;
 
-/** The thread a change resolves or opens again, and which; none for a change to anything else. */
 export function threadResolveOf(
   request: PullRequestActionRequest,
 ): { readonly threadId: string; readonly resolved: boolean } | undefined {
@@ -169,7 +138,6 @@ export function threadResolveOf(
   }
 }
 
-/** One check, begun `ago` before the fixture landed and run for `ran`; one still running has run for none. */
 function check(name: string, state: CheckState, ago: number, ran: number): PullRequestCheck {
   const startedAt = LANDED - ago;
 
@@ -183,10 +151,8 @@ function check(name: string, state: CheckState, ago: number, ran: number): PullR
   };
 }
 
-/** A pull request with no description, as GitHub answers one: both forms empty. */
 const NO_DESCRIPTION = { body: "", html: "" } as const;
 
-/** A pull request as its own read answers it, open, before any move. */
 function pullRequestOf(
   number: number,
   title: string,
@@ -211,7 +177,6 @@ function pullRequestOf(
   };
 }
 
-/** The ready pull request's description, as its agent wrote it and as GitHub renders it, so its page draws one. */
 const READY_DESCRIPTION = {
   body: [
     "Adds **Invite by email** to Settings › Members, which sends the invitation through Resend.",
@@ -225,7 +190,6 @@ const READY_DESCRIPTION = {
   ].join("\n"),
 } as const;
 
-/** The queued pull request's description, long enough that a phone folds it behind Show more. */
 const QUEUED_DESCRIPTION = {
   body: [
     "Sends the invitation from the workspace's own address rather than the app's, so a teammate sees who invited them before they open it.",
@@ -255,7 +219,6 @@ const QUEUED_DESCRIPTION = {
   html: "<p>Sends the invitation from the workspace's own address rather than the app's, so a teammate sees who invited them before they open it.</p><h2>Why</h2><p>Invitations from a no-reply address were landing in spam for two of the three pilot workspaces, and nobody could tell whose invite it was.</p><h2>What changes</h2><ul><li>The sender is the workspace's verified domain, falling back to the app's address</li><li>The subject names the workspace and the member who invited</li><li>A reply goes to the inviting member</li><li>The plain-text part matches the HTML one</li></ul><h2>How it was checked</h2><ul><li>Sent to Gmail, Outlook and Fastmail inboxes from a verified and an unverified domain</li><li>Ran the invite flow end to end on staging</li><li>Checked the fallback when the domain's verification lapses</li></ul><h2>Follow-ups</h2><ul><li>Let an owner choose the sender name</li><li>Show the sender in Settings › Members before it sends</li></ul>",
 } as const;
 
-/** The stack the ready and the failing ones stand in, base first as the service lists it, so the failing one's heading says Stack 2/2 and the ready one's Stack 1/2. */
 const INVITE_STACK = [
   {
     number: FIXTURE_PULL_REQUEST.READY,
@@ -271,7 +234,6 @@ const INVITE_STACK = [
   },
 ];
 
-/** The ready pull request's head commit, which its files are read at too. */
 const READY_HEAD_SHA = "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e";
 
 const READY = pullRequestOf(
@@ -282,7 +244,6 @@ const READY = pullRequestOf(
     merge: MERGE_STATE.CLEAN,
     requested: [],
     stack: INVITE_STACK,
-    // Note that its labels run from a light fill to a dark one, so a shot shows each kind of words, dark and white.
     labels: [
       { name: "enhancement", color: "a2eeef" },
       { name: "invites", color: "1d76db" },
@@ -344,7 +305,6 @@ const QUEUED = pullRequestOf(
   QUEUED_DESCRIPTION,
 );
 
-/** What the repository offers each pull request's reviewer and label pickers: its labels, the people it may assign, the author among them, and a team. */
 const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
   labels: [
     { name: "bug", color: "d73a4a" },
@@ -356,7 +316,6 @@ const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
   teams: [{ slug: "web", name: "web-team" }],
 };
 
-/** The checks each ran, failed first and then running, as the service lists them. */
 const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
   [
     FIXTURE_PULL_REQUEST.READY,
@@ -389,7 +348,6 @@ const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
   ],
 ]);
 
-/** A comment or a review on one of them, `ago` before the fixture landed. */
 function entry(number: number, by: GitHubPerson, body: string, ago: number, state?: ReviewState) {
   const url = `${REPOSITORY_URL}/pull/${number}#${state === undefined ? "issuecomment" : "pullrequestreview"}-${ago}`;
   const at = LANDED - ago;
@@ -399,7 +357,6 @@ function entry(number: number, by: GitHubPerson, body: string, ago: number, stat
     : { kind: CONVERSATION_ENTRY.REVIEW, by, state, html: `<p>${body}</p>`, body, at, url };
 }
 
-/** The thread the failing pull request's review started on its expiry check, answered by its author, each comment by GitHub's id, as the service's read names it, so it offers Add reaction (`reactionMenu`). */
 const EXPIRY_THREAD = {
   path: "src/invites/expiry.ts",
   line: 20,
@@ -433,7 +390,6 @@ const EXPIRY_THREAD = {
   more: 0,
 } as const;
 
-/** A comment of the member's pending review on the queued pull request, starting a thread of its own on `line` of `path`, `ago` before the fixture landed. */
 function pendingDraft(id: string, path: string, line: number, body: string, ago: number) {
   return {
     id,
@@ -449,7 +405,37 @@ function pendingDraft(id: string, path: string, line: number, body: string, ago:
   };
 }
 
-/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first; the queued one's with the member's pending review of two comments, which nobody else sees until they submit it. */
+const RESEND_THREAD = {
+  path: "src/invites/resend.ts",
+  line: 16,
+  startLine: null,
+  originalLine: 16,
+  originalStartLine: null,
+  side: DIFF_SIDE.RIGHT,
+  startSide: null,
+  diffHunk: "",
+  resolved: true,
+  outdated: false,
+  comments: [
+    {
+      by: REVIEW_BOT,
+      html: "<p>Should a renewed invite keep its original sender?</p>",
+      body: "Should a renewed invite keep its original sender?",
+      at: LANDED - 30 * MINUTE,
+      url: `${REPOSITORY_URL}/pull/128#discussion_r1701`,
+    },
+    {
+      by: ADA,
+      html: "<p>Yes, kept as is.</p>",
+      body: "Yes, kept as is.",
+      at: LANDED - 25 * MINUTE,
+      url: `${REPOSITORY_URL}/pull/128#discussion_r1702`,
+    },
+  ],
+  more: 0,
+  id: "PRRT_resend",
+} satisfies ReviewThread;
+
 const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerView> = new Map([
   [
     FIXTURE_PULL_REQUEST.READY,
@@ -460,13 +446,16 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
         ],
         conversation: [
-          entry(
-            128,
-            REVIEW_BOT,
-            "One note on the expiry check; the rest reads well.",
-            30 * MINUTE,
-            REVIEW_STATE.COMMENTED,
-          ),
+          {
+            ...entry(
+              128,
+              REVIEW_BOT,
+              "One note on the expiry check; the rest reads well.",
+              30 * MINUTE,
+              REVIEW_STATE.COMMENTED,
+            ),
+            threads: [RESEND_THREAD],
+          },
           entry(
             128,
             GRACE,
@@ -546,7 +535,6 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
   ],
 ]);
 
-/** A pull request under the title it was last given, where it was given one, as `movedState` leaves where it stands. */
 function moved(
   pullRequest: AgentOverviewPullRequest,
   changes: PullRequestMoved | undefined,
@@ -556,7 +544,6 @@ function moved(
   return changes?.title === undefined ? stands : { ...stands, title: changes.title };
 }
 
-/** A pull request as a move left it: merged, out of the queue and ready to queue again, into the queue last, closed and out of the queue, open again and still out of it, since GitHub never queues a reopened one again, or a draft and open again. */
 function movedState(
   pullRequest: AgentOverviewPullRequest,
   move: PullRequestMove | undefined,
@@ -590,10 +577,8 @@ function movedState(
   }
 }
 
-/** No thread resolved or opened again yet. */
 const NO_RESOLVES: ThreadResolves = new Map();
 
-/** Each conversation with its threads standing as `resolves` left them, those it names none of as staged. */
 function resolvedConversations(
   resolves: ThreadResolves,
 ): ReadonlyMap<number, RepositoryOverviewConversationAnswerView> {
@@ -626,18 +611,11 @@ function resolvedConversations(
   );
 }
 
-/** One slice's reads as last laid, by the read the host held, with the moves and the threads' resolves laid over it. */
 type LaidReads = WeakMap<
   object,
   { readonly moves: PullRequestMoves; readonly resolves: ThreadResolves; readonly staged: object }
 >;
 
-/**
- * Each slice's reads as last laid, so laying the same again hands the store
- * the very object it holds. Note that each slice keeps its own, because a
- * launch holds every part on one shared empty slice (`NO_KEYS_HELD`), which
- * one cache would answer with the first part laid over it for all three.
- */
 const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: new WeakMap(),
@@ -647,7 +625,6 @@ const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: new WeakMap(),
 } as const satisfies Record<string, LaidReads>;
 
-/** Every part held of one read, its staged pull requests laid over the repository's in the fixture's workspace. */
 function laid<Part>(
   cache: LaidReads,
   held: AppRepositoryPullRequestHeld<Part>,
@@ -681,11 +658,6 @@ function laid<Part>(
   return staged;
 }
 
-/**
- * The document with the invitations agent's pull requests' parts, by their repository, laid over
- * the host's, each as `moves` left it, so a fixture run's screen reads them
- * as the host would hold them read.
- */
 export function pullRequestPartsAppState(
   state: AppStateSnapshot,
   moves: PullRequestMoves,
@@ -751,10 +723,8 @@ export function pullRequestPartsAppState(
   };
 }
 
-/** How many lines the ready pull request's generated file adds, so a flow times a diff that long. */
 const GENERATED_LINES = 5_000;
 
-/** A file the ready pull request changes, a one-line change unless `fields` say otherwise. */
 function changedFile(path: string, fields: Partial<AgentChangedFile>): AgentChangedFile {
   return {
     path,
@@ -768,12 +738,10 @@ function changedFile(path: string, fields: Partial<AgentChangedFile>): AgentChan
   };
 }
 
-/** A patch adding `lines`, from its first line. */
 function addedPatch(lines: readonly string[]): string {
   return [`@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => `+${line}`)].join("\n");
 }
 
-/** The generated table of invite messages the ready pull request adds, one line per key. */
 const GENERATED = [
   "// Generated by scripts/invite-messages.ts. Do not edit.",
   "export const INVITE_MESSAGES = {",
@@ -784,13 +752,6 @@ const GENERATED = [
   "} as const;",
 ];
 
-/**
- * The invitation flow's tests the ready pull request touches, one line each,
- * so its Files list runs well past a phone's window, as a real pull
- * request's 40 files do, and a flow scrolls a row mid-list under the bar's
- * search field. Note that they stand under `test/`, which the tree lists
- * after `src/`, so the rows a flow finds at rest keep their places.
- */
 const TEST_FILES: readonly AgentChangedFile[] = [
   "accept",
   "audit-log",
@@ -824,7 +785,6 @@ const TEST_FILES: readonly AgentChangedFile[] = [
   "webhook",
 ].map((name) => changedFile(`test/invites/${name}.test.ts`, {}));
 
-/** The files the ready pull request changes, as GitHub lists them: a change in place, files added, one deleted, one moved, a picture GitHub sends no patch for, a lockfile, a long generated table, and the tests it touches. */
 const READY_FILES: readonly AgentChangedFile[] = [
   changedFile("src/invites/resend.ts", {
     additions: 9,
@@ -898,18 +858,12 @@ const READY_FILES: readonly AgentChangedFile[] = [
   ...TEST_FILES,
 ];
 
-/**
- * The files a pull request of the fixture changes, as the service answers
- * a read of them: the ready one's, and none for the others, which read as
- * changing nothing.
- */
 export function fixtureChanges(number: number): RepositoryChangesAnswerView {
   if (number !== FIXTURE_PULL_REQUEST.READY) return { pullRequest: null };
 
   return {
     pullRequest: {
       url: `${REPOSITORY_URL}/pull/${number}`,
-      // Note that the files are read at the pull request's own head, so a comment on one of their lines names a commit it has, and its threads stand on them.
       headSha: READY_HEAD_SHA,
       files: READY_FILES,
       truncated: false,
@@ -917,10 +871,8 @@ export function fixtureChanges(number: number): RepositoryChangesAnswerView {
   };
 }
 
-/** The commit each pull request's base stood on as its chapters were told. */
 const CHAPTERS_BASE = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
 
-/** The ready pull request's chapters, as a model would tell them over its files: the story first, "Other changes" last. */
 const READY_CHAPTERS: readonly Chapter[] = [
   {
     kind: CHAPTER_KIND.STORY,
@@ -976,7 +928,6 @@ const READY_CHAPTERS: readonly Chapter[] = [
   },
 ];
 
-/** The ready pull request's chapters, told for `headSha`. */
 function toldFor(headSha: string): PullRequestChaptersState {
   return {
     status: PULL_REQUEST_CHAPTERS_STATE.READY,
@@ -987,19 +938,12 @@ function toldFor(headSha: string): PullRequestChaptersState {
   };
 }
 
-/** The ready pull request's chapters told for its head now. */
 const READY_TOLD = toldFor(READY.merging?.headSha ?? "");
 
-/** A pull request's chapters answer, by its number, generatable on the fixture's run. */
 function chaptersOf(number: number, chapters: PullRequestChaptersState): PullRequestChaptersAnswer {
   return { pullRequest: { number, generatable: true, chapters } };
 }
 
-/**
- * Each pull request's chapters as the host holds them: the ready one's told
- * for its head, none yet for the one whose checks failed, which offers
- * Generate, and the queued one's being made.
- */
 const CHAPTERS: ReadonlyMap<number, PullRequestChaptersAnswer> = new Map([
   [READY.number, chaptersOf(READY.number, READY_TOLD)],
   [FAILING.number, chaptersOf(FAILING.number, { status: PULL_REQUEST_CHAPTERS_STATE.NONE })],
@@ -1014,12 +958,6 @@ const CHAPTERS: ReadonlyMap<number, PullRequestChaptersAnswer> = new Map([
   ],
 ]);
 
-/**
- * What a Generate of a pull request's chapters answers on the fixture's run:
- * the ready pull request's chapters, told again for the head of the one
- * asked, as the service answers once a model told them, so they never read
- * as stale; nothing for a number the fixture holds none of.
- */
 export function fixtureGeneratedChapters(number: number): PullRequestChaptersAnswerView {
   const asked = [READY, FAILING, QUEUED].find((each) => each.number === number);
 
@@ -1028,13 +966,11 @@ export function fixtureGeneratedChapters(number: number): PullRequestChaptersAns
   return chaptersOf(number, toldFor(asked.merging.headSha));
 }
 
-/** The files of the ready pull request the member marked viewed, so Files changed draws them ticked, and the chapter they make up, "Test and document it", counts viewed on the page's Chapters row. */
 const VIEWED_PATHS: ReadonlySet<string> = new Set([
   "docs/invitations.md",
   "test/invites/resend.test.ts",
 ]);
 
-/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: two of the ready one's files viewed. */
 function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerView> {
   return new Map([
     [

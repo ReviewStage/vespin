@@ -14,13 +14,14 @@ import {
   RUNNER_ENV,
   RUNNER_EVENT,
   RUNNER_HARNESS,
+  RUNNER_PLACE,
   RUNNER_TRANSCRIPTS,
   type RunnerEnd,
   type RunnerEvent,
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
-import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
+import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { type FakeRun, fakeCursor } from "./testing/fake-cursor.js";
 import { fakeProbe } from "./testing/fake-probe.js";
@@ -56,6 +57,7 @@ const CONFIG: CursorConfig = {
   firstSequence: FIRST_SEQUENCE,
   eventsUrl: EVENTS_URL,
   mcpUrl: MCP_URL,
+  mcpToolTimeoutSeconds: 800,
 };
 
 const LINE = {
@@ -202,7 +204,7 @@ function messagesOf(events: readonly RunnerEvent[]) {
   return events.map(({ message: posted }) => posted);
 }
 
-const TRANSCRIPTS_MAX_BODY_BYTES = 4.5 * 1024 * 1024;
+const TRANSCRIPTS_MAX_BODY_BYTES = 4_500_000;
 
 function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   const appended: { readonly key: unknown; readonly entries: readonly unknown[] }[] = [];
@@ -233,12 +235,22 @@ function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   return appended;
 }
 
-it.effect(
-  "makes the agent under the service's id on the launch's key, in its checkout on its model, and never posts the key",
-  () =>
+// Note that a host's launch handed a key runs on it, its machine's own sign-in standing aside for it, signed out here.
+it.effect.each([
+  { place: "in a sandbox", env: ENV },
+  {
+    place: "on a host signed out of Cursor",
+    env: { ...ENV, [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST },
+  },
+])(
+  "makes the agent under the service's id on the launch's key, in its checkout on its model, and never posts the key: $place",
+  ({ env }) =>
     Effect.gen(function* () {
       const service = fakeService();
-      const { cursor, write, run } = yield* launch([{ messages: RECORDED_TURN }], service);
+
+      const { cursor, write, run } = yield* launch([{ messages: RECORDED_TURN }], service, env, {
+        signedIn: false,
+      });
 
       yield* write(CONFIG);
       yield* write(message("Read the README.", LINE.FIRST));
@@ -275,35 +287,6 @@ it.effect(
         PLAYWRIGHT_BROWSERS_PATH: "0",
         NODE_PATH: "/usr/local/lib/node_modules",
       });
-    }),
-);
-
-it.effect(
-  "leads a new agent's first message with our instructions, and posts every message Cursor streams between ACCEPTED and END",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService();
-      const { cursor, write, run } = yield* launch([{ messages: RECORDED_TURN }], service);
-
-      yield* write(CONFIG);
-      yield* write(message("Read the README.", LINE.FIRST));
-
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
-      assert.deepEqual(
-        cursor.sent.map(({ message: sent }) => sent.text),
-        [
-          "<coder_instructions>\nYou are a Vespin coding agent.\n</coder_instructions>\n\nRead the README.",
-        ],
-      );
-      assert.deepEqual(messagesOf(service.applied), [
-        {
-          type: RUNNER_EVENT.ACCEPTED,
-          uuid: LINE.FIRST,
-          snapshot: fakeSnapshotOf(CONFIG.cwd, LINE.FIRST),
-        },
-        ...RECORDED_TURN,
-        { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
-      ]);
     }),
 );
 

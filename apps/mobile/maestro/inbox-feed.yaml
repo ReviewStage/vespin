@@ -198,7 +198,7 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Merge it, the dialog looks right."
-      BELOW: "Activity"
+      BELOW: "Inbox"
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."
@@ -234,8 +234,12 @@ env:
       fixture: inbox
       inboxFeed: "true"
       landThreads: "true"
+# Note that the launch waits on the feed's lists, counted once the feed has
+# read its threads, since the landed threads stand over the Release
+# manager's card and push it past the folded Duo's short window (run
+# 47092366571, dark).
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Needs you \\d+"
     timeout: 30000
 # The relaunch cleared the phone's kept list, so All is chosen again: the landed threads need nothing of the account.
 - runFlow:

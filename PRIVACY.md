@@ -574,12 +574,20 @@ changes you made offline, the words of messages to agents that were not
 delivered, with the names of their files, and **your Inbox's open threads and
 those settled in the last 30 days**: each thread's title, who it waits on, and
 its messages' words and the names of their files (never a file itself), as the
-Inbox last showed them, so it can draw your Inbox at once when it opens. It
+Inbox last showed them, so it can draw your Inbox at once when it opens.
+It also keeps the older threads your Inbox's All showed past those, as far as
+about 192 KB allows in all, and the Done and Canceled tasks Tasks showed past what its list holds, as
+far as about 192 KB allows for each of up to 8 workspaces, with the tasks and
+agents they stand on, so they draw at once too; it lets go of one Vespin no
+longer answers when it reads them again. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
 and tools an agent ran and what they answered among them, and the Inbox threads
 a Manager asked on those messages, with their messages' words and the names of
-their files; up to 40 agents you
+their files; also each of those transcripts' older messages you scrolled back to, as far as
+about 256 KB allows, the agent's status, queue, usage, and cost as it last
+showed them, and the transcripts of the workers you opened most recently, up
+to 20, the same way; up to 40 agents you
 opened that are not in your task list, such as a teammate's or an archived one,
 with each agent's name, task, status, model, and repositories, never the
 automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
@@ -618,7 +626,7 @@ Protection, and deletes it when you sign out. In it the app also keeps, on the
 Mac as on the iPhone, of the pull requests you opened most recently, up to 20, each one's title,
 description, state, checks, chapters, and conversation (its newest comments,
 reviews, and review threads, with who wrote them) as GitHub last answered
-them, and, where its workspace turned on Instant surfaces, its changed files
+them, and its changed files
 and their diffs, unless together they come to more than about 256 KB, so one
 opens at once; it lets go of a pull request's copy as soon as
 GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
@@ -637,12 +645,20 @@ your workspaces' lists and **your Inbox's open threads and those settled in
 the last 30 days**: each thread's title, who it waits on, and its messages'
 words and the names of their files (never a file itself), as the Inbox last
 showed them, so a page load can draw them at once and ask us only for what
-changed. It is in your browser's storage for vespin.dev (IndexedDB), for the
-account signed in. Your browser keeps it as it keeps any site's data, and it
+changed. It keeps there too what the Mac app keeps of the pages you opened
+most recently (the Manager chats and agent transcripts, tasks' descriptions
+and comments, automation runs, your settings, what Settings last showed, and
+the older Inbox threads and settled tasks you scrolled to, up to the same
+counts), and draws them when a page loads. It is in your browser's
+storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign
 out, and when another account signs in to the web app in that browser.
-Changes you made offline and messages to agents that were not delivered are
-held only in the open tab, and are lost when it closes.
+The changes you make offline and your messages to agents that were not delivered
+are kept there too, by the one tab of the account that writes that copy, so
+they outlast a reload of that tab: a change is sent once we answer, and a
+message shows as not sent again. Each is deleted once it is sent or you let
+it go. Otherwise, and in every other tab, they are held only in the open
+tab, and are lost when it closes.
 
 While you write a New task in the Vespin iOS app, the app keeps its words
 on your iPhone or iPad, one draft for each workspace, in the app's own
@@ -652,7 +668,7 @@ them when you sign out. The draft's pictures are held only in the app's
 memory, so they're gone once the app quits. It sends none of it to us
 until you start the task.
 
-Transcripts and pictures you open are held in memory only.
+Pictures you open are held in memory only.
 
 ### Spotlight and Handoff on your iPhone
 
@@ -895,8 +911,11 @@ can also act directly in the app:
 
 The web app uses a session cookie to keep you signed in. vespin.dev uses
 PostHog to count page views, clicks (by what was clicked and where, never the
-words on it), and sign-in steps, and to record its pages, except the sign-in
-pages; recordings mask what you type into fields. Before anything leaves your
+words on it), sign-in steps, and which way into Vespin you choose after
+joining a workspace, and to record its pages, except the sign-in and
+invitation pages; recordings mask what you type into fields. On those pages
+it keeps only the page's address without its query, so never which
+invitation, workspace, or email address it was. Before anything leaves your
 browser, the site removes sign-in codes, tokens, and similar values from every
 address. It collects nothing else, regardless of our PostHog project's
 settings: no errors, console output, network requests, timings, heatmaps,

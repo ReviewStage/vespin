@@ -119,6 +119,8 @@ export const GLYPH = {
   SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
+  /** Home's Unread group, what has news for the reader. */
+  UNREAD: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),
   ADMIN: lucide(LUCIDE_SYMBOL.SHIELD_USER),
   WORKSPACE: lucide(LUCIDE_SYMBOL.BUILDING_COMPLEX),
@@ -274,7 +276,7 @@ export const GLYPH = {
   GOAL_PAUSED: lucide(LUCIDE_SYMBOL.PAUSE),
   GOAL_RESUMED: lucide(LUCIDE_SYMBOL.PLAY),
   SUGGEST: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
-  // A queued message's acts, as the panel's queue dock draws Steer; Move Up and Move Down are its drag's reorder as a long press offers it.
+  // A queued message's acts, as the panel's queue dock draws Steer; Move up and Move down are its drag's reorder as a long press offers it.
   STEER: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   MOVE_UP: system("arrow.up"),
   MOVE_DOWN: system("arrow.down"),

@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { VERB } from "@repo/features/words";
 import { THEME } from "@repo/settings";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
@@ -276,7 +277,8 @@ const TASKS: readonly Task[] = [
       {
         kind: LINE.AGENT,
         id: "plan",
-        words: "I wrote a plan with seven sub-tasks. Approve it and I'll start on the first.",
+        words:
+          "I wrote the description with seven sub-tasks. Approve it and I'll start on the first.",
       },
       { kind: LINE.WORKED, id: "worked", seconds: 48, at: "Yesterday, 5:14 PM", last: true },
     ],
@@ -335,7 +337,7 @@ const TASKS: readonly Task[] = [
         kind: LINE.AGENT,
         id: "plan",
         words:
-          "Postgres full-text search covers it without a new service. The plan has six sub-tasks.",
+          "Postgres full-text search covers it without a new service. The description has six sub-tasks.",
       },
       { kind: LINE.WORKED, id: "worked", seconds: 41, at: "Wednesday, 9:43 AM", last: true },
     ],
@@ -931,7 +933,7 @@ function WorkedLine({
           />
           <IconButton
             icon={<GLYPH.RETRY />}
-            label="Retry"
+            label={VERB.TRY_AGAIN}
             size={BUTTON_SIZE.COMPACT}
             onClick={still}
           />

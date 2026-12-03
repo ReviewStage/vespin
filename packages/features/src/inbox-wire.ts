@@ -22,12 +22,13 @@ import { taskRefSchema } from "./cli-task-ref.js";
 import { markersAsNames } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
+import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pagePlaceSchema, pageVersionNumberSchema } from "./page-wire.js";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
-import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -41,7 +42,7 @@ export const INBOX_BOUNDS = {
   MAX_PATH_CHARS: 1_024,
   MAX_ALT_CHARS: 300,
   MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_VIDEO_BYTES: 4_000_000,
+  MAX_VIDEO_BYTES,
   MAX_LABEL_CHARS: 160,
   MAX_OPTIONS: 6,
   MAX_OPTION_DETAIL_CHARS: 600,
@@ -734,6 +735,60 @@ export function inboxThreadOrder(
   return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
 }
 
+/** The oldest message of the newest run a thread's carried messages hold, below which older ones may stand; none where it holds no more than that run, so it holds the thread whole. */
+export function inboxThreadRunStart<Message extends { readonly id: string }>(
+  thread: readonly Message[],
+): Message | undefined {
+  return thread.length > INBOX_BOUNDS.MAX_MESSAGES_READ
+    ? thread[thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ]
+    : undefined;
+}
+
+/** `held` and `more` as one run, each message once, in the thread's order. */
+export function inboxThreadJoined<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(held: readonly Message[], more: readonly Message[]): readonly Message[] {
+  const ids = new Set(held.map((message) => message.id));
+
+  return [...held, ...more.filter((message) => !ids.has(message.id))].toSorted(inboxThreadOrder);
+}
+
+/** A thread's messages with the older ones read among them, each once, in the thread's order, so each older one lands below every message drawn after the first. */
+export function inboxThreadWithOlder<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(thread: readonly Message[], older: readonly Message[]): readonly Message[] {
+  return older.length === 0 ? thread : inboxThreadJoined(thread, older);
+}
+
+/**
+ * What a thread's earlier pages keep of `was` as its carried messages move
+ * to `thread`: the messages its newest run let go, older than the new
+ * run's start, where the run only slid on. None where the pages no longer
+ * join what is carried and are read again: the new run starts past every
+ * message `was` carried, so one may stand unseen between them, or a message
+ * carried outside the run, as an open ask pinned there, left it, so its
+ * copy held is stale. A message gone from within the run, as one deleted,
+ * is not kept.
+ */
+export function inboxThreadLetGo<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(was: readonly Message[], thread: readonly Message[]): readonly Message[] | undefined {
+  const start = inboxThreadRunStart(thread);
+
+  if (start === undefined) return [];
+  const carried = new Set(thread.map((message) => message.id));
+  const wasStart = inboxThreadRunStart(was);
+  const wasRun = wasStart === undefined ? 0 : was.length - INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const unpinned = was.slice(0, wasRun).some((message) => !carried.has(message.id));
+
+  if (unpinned || !was.some((message) => message.id === start.id)) return undefined;
+
+  return was
+    .slice(wasRun)
+    .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
+}
+
 export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
@@ -748,6 +803,205 @@ export const inboxMessageSchema = EffectSchema.Struct({
 });
 
 export type InboxMessage = typeof inboxMessageSchema.Type;
+
+/** The member a message is addressed to, as every read of a thread names them, held or live: none where it names no one, or their account no longer stands. */
+export function addressedToOf(row: {
+  readonly addresseeId?: string | null | undefined;
+  readonly addresseeName?: string | null | undefined;
+}): Pick<InboxMessage, "addressedTo"> | undefined {
+  const { addresseeId, addresseeName } = row;
+
+  return addresseeId == null || addresseeName == null
+    ? undefined
+    : { addressedTo: { userId: addresseeId, name: addresseeName } };
+}
+
+/**
+ * An Inbox thread's earlier pages as the host holds them (behind Instant
+ * surfaces): the messages read older than those the account's items carry,
+ * oldest first; `top`, the message they were read below, which they join
+ * beneath while the thread's carried run still holds it; and `next`, the
+ * message the next page is read below, none where nothing older stands.
+ * Nothing is read where `top` is none.
+ */
+export const inboxThreadOlderSchema = EffectSchema.Struct({
+  top: EffectSchema.optionalKey(EffectSchema.String),
+  messages: EffectSchema.Array(inboxMessageSchema),
+  next: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxThreadOlder = typeof inboxThreadOlderSchema.Type;
+
+/** A thread's earlier pages as it draws them: the messages, oldest first, the message the next page is read below, none where nothing older stands, and whether the pages held join the thread, so the next page continues them rather than starting them afresh. */
+export interface InboxThreadOlderDrawn {
+  readonly messages: readonly InboxMessage[];
+  readonly before: string | undefined;
+  readonly joined: boolean;
+}
+
+const NO_OLDER_MESSAGES: readonly InboxMessage[] = [];
+
+/**
+ * Whether `older` joins beneath `thread`, the messages the account's items
+ * carry: its `top` stands in their newest run, so no message stands unread
+ * between them, and none of its messages holds an ask open that the thread
+ * no longer carries, since an open ask is always carried and a copy that
+ * says it is open is stale.
+ */
+function inboxThreadOlderJoins(older: InboxThreadOlder, thread: readonly InboxMessage[]): boolean {
+  const { top } = older;
+
+  if (top === undefined || inboxThreadRunStart(thread) === undefined) return false;
+  const run = thread.slice(thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ);
+
+  if (!run.some((message) => message.id === top)) return false;
+  const carried = new Set(thread.map((message) => message.id));
+
+  return !older.messages.some(
+    (message) => message.ask?.status === INBOX_ASK_STATUS.OPEN && !carried.has(message.id),
+  );
+}
+
+/** What `thread` draws of the earlier pages `older`: them where they join it (`inboxThreadOlderJoins`), else none, read below its run's start; nothing where it carries the thread whole. */
+export function inboxThreadOlderDrawn(
+  older: InboxThreadOlder | undefined,
+  thread: readonly InboxMessage[],
+): InboxThreadOlderDrawn {
+  const start = inboxThreadRunStart(thread);
+
+  if (start === undefined) return { messages: NO_OLDER_MESSAGES, before: undefined, joined: false };
+
+  if (older !== undefined && inboxThreadOlderJoins(older, thread)) {
+    return { messages: older.messages, before: older.next, joined: true };
+  }
+
+  return { messages: NO_OLDER_MESSAGES, before: start.id, joined: false };
+}
+
+/** `older` as a run slides beneath it: as it stands where a page was read, else the first page still being read below `reading`, so a reply landing before it answers keeps it joined; none where neither is. */
+export function inboxThreadOlderOrReading(
+  older: InboxThreadOlder | undefined,
+  reading: string | undefined,
+): InboxThreadOlder | undefined {
+  if (older?.top !== undefined || reading === undefined) return older;
+
+  return { top: reading, messages: NO_OLDER_MESSAGES };
+}
+
+/** How a thread's carried run slid on beneath its earlier pages: the top they stood below, `from`; the run's new start, `top`, which they stand below once it slid; and the messages the run let go, which join them. */
+export interface InboxThreadSlide {
+  readonly from: string;
+  readonly top: string;
+  readonly messages: readonly InboxMessage[];
+}
+
+/** `older` with `slide` laid: the messages the run let go among them and its new start their top; none where they no longer stand below the top it slid from, as once it was laid. */
+export function inboxThreadOlderSlidOn(
+  older: InboxThreadOlder | undefined,
+  slide: InboxThreadSlide,
+): InboxThreadOlder | undefined {
+  if (older === undefined || older.top !== slide.from) return undefined;
+
+  return { ...older, top: slide.top, messages: inboxThreadJoined(older.messages, slide.messages) };
+}
+
+/**
+ * How the carried run slid from `was` to `thread` as replies landed,
+ * beneath the earlier pages `older`: none where they did not join `was`,
+ * still join `thread`, or the run did not only slide (`inboxThreadLetGo`),
+ * which leaves them to be read again.
+ */
+export function inboxThreadSlideOf(
+  older: InboxThreadOlder | undefined,
+  was: readonly InboxMessage[],
+  thread: readonly InboxMessage[],
+): InboxThreadSlide | undefined {
+  const start = inboxThreadRunStart(thread);
+  const from = older?.top;
+
+  if (older === undefined || from === undefined || start === undefined) return undefined;
+
+  if (!inboxThreadOlderJoins(older, was) || inboxThreadOlderJoins(older, thread)) return undefined;
+  const left = inboxThreadLetGo(was, thread);
+
+  if (left === undefined) return undefined;
+  const slide = { from, top: start.id, messages: left };
+  const slid = inboxThreadOlderSlidOn(older, slide);
+
+  return slid !== undefined && inboxThreadOlderJoins(slid, thread) ? slide : undefined;
+}
+
+/** The slides a window saw beneath a thread's held earlier pages before the host laid them: the tops they slid from, the newest top, and the messages the run let go. */
+export interface InboxThreadSlides {
+  readonly froms: readonly string[];
+  readonly top: string;
+  readonly messages: readonly InboxMessage[];
+}
+
+/** `slides` with `slide` after them. */
+function inboxThreadSlidesWith(
+  slides: InboxThreadSlides | undefined,
+  slide: InboxThreadSlide,
+): InboxThreadSlides {
+  return {
+    froms: [...(slides?.froms ?? []), slide.from],
+    top: slide.top,
+    messages: inboxThreadJoined(slides?.messages ?? [], slide.messages),
+  };
+}
+
+/** `older` as a window draws it with the slides it saw laid over it, while the host still holds it below a top they slid from; as it stands once the host laid them. */
+export function inboxThreadOlderWithSlides(
+  older: InboxThreadOlder | undefined,
+  slides: InboxThreadSlides | undefined,
+): InboxThreadOlder | undefined {
+  const top = older?.top;
+
+  if (older === undefined || top === undefined || slides === undefined) return older;
+
+  if (!slides.froms.includes(top)) return older;
+
+  return {
+    ...older,
+    top: slides.top,
+    messages: inboxThreadJoined(older.messages, slides.messages),
+  };
+}
+
+/** The carried thread a window last drew of an item, and the slides it saw beneath the held earlier pages since. */
+export interface InboxThreadSeen {
+  readonly itemId: string | undefined;
+  readonly thread: readonly InboxMessage[];
+  readonly slides: InboxThreadSlides | undefined;
+}
+
+/**
+ * What a window has seen once it draws `thread`, the carried run of
+ * `itemId`'s thread, over the earlier pages `older` the host holds, a first
+ * page still read below `reading`: `seen` itself where it drew this very
+ * run, else the run with the slide it took from the one drawn before laid
+ * on the slides, so the messages it let go are drawn among the pages in the
+ * very draw that carries it, before the host lays them. Another item's
+ * slides are let go.
+ */
+export function inboxThreadSeen(
+  seen: InboxThreadSeen,
+  itemId: string | undefined,
+  thread: readonly InboxMessage[],
+  older: InboxThreadOlder | undefined,
+  reading: string | undefined,
+): InboxThreadSeen {
+  if (seen.itemId === itemId && seen.thread === thread) return seen;
+  const slides = seen.itemId === itemId ? seen.slides : undefined;
+  const base = inboxThreadOlderOrReading(inboxThreadOlderWithSlides(older, slides), reading);
+  const slide = seen.itemId === itemId ? inboxThreadSlideOf(base, seen.thread, thread) : undefined;
+
+  return {
+    itemId,
+    thread,
+    slides: slide === undefined ? slides : inboxThreadSlidesWith(slides, slide),
+  };
+}
 
 export const inboxItemSchema = EffectSchema.Struct({
   id: wireUuidSchema,
@@ -904,12 +1158,10 @@ const STARTED_TITLE_CHARS = 60;
 
 const STARTED_TITLE_FALLBACK = "Untitled item";
 
-const CODE_FENCE = /^\s*(?:```|~~~)/u;
-
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
 function plainLine(line: string): string {
-  if (CODE_FENCE.test(line) || THEMATIC_BREAK.test(line)) return "";
+  if (fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line)) return "";
 
   return linkLabels(line.replace(/!\[/gu, "["))
     .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u, "")

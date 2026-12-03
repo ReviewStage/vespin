@@ -1,3 +1,4 @@
+import { isLowercaseUuid } from "@repo/wire";
 import { encodedStep } from "./link-grammar.js";
 import { isLinkHome, LINK_HOME_PATTERN, LINK_ORIGIN } from "./link-home.js";
 import { insideCode } from "./mention-link.js";
@@ -11,8 +12,6 @@ const TASK_STEP = {
 } as const;
 
 const TASK_STEPS: ReadonlySet<string> = new Set(Object.values(TASK_STEP));
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const ADDRESS_IN_TEXT = new RegExp(
   `${LINK_HOME_PATTERN}\\/[^\\s/()]{1,200}\\/(?:${TASK_STEP.WRITTEN}|${TASK_STEP.OLDER})\\/([0-9a-f-]{36})\\/files\\/([0-9a-f-]{36})(?![\\w-])`,
@@ -70,7 +69,7 @@ export function descriptionAttachmentOf(address: string): DescriptionAttachmentR
 
   if (!wellFormed || taskId === undefined || attachmentId === undefined) return undefined;
 
-  if (!UUID.test(taskId) || !UUID.test(attachmentId)) return undefined;
+  if (!isLowercaseUuid(taskId) || !isLowercaseUuid(attachmentId)) return undefined;
 
   return { taskId, attachmentId };
 }
@@ -79,7 +78,8 @@ export function descriptionAttachmentIdsIn(text: string, taskId: string): readon
   const named = new Set<string>();
 
   for (const [, task, attachment] of text.matchAll(ADDRESS_IN_TEXT)) {
-    if (task === taskId && attachment !== undefined && UUID.test(attachment)) named.add(attachment);
+    if (task === taskId && attachment !== undefined && isLowercaseUuid(attachment))
+      named.add(attachment);
   }
 
   return [...named];

@@ -1,5 +1,6 @@
 import { type Agent, forgetAgentPublishedRead } from "@repo/database/models/agent-store";
-import { AGENT_STATUS, type AgentAuthor, type AgentPullRequest } from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
+import type { AgentAuthor, AgentPullRequest } from "@repo/features/agent-wire";
 import { githubPullRequestNumberSchema } from "@repo/features/github-repositories-wire";
 import { readEither } from "@repo/wire/effect";
 import { Cache, Effect, Result } from "effect";
@@ -49,7 +50,7 @@ const keptPublished = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
 ) {
   const status = yield* statusOf(agent);
-  const ended = status !== AGENT_STATUS.STARTING && status !== AGENT_STATUS.RUNNING;
+  const ended = !agentAtWork(status);
 
   return yield* Cache.get(published, new PublishedKey({ userId, agentId: agent.id, ended })).pipe(
     Effect.catchTag(

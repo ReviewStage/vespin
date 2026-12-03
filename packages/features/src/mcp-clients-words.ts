@@ -2,12 +2,15 @@ import { MCP_ACCESS_TOKEN_MINUTES, type McpClient } from "./mcp-client-wire.js";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "./oauth-client-ids.js";
 import { ON_THIS_COMPUTER, oauthRedirectDestination } from "./oauth-consent.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { type Noun, noneYetWords } from "./words.js";
+
+const CONNECTED_APP: Noun = { one: "connected app", many: "connected apps" };
 
 export const MCP_CLIENTS_WORDS = {
   TITLE: "MCP",
   CAPTION: `Use ${PRODUCT_NAME} from Claude Code, Cursor, ChatGPT, and other AI apps.`,
   READ_FAILED: "The connected apps could not be read.",
-  NONE: "No apps connected yet.",
+  NONE: noneYetWords(CONNECTED_APP),
   UNNAMED: "Unnamed app",
   DISCONNECT: "Disconnect",
   REVOKED: `Disconnected. Its access ends within ${MCP_ACCESS_TOKEN_MINUTES} minutes.`,

@@ -4,6 +4,7 @@ on:
   pull_request:
   merge_group:
     types: [checks_requested]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,13 +15,23 @@ concurrency:
 
 jobs:
   portable:
-    name: TypeScript checks
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint and repository checks
+            command: ./scripts/check.sh --without typecheck --without export:ios --without smoke --without test
+          - name: TypeScript checks
+            command: pnpm check --without lint --without knip --without export:ios --without test
+          - name: iOS bundle
+            command: pnpm check --without lint --without knip --without typecheck --without smoke --without test
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
-      - run: ./scripts/check.sh --without test
+      - run: ${{ matrix.command }}
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
@@ -29,22 +40,16 @@ jobs:
     name: Tests (${{ matrix.slice }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # Note that each package's `tu-select-js vitest` proves which repository asks Turnstile Select with this token.
+      id-token: write
+    env:
+      TURNSTILE_SELECT_URL: https://select.withturnstile.com
     strategy:
       fail-fast: false
       matrix:
         include:
-          - slice: panel 1/6
-            task: test:vitest --filter=@repo/panel -- --shard=1/6
-          - slice: panel 2/6
-            task: test:vitest --filter=@repo/panel -- --shard=2/6
-          - slice: panel 3/6
-            task: test:vitest --filter=@repo/panel -- --shard=3/6
-          - slice: panel 4/6
-            task: test:vitest --filter=@repo/panel -- --shard=4/6
-          - slice: panel 5/6
-            task: test:vitest --filter=@repo/panel -- --shard=5/6
-          - slice: panel 6/6
-            task: test:vitest --filter=@repo/panel -- --shard=6/6
           - slice: service 1/4
             task: test:vitest --filter=@repo/service -- --shard=1/4
           - slice: service 2/4
@@ -53,16 +58,10 @@ jobs:
             task: test:vitest --filter=@repo/service -- --shard=3/4
           - slice: service 4/4
             task: test:vitest --filter=@repo/service -- --shard=4/4
-          - slice: web 1/2
-            task: test:vitest --filter=@repo/web -- --shard=1/2
-          - slice: web 2/2
-            task: test:vitest --filter=@repo/web -- --shard=2/2
-          - slice: ui
-            task: test:vitest --filter=@repo/ui
-          - slice: database
-            task: test:vitest --filter=@repo/database
+          - slice: panel, web and database
+            task: test:vitest --filter=@repo/panel --filter=@repo/web --filter=@repo/database
           - slice: the rest
-            task: test:vitest --filter=!@repo/panel --filter=!@repo/service --filter=!@repo/web --filter=!@repo/ui --filter=!@repo/database
+            task: test:vitest --filter=!@repo/service --filter=!@repo/panel --filter=!@repo/web --filter=!@repo/database
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup
@@ -124,6 +123,7 @@ jobs:
 
   agent-image:
     name: Agent image
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -137,7 +137,9 @@ jobs:
         run: |
           pnpm --filter @repo/agent-runner build
           tag=$(pnpm --silent --filter @repo/web agent-image "$RUNNER_TEMP/agent-image" | tail -n 1)
-          echo "image=vcr.vercel.com/$TEAM/$PROJECT/agent-image:$tag" >> "$GITHUB_OUTPUT"
+          repository="vcr.vercel.com/$TEAM/$PROJECT/agent-image"
+          echo "image=$repository:$tag" >> "$GITHUB_OUTPUT"
+          echo "run-image=$repository:$tag-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
         env:
           TEAM: ${{ vars.VERCEL_TEAM_SLUG }}
           PROJECT: ${{ vars.VERCEL_PROJECT_SLUG }}
@@ -154,28 +156,94 @@ jobs:
         env:
           IMAGE: ${{ steps.stage.outputs.image }}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-        if: steps.pushed.outputs.found != 'true'
-      - name: Build and push
+      # Queue entries with the same context build the same content tag at once, and a tag
+      # another entry pushes again changes under whoever waits on it. So each run pushes a
+      # tag of its own that no other run writes, waits on that, and only then promotes the
+      # exact digest it checked to the content tag, as vercel/vcr-action's README sets out.
+      # Note that a content tag found already is one a run promoted after its wait, so it
+      # is ready, and that VCR's optimized digest is an index, which no wait can read again.
+      # The login's VCR token lasts about ten minutes, and a cold build can take longer,
+      # so build first, then log in again and push with a fresh token.
+      - name: Build
         if: steps.pushed.outputs.found != 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ runner.temp }}/agent-image
           platforms: linux/amd64
           provenance: false
-          tags: ${{ steps.stage.outputs.image }}
+          tags: ${{ steps.stage.outputs.run-image }}
+          outputs: type=cacheonly
+      - name: Log in to VCR again
+        if: steps.pushed.outputs.found != 'true'
+        uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
+      - name: Push this run's tag
+        if: steps.pushed.outputs.found != 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ runner.temp }}/agent-image
+          platforms: linux/amd64
+          provenance: false
+          tags: ${{ steps.stage.outputs.run-image }}
           outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Wait for Vercel to prepare it
+        id: optimized
+        if: steps.pushed.outputs.found != 'true'
         uses: vercel/vcr-action/wait-for-optimized-image@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
         with:
-          image: ${{ steps.stage.outputs.image }}
+          image: ${{ steps.stage.outputs.run-image }}
           timeout-seconds: 1800
+      # Note that the wait can outlast the login's token, so log in once more to promote.
+      - name: Log in to VCR to promote
+        if: steps.pushed.outputs.found != 'true'
+        uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
+      - name: Promote the checked image to its content tag
+        if: steps.pushed.outputs.found != 'true'
+        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE" "${RUN_IMAGE%:*}@$DIGEST"
+        env:
+          IMAGE: ${{ steps.stage.outputs.image }}
+          RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
+          DIGEST: ${{ steps.optimized.outputs.digest }}
+
+  merge-group-head:
+    # A commit pushed seconds before a PR is queued can be left out of its merge group,
+    # which GitHub then merges anyway (#12361, #12438). The queue squashes, so a group's
+    # tree is its base merged with the PR's head: fail a group whose tree is not that for
+    # the head the PR has now, so the queue drops it and the PR is queued again.
+    name: Merge group holds the PR's head
+    if: ${{ github.event_name == 'merge_group' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - run: |
+          pr=$(sed -nE 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<< "$HEAD_REF")
+          test -n "$pr" || { echo "No pull request named in $HEAD_REF"; exit 1; }
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha)
+          git fetch --quiet --filter=blob:none origin "pull/$pr/head"
+          expected=$(git merge-tree --write-tree "$BASE_SHA" "$head" | head -n 1)
+          actual=$(git rev-parse "$GROUP_SHA^{tree}")
+          echo "PR #$pr head $head: expected tree $expected, merge group tree $actual"
+          test "$expected" = "$actual"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GROUP_SHA: ${{ github.event.merge_group.head_sha }}
 
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [portable, tests, postgres, agent-image]
+    needs: [portable, tests, postgres, agent-image, merge-group-head]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -31,7 +31,7 @@ const SAME_ORIGIN_ANSWER = {
   "cross-origin-resource-policy": "same-origin",
 } as const;
 
-export const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
+const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
 const HOSTED_API_FLOOR = 11;
 

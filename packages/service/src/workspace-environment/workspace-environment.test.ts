@@ -13,6 +13,7 @@ import {
   listWorkspaceEnvironment,
   putWorkspaceVariable,
   saveWorkspaceVariables,
+  workspaceConfigValues,
 } from "./workspace-environment.js";
 
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
@@ -42,13 +43,23 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
       const variable = { workspaceId, name: config.name };
 
       for (const refused of [
-        listWorkspaceEnvironment(ring, outsider, workspaceId),
-        putWorkspaceVariable(ring, outsider, variable, Redacted.make("eu-west-1")),
-        saveWorkspaceVariables(ring, outsider, { workspaceId, secret: false, variables: [config] }),
-        deleteWorkspaceVariable(ring, outsider, variable),
+        Effect.asVoid(listWorkspaceEnvironment(ring, outsider, workspaceId)),
+        Effect.asVoid(putWorkspaceVariable(ring, outsider, variable, Redacted.make("eu-west-1"))),
+        Effect.asVoid(
+          saveWorkspaceVariables(ring, outsider, {
+            workspaceId,
+            secret: false,
+            variables: [config],
+          }),
+        ),
+        Effect.asVoid(deleteWorkspaceVariable(ring, outsider, variable)),
       ]) {
         assert.deepEqual(yield* Effect.flip(refused), HOSTED_REFUSAL.NOT_FOUND);
       }
+
+      // Note that the live read's configs are read after its wait, so its admission before it does not hold them: the statement reading them does.
+      assert.deepEqual(yield* workspaceConfigValues(ring, outsider, workspaceId), []);
+      assert.deepEqual(yield* workspaceConfigValues(ring, owner, workspaceId), [config]);
 
       const listed = yield* listWorkspaceEnvironment(ring, owner, workspaceId);
 

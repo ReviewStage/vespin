@@ -36,6 +36,7 @@ import { beginPanelSpan, PANEL_SPAN } from "../panel-spans.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
+import { askInboxFeed } from "../tasks/inbox-feed-asked.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useVersionHistoryExits } from "../version-history-route.js";
 import { useBoardRoute, usePersonRoute } from "../workspace-routes.js";
@@ -275,7 +276,11 @@ export function useInboxDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
   };
 
   return {
-    open: () => stand(false, undefined),
+    open: () => {
+      // Note that the Inbox pressed while it stands is the reader asking for it up to date.
+      if (standing && narrowed === undefined) askInboxFeed();
+      stand(false, undefined);
+    },
     openItem: (chosen) => stand(true, chosen),
     choose: (chosen) => route.onChoose(chosen),
     widen: route.onWiden,

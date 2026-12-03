@@ -52,6 +52,8 @@ export * from "./device.js";
 
 export * from "./device-agent.js";
 
+export * from "./device-login-limit.js";
+
 export * from "./favorite.js";
 
 export * from "./github-connect-intent.js";
@@ -173,5 +175,7 @@ export * from "./workspace-sandbox-script-run.js";
 export * from "./workspace-sandbox-size.js";
 
 export * from "./workspace-token-repository.js";
+
+export * from "./workspace-unchecked-app-repository.js";
 
 export * from "./write-receipt.js";

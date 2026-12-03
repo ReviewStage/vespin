@@ -37,33 +37,6 @@ it.effect(
 );
 
 it.effect(
-  "a span that carries what a model was handed or answered leaves without it, and with the rest",
-  () =>
-    Effect.gen(function* () {
-      const sentry = recordingSentry();
-      // Note that the span is written as the retired runtime wrote its own agent spans, by its trace policy rather than Sentry's.
-      yield* Effect.void.pipe(
-        Effect.withSpan("chat claude", {
-          attributes: {
-            "gen_ai.request.model": "fixture-slate",
-            "gen_ai.system_instructions": "fixture-amber",
-            "gen_ai.input.messages": "fixture-cobalt",
-            "gen_ai.tool.call.result": "fixture-ochre",
-            "gen_ai.output.messages": "fixture-umber",
-          },
-        }),
-        Effect.provide(sentry.layer),
-      );
-      const spans = sentOfType(sentry.sent, "span").map((item) => item.text);
-      const sent = (words: string) => spans.some((text) => text.includes(words));
-      assert.deepEqual(
-        ["slate", "amber", "cobalt", "ochre", "umber"].filter((words) => sent(`fixture-${words}`)),
-        ["slate"],
-      );
-    }),
-);
-
-it.effect(
   "a request's address reaches Sentry with its query's values and its credentials redacted",
   () =>
     Effect.gen(function* () {

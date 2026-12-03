@@ -59,6 +59,7 @@ import type {
   AppInboxFoundPlaces,
   AppInboxItems,
   AppInboxRead,
+  AppInboxStarts,
   AppThisMacHosts,
   AppWorkspacePhotos,
   SessionReplayState,
@@ -69,90 +70,51 @@ import {
   machineCommandDeviceSchema,
 } from "./machine-command-ask.js";
 
-/** Everything a window's bootstrap reads of the host, in one answer. */
 export interface HostBootstrap {
   settings: AppSettings;
   account: AccountSnapshot;
   sessionReplay: SessionReplayState;
-  /** What the signed-in account may open in the app, as the host last read it. */
   access: AppAccessSlice;
 }
 
 interface HostSettingsChange {
   settings: AppSettings;
-  /** The opaque reporter whose write produced the change, so the relay can skip echoing it. */
   reporter?: string;
 }
 
-/**
- * The client's door to the host over the Gateway for what is not a declared
- * act, which the act port answers from the composers directly
- * (`act-port/declared-acts.ts`): the events the host pushes, each read by
- * its `on*Changed` reader; the snapshots a window boots from; main's own
- * follow of what waits across the account; and the calls the rest of the
- * client makes of its own accord. Those callers are the client's state and
- * notices (`client/operator-client.ts`, `client/client-notices.ts`), the
- * desktop's window service and network watch, the web tab's host
- * (`web-host.ts`), the desktop's mirror ensure (`register-desktop-ipc.ts`),
- * and the terminal and browser-live procedures, whose platform work is
- * their own.
- *
- * Every method answers an effect: it composes one request and reads its
- * answer, and nothing here runs it; whoever asked yields it. The host is
- * this same process, so an answer that is not the shape the method
- * documents is a defect of the build rather than a reachable host state.
- * Nothing here holds host state.
- */
 export interface HostOperator {
   bootstrap(): Effect.Effect<Option.Option<HostBootstrap>>;
   settingsSnapshot(): Effect.Effect<Option.Option<AppSettings>>;
-  /** Which machine This Mac is and the device its host's record names, held by the host for the session, whole, each time it moves; never on a platform with no This Mac. */
   onThisMacHostChanged(listener: (held: AppThisMacHosts) => void): () => void;
   accountSnapshot(): Effect.Effect<Option.Option<AccountSnapshot>>;
   recordEvent<Name extends ProductEventName>(
     name: Name,
     properties: ProductEventPropertiesFor<Name>,
   ): Effect.Effect<void>;
-  /** The Mac woke or unlocked: the host follows the task list again from a fresh seal. */
   tasksResync(): Effect.Effect<void>;
-  /** The app reaches the service again: the host asks every read a window holds again, and follows the task list again from a fresh seal. */
   tasksRegained(): Effect.Effect<void>;
-  /** The account's workspaces read again, where the host's last read is a minute old. */
   workspacesRefresh(): Effect.Effect<void>;
-  /** One version of one page of a task with its HTML, for the frame that draws it; or that the service did not answer. */
   tasksPage(params: TasksPageParams): Effect.Effect<TasksPageAnswer>;
-  /** Every listed workspace's photo the host holds, whole, each time one is fetched or let go. */
   onWorkspacePhotosChanged(listener: (held: AppWorkspacePhotos) => void): () => void;
-  /** One live follow's slice the host holds for the windows, whole, named by its read, each time any of its keys moves (`contract/live-follow.ts`). */
   onLiveReadChanged(listener: (changed: LiveReadChanged) => void): () => void;
-  /** What waits on the developer across the account, followed from now until let go or signed out, heard through `onAccountInboxChanged`; following again starts over. */
   agentAccountInboxFollow(): Effect.Effect<void>;
-  /** The account inbox let go: nothing more is heard of it until it is followed again. */
   agentAccountInboxUnfollow(): Effect.Effect<void>;
-  /** The Manager chat threads the account is in, held for main's notices until let go, told on their live follow's slice as a window's hold tells them. */
   managerThreadsHold(): Effect.Effect<void>;
-  /** Main's hold on the Manager chat threads let go. */
   managerThreadsUnhold(): Effect.Effect<void>;
-  /** What waits across the followed account, or why there is none, each time it moves. */
   onAccountInboxChanged(listener: (answer: AgentAccountInboxAnswerView) => void): () => void;
-  /** Every inbox item the account reaches, whole, each time the host's read of them for the session moves. */
   onInboxItemsChanged(listener: (read: AppInboxRead) => void): () => void;
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
   onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
-  /** The account's preferences row, whole, each time the host's read of it for the session moves or a write is drawn over it. */
+  onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
   onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
   onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
   onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
   onAccountAccessChanged(listener: (access: AppAccessSlice) => void): () => void;
   onSessionReplayChanged(listener: (replay: SessionReplayState) => void): () => void;
   onTasksChanged(listener: (view: ListedTasksView) => void): () => void;
-  /** The commands agents asked to run on this Mac that wait on the developer, whole, each time one is asked or answered. */
   onMachineCommandAsksChanged(listener: (asks: readonly MachineCommandAsk[]) => void): () => void;
-  /** The device this Mac claims commands as for the account signed in, or none before it joined for it, at every look the Mac takes at its device, moved or not. */
   onMachineCommandDeviceChanged(listener: (deviceId: string | undefined) => void): () => void;
-  /** How many changes made offline the service refused as they were sent again, each time the count moves. */
   onOfflineRefusedChanged(listener: (count: number) => void): () => void;
-  /** An agent's shells and where its sandbox stands, or why not; none where the host could not answer. */
   terminalList(params: { agentId: string }): Effect.Effect<TerminalsActAnswer | undefined>;
   terminalCreate(params: {
     agentId: string;
@@ -168,7 +130,6 @@ export interface HostOperator {
     terminalId: string;
   }): Effect.Effect<TerminalsActAnswer | undefined>;
   terminalResume(params: { agentId: string }): Effect.Effect<TerminalResumedActAnswer | undefined>;
-  /** One shell attached under the connection id given; whether the host took the attach. */
   terminalConnect(params: {
     connectionId: string;
     agentId: string;
@@ -180,40 +141,25 @@ export interface HostOperator {
   terminalResize(params: { connectionId: string; cols: number; rows: number }): Effect.Effect<void>;
   terminalAck(params: { connectionId: string; bytes: number }): Effect.Effect<void>;
   terminalDisconnect(params: { connectionId: string }): Effect.Effect<void>;
-  /** Every waiting connection opened again now, as after the Mac woke. */
   terminalWake(): Effect.Effect<void>;
-  /** What an attached shell printed, by its connection. */
   onTerminalOutput(
     listener: (output: { connectionId: string; data: Uint8Array }) => void,
   ): () => void;
-  /** How an attached shell's connection stands, by its connection. */
   onTerminalState(listener: (state: TerminalStateEvent) => void): () => void;
-  /** A cloud agent's mirror on this Mac made where none stands, answered with its folder; none where the host could not. */
   mirrorEnsure(params: { agentId: string }): Effect.Effect<string | undefined>;
-  /** One cloud Browser tab's live view opened under the connection id given; whether the host took it. */
   browserLiveConnect(params: {
     connectionId: string;
     agentId: string;
     tabId: string;
   }): Effect.Effect<boolean>;
-  /** One text frame for the service on a live view's connection. */
   browserLiveSend(params: { connectionId: string; text: string }): Effect.Effect<void>;
-  /** A live view's connection let go, its socket closed. */
   browserLiveDisconnect(params: { connectionId: string }): Effect.Effect<void>;
-  /** One text frame the service sent on a live view, by its connection. */
   onBrowserLiveMessage(listener: (message: BrowserLiveMessageEvent) => void): () => void;
-  /** A live view's socket closed, with its code, by its connection. */
   onBrowserLiveClosed(listener: (closed: BrowserLiveClosedEvent) => void): () => void;
-  /** The one agent forwarded to this Mac's localhost and how its forwarding stands, or none, each time it moves. */
   onPortForwardingChanged(listener: (forwarding: PortForwarding) => void): () => void;
-  /** How each cloud agent's mirror on this Mac stands until its worktree does, by the agent, each time one moves. */
   onMirrorsChanged(listener: (mirrors: MirrorStandings) => void): () => void;
 }
 
-/**
- * The host's answer to a call, read by its schema; `unanswered` where the
- * host refused it or answered a shape its method does not document.
- */
 function answerOf<Answer, Encoded, Unanswered>(
   schema: EffectSchema.Codec<Answer, Encoded>,
   unanswered: Unanswered,
@@ -229,30 +175,20 @@ interface HostOperatorOptions {
   report: (message: string) => void;
 }
 
-/**
- * The host's answers are the same structured-clone payloads the windows
- * already receive over the bridge, carried through the protocol as JSON. The
- * readers below check the field the client itself decides on and hand the
- * rest on to the act, whose own answer guard is checked in the router and
- * again in the window that asked.
- */
 function record(result: GatewayCallResult): WireRecord | undefined {
   return result.ok && isRecord(result.result) ? result.result : undefined;
 }
 
-/** One answered value of the host's, as the domain type its method documents. */
 function answered<Value>(value: UnparsedWireValue): Value | undefined {
   // SAFETY: the host is our own authenticated process answering the shape the method documents; the act's own answer guard re-checks it before a renderer sees it.
   return value === undefined ? undefined : (value as Value);
 }
 
-/** One live follow's slice as the host tells it: its read's name, and the slice whole. */
 export interface LiveReadChanged {
   readonly read: LiveRead;
   readonly held: unknown;
 }
 
-/** A task call that reached no answer, as every task method answers one. */
 const TASK_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
 export function createHostOperator(options: HostOperatorOptions): HostOperator {
@@ -271,7 +207,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     onThisMacHostChanged: (listener) =>
       on(
         GATEWAY_EVENT.THIS_MAC_HOST_CHANGED,
-        // Note that This Mac is the host's own, handed over in this process, so it is passed on as built, as the held beats are.
         (payload) => (isRecord(payload) ? answered<AppThisMacHosts>(payload) : undefined),
         listener,
       ),
@@ -287,7 +222,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         fire(
           client.call(GATEWAY_METHOD.ANALYTICS_RECORD, {
-            // The host reads the event against the allowlist again before it is queued.
             event: { name, at, properties: carried(properties) },
           }),
         ),
@@ -307,14 +241,12 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     onWorkspacePhotosChanged: (listener) =>
       on(
         GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED,
-        // Note that the held photos are the host's own, handed over in this process, so they are passed on as built, as the held people are.
         (payload) => (isRecord(payload) ? answered<AppWorkspacePhotos>(payload) : undefined),
         listener,
       ),
     onLiveReadChanged: (listener) =>
       on(
         GATEWAY_EVENT.LIVE_READ_CHANGED,
-        // Note that the held slice is the host's own, handed over in this process, so it is passed on as built, as the held models are.
         (payload) =>
           isRecord(payload) && isWireString(payload.read)
             ? answered<LiveReadChanged>(payload)
@@ -339,21 +271,18 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     onAccountPreferencesChanged: (listener) =>
       on(
         GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED,
-        // Note that the read is the host's own, handed over in this process, so it is passed on as built, as the inbox items are.
         (payload) => (isRecord(payload) ? answered<AppAccountPreferences>(payload) : undefined),
         listener,
       ),
     onInboxItemsChanged: (listener) =>
       on(
         GATEWAY_EVENT.INBOX_ITEMS_CHANGED,
-        // Note that the read is the host's own, handed over in this process, so it is passed on as built, as the tasks are.
         (payload) => (isRecord(payload) ? answered<AppInboxRead>(payload) : undefined),
         listener,
       ),
     onInboxOlderChanged: (listener) =>
       on(
         GATEWAY_EVENT.INBOX_OLDER_CHANGED,
-        // Note that the read is the host's own, handed over in this process, so it is passed on as built, as the feed's is.
         (payload) =>
           isRecord(payload) ? answered<AppHostRead<AppInboxItems>>(payload) : undefined,
         listener,
@@ -361,8 +290,16 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     onInboxFoundChanged: (listener) =>
       on(
         GATEWAY_EVENT.INBOX_FOUND_CHANGED,
-        // Note that the places are the host's own, handed over in this process, so they are passed on as built, as the older items are.
         (payload) => (isRecord(payload) ? answered<AppInboxFoundPlaces>(payload) : undefined),
+        listener,
+      ),
+    onInboxStartsChanged: (listener) =>
+      on(
+        GATEWAY_EVENT.INBOX_STARTS_CHANGED,
+        (payload) =>
+          isRecord(payload) && Array.isArray(payload.starts)
+            ? answered<AppInboxStarts>(payload)
+            : undefined,
         listener,
       ),
     onSettingsChanged: (listener) =>
@@ -411,9 +348,6 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
     onTasksChanged: (listener) =>
       on(
         GATEWAY_EVENT.TASKS_CHANGED,
-        // Note that the view is the host's own, handed over in this process
-        // (`gatewayHost`), so it is passed on as built: a decode here would
-        // only rebuild the same tree new, and every comparison after it walk it.
         (payload) => (isRecord(payload) ? answered<ListedTasksView>(payload) : undefined),
         listener,
       ),

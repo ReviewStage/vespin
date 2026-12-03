@@ -100,9 +100,12 @@
  * words, and only one that failed, was stopped, or hit its plan's usage limit
  * is said so, with the agent's link, since the agent cannot say that itself;
  * a picture it showed is shared there only where it sends one itself
- * (`send_slack_message`'s `files`). A run's result DM shares the pictures,
- * recordings, and sound clips the agent showed with `show_media` in that turn
- * as files under it (`SlackWorkspaceBot.upload`). An agent started from Slack
+ * (`send_slack_message`'s `files`). A Manager's turn is said so only where a
+ * message of that thread opened it, since it talks with many people at once,
+ * and a Manager's thread is made its current one before its message is sent
+ * rather than after, and the message names where to answer outright. A
+ * run's result DM shares the pictures, recordings, and sound clips the agent
+ * showed with `show_media` in that turn as files under it (`SlackWorkspaceBot.upload`). An agent started from Slack
  * and its task follow the lifecycle of one started in the app: no turn's end
  * archives the agent or moves its task (`tasks/task-finish.ts`), which stand
  * until a member or an agent settles them, and a message in the thread brings
@@ -137,7 +140,7 @@ import {
   touchSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
-import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { type SettledAgentTurn, storeWriter, turnOpeningLine } from "@repo/database/models/writer";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { shownPicturesOf } from "@repo/features/agent-pictures-model";
@@ -145,12 +148,10 @@ import { isShowMediaTool } from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
+  AGENT_KIND,
   type AgentAttachment,
 } from "@repo/features/agent-wire";
-import {
-  CONVERSATION_MEDIA_TYPE,
-  type ConversationMediaType,
-} from "@repo/features/conversation-picture-wire";
+import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
@@ -255,20 +256,6 @@ const CUT_MARK = "\n… (cut to fit; read the rest in Slack)";
 
 /** The most pictures of one turn shared in its thread: its first ones shown. */
 const TURN_UPLOADS = 10;
-
-/** The extension a shown picture is named with in Slack, by its type, which Slack draws it by. */
-const MEDIA_EXTENSION = {
-  [CONVERSATION_MEDIA_TYPE.PNG]: "png",
-  [CONVERSATION_MEDIA_TYPE.JPEG]: "jpg",
-  [CONVERSATION_MEDIA_TYPE.WEBP]: "webp",
-  [CONVERSATION_MEDIA_TYPE.WEBM]: "webm",
-  [CONVERSATION_MEDIA_TYPE.MP4]: "mp4",
-  [CONVERSATION_MEDIA_TYPE.WAV]: "wav",
-  [CONVERSATION_MEDIA_TYPE.MP3]: "mp3",
-  [CONVERSATION_MEDIA_TYPE.M4A]: "m4a",
-  [CONVERSATION_MEDIA_TYPE.AAC]: "aac",
-  [CONVERSATION_MEDIA_TYPE.OGG]: "ogg",
-} as const satisfies Record<ConversationMediaType, string>;
 
 /** The emoji the bot marks a reply it posted on an inbox thread with, as Slack names 👀; no agent stands there to react. */
 const HEARD_EMOJI = "eyes";
@@ -677,6 +664,20 @@ function messageAt(addressed: SlackAddressed): string {
   return `channel \`${addressed.channel}\`, message \`${addressed.ts}\``;
 }
 
+/** Whether the message was written in a DM to the bot rather than in a channel. */
+function inDirectMessage(addressed: SlackAddressed): boolean {
+  return addressed.channel.startsWith(DIRECT_CHANNEL_PREFIX);
+}
+
+/** Where a Manager answers a message in a Slack thread, named outright: the DM's member, or the channel, and the thread's `ts`. */
+function managerReplyPlace(addressed: SlackAddressed, userId: string): string {
+  const place = inDirectMessage(addressed)
+    ? `\`member\` \`${userId}\``
+    : `\`channel\` \`${addressed.channel}\``;
+
+  return `That thread sees only what you send there with \`send_slack_message\`, with ${place} and \`thread\` \`${threadOf(addressed)}\`; neither your chat nor your final message is posted there.`;
+}
+
 /**
  * The agent's prompt: the member's words as they wrote them, the message's
  * link and how to reply in its thread (`SLACK_REPLY_GUIDE`), then the
@@ -757,6 +758,29 @@ function followUpPrompt(addressed: SlackAddressed, permalink: Option.Option<stri
     addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
     "---",
     `A member wrote this in ${where} you were started from, ${messageAt(addressed)}. ${SLACK_REPLY_REMINDER}`,
+  ].join("\n\n");
+}
+
+/**
+ * A later message in a Manager's Slack thread as it reads it: as a coding
+ * agent's (`followUpPrompt`), with where to answer named outright
+ * (`managerReplyPlace`), since its current thread may have moved by the time
+ * it answers.
+ */
+function managerFollowUpPrompt(
+  addressed: SlackAddressed,
+  permalink: Option.Option<string>,
+  userId: string,
+): string {
+  const where = Option.match(permalink, {
+    onNone: () => "a Slack thread you speak in",
+    onSome: (link) => `a Slack thread you speak in (${link})`,
+  });
+
+  return [
+    addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
+    "---",
+    `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(addressed, userId)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
   ].join("\n\n");
 }
 
@@ -864,6 +888,11 @@ const sendToAgent = Effect.fnUntraced(function* (
 
   const permalink = yield* bot.permalink(addressed.channel, addressed.ts);
   const attachments = yield* sharedFiles(bot, addressed.files);
+  const manager = agent.value.kind === AGENT_KIND.MANAGER;
+  const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
+
+  // Note that a Manager's thread is made current before the steer, because its turn may answer, react, or fail at once, and every one of them reads its current thread.
+  if (manager) yield* touchSlackAgentThread(kept);
 
   const sent = yield* Effect.result(
     steerAgent(
@@ -872,7 +901,9 @@ const sendToAgent = Effect.fnUntraced(function* (
       userId,
       agent.value,
       {
-        text: followUpPrompt(addressed, permalink),
+        text: manager
+          ? managerFollowUpPrompt(addressed, permalink, userId)
+          : followUpPrompt(addressed, permalink),
         attachments,
         // Only the member's own words hand the agent servers, never the note after them.
         serverWords: addressed.text,
@@ -908,12 +939,8 @@ const sendToAgent = Effect.fnUntraced(function* (
     return;
   }
 
-  // Note that the thread becomes the agent's current one only once the agent took the message, so a refusal leaves its turns posted where they were.
-  yield* touchSlackAgentThread({
-    organizationId,
-    channelId: addressed.channel,
-    threadTs: threadOf(addressed),
-  });
+  // Note that a coding agent's thread becomes its current one only once the agent took the message, so a refusal leaves its turns posted where they were.
+  if (!manager) yield* touchSlackAgentThread(kept);
 });
 
 /**
@@ -1206,6 +1233,39 @@ function turnNotice(turn: SettledAgentTurn): Option.Option<SlackMessageContent> 
   return Option.none();
 }
 
+/** Slack's permalink's message `ts` (`p` and its digits, the last six past the point). */
+const PERMALINK_MESSAGE = /^p(\d+)(\d{6})$/u;
+
+/**
+ * Whether a Slack permalink names a message of the thread: in its channel
+ * (`/archives/<channel>/`), and the thread's own first message or a reply
+ * under it (`thread_ts`), as Slack spells a message's link.
+ */
+function permalinkIn(url: string, thread: SlackThread): boolean {
+  const parsed = URL.parse(url);
+  const [, archives, channel, message] = parsed?.pathname.split("/") ?? [];
+
+  if (parsed === null || archives !== "archives" || channel !== thread.channelId) return false;
+  const digits = PERMALINK_MESSAGE.exec(message ?? "");
+  const own = digits === null ? undefined : `${digits[1]}.${digits[2]}`;
+
+  return (parsed.searchParams.get("thread_ts") ?? own) === thread.threadTs;
+}
+
+/** Whether a line Slack carried from this thread opened the turn: the first of the member's lines it took, its link naming a message of the thread. */
+const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
+  Effect.map(
+    turnOpeningLine({ userId: turn.userId, conversationId: turn.conversationId }, turn.turnId),
+    Option.exists(
+      (line) =>
+        line.metadata !== null &&
+        "channel" in line.metadata &&
+        line.metadata.channel === MESSAGE_CHANNEL.SLACK &&
+        line.metadata.url !== undefined &&
+        permalinkIn(line.metadata.url, thread),
+    ),
+  );
+
 /** The pictures, recordings, and sound clips the turn's `show_media` and `show_image` calls kept beside the transcript, in the order shown, each under its caption, which a run's result DM shares; one not kept is left out. */
 const shownUploads = Effect.fnUntraced(function* (
   conversationId: string,
@@ -1324,7 +1384,12 @@ export function postTurnToSlack(
     }
 
     const { channelId, threadTs } = place.value.thread;
-    const notice = turnNotice(turn);
+
+    // Note that a Manager's turn is said in its thread only where a message of that thread opened it, because a Manager talks with many people and its turn for another is no business of the thread's.
+    const notice =
+      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, place.value.thread))
+        ? Option.none()
+        : turnNotice(turn);
 
     if (Option.isSome(notice)) {
       yield* bot.reply(channelId, threadTs, {

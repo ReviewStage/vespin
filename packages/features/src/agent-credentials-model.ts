@@ -125,10 +125,27 @@ export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvid
   ];
 }
 
+/**
+ * What a harness's card says under its list of an agent on a member's own
+ * machine: that it runs on the machine's own sign-in first, and on the
+ * credentials listed once that sign-in is at its limit, which for Codex are
+ * its API keys alone, since a ChatGPT plan never pays on a machine. None for
+ * Gemini, which no machine runs.
+ */
+export const MACHINE_SIGN_IN_FIRST = {
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]:
+    "Agents on a Mac or host use its own Claude sign-in first, then this list.",
+  [PROVIDER_KEY_PROVIDER.OPENAI]:
+    "Agents on a Mac or host use its own Codex sign-in first, then this list's API keys.",
+  [PROVIDER_KEY_PROVIDER.CURSOR]:
+    "Agents on a Mac use its own Cursor sign-in first, then this list.",
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: undefined,
+} as const satisfies Record<CredentialProvider, string | undefined>;
+
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
-  ADD: "Add plan or key",
+  ADD: "Add",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
@@ -147,7 +164,8 @@ export const CREDENTIAL_WORDS = {
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   SAVING_TOKEN: "Saving the token",
-  CHECKING_KEY: "Checking the key",
+  CHECKING: "Checking",
+  ACCEPTED: "Connected",
   DISCONNECT: "Disconnect",
   DISCONNECTING: "Disconnecting",
   DELETE_KEY: "Delete key",
@@ -169,6 +187,8 @@ export const CREDENTIAL_WORDS = {
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
   GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
+  GEMINI_FREE_TIER:
+    "This key's Google Cloud project is on the free tier, which can't run this model. Set up billing for it in AI Studio, then paste the key again.",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
@@ -261,7 +281,7 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
-export function limitWords(plan: SubscriptionKeySummary, now: number): string {
+export function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
   return plan.limitResetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
     : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(plan.limitResetsAt, now)}`;
@@ -321,6 +341,7 @@ export function planProblemWords(
 export function keyLineWords(
   provider: CredentialProvider,
   key: ProviderKeySummary,
+  now: number,
 ): string | undefined {
   const name = HARNESS_INFO[provider].keyName;
 
@@ -330,9 +351,15 @@ export function keyLineWords(
       return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;
-    case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
     case PROVIDER_KEY_STATUS.LIMIT_REACHED:
+      return key.limitResetsAt === undefined
+        ? `Out of credit at ${name}.`
+        : `${limitWords(key, now)}.`;
     case PROVIDER_KEY_STATUS.INELIGIBLE:
+      return provider === PROVIDER_KEY_PROVIDER.GOOGLE
+        ? CREDENTIAL_WORDS.GEMINI_FREE_TIER
+        : `Out of credit at ${name}.`;
+    case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return `Out of credit at ${name}.`;
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return "This key can no longer be read.";
@@ -355,6 +382,16 @@ export function keyRejectionWords(
       return `Couldn't reach ${name} to check this key. Try again.`;
     case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
       return "Too many tries in the last hour. Try again later.";
+    case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
+      return "This key's Google Cloud project is on the free tier, which can't run Gemini 4 Neon. Set up billing for it in AI Studio, then try again.";
+    case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:
+      return "This key's Google billing account is out of Prepay credit. Add credits in AI Studio's Billing page, then try again.";
+    case PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY:
+      return "Google refuses unrestricted keys. In AI Studio's API Keys page, restrict this key to the Gemini API, then try again.";
+    case PROVIDER_KEY_REJECTION.LEAKED_KEY:
+      return "Google blocked this key as leaked. Create a new key in AI Studio and paste that.";
+    case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
+      return "Google needs this key's project verified, or its billing paid. Fix it in AI Studio, then try again.";
   }
 }
 
@@ -376,5 +413,4 @@ export const CHATGPT_DEVICE_WORDS = {
   GETTING_CODE: "Getting a code",
   START_FAILED: "Couldn't reach Codex for a code. Try again.",
   WAIT_FAILED: "Couldn't reach Codex to finish connecting. Try again.",
-  RETRY: "Retry",
 } as const;

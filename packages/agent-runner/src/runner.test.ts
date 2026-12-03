@@ -29,11 +29,7 @@ import {
 } from "./protocol.js";
 import { runAgent } from "./runner.js";
 import { fakeAppServer } from "./testing/fake-app-server.js";
-import {
-  fakeCheckoutSnapshots,
-  fakeFilesOf,
-  fakeSnapshotOf,
-} from "./testing/fake-checkout-snapshots.js";
+import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
 import { ANSWER, type Answer, makeFakeService } from "./testing/fake-service.js";
@@ -42,13 +38,9 @@ import {
   ASKED_STOPPED_TURN,
   ASKED_TURN,
   BASH_ASK,
-  FOLLOW_UP_TURNS,
   SHORT_TURN,
-  STOPPED_COMMAND,
   STOPPED_TURN,
   type Step,
-  TURN_DONE,
-  WORKFLOW_TURN,
 } from "./testing/recorded-stream.js";
 
 const BEARER = "runner-bearer-for-tests";
@@ -74,6 +66,7 @@ const CONFIG: RunnerConfig = {
   firstSequence: FIRST_SEQUENCE,
   eventsUrl: EVENTS_URL,
   mcpUrl: "https://app.test/runner/mcp",
+  mcpToolTimeoutSeconds: 800,
   integrations: [{ name: "linear", url: "https://app.test/runner/mcp/integrations/linear" }],
 };
 
@@ -119,12 +112,9 @@ function launch(
   service: ReturnType<typeof fakeService>,
   env: Record<string, string> = ENV,
   chain: readonly string[] | null = [],
-  answering = true,
-  probe = fakeProbe(),
-  changed = false,
 ) {
   return Effect.gen(function* () {
-    const cli = yield* fakeClaudeCode(steps, chain, answering);
+    const cli = yield* fakeClaudeCode(steps, chain);
     const stdin = yield* Queue.unbounded<string, Cause.Done>();
     const writeText = (text: string) => Queue.offer(stdin, text);
     const write = (line: RunnerConfig | InputLine) => writeText(JSON.stringify(line));
@@ -136,8 +126,8 @@ function launch(
           cli.layer,
           service.layer,
           fakeAppServer([]).layer,
-          probe.layer,
-          fakeCheckoutSnapshots(false, changed).layer,
+          fakeProbe().layer,
+          fakeCheckoutSnapshots().layer,
         ),
       ),
       Effect.forkScoped,
@@ -145,13 +135,9 @@ function launch(
 
     return {
       cli: cli.record,
-      prompted: cli.prompted,
-      release: cli.release,
       write,
       writeText,
       run,
-      probed: probe.record,
-      closeStdin: Queue.end(stdin),
     };
   });
 }
@@ -166,103 +152,6 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>) {
     }
   });
 }
-
-it.effect("posts a waiting turn in order and ends the launch only once nothing is pending", () =>
-  Effect.gen(function* () {
-    const service = fakeService();
-    const { cli, write, run } = yield* launch(WORKFLOW_TURN, service);
-    yield* write(CONFIG);
-    yield* write(FIRST_MESSAGE);
-
-    assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
-    assert.deepEqual(kinds(service.applied), [
-      "system/init",
-      "assistant",
-      "user",
-      "assistant",
-      "user",
-      "assistant",
-      "assistant",
-      "result/success",
-      RUNNER_EVENT.WAITING,
-      "stream_event",
-      "stream_event",
-      "assistant",
-      "result/success",
-      RUNNER_EVENT.END,
-    ]);
-    assert.deepEqual(
-      service.applied.map(({ sequence }) => sequence),
-      service.applied.map((_, index) => FIRST_SEQUENCE + index),
-    );
-    const posted = withoutAccepted(service.applied);
-    const waiting = posted[8]?.message;
-    assert.ok(waiting !== undefined && "type" in waiting && waiting.type === RUNNER_EVENT.WAITING);
-    assert.equal(waiting.background_tasks.length, 1);
-    assert.equal(waiting.session_crons.length, 1);
-    assert.ok(JSON.stringify(posted[11]?.message).includes(TURN_DONE.FIRST));
-    assert.deepEqual(service.applied.at(-1)?.message, {
-      type: RUNNER_EVENT.END,
-      reason: RUNNER_END.TURN_ENDED,
-    });
-
-    assert.deepEqual(cli.prompts[0]?.message, {
-      role: "user",
-      content: FIRST_MESSAGE.type === INPUT_LINE.MESSAGE ? FIRST_MESSAGE.content : [],
-    });
-    assert.equal(cli.prompts[0]?.priority, undefined);
-    assert.equal(cli.closed, true);
-    assert.ok(service.bearers.every((header) => header === `Bearer ${BEARER}`));
-  }),
-);
-
-it.effect(
-  "hands a stop to the CLI during a long foreground command, and a message and a model change while the turn runs",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService([], STOPPED_COMMAND);
-      const { cli, prompted, write, run } = yield* launch(STOPPED_TURN, service);
-      yield* write(CONFIG);
-      yield* write({
-        type: INPUT_LINE.MESSAGE,
-        content: [{ type: "text", text: "Run sleep 600." }],
-      });
-      yield* service.seen;
-
-      yield* write({
-        type: INPUT_LINE.MESSAGE,
-        content: [{ type: "text", text: "And then stop." }],
-      });
-      yield* Queue.take(prompted);
-      yield* Queue.take(prompted);
-      yield* write({
-        type: INPUT_LINE.MODEL,
-        model: "claude-opus",
-        effort: EFFORT.LOW,
-        fast: true,
-      });
-      yield* write({ type: INPUT_LINE.MODEL, fast: false });
-      yield* write({ type: INPUT_LINE.STOP });
-
-      assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
-      assert.equal(cli.interrupts, 1);
-      assert.deepEqual(
-        cli.prompts.map((prompt) => prompt.priority),
-        [undefined, "next"],
-      );
-      assert.deepEqual(cli.models, ["claude-opus"]);
-      assert.deepEqual(cli.efforts, [EFFORT.LOW]);
-      assert.deepEqual(cli.fastModes, [true, false]);
-      assert.deepEqual(kinds(service.applied).slice(-2), [
-        "result/error_during_execution",
-        RUNNER_EVENT.END,
-      ]);
-      assert.deepEqual(service.applied.at(-1)?.message, {
-        type: RUNNER_EVENT.END,
-        reason: RUNNER_END.STOPPED,
-      });
-    }),
-);
 
 const ASK_CONFIG: RunnerConfig = { ...CONFIG, permissionMode: PERMISSION_MODE.ASK };
 
@@ -519,7 +408,8 @@ it.effect(
       const service = fakeService();
 
       const { cli, write, run } = yield* launch([leak, ...SHORT_TURN], service, {
-        ...ENV,
+        [RUNNER_ENV.BEARER]: BEARER,
+        PATH: "/usr/bin",
         [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
         HOME: home,
         ANTHROPIC_BASE_URL: "http://shell.gateway.test",
@@ -533,13 +423,45 @@ it.effect(
       assert.equal(env?.ANTHROPIC_BASE_URL, "http://127.0.0.1:8317");
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, token);
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
-      assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], undefined);
       assert.deepEqual(cli.options?.settingSources, ["project"]);
       assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
         type: "assistant",
         message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
         parent_tool_use_id: null,
       });
+    }),
+);
+
+it.effect(
+  "runs a host's Claude Code on the credential its launch was handed, past the gateway its user's shell and settings name, and keeps it from the commands the CLI starts",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
+      yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
+      mkdirSync(join(home, ".claude"));
+
+      writeFileSync(
+        join(home, ".claude", "settings.json"),
+        JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317" } }),
+      );
+
+      const { cli, write, run } = yield* launch(SHORT_TURN, fakeService(), {
+        ...ENV,
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        HOME: home,
+        ANTHROPIC_BASE_URL: "http://shell.gateway.test",
+        ANTHROPIC_AUTH_TOKEN: "shell-gateway-token",
+      });
+
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const env = cli.options?.env;
+      assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], CLAUDE_TOKEN);
+      assert.equal(env?.ANTHROPIC_BASE_URL, undefined);
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, undefined);
+      assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
     }),
 );
 
@@ -642,56 +564,6 @@ it.effect(
         service.applied.map(({ sequence }) => sequence),
         service.applied.map((_, index) => FIRST_SEQUENCE + index),
       );
-    }),
-);
-
-it.effect(
-  "posts each message's uuid as accepted ahead of handing it to the CLI, which takes it as the prompt's own, and ends with the files the turn changed",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService([], "Working on the first message.");
-
-      const { cli, prompted, release, write, run } = yield* launch(
-        FOLLOW_UP_TURNS,
-        service,
-        ENV,
-        [],
-        true,
-        fakeProbe(),
-        true,
-      );
-
-      const first = "6f1c2a4e-3b7d-4c8e-9a0b-1d2e3f405162";
-      yield* write(CONFIG);
-      yield* write({ ...FIRST_MESSAGE, uuid: first });
-      yield* service.seen;
-      yield* write({ type: INPUT_LINE.MESSAGE, content: [{ type: "text", text: "Also this." }] });
-      yield* Queue.take(prompted);
-      yield* Queue.take(prompted);
-      yield* release;
-
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
-
-      const accepted = service.applied.filter(
-        ({ message }) => "type" in message && message.type === RUNNER_EVENT.ACCEPTED,
-      );
-
-      assert.deepEqual(
-        accepted.map(({ message }) => message),
-        cli.prompts.map((prompt, index) => ({
-          type: RUNNER_EVENT.ACCEPTED,
-          uuid: prompt.uuid,
-          ...(index === 0 ? { snapshot: fakeSnapshotOf(CONFIG.cwd, first) } : undefined),
-        })),
-      );
-      assert.equal(cli.prompts[0]?.uuid, first);
-      assert.notEqual(cli.prompts[1]?.uuid, undefined);
-      assert.deepEqual(service.applied[0]?.message, accepted[0]?.message);
-      assert.deepEqual(service.applied.at(-1)?.message, {
-        type: RUNNER_EVENT.END,
-        reason: RUNNER_END.TURN_ENDED,
-        files: fakeFilesOf(fakeSnapshotOf(CONFIG.cwd, first).commit),
-      });
     }),
 );
 

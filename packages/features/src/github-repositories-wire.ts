@@ -1,4 +1,4 @@
-import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
+import { literalsReadingUnknown, optionalReadingUnknown, sameRepository } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { PULL_REQUEST_STATE } from "./agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
@@ -6,10 +6,13 @@ import { countedNumber } from "./service-wire.js";
 
 export { githubRepositoryFullNameSchema };
 
-export function sameRepository(one: string | null, other: string | null): boolean {
-  if (one === null || other === null) return one === other;
-
-  return one.toLowerCase() === other.toLowerCase();
+/**
+ * Whether two tasks may stand in one tree by their repositories: a tree
+ * shares one repository, as GitHub names it whatever its case, or shares
+ * having none, so two tasks with no repository stand together.
+ */
+export function sameTreeRepository(one: string | null, other: string | null): boolean {
+  return (one === null && other === null) || sameRepository(one, other);
 }
 
 export const GITHUB_ACCESS = {
@@ -33,6 +36,13 @@ export const githubRepositorySchema = EffectSchema.Struct({
   private: EffectSchema.Boolean,
   updatedAt: countedNumber,
   access: optionalReadingUnknown(EffectSchema.Literals(Object.values(GITHUB_ACCESS))),
+  /**
+   * Whether the workspace reaches this repository through its App
+   * installation: true among a listing's `repositories`, and false among its
+   * `unchecked`, which a member unchecked so no task or agent starts on it
+   * through the App. Only a listing's App repositories carry it.
+   */
+  checked: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type GitHubRepository = typeof githubRepositorySchema.Type;
@@ -62,7 +72,10 @@ const githubListedInstallationSchema = EffectSchema.Struct({
 
 export const githubRepositoriesAnswerSchema = EffectSchema.Struct({
   installed: EffectSchema.Boolean,
+  /** The repositories a task may start on: the App's that stand checked, and those added on a token the member's own token may push to. */
   repositories: EffectSchema.Array(githubRepositorySchema),
+  /** The App's repositories a member unchecked for the workspace, which no task starts on, where a checklist checks them again; none where absent. */
+  unchecked: EffectSchema.optionalKey(EffectSchema.Array(githubRepositorySchema)),
   addable: EffectSchema.optionalKey(EffectSchema.Array(githubRepositorySchema)),
   installations: EffectSchema.optionalKey(EffectSchema.Array(githubListedInstallationSchema)),
   installationUrl: EffectSchema.String,

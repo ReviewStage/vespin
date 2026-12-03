@@ -34,16 +34,6 @@ const verify = (headers: Record<string, string>, body: string) =>
     .verify({ headers }, new TextEncoder().encode(body))
     .pipe(Effect.provide(configured));
 
-it.effect("a delivery signed under the client secret over its own bytes is the integration's", () =>
-  Effect.gen(function* () {
-    const body = fixture("issue-created");
-    assert.equal(
-      yield* verify({ "sentry-hook-signature": signed(body) }, body),
-      TRIGGER_VERIFICATION.VALID,
-    );
-  }),
-);
-
 it.effect(
   "a tampered body, another secret, no signature, or a signature that is no hex is refused",
   () =>

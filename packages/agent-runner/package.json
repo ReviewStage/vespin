@@ -6,6 +6,7 @@
   "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages in on stdin, the harness's messages out to Vespin",
   "exports": {
     "./agy-install": "./src/agy-install.js",
+    "./approvals": "./src/approvals.js",
     "./checkout-diff": "./src/checkout-diff.js",
     "./pins": "./src/pins.js",
     "./protocol": "./src/protocol.js"
@@ -15,20 +16,23 @@
     "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/agent-runner.mjs --sourcemap --external:*.node --define:process.env.APP_RUNNER_VERSION='\"'$npm_package_version'\"' --banner:js=\"import { createRequire as createBundleRequire } from 'node:module'; const require = createBundleRequire(import.meta.url);\" && node scripts/profiler-binary.mjs",
     "bump:agent-pins": "node scripts/bump-agent-pins.mjs",
     "generate:codex-protocol": "node scripts/generate-codex-protocol.mjs",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json",
     "upload:source-maps": "node scripts/upload-source-maps.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@effect/platform-node": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@repo/wire": "workspace:*",
     "@sentry/node": "catalog:",
     "@sentry/profiling-node": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "undici": "8.14.0"
   },
   "devDependencies": {
-    "@cursor/sdk": "1.5.2",
+    "@cursor/sdk": "1.5.3",
     "@effect/vitest": "catalog:",
     "@sentry/cli": "2.58.6",
     "@types/node": "catalog:",

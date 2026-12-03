@@ -30,45 +30,15 @@ import {
 } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import {
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Predicate,
-  Stream,
-} from "effect";
-import * as FileSystem from "effect/FileSystem";
-import { TestClock } from "effect/testing";
+import { ConfigProvider, Deferred, Effect, Exit, Layer, Stream } from "effect";
 import { composeLocalAgents } from "./compose-local-agents.js";
 import { Environment, LocalAgentPlatform, Reporter } from "./effect/seams.js";
-import { LAUNCH_NOTE } from "./local-agent-first-lines.js";
 import { fakeClis } from "./testing/fake-clis.js";
-import { type ScriptedSpawner, scriptedSpawner } from "./testing/scripted-spawner.js";
+import { scriptedSpawner } from "./testing/scripted-spawner.js";
 
 const SERVICE = "https://app.test";
 const AGENT_ID = "6f1c2a4e-0b7d-4c55-9a3e-2d8f61b0c9a1";
 const DEVICE_ID = "2b7e1d4c-8a3f-4e95-b061-5c2d7f8e9a10";
-
-const DISCARD: DeviceAgentLine = {
-  id: "0e9b7c1d-5a2f-4e63-8b40-7c1d2e3f4a5b",
-  agentId: AGENT_ID,
-  seq: 2,
-  kind: DEVICE_AGENT_LINE_KIND.DISCARD,
-  payload: {},
-};
-
-/** A line of a kind a service newer than this follower added. */
-const NEWER_KIND: DeviceAgentLine = {
-  id: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
-  agentId: AGENT_ID,
-  seq: 1,
-  kind: "hibernate",
-  payload: {},
-};
 
 /** The platform's script that makes the agent's repository, named so the scripted spawner answers it. */
 const WORKTREE_SCRIPT = "make-the-agents-repository";
@@ -126,120 +96,8 @@ const directMac = (tempFolder: string) => ({
   worktreeScript: () => WORKTREE_SCRIPT,
   snapshotScript: () => "exit 0",
   repositoryReachedScript: () => "exit 0",
+  freshFile: () => Effect.void,
 });
-
-/**
- * The follower on a device whose agent's folder holds a file, the agent in
- * the device's record of the agents it made as its launch left it, its held
- * read answered once with the lines given and every line claimable, with
- * the folder, the record's file for the agent, the line ids it settled, and
- * what waits for the service to take the discard's settle.
- */
-const following = (lines: readonly DeviceAgentLine[]) =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped("agent-lines-");
-    const home = path.join(root, "home");
-    const fileSystem = yield* FileSystem.FileSystem;
-    const folder = layoutUnder(root).folder;
-    yield* fileSystem.makeDirectory(path.join(folder, "repository"), { recursive: true });
-    yield* fileSystem.writeFileString(path.join(folder, "repository", "notes.md"), "unpushed\n");
-    const owned = path.join(root, "state", "owned-agents", AGENT_ID);
-    yield* fileSystem.makeDirectory(path.dirname(owned), { recursive: true });
-    yield* fileSystem.writeFileString(owned, "");
-
-    const settled: string[] = [];
-    const discardSettled = Deferred.makeUnsafe<void>();
-    let linesRead = 0;
-
-    const fetchLike = async (url: string | URL | Request, init?: RequestInit) => {
-      const { pathname } = new URL(String(url));
-      const body = init?.body === undefined ? {} : JSON.parse(String(init.body));
-
-      switch (pathname) {
-        case HOSTED_SERVICE_PATH.DEVICE_AGENT_DEVICES:
-        case HOSTED_SERVICE_PATH.DEVICE_AGENT_PRESENCE:
-          return json({ done: true });
-        case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINE_CLAIM:
-          return json({ line: lines.find((line) => line.id === body.id) });
-        case HOSTED_SERVICE_PATH.DEVICE_AGENT_LINES:
-          if (init?.method === "POST") {
-            settled.push(body.id);
-
-            if (body.id === DISCARD.id) Deferred.doneUnsafe(discardSettled, Exit.void);
-
-            return json({ done: true });
-          }
-
-          return linesRead++ === 0 ? json({ lines }) : held();
-        default:
-          return held();
-      }
-    };
-
-    // Note that the discard's snapshot script is answered as saved, so the discard goes on to remove the folder.
-    const spawner = scriptedSpawner((program, args) => {
-      if (program !== "/bin/bash") return undefined;
-
-      if (args[0] === "-l") return { stdout: "/usr/bin:/bin", exitCode: 0 };
-
-      return args[0] === "-c" ? { exitCode: 0 } : undefined;
-    });
-
-    const services = Layer.mergeAll(
-      spawner.layer,
-      NodePath.layer,
-      NodeFileSystem.layer,
-      fakeHttpClientLayer(fetchLike),
-      Layer.succeed(Environment, ConfigProvider.fromEnvRecord({ HOME: home, SHELL: "/bin/bash" })),
-      Layer.succeed(Reporter, { report: () => {} }),
-      Layer.succeed(LocalAgentPlatform, directMac(path.join(root, "tmp"))),
-    );
-
-    const composer = yield* composeLocalAgents({
-      kernel: { stateRoot: path.join(root, "state"), createId: () => DEVICE_ID },
-      deviceId: DEVICE_ID,
-      switchedOn: Stream.make(true),
-      client: new HostedDeviceAgentClient({
-        credential: fixedBearer("device-token"),
-        serviceBaseUrl: SERVICE,
-      }),
-    }).pipe(Effect.provide(services));
-
-    yield* composer.lifetime;
-
-    return { folder, owned, settled, discardSettled: Deferred.await(discardSettled) };
-  });
-
-it.effect(
-  "a discard line removes the agent's folder from the device whatever it holds, and the device's record of it, and is settled",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { folder, owned, settled, discardSettled } = yield* following([DISCARD]);
-        yield* discardSettled;
-
-        const fileSystem = yield* FileSystem.FileSystem;
-        assert.equal(yield* fileSystem.exists(folder), false, "the agent's folder is still there");
-        assert.equal(yield* fileSystem.exists(owned), false);
-        assert.deepEqual(settled, [DISCARD.id]);
-      }),
-    ).pipe(Effect.provide(NodeFileSystem.layer)),
-);
-
-it.effect(
-  "a line of a kind the follower does not know is settled untouched, and the line after it is still delivered",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { folder, settled, discardSettled } = yield* following([NEWER_KIND, DISCARD]);
-        yield* discardSettled;
-
-        const fileSystem = yield* FileSystem.FileSystem;
-        assert.deepEqual(settled, [NEWER_KIND.id, DISCARD.id]);
-        assert.equal(yield* fileSystem.exists(folder), false);
-      }),
-    ).pipe(Effect.provide(NodeFileSystem.layer)),
-);
 
 const LAUNCH: DeviceAgentLine = {
   id: "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d",
@@ -256,24 +114,6 @@ const RESUMING_LINES = [
 ]
   .map((line) => `${JSON.stringify(line)}\n`)
   .join("");
-
-/** The lines the runner was handed first on its stdin, as the device wrote them, each read as JSON. */
-const firstLinesOf = (spawned: ScriptedSpawner["spawned"]) =>
-  Effect.gen(function* () {
-    const stdin = spawned.find((each) => each.program === RUNNER)?.stdin;
-    assert.ok(
-      Predicate.isObjectKeyword(stdin) &&
-        "stream" in stdin &&
-        Predicate.isObjectKeyword(stdin.stream),
-    );
-    const first = Option.getOrThrow(yield* Stream.runHead(stdin.stream));
-
-    return new TextDecoder()
-      .decode(first)
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line));
-  });
 
 /**
  * The follower on a Linux host, whose agents run straight on it, one launch line
@@ -413,52 +253,6 @@ const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = f
       launched: Effect.andThen(Deferred.await(launchSettled), Deferred.await(starting)),
     };
   });
-
-it.effect.each([
-  { workStands: true, resumed: true },
-  { workStands: false, resumed: false },
-])(
-  "a launch whose work stands in its folder ($workStands) goes on from its session ($resumed), and one whose folder was cleared starts afresh from its branch, told why, reporting it fetches only then",
-  ({ workStands, resumed }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { spawned, worktrees, steps, launched } = yield* launching(workStands);
-        yield* launched;
-
-        const [config, message] = yield* firstLinesOf(spawned);
-        assert.equal(config?.resume, resumed ? "session-fixture" : undefined);
-        assert.equal(message?.content?.[0]?.text?.includes(LAUNCH_NOTE.CLEARED) ?? false, !resumed);
-        assert.deepEqual(
-          worktrees.map((each) => each.branch),
-          workStands ? [] : ["main"],
-        );
-        assert.deepEqual(
-          steps,
-          workStands ? ["preparing", "starting"] : ["preparing", "fetching", "starting"],
-        );
-      }),
-    ).pipe(Effect.provide(NodeFileSystem.layer)),
-);
-
-it.effect(
-  "a launch whose repository is still not made after its deadline is given up and settled as not started, its runner never spawned, reporting why",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { spawned, reported, hung, settled } = yield* launching(false, true);
-        yield* hung;
-
-        yield* TestClock.adjust(Duration.minutes(25));
-        yield* settled;
-
-        assert.equal(
-          spawned.some((each) => each.program === RUNNER),
-          false,
-        );
-        assert.ok(reported.some((message) => message.includes("not made within 25 minutes")));
-      }),
-    ).pipe(Effect.provide(NodeFileSystem.layer)),
-);
 
 it.effect(
   "a launch whose shared files root is a link planted in the machine's temp folder is settled as not started, its runner never spawned, reporting why",

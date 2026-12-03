@@ -1,4 +1,4 @@
-# managers.yaml -- the workspace's Managers in the DMs tab: the unread one first, then the pinned ones in pin order, then the rest, none left on the Tasks list, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the list's ⋯, its press opening its chat (its messages to the account alone, its other words left out, an ask waiting on the account as its own card under its message, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
+# managers.yaml -- the workspace's Managers in the DMs tab: the unread one first, then the pinned ones in pin order, then the rest, no group of them left on Home, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the list's ⋯, its press opening its chat (its messages to the account alone, its other words left out, an ask waiting on the account as its own card under its message, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -34,11 +34,13 @@ env:
 - assertVisible: "Triage manager"
 - waitForAnimationToEnd
 - takeScreenshot: dms-list
-# Tasks lists no Manager now, its Pinned holding the pinned task alone.
+# Home lists no Manager's group now, its Pinned holding the pinned task
+# alone; the release Manager, unread, may stand in Home's Unread, but no
+# read one stands anywhere on Home.
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
@@ -53,12 +55,15 @@ env:
     timeout: 30000
 # Its row's leading swipe reveals Pin, as a task row's does, and the same
 # swipe then reveals Unpin, which takes the pin back. Note that a regular
-# window, whose swipes read as taps under Maestro's driver, is left out, and
-# that each swipe is slow and short, across the first row, because the
-# driver's own swipe from the row ran most of the folded Duo's narrow window,
-# a full swipe that pins at once and leaves Pin unrevealed.
+# window, whose swipes read as taps under Maestro's driver, is left out, an
+# iPad's by its flag, since an upright one stands its empty page out of reach
+# under the list, and that each swipe is slow and short, across the first
+# row, because the driver's own swipe from the row ran most of the folded
+# Duo's narrow window, a full swipe that pins at once and leaves Pin
+# unrevealed.
 - runFlow:
     when:
+      true: ${FLOATING_TABS != 'true'}
       notVisible: "No conversation selected"
     commands:
       - swipe:
@@ -223,8 +228,21 @@ env:
 # its element's middle, as VoiceOver presses it, which proves the face is
 # its own cell rather than a row-wide element whose middle is empty: the tap
 # picks it and puts the sheet away. Recent's stands above the same face
-# among the characters, so the first match is Recent's.
-- tapOn: "More"
+# among the characters, so the first match is Recent's. Note that an iPad's
+# chat ⋯ is the page's last More, since the list column's ⋯ comes first in
+# the tree and the press opened its New Manager menu (run 46871980527, both themes).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          index: -1
 - tapOn: "Change face…"
 - extendedWaitUntil:
     visible: "Speech bubble"
@@ -239,7 +257,18 @@ env:
     timeout: 5000
 # Its ⋯ offers Settings… in Rename's place: its name and model to change,
 # its repositories and machine standing as it was made.
-- tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          index: -1
 - tapOn: "Settings…"
 - extendedWaitUntil:
     visible: "Fixed once the Manager is made."
@@ -292,8 +321,22 @@ env:
     timeout: 5000
 - takeScreenshot: managers-repositories
 # Note that the back button is named for the page under it, Manager settings, so it is found by its id.
-- tapOn:
-    id: "BackButton"
+# On an iPad it is the last BackButton, since the chat's own stands first in
+# the tree behind the sheet, and the press on it put the sheet away (run
+# 46965723820, both themes).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+          index: -1
 # Emoji offers every emoji by category, the bar of categories across its
 # top, and the filter finds one by its name, drawn in the swatch's color
 # once picked, on that color's disc.
@@ -366,7 +409,7 @@ env:
     commands:
       - tapOn:
           text: "Search"
-          rightOf: "Tasks"
+          rightOf: "Home|Tasks"
 - tapOn: "Search Vespin"
 - inputText: "release manager"
 - extendedWaitUntil:

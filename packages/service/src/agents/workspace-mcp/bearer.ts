@@ -17,7 +17,7 @@ export const BEARER_PREFIX = "Bearer ";
 const RUNNER_LAUNCH_PARAM = "runnerLaunch";
 
 export interface AdmittedRunner extends AdmittedConversation {
-  readonly launch: number | undefined;
+  readonly launch: number;
 }
 
 export function runnerTokenDigest(bearer: string): string {
@@ -44,22 +44,17 @@ export function presentedLaunch(request: Request): string | undefined {
   return new URL(request.url).searchParams.get(RUNNER_LAUNCH_PARAM) ?? undefined;
 }
 
-export function admitRunnerBearer(
-  bearer: string,
-  named?: string,
-): AgentStoreEffect<Option.Option<AdmittedRunner>> {
+export function admitRunnerBearer(bearer: string): AgentStoreEffect<Option.Option<AdmittedRunner>> {
   return Effect.map(
     readRunnerTokenConversation(runnerTokenDigest(bearer)),
-    Option.flatMap((row) =>
-      named !== undefined && named !== String(row.launch)
-        ? Option.none()
-        : Option.some<AdmittedRunner>({
-            caller: row.userId,
-            target: { userId: row.userId, conversationId: row.conversationId },
-            runtimeSessionId: row.runtimeSessionId ?? undefined,
-            timeZone: undefined,
-            launch: named === undefined ? undefined : row.launch,
-          }),
+    Option.map(
+      (row): AdmittedRunner => ({
+        caller: row.userId,
+        target: { userId: row.userId, conversationId: row.conversationId },
+        runtimeSessionId: row.runtimeSessionId ?? undefined,
+        timeZone: undefined,
+        launch: row.launch,
+      }),
     ),
   );
 }
@@ -74,14 +69,17 @@ export function admitRunnerRequest(
 ): Effect.Effect<AdmittedRunnerRequest, HostedRefusal, DatabaseServices> {
   return Effect.gen(function* () {
     const bearer = presentedBearer(request);
+    const named = presentedLaunch(request);
 
-    if (bearer === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    if (bearer === undefined || named === undefined) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    }
 
-    const admitted = yield* hostedStoreOrUnavailable(
-      admitRunnerBearer(bearer, presentedLaunch(request)),
-    );
+    const admitted = yield* hostedStoreOrUnavailable(admitRunnerBearer(bearer));
 
-    if (Option.isNone(admitted)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    if (Option.isNone(admitted) || String(admitted.value.launch) !== named) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
+    }
 
     return { bearer, runner: admitted.value };
   });

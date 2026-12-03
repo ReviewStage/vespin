@@ -37,48 +37,16 @@ import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspa
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
-/**
- * agent-message.ts -- `message_agent`: one coding agent's message to another of its workspace, shown in the two agents' transcripts alone.
- *
- * The sender's transcript keeps the call; the other agent's takes the
- * message as a line steered into its session: minted for that agent's
- * starter, whose principal its turn runs under, under the sending agent's
- * name (`MESSAGE_SENDER.AGENT`), marked as an agent message
- * (`MESSAGE_CHANNEL.AGENT_MESSAGE`), so its window draws it as the sender's
- * bubble rather than the developer's, and keyed by the call's own id,
- * so a call run again sends once. Its words open with who sent it, by the
- * sender's mention link, and close with how to answer, by the sender's id,
- * both written here rather than by the model, so the receiving agent reads
- * them as a colleague's word, never the developer's or the app's. The message
- * stands in the two transcripts and nowhere else. It reaches any agent of the sender's
- * workspace, on any task, held to what a steer into it is held to, and
- * another member's Chief of Staff by its whole id, though the sender reads
- * nothing of it (`agentMessageableBy`); one
- * whose starter has left the workspace, one whose task stands done or
- * canceled (`settledTaskRefusal`), an archived one, which only
- * `unarchive_agent` brings back, or the sender itself, takes none.
- */
-
-/**
- * The room the head and the reply line take of a message's bound, which
- * its words leave free, so the line the other agent receives is never
- * longer than one a member could send.
- */
 const MESSAGE_FRAME_ROOM_CHARS = 1_000;
 
-/** The fewest of an id's first characters that name an agent by it: the first group of a UUID. */
 const MIN_ID_PREFIX_CHARS = 8;
 
-/** How many agents a whole id's near match reads: a lone one beside the sender, and one more to tell several from it. */
 const NEAR_MATCH_READ = 3;
 
-/** The most agents an ambiguous prefix's refusal names. */
 const MAX_NAMED_MATCHES = 5;
 
-/** An id's start as a model shortens it: its first group in hex, and any more of the UUID after it. */
 const ID_PREFIX_PATTERN = /^[0-9a-f]{8}[0-9a-f-]{0,27}$/u;
 
-/** How the call named the agent: by its whole id, or by the start of one. */
 const AGENT_ID_ASKED = {
   WHOLE: "whole",
   PREFIX: "prefix",
@@ -88,35 +56,24 @@ type AgentIdAsked =
   | { readonly kind: typeof AGENT_ID_ASKED.WHOLE; readonly id: string }
   | { readonly kind: typeof AGENT_ID_ASKED.PREFIX; readonly prefix: string };
 
-/** The most characters a message's own words may spell. */
 export const MAX_MESSAGE_WORDS_CHARS = AGENT_BOUNDS.MAX_MESSAGE_CHARS - MESSAGE_FRAME_ROOM_CHARS;
 
-/**
- * Why `message_agent` sent nothing, in words the model can act on. Each
- * refusal names one thing wrong and what to do about it: the id and the
- * words are read apart, so a long report is never told to check its id.
- */
 export const MESSAGE_AGENT_REFUSAL = {
   UNREADABLE: "Not sent: pass an agentId and a text; nothing else is read.",
   MALFORMED_ID:
     `Not sent: agentId is not an agent's id; pass the id ${AGENT_TOOL.LIST_AGENTS} answered, ` +
     "or the one a message from the agent closed with.",
   EMPTY: "Not sent: the text is empty; say what to tell the agent.",
-  /** Claude Code's own messaging tools name their words `message`, which its agents carry here from habit. */
   MESSAGE_KEY: "Not sent: message_agent takes no message; pass what to tell the agent as text.",
-  /** The message's own length, so the agent knows how much to cut. */
   TOO_LONG: (length: number) =>
     `Not sent: the text is ${length} characters, over the ${MAX_MESSAGE_WORDS_CHARS} one message ` +
     "may spell; cut it to fit, or send it in parts.",
   SELF: "Not sent: that id is your own; message another agent.",
-  /** A member's words reach an agent as their own line, which this tool, one agent's message to another, does not send. */
   NOT_AGENT: "Not sent: only a coding agent messages another agent.",
   NO_AGENT: `Not sent: no agent of your workspace has that id; ${AGENT_TOOL.LIST_AGENTS} names them.`,
-  /** A whole id that names no agent, where one agent's id opens the same: most likely a mistyped copy of it. */
   NEAR_AGENT: (near: string) =>
     `Not sent: no agent of your workspace has that id; did you mean ${near}, whose id opens the same? ` +
     "Pass its whole id to message it.",
-  /** An id's start that opens more than one agent's id, each named so the caller picks one. */
   AMBIGUOUS: (prefix: string, matches: readonly string[], more: boolean) =>
     `Not sent: ${prefix} opens the id of more than one agent of your workspace: ${matches.join("; ")}` +
     `${more ? "; and more" : ""}. Pass the whole id of the one you mean.`,
@@ -145,7 +102,6 @@ export const MESSAGE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not sent: the service could not take the message just now.",
 } as const;
 
-/** The refusal's sentence for each hosted refusal a steer may answer; any other is the service down. */
 const REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   [HOSTED_API_ERROR.NOT_PERMITTED, MESSAGE_AGENT_REFUSAL.NOT_PERMITTED],
   [HOSTED_API_ERROR.NOT_FOUND, MESSAGE_AGENT_REFUSAL.NO_AGENT],
@@ -171,7 +127,6 @@ const MESSAGE_AGENT_INPUT = Schema.Struct({
 
 const readAgentId = Schema.decodeUnknownResult(wireUuidSchema);
 
-/** The agent the call names: its whole id, or the start of one of at least its first group; nothing for any other value. */
 function askedAgentId(value: UnparsedWireValue): Option.Option<AgentIdAsked> {
   const whole = readAgentId(value);
 
@@ -186,16 +141,10 @@ function askedAgentId(value: UnparsedWireValue): Option.Option<AgentIdAsked> {
     : Option.none();
 }
 
-/** An agent as a refusal names it: its whole id and its title. */
 function namedAgent(agent: Agent): string {
   return `${agent.id} (${agentName(agent)})`;
 }
 
-/**
- * The call's id and words, each read apart so the refusal names the one
- * that failed: a malformed id, empty words, or words over the bound, told
- * with their length.
- */
 function readMessage(
   input: UnparsedWireValue,
 ): Result.Result<{ readonly agentId: AgentIdAsked; readonly text: string }, string> {
@@ -219,7 +168,6 @@ function readMessage(
   return Result.succeed({ agentId: agentId.value, text });
 }
 
-/** `message_agent` as a coding agent is offered it: its name, its words, and its input. */
 export const MESSAGE_AGENT_TOOL = {
   name: AGENT_TOOL.MESSAGE_AGENT,
   description:
@@ -231,7 +179,6 @@ export const MESSAGE_AGENT_TOOL = {
   inputSchema: MESSAGE_AGENT_INPUT,
 } as const;
 
-/** A steer's refusal in the model's words, with when a plan's reached limit resets where the provider said. */
 export function messageRefusalWords(refusal: HostedRefusal): string {
   const words = REFUSAL_WORDS.get(refusal.error) ?? MESSAGE_AGENT_REFUSAL.UNAVAILABLE;
 
@@ -240,20 +187,13 @@ export function messageRefusalWords(refusal: HostedRefusal): string {
     : `${words} It resets at ${new Date(refusal.resetsAt).toISOString()}.`;
 }
 
-/** The line the other agent receives: who sent it, by its mention link, the words, and how to answer. */
 function messageLine(sender: Agent, senderMention: string, text: string): string {
   const head = `${AGENT_MESSAGE_LEAD} · ${senderMention} to you:`;
 
   return [head, text, agentMessageReplyLine(sender.id)].join("\n\n");
 }
 
-/**
- * The words handed to another agent as the sender's message, as
- * `message_agent` sends them: the line minted for the receiving agent's
- * starter, whose principal its turn runs under, under the sender's name and
- * mention link, keyed by the call's own id, so a call run again sends once.
- */
-export const steerAgentMessage = (
+const steerAgentMessage = (
   call: AgentCall,
   sender: Agent,
   target: Agent,
@@ -285,13 +225,6 @@ export const steerAgentMessage = (
     ).pipe(Effect.result);
   });
 
-/**
- * The agent of the workspace the call names, or why none: a whole id is
- * read as it stands, and where it names none, the refusal names the one
- * agent whose id opens with the same first group, if exactly one does, since
- * a model most often mistypes past it; an id's start names the one agent
- * whose id opens with it, and one that opens several is refused, naming them.
- */
 const askedAgent = Effect.fnUntraced(function* (
   userId: string,
   workspaceId: string,
@@ -304,7 +237,6 @@ const askedAgent = Effect.fnUntraced(function* (
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
 
-    // Note that the sender is never the agent a near match means.
     const near = (yield* workspaceAgentsByIdPrefix(
       userId,
       workspaceId,
@@ -323,7 +255,6 @@ const askedAgent = Effect.fnUntraced(function* (
 
   const { prefix } = asked;
 
-  // One past the names a refusal shows tells it that more stand.
   const matches = yield* workspaceAgentsByIdPrefix(
     userId,
     workspaceId,
@@ -346,7 +277,6 @@ const askedAgent = Effect.fnUntraced(function* (
   return Result.succeed(only);
 });
 
-/** One call of `message_agent`: the words handed to another agent of the caller's workspace, or why nothing was sent. */
 export function runMessageAgent(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -377,23 +307,18 @@ export function runMessageAgent(
       if (Result.isFailure(found)) return agentToolRejected(found.failure);
       const target = found.success;
 
-      // An id's start may name the sender itself, which a whole id was refused for above.
       if (target.id === sender.id) return agentToolRejected(MESSAGE_AGENT_REFUSAL.SELF);
 
-      // An agent runs as its starter, so one whose starter left the workspace hears nothing of it.
       if (!(yield* isWorkspaceMember(target.userId, workspace.value))) {
         return agentToolRejected(MESSAGE_AGENT_REFUSAL.STARTER_LEFT);
       }
 
-      // A turn on a done or canceled task would reopen it unasked, so the caller moves the task itself first.
       const settled = yield* settledTaskRefusal(userId, target.taskId);
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
-      // A tool never brings an archived agent back, so the caller unarchives it itself first; one archived meanwhile the steer refuses.
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
 
-      // Note that a line handed under the agent's member is held to what the sender may write, which the steer then asks of its member.
       if (handedAs(userId, target) !== userId && !(yield* senderWrites(userId, target))) {
         return agentToolRejected(MESSAGE_AGENT_REFUSAL.NOT_PERMITTED);
       }

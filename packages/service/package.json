@@ -224,17 +224,18 @@
     "./testing/workspace-plugin": "./src/testing/workspace-plugin.js"
   },
   "scripts": {
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.113",
-    "@ai-sdk/openai": "4.0.127",
+    "@ai-sdk/openai": "4.0.128",
     "@better-auth/cimd": "1.7.7",
     "@better-auth/drizzle-adapter": "1.7.7",
     "@better-auth/electron": "1.7.7",
     "@better-auth/oauth-provider": "catalog:",
     "@effect/sql-pg": "catalog:",
+    "@google/genai": "3.7.0",
     "@modelcontextprotocol/server": "catalog:",
     "@orpc/contract": "catalog:",
     "@orpc/experimental-effect": "catalog:",

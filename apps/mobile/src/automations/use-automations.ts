@@ -1,18 +1,4 @@
-/**
- * use-automations.ts -- a workspace's automations and one automation's runs on the phone, followed while a screen draws them, and the two writes it offers on them: Run now and the switch, the panel's reads and acts (`@repo/panel`'s `use-automations.ts`, `use-automation-runs.ts`) for Settings' Automations pages.
- *
- * Each read is held on the host while its page stands (`AUTOMATIONS_FOLLOW`),
- * which writes it into the document, read here by its id, so a run a press
- * started, its agent moving on, and a switch turned elsewhere reach the page
- * with no read of its own. A read that failed is asked again by Try again
- * (`AUTOMATIONS_RETRY`). A switch turned is drawn by the host the moment it
- * is asked and turned back where the service refuses it, so the page holds no
- * write of its own; each goes through `useWrite`, which says a refusal. A
- * Delete and a Take over go the same way, the list drawing each as it is
- * asked.
- */
-
-import { AUTOMATION_FOLLOW } from "@repo/features/automation-view";
+import { AUTOMATION_FOLLOW, type AutomationRunsOlderView } from "@repo/features/automation-view";
 import type {
   AutomationRunSummary,
   AutomationSummary,
@@ -28,7 +14,7 @@ import {
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
-import { managesWorkspace } from "@repo/features/workspace-role";
+import { takesOverAutomation } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -42,26 +28,23 @@ import { BUZZ, buzz, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-nat
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-/** A held read as a page draws it (`useHeld`): its rows, kept from an earlier launch or live, whether it failed before it ever answered, and its Try again. */
 export interface AutomationsRead<Rows> {
   readonly rows: Rows | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
 }
 
-/** Says on the console a read asked again that did not go; the page still says the read failed. */
 function retryLost(cause: unknown): void {
   console.error("Reading the automations again did not go.", cause);
 }
 
-/** One workspace's automations, newest made first, followed while the caller is drawn; none while no workspace is named. */
 export function useWorkspaceAutomations(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationSummary[]> {
@@ -82,7 +65,6 @@ export function useWorkspaceAutomations(
   return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
-/** One automation's runs, newest fired first, followed while the caller is drawn; none while no automation is named. */
 export function useAutomationRuns(
   automationId: string | undefined,
 ): AutomationsRead<readonly AutomationRunSummary[]> {
@@ -103,13 +85,91 @@ export function useAutomationRuns(
   return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
-/** Every run of one workspace's automations, newest fired first, followed while the caller is drawn; none while no workspace is named. */
+export interface OlderRuns {
+  readonly load: (() => void) | undefined;
+  readonly retry: () => void;
+  readonly failed: boolean;
+}
+
+function useOlderRunsPage(
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+  read: () => Promise<AutomationRunsOlderView>,
+): OlderRuns {
+  const on = workspaceId !== undefined;
+  const [stopped, setStopped] = useState<{ at: string; failed: boolean } | undefined>(undefined);
+  const out = useRef<string | undefined>(undefined);
+
+  const ask = useCallback(() => {
+    if (!on || oldest === undefined || out.current === oldest) return;
+    const at = oldest;
+    out.current = at;
+    setStopped(undefined);
+
+    read().then(
+      (answer) => {
+        if (out.current !== at) return;
+        out.current = undefined;
+
+        if ("failure" in answer) setStopped({ at, failed: true });
+        else if (!answer.more) setStopped({ at, failed: false });
+      },
+      () => {
+        if (out.current !== at) return;
+        out.current = undefined;
+        setStopped({ at, failed: true });
+      },
+    );
+  }, [on, oldest, read]);
+
+  const here = stopped?.at === oldest ? stopped : undefined;
+  const standing = on && oldest !== undefined && here === undefined;
+
+  return {
+    load: standing ? ask : undefined,
+    retry: ask,
+    failed: on && here?.failed === true,
+  };
+}
+
+export function useOlderRuns(
+  automationId: string,
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+): OlderRuns {
+  const acts = useHostActs();
+
+  const read = useCallback(
+    () => acts[ACT_KIND.AUTOMATIONS_RUNS_OLDER]({ automationId, workspaceId: workspaceId ?? "" }),
+    [acts, automationId, workspaceId],
+  );
+
+  return useOlderRunsPage(workspaceId, oldest, read);
+}
+
+export function useWorkspaceOlderRuns(
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+): OlderRuns {
+  const acts = useHostActs();
+
+  const read = useCallback(
+    () => acts[ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER]({ workspaceId: workspaceId ?? "" }),
+    [acts, workspaceId],
+  );
+
+  return useOlderRunsPage(workspaceId, oldest, read);
+}
+
 export function useWorkspaceRuns(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationWorkspaceRun[]> {
   const acts = useHostActs();
   useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id }),
+  );
+  useLiveFollow(workspaceId, (id) =>
+    acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
   );
 
   const held = useHeld(useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]));
@@ -125,13 +185,11 @@ export function useWorkspaceRuns(
   return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
-/** What the workspace's integrations say to the Automations pages: whether its Slack bot is connected, so a run's result may be sent on Slack, and its Sentry, through whose installation a Sentry trigger's events arrive; neither while the read is out or failed. */
 export interface WorkspaceIntegrations {
   readonly slackBot: boolean | undefined;
   readonly sentry: WorkspaceSentry | undefined;
 }
 
-/** The workspace's integrations as the Automations pages read them, followed while the caller is drawn. */
 export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrations {
   const acts = useHostActs();
   useLiveFollow(workspaceId, (id) =>
@@ -145,33 +203,25 @@ export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrat
 
   const rows = useQuery({ ...appStateQuery, select }).data;
 
-  // Note that the bot is unknown while the read is out, so nothing offers to connect a workspace that may hold one.
   return {
     slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
     sentry: rows?.sentry,
   };
 }
 
-/** An automation's writes on the phone: Run now, its switch, Take over, and Delete. */
 export interface AutomationActs {
-  /** Runs it now; a Try again sends the same press's key, so the service never starts a second run for it. */
   readonly runNow: (automation: AutomationSummary) => void;
-  /** Turns it on or off. */
   readonly turn: (automation: AutomationSummary, enabled: boolean) => void;
-  /** Makes it the reader's, where its creator left; it stands off until they turn it on. */
   readonly takeOver: (automation: AutomationSummary) => void;
-  /** Deletes it, once its question was answered. */
   readonly remove: (automation: AutomationSummary) => void;
 }
 
-/** The writes an automation's row and page offer, each saying a refusal in the failure notice with Try again. */
 export function useAutomationActs(): AutomationActs {
   const acts = useHostActs();
   const write = useWrite();
 
   const runNow = useCallback(
     (automation: AutomationSummary) => {
-      // Note that the key is minted once per press, so the notice's Try again asks for the same run rather than a second.
       const idempotencyKey = randomUUID();
       void write(
         () => acts[ACT_KIND.AUTOMATIONS_RUN]({ automationId: automation.id, idempotencyKey }),
@@ -231,22 +281,15 @@ export function useAutomationActs(): AutomationActs {
   return useMemo(() => ({ runNow, turn, takeOver, remove }), [runNow, turn, takeOver, remove]);
 }
 
-/** Who made an automation, as its page says it: their name, and whether they left the workspace; none until the members are read, or where no creator is named. */
 export interface AutomationMaker {
   readonly name: string;
   readonly left: boolean;
 }
 
-/** The members and the people who left of a workspace, as the host holds them for the tabs' follow, as a `select`. */
 function heldMembers(workspaceId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId]?.rows;
 }
 
-/**
- * Who made `automation`, read from the members the tabs follow for the
- * workspace the phone works in (`useMemberPicturesFollow`): a member by
- * their name, or someone who left by the name the read keeps of them.
- */
 export function useAutomationMaker(
   automation: AutomationSummary,
   workspaceId: string,
@@ -267,12 +310,10 @@ export function useAutomationMaker(
   return { name: former?.name ?? AUTOMATION_PHONE_WORDS.FORMER_MEMBER, left: true };
 }
 
-/** Whether the reader may take `automation` over: its creator left, and they own or run the workspace. */
 export function takesOver(maker: AutomationMaker | undefined, workspace: Workspace): boolean {
-  return maker?.left === true && managesWorkspace(workspace);
+  return takesOverAutomation(maker?.left === true, workspace);
 }
 
-/** Copies an automation's address on vespin.dev to the pasteboard, as the panel's Copy link does, with the system's tap of success, or says on the console why it could not. */
 export function copyAutomationLink(automation: AutomationSummary, workspace: Workspace): void {
   setStringAsync(
     linkOf(
@@ -287,7 +328,6 @@ export function copyAutomationLink(automation: AutomationSummary, workspace: Wor
     });
 }
 
-/** Copies a webhook trigger's address to the pasteboard for its caller, with the system's tap of success, or says on the console why it could not. */
 export function copyAutomationWebhookUrl(url: string): void {
   setStringAsync(url)
     .then(() => buzz(BUZZ.SUCCESS))
@@ -297,7 +337,6 @@ export function copyAutomationWebhookUrl(url: string): void {
     });
 }
 
-/** The acts an automation's row offers behind its swipe and long press: Run now, then its switch turned the other way. */
 export function automationRowActs(
   automation: AutomationSummary,
   acts: AutomationActs,

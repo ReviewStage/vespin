@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { STATUS_TONE } from "../../status-tone.js";
+import { Badge } from "../badge/badge.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
@@ -12,17 +13,24 @@ export interface FeedCardReminder {
   readonly onRemove?: (() => void) | undefined;
 }
 
+/** The words of a card's count of replies that landed since its list was laid. */
+function freshWords(count: number, more: boolean): string {
+  return more ? `${count}+ new` : `${count} new`;
+}
+
 function FeedCardFrame({
   head,
   inert,
   washed = false,
   current = false,
+  faded = false,
   children,
 }: {
   head: ReactNode;
   inert?: boolean | undefined;
   washed?: boolean | undefined;
   current?: boolean | undefined;
+  faded?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -31,13 +39,15 @@ function FeedCardFrame({
       look={CARD_LOOK.SURFACE}
       padding={CARD_PADDING.FLUSH}
       inert={inert}
+      className={faded ? "opacity-read hover:opacity-100 focus-within:opacity-100" : undefined}
+      data-faded={faded ? "true" : undefined}
     >
       <div
         className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}
         aria-current={current ? "true" : undefined}
       >
         <div
-          className={`ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap rounded-t-card border-b border-card-edge px-card-head-inline py-ui-6 ${washed ? "bg-attention-tint" : "bg-well"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap rounded-t-card border-b border-card-edge px-card-head-inline py-ui-6 ${washed ? "bg-attention-tint" : "bg-muted"}`}
         >
           {head}
         </div>
@@ -64,6 +74,9 @@ export function FeedCard({
   reminder,
   actions,
   current,
+  faded,
+  fresh,
+  freshMore = false,
   children,
 }: {
   place: string;
@@ -74,12 +87,19 @@ export function FeedCard({
   reminder?: FeedCardReminder | undefined;
   actions?: ReactNode;
   current?: boolean | undefined;
+  /** Read since the list was laid, kept in its place until the list is brought up to date: drawn faded, whole again under the pointer or focus. */
+  faded?: boolean | undefined;
+  /** How many replies landed on it since the list was laid; none or 0 draws no count. */
+  fresh?: number | undefined;
+  /** Whether more replies may have landed than `fresh`, drawn "N+ new". */
+  freshMore?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
     <FeedCardFrame
       washed={need !== undefined || reminder !== undefined}
       current={current}
+      faded={faded}
       head={
         <>
           <span
@@ -107,6 +127,11 @@ export function FeedCard({
             )}
             {need === undefined || reminder !== undefined ? null : (
               <MetaReason reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
+            )}
+            {fresh === undefined || fresh <= 0 ? null : (
+              <Badge tone={STATUS_TONE.ATTENTION} lit>
+                {freshWords(fresh, freshMore)}
+              </Badge>
             )}
           </span>
           {actions === undefined || actions === null ? null : (

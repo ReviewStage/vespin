@@ -17,7 +17,7 @@ import {
 import { actPortFor, type PlatformActProcedures, refuseUnlessPanel } from "./base.js";
 import type { HostTerminalPort, TerminalPortSeam } from "./terminal-procedures.js";
 
-export const MAC_SHELL_SIGNAL = {
+const MAC_SHELL_SIGNAL = {
   TERM: "SIGTERM",
   KILL: "SIGKILL",
   HUP: "SIGHUP",

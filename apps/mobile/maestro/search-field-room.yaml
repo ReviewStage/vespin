@@ -46,8 +46,30 @@ env:
                 start: 50%, 45%
                 end: 50%, 20%
                 duration: 800
+      # Note that a short window, the folded Duo's, holds less of the list
+      # at a time, so it is drawn on, a bounded number of times, until its
+      # last row stands above the field, which is the room this flow holds
+      # the list to: four drags left it behind the keyboard there (run
+      # 47092366571, both themes). A row that never clears fails the check
+      # below rather than being pressed where it stands.
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Start a task: “rounding”"
+              above:
+                text: "rounding"
+          commands:
+            - swipe:
+                start: 50%, 45%
+                end: 50%, 20%
+                duration: 800
       - waitForAnimationToEnd
       - assertVisible: "space"
+      - assertVisible:
+          text: "Start a task: “rounding”"
+          above:
+            text: "rounding"
       - takeScreenshot: search-field-room-scrolled
       # Note that the last row found is pressed where it stands, scrolled as
       # far as the list goes, so a row the field or the keyboard still
@@ -67,7 +89,7 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - runFlow:
           file: subflows/list-search.yaml
       - tapOn: "Search tasks"

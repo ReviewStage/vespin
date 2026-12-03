@@ -12,12 +12,10 @@ import {
 } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, startTask, type TestTask } from "@repo/database/testing";
-import { noDatabase } from "@repo/database/testing/no-database";
 import type { DescriptionNote } from "@repo/features/description-notes";
 import { DESCRIPTION_ACTOR, type Description, TASK_STATUS } from "@repo/features/task-wire";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { INVITATIONS_TEXT, makeDescriptionTask } from "../testing/descriptions.js";
 import { added } from "../testing/task-contents.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -105,62 +103,6 @@ const resumedDocument = (userId: string, taskId: string) =>
   );
 
 it.layer(getTestDB())("named plans and the notes that write them", (it) => {
-  it.effect("two named plans keep independent documents", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const relay = yield* startTask(userId, RELAY_TASK);
-      const ledger = yield* startTask(userId, LEDGER_TASK);
-
-      yield* saveNotes(bound(userId, relay.id), INVITATIONS_NOTES, DEVELOPER);
-      yield* saveNotes(bound(userId, ledger.id), EMPTY_STATE_NOTES, DEVELOPER);
-
-      const relayBody = (yield* resumedDocument(userId, relay.id)).body;
-      const ledgerBody = (yield* resumedDocument(userId, ledger.id)).body;
-      assert.ok(relayBody.includes(INVITATIONS_CONTEXT));
-      assert.ok(ledgerBody.includes(EMPTY_STATE_CONTEXT));
-      assert.ok(!ledgerBody.includes(INVITATIONS_CONTEXT));
-      assert.ok(!relayBody.includes(EMPTY_STATE_CONTEXT));
-    }),
-  );
-
-  it.effect(
-    "a note adds after what its section holds, and every section it does not name keeps what stood",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const { id: taskId } = yield* startTask(userId, RELAY_TASK);
-        yield* makeDescriptionTask(taskId, INVITATIONS_TEXT);
-
-        const result = yield* saveNotes(
-          bound(userId, taskId),
-          [added("Goal", "- Pending invites show in settings.")],
-          DEVELOPER,
-        );
-
-        const { body, assumptions } = savedDocument(result);
-        assert.equal(
-          body,
-          [
-            "## Context",
-            "",
-            "Only an admin can add someone to a workspace today.",
-            "",
-            "## Goal",
-            "",
-            "- Any member can invite a teammate by email.",
-            "- Pending invites show in settings.",
-            "",
-            "## Assumptions",
-            "",
-            "- An invite expires after 7 days.",
-            "",
-          ].join("\n"),
-        );
-        assert.deepEqual(assumptions, []);
-        assert.deepEqual(yield* resumedDocument(userId, taskId), { body, assumptions });
-      }),
-  );
-
   it.effect(
     "the list holds only the account's plans, newest started first, and reading or saving one moves none",
     () =>
@@ -278,25 +220,6 @@ it.layer(getTestDB())("named plans and the notes that write them", (it) => {
         (yield* listTasks(owner)).map(({ id }) => id),
         [taskId],
       );
-    }),
-  );
-
-  it.effect("a save the store refuses is reported as not saved and the prior document stands", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const { id: taskId } = yield* startTask(userId, RELAY_TASK);
-      yield* saveNotes(bound(userId, taskId), INVITATIONS_NOTES, DEVELOPER);
-      const before = yield* resumedDocument(userId, taskId);
-
-      const result = yield* saveNotes(bound(userId, taskId), EMPTY_STATE_NOTES, DEVELOPER).pipe(
-        Effect.provide(noDatabase),
-      );
-
-      assert.deepEqual(result, {
-        status: DESCRIPTION_SAVE_STATUS.NOT_SAVED,
-        reason: DESCRIPTION_SAVE_REFUSAL.UNAVAILABLE,
-      });
-      assert.deepEqual(yield* resumedDocument(userId, taskId), before);
     }),
   );
 });

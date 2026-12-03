@@ -1,6 +1,14 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
+import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import {
+  DESCRIPTION_COMMENT_ACTOR,
+  DESCRIPTION_COMMENT_ENTRY,
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+  type DescriptionCommentThread,
+} from "@repo/features/description-comment-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -13,12 +21,15 @@ import {
 } from "@repo/features/reply-button-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import {
+  COMMENT_SUBJECT,
   FOLLOWER_CALL_FAILURE,
   type ListedApart,
   type ListedTasksView,
   listedApart,
   TASK_CALL_FAILURE,
+  TASKS_READ,
   type TaskListParts,
+  type TasksView,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -61,10 +72,13 @@ import {
   landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
+  managerGapAnswer,
+  managerGapAppState,
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
   type PullRequestMoves,
+  pullRequestChipsAppState,
   pullRequestMovedBy,
   pullRequestPartsAppState,
   queueAfter,
@@ -132,6 +146,8 @@ const MOVES = new WeakMap<object, PullRequestMoves>();
 
 const OLDER_ASKS = new WeakMap<object, number>();
 
+const GAPS_READ = new WeakSet<object>();
+
 const NO_MOVES: PullRequestMoves = new Map();
 
 const RESOLVES = new WeakMap<object, ThreadResolves>();
@@ -166,6 +182,9 @@ const INBOX_FEED_ON = new WeakSet<object>();
 
 const LONG_LISTS = new WeakSet<object>();
 
+/** The stores whose launch stages the pull requests' chips message and #128's standing (`-pullRequestChips true`). */
+const PULL_REQUEST_CHIPS = new WeakSet<object>();
+
 const LONG_LIST_AUTOMATIONS = [
   { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d01", name: "Triage new issues" },
   { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d02", name: "Tidy stale branches" },
@@ -199,6 +218,43 @@ const INVITE_DIAGRAM = [
   "Each invite takes one path through it.",
   "",
 ].join("\n");
+
+const DIAGRAM_HEADING = "## Flow";
+
+const DIAGRAM_THREAD_AT = Date.UTC(2026, 10, 16, 15);
+
+function diagramThread(body: string): DescriptionCommentThread {
+  const from = body.indexOf(DIAGRAM_HEADING);
+
+  return {
+    id: "6d1f0b3a-7c2e-4d5f-8a9b-0c1d2e3f4a5b",
+    scope: DESCRIPTION_COMMENT_SCOPE.WORDS,
+    quote: "Flow",
+    anchor: { from, to: from + DIAGRAM_HEADING.length },
+    section: "Flow",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [
+      {
+        id: "7e2a1c4b-8d3f-4e6a-9b0c-1d2e3f4a5b6c",
+        kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
+        writer: {
+          actor: DESCRIPTION_COMMENT_ACTOR.MEMBER,
+          by: { userId: "user-ada", name: "Ada Lovelace" },
+        },
+        words: "Should an expired invite say who sent it?",
+        at: DIAGRAM_THREAD_AT,
+      },
+    ],
+    createdAt: DIAGRAM_THREAD_AT,
+    updatedAt: DIAGRAM_THREAD_AT,
+    revision: 1,
+  };
+}
+
+const THREADED = new WeakMap<
+  AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
+  AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS]
+>();
 
 const DIAGRAMMED = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.HELD_TASK],
@@ -430,13 +486,10 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
   const invites = tasks[FIXTURE_IDS.TASK]?.rows;
 
   if (!diagram || invites === undefined || !("task" in invites)) return held;
-  const laid = DIAGRAMMED.get(tasks);
-
-  if (laid !== undefined) return { ...held, [LIVE_READ.HELD_TASK]: laid };
   const { task } = invites;
   const body = `${task.description.body.trimEnd()}\n${INVITE_DIAGRAM}`;
 
-  const diagrammed = {
+  const diagrammed = DIAGRAMMED.get(tasks) ?? {
     ...tasks,
     [FIXTURE_IDS.TASK]: {
       rows: { ...invites, task: { ...task, description: { ...task.description, body } } },
@@ -445,8 +498,84 @@ function withDescriptionDiagram(held: AppStateSnapshot, diagram: boolean): AppSt
 
   DIAGRAMMED.set(tasks, diagrammed);
   DIAGRAMMED.set(diagrammed, diagrammed);
+  // Note that a slice laid before holds the diagram already, so its body is read from it rather than laid again.
+  const laid = diagrammed[FIXTURE_IDS.TASK]?.rows;
+  const anchoredIn = laid !== undefined && "task" in laid ? laid.task.description.body : body;
 
-  return { ...held, [LIVE_READ.HELD_TASK]: diagrammed };
+  return {
+    ...held,
+    [LIVE_READ.HELD_TASK]: diagrammed,
+    [LIVE_READ.DESCRIPTION_COMMENTS]: withDiagramThread(
+      held[LIVE_READ.DESCRIPTION_COMMENTS],
+      anchoredIn,
+    ),
+    [LIVE_READ.LINK_STANDINGS]: withMergedFollowUp(held[LIVE_READ.LINK_STANDINGS]),
+  };
+}
+
+/** The follow-up pull request Teammate invitations' description links, which `-descriptionDiagram true` stands merged, so its chip draws and is heard by its state. */
+const MERGED_FOLLOW_UP = {
+  number: 131,
+  title: "Let an owner resend an invite that expired from the members page, with a fresh link",
+  url: "https://github.com/ada/relay/pull/131",
+} as const;
+
+/** Each held standings slice with the follow-up laid on it, merged, one object for each. */
+const MERGED = new WeakMap<
+  AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
+  AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS]
+>();
+
+/** The standings the workspace reads its links through, the follow-up's answered merged as GitHub would answer it. */
+function withMergedFollowUp(
+  standings: AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS],
+): AppStateSnapshot[typeof LIVE_READ.LINK_STANDINGS] {
+  const laid = MERGED.get(standings);
+
+  if (laid !== undefined) return laid;
+  const pullRequest = { ...MERGED_FOLLOW_UP, state: PULL_REQUEST_STATE.MERGED };
+
+  const merged = {
+    ...standings,
+    [FIXTURE_IDS.WORKSPACE]: {
+      ...standings[FIXTURE_IDS.WORKSPACE],
+      [MERGED_FOLLOW_UP.url]: { rows: { pullRequest } },
+    },
+  };
+
+  MERGED.set(standings, merged);
+  MERGED.set(merged, merged);
+
+  return merged;
+}
+
+/** Teammate invitations' threads with the diagram's open thread after them, anchored in `body`. */
+function withDiagramThread(
+  comments: AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
+  body: string,
+): AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS] {
+  const laid = THREADED.get(comments);
+
+  if (laid !== undefined) return laid;
+  const description = comments[COMMENT_SUBJECT.DESCRIPTION];
+  const rows = description[FIXTURE_IDS.TASK]?.rows ?? [];
+  const thread = diagramThread(body);
+
+  // Note that a slice a write laid anew, such as a reply's or a resolve's, already holds the thread as that write left it, so it is never laid again over it.
+  if (rows.some((row) => row.id === thread.id)) return comments;
+
+  const threaded = {
+    ...comments,
+    [COMMENT_SUBJECT.DESCRIPTION]: {
+      ...description,
+      [FIXTURE_IDS.TASK]: { rows: [...rows, thread] },
+    },
+  };
+
+  THREADED.set(comments, threaded);
+  THREADED.set(threaded, threaded);
+
+  return threaded;
 }
 
 function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateSnapshot["network"] {
@@ -623,8 +752,11 @@ export function stageFixture(
   longLists = false,
   descriptionDiagram = false,
   suggestion = false,
+  pullRequestChips = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
+
+  if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -647,9 +779,10 @@ export function stageFixture(
 
   if (!snapshot.run.fixtureMode || snapshot.run.profile === RUN_PROFILE.IDLE) return;
   const held: AppStateSnapshot = { ...snapshot, window: { fullScreen: false } };
-  const inbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
+  const stagedInbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
 
-  if (inbox === held) return;
+  if (stagedInbox === held) return;
+  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
 
   const parts = queuedAppState(
     olderPageAppState(
@@ -663,10 +796,12 @@ export function stageFixture(
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
+  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
+
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
       inboxRemindersAppState(
-        inboxSentRepliesAppState(parts, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
+        inboxSentRepliesAppState(gapRead, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
         REMINDERS.get(state) ?? NO_REMINDERS,
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
@@ -699,9 +834,11 @@ export function stageFixture(
     ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
     : switched;
 
+  const reading = TASKS_READ_HELD.get(state);
+
   const listed = stagedTasks(
     held,
-    state.taskList(),
+    reading?.lists ?? state.taskList(),
     CHOICES.get(state) ?? NO_CHOICES,
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
@@ -719,16 +856,16 @@ export function stageFixture(
       ),
       DESCRIPTION_DIAGRAM.has(state),
     ),
-    tasks: listed.tasks,
+    tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
   const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
 
-  const lists = landedTasksList(listed.lists, landedRows);
+  const lists = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
   stagedLists.add(lists);
-  state.update(stagedPatch(held, staged), lists);
+  state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }
 
 export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
@@ -817,6 +954,103 @@ function landedRunsAppState(
 
 export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
   LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
+  stageFixture(state);
+}
+
+/**
+ * Home's first read of its tasks held (`holdTasksRead`): while `reading`, the
+ * list the window is handed holds the Managers alone, its tasks kept here
+ * (`lists`) until the read lands, and the view says it reads.
+ */
+interface TasksReadHold {
+  readonly reading: boolean;
+  readonly lists?: TaskListParts;
+}
+
+const TASKS_READ_HELD = new WeakMap<object, TasksReadHold>();
+
+/** How many unread Managers the held read stands in Unread, a screenful more than the list's top, so a reader scrolls them while the tasks read. */
+const HELD_READ_MANAGERS = 14;
+
+const HELD_READ_MANAGER = 3;
+
+const MINUTE = 60_000;
+
+/** The tasks view while the held read reads, with nothing answered yet, and once it lands. */
+function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksView {
+  if (hold === undefined) return view;
+
+  if (!hold.reading) return { ...view, listStatus: TASKS_READ.READY, listAnswered: true };
+  const { listAnswered: _answered, ...reading } = view;
+
+  return { ...reading, listStatus: TASKS_READ.READING };
+}
+
+/** The list with `HELD_READ_MANAGERS` unread Managers beside the workspace's own, copied from its Release manager, wherever a read is held. */
+function heldReadManagers(lists: TaskListParts, hold: TasksReadHold | undefined): TaskListParts {
+  const agents = lists.taskAgents;
+
+  const model = agents?.find(
+    (agent) =>
+      agent.kind === AGENT_KIND.MANAGER &&
+      agent.taskId === null &&
+      agent.workspaceId === FIXTURE_IDS.WORKSPACE &&
+      agent.saidAt !== undefined,
+  );
+
+  if (hold === undefined || agents === undefined || model === undefined) return lists;
+
+  const ids = Array.from({ length: HELD_READ_MANAGERS }, (_, n) =>
+    landedRowId(HELD_READ_MANAGER, n),
+  );
+
+  if (ids.every((id) => agents.some((agent) => agent.id === id))) return lists;
+  const said = model.saidAt ?? model.createdAt;
+
+  const added = ids.map((id, n) => ({
+    ...model,
+    id,
+    title: `Unread manager ${String(n + 1)}`,
+    saidAt: said - (n + 1) * MINUTE,
+    readThrough: said - (HELD_READ_MANAGERS + 1) * MINUTE,
+  }));
+
+  return { ...lists, taskAgents: [...agents, ...added] };
+}
+
+/** The list the window is handed: its Managers alone while the read is held, its tasks kept for the landing. */
+function heldTasksList(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  lists: TaskListParts,
+  hold: TasksReadHold | undefined,
+): TaskListParts {
+  if (hold === undefined || !hold.reading) {
+    if (hold !== undefined) TASKS_READ_HELD.set(state, { reading: false });
+
+    return lists;
+  }
+
+  TASKS_READ_HELD.set(state, { reading: true, lists });
+  const managers = (lists.taskAgents ?? []).filter((agent) => agent.taskId === null);
+
+  return { tasks: [], taskAgents: managers };
+}
+
+/** Holds Home's first read of its tasks from the launch on, until `landTasksRead`. */
+export function holdTasksRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  TASKS_READ_HELD.set(state, { reading: true });
+}
+
+/** Lands the held read: the tasks kept while it read, and the view read. */
+export function landTasksRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  const hold = TASKS_READ_HELD.get(state);
+
+  if (hold === undefined || !hold.reading) return;
+  TASKS_READ_HELD.set(state, { ...hold, reading: false });
   stageFixture(state);
 }
 
@@ -1077,6 +1311,27 @@ function olderRead(
   return answer;
 }
 
+const GAP_LANDS_AFTER = 20_000;
+
+function gapRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) return undefined;
+  const answer = managerGapAnswer(profile, act.payload);
+
+  if (answer === undefined) return undefined;
+
+  return new Promise((landed) => {
+    setTimeout(() => {
+      GAPS_READ.add(state);
+      stageFixture(state);
+      landed(answer);
+    }, GAP_LANDS_AFTER);
+  });
+}
+
 function keepInboxPastFeed(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   kind: PortActKind,
@@ -1190,6 +1445,9 @@ export function fixtureActs(
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
+        const gap = gapRead(state, profile, act);
+
+        if (gap !== undefined) return gap;
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
 

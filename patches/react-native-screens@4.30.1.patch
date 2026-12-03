@@ -1,5 +1,5 @@
 diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
-index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d67972e52ee9 100644
+index c435fdd1dab11f39dc78367860e8f568c953ea8c..e23254942d6e853a7a7f8177959103653ee4cd21 100644
 --- a/ios/RNSBarButtonItem.mm
 +++ b/ios/RNSBarButtonItem.mm
 @@ -151,7 +151,7 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
@@ -11,6 +11,19 @@ index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d679
      return;
    }
  
+@@ -345,7 +345,11 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+ - (void)setBadgeFromConfig:(NSDictionary *)badgeObj
+ {
+   if (@available(iOS 26.0, *)) {
+-    UIBarButtonItemBadge *badge = [UIBarButtonItemBadge badgeWithString:badgeObj[@"value"]];
++    // Vespin: an empty badge is the system's indicator, its background alone with no words, as an
++    // unread mark stands, rather than a string badge holding nothing.
++    NSString *value = badgeObj[@"value"];
++    UIBarButtonItemBadge *badge = value.length == 0 ? [UIBarButtonItemBadge indicatorBadge]
++                                                    : [UIBarButtonItemBadge badgeWithString:value];
+     NSDictionary *style = badgeObj[@"style"];
+     if (style) {
+       id colorObj = style[@"color"];
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..9f649e8ed792fb69029d7dd1bd5646d28f17676f 100644
 --- a/ios/RNSScreen.mm
@@ -265,7 +278,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479485f716d 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..32dcdb88d8826e7eac84b6ee9405067613ad28f0 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -130,6 +130,7 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -276,7 +289,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
  
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
    if (@available(iOS 26.0, *)) {
-@@ -159,7 +160,50 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -159,7 +160,66 @@ static const NSInteger maxNumberOfInspectors = 1;
  
    /** The assumption is that it should come in a single batch and it won't cause any delays in rendering the content. */
    [navigationController setNavigationBarHidden:YES animated:NO];
@@ -285,14 +298,16 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +                                      animated:NO];
 +}
 +
-+// Vespin: the supplementary and secondary columns' own navigation bars stand aside while the supplementary column
-+// stands beside or over the secondary in a three-column split, because each column's view brings its own bar (the
-+// list's SwiftUI navigation stack, the page's native-stack header), which then stands as the column's one bar, on the
-+// same row as the sidebar's. The system places its display mode button in the leftmost visible column: the primary's
-+// bar while the sidebar stands, which never stands aside, and the supplementary's while it is folded, where the list's
-+// own bar leads with Show Sidebar in its place. Both stand again whenever the secondary stands alone or the split
-+// collapses, so the button always keeps a bar. Delete this once expo-router adopts react-native-screens' Stack v5,
-+// whose `Stack.Host` owns its Split column's navigation controller (react-native-screens#5215).
++// Vespin: the supplementary and secondary columns' own navigation bars stand aside in every display mode of a
++// three-column split that is not collapsed, the secondary standing alone included, because each column's view brings
++// its own bar (the list's SwiftUI navigation stack, the page's native-stack header), which then stands as the column's
++// one bar, on the same row as the sidebar's. The system places its display mode button in the leftmost visible
++// column: the primary's bar while the sidebar stands, which never stands aside; the supplementary's while it is
++// folded, where the list's own bar leads with Show Sidebar in its place; and the secondary's while it stands alone, as
++// an upright iPad's page does under the overlay split behavior, where the page's own bar leads with Show Sidebar in
++// its place, which shows the list over it. Both stand again whenever the split collapses, so the button keeps a bar.
++// Delete this once expo-router adopts react-native-screens' Stack v5, whose `Stack.Host` owns its Split column's
++// navigation controller (react-native-screens#5215).
 +- (BOOL)vespinHidesColumnNavBarsInDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  if (self.style != UISplitViewControllerStyleTripleColumn || self.isCollapsed) {
@@ -300,6 +315,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +  }
 +
 +  switch (displayMode) {
++    case UISplitViewControllerDisplayModeSecondaryOnly:
 +    case UISplitViewControllerDisplayModeOneBesideSecondary:
 +    case UISplitViewControllerDisplayModeOneOverSecondary:
 +    case UISplitViewControllerDisplayModeTwoBesideSecondary:
@@ -311,9 +327,18 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +  }
 +}
 +
++// Vespin: each column is also laid out again with the display mode, as a change of its bar's standing used to lay it
++// out, so a column whose size changes with the mode never keeps the size it had before (a page laid out at the
++// whole window inside its column, after an upright iPad, standing the page alone, turned wide). And the page under
++// an overlay is out of reach of VoiceOver and the accessibility tree while the overlay stands, as a sheet's
++// presenter is, under the list alone or the sidebar and the list, which stand beside each other over it, so the list
++// stays in reach beside the sidebar.
 +- (void)vespinUpdateColumnNavBarsForDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  BOOL hidden = [self vespinHidesColumnNavBarsInDisplayMode:displayMode];
++  BOOL expandedTriple = self.style == UISplitViewControllerStyleTripleColumn && !self.isCollapsed;
++  BOOL pageUnder = expandedTriple && (displayMode == UISplitViewControllerDisplayModeOneOverSecondary ||
++                                      displayMode == UISplitViewControllerDisplayModeTwoOverSecondary);
 +
 +  const UISplitViewControllerColumn columns[] = {UISplitViewControllerColumnSupplementary,
 +                                                 UISplitViewControllerColumnSecondary};
@@ -323,12 +348,33 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
 +      continue;
 +    }
 +
-+    [(UINavigationController *)columnViewController setNavigationBarHidden:hidden animated:NO];
++    UINavigationController *navigationController = (UINavigationController *)columnViewController;
++    [navigationController setNavigationBarHidden:hidden animated:NO];
++    [navigationController.view setNeedsLayout];
++    [navigationController.topViewController.view setNeedsLayout];
++    navigationController.view.accessibilityElementsHidden = column == UISplitViewControllerColumnSecondary && pageUnder;
 +  }
  }
  
  #pragma mark - Helpers
-@@ -417,12 +461,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -230,6 +290,16 @@ static const NSInteger maxNumberOfInspectors = 1;
+     return;
+   }
+ 
++  // Vespin: showing the supplementary while the primary stands over it or pushes it aside hides the primary instead,
++  // uncovering the list as Mail's mailboxes step aside once one is picked, because UIKit's `showColumn:` does nothing
++  // for a column already visible under another. Delete this once react-native-screens' Split takes a hide command.
++  if (column.integerValue == UISplitViewControllerColumnSupplementary &&
++      (self.displayMode == UISplitViewControllerDisplayModeTwoOverSecondary ||
++       self.displayMode == UISplitViewControllerDisplayModeTwoDisplaceSecondary)) {
++    [self hideColumn:UISplitViewControllerColumnPrimary];
++    return;
++  }
++
+   [self showColumn:(UISplitViewControllerColumn)column.integerValue];
+ }
+ 
+@@ -417,12 +487,38 @@ static const NSInteger maxNumberOfInspectors = 1;
      if (inspector != nil) {
        RNSSplitNavigationController *inspectorViewController =
            [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
@@ -367,7 +413,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
  /**
   * @brief Shows the inspector column when available.
   * @remarks Inspector columns is available only on iOS 26 or higher.
-@@ -469,11 +539,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -469,11 +565,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -381,7 +427,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -524,6 +596,8 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -524,6 +622,8 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
@@ -390,6 +436,48 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+@@ -540,6 +640,11 @@ static const NSInteger maxNumberOfInspectors = 1;
+   if (coordinator != nil) {
+     [coordinator animateAlongsideTransition:nil
+                                  completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
++                                   // Vespin: the columns are laid out for the display mode now standing before
++                                   // each reads its frame, so none reports the size it had before the change.
++                                   auto strongSelf = weakSelf;
++                                   [strongSelf.view setNeedsLayout];
++                                   [strongSelf.view layoutIfNeeded];
+                                    notifyColumnPositioningDidChange();
+                                  }];
+   } else {
+diff --git a/ios/helpers/image/RNSImageLoadingHelper.mm b/ios/helpers/image/RNSImageLoadingHelper.mm
+index c979ad3bc8cac1a82f291cef1aabfdd2bbbcba4b..1b8dfcbf9c0c55f2f3ee9c861e9b542aa219edf5 100644
+--- a/ios/helpers/image/RNSImageLoadingHelper.mm
++++ b/ios/helpers/image/RNSImageLoadingHelper.mm
+@@ -13,6 +13,25 @@
+   RCTImageSource *imageSource = [RCTConvert RCTImageSource:jsonImageSource];
+   RCTAssert(imageSource != nil, @"[RNScreens] Expected nonnil image source");
+ 
++  // Vespin: a picture already on this device is read at once, at the size its source asks, rather than through the
++  // image loader's callback, because a bar menu's action takes its image only before UIKit builds the menu around it,
++  // so an image set later never drew there (a workspace's photo in the folded iPhone Duo's switcher).
++  NSURL *url = imageSource.request.URL;
++  if (url.isFileURL) {
++    UIImage *image = [UIImage imageWithContentsOfFile:url.path];
++    CGSize size = imageSource.size;
++    if (image != nil && size.width > 0 && size.height > 0) {
++      UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
++      format.scale = imageSource.scale > 0 ? imageSource.scale : UIScreen.mainScreen.scale;
++      UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
++      image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *_Nonnull context) {
++        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
++      }];
++    }
++    imageLoadingCompletionBlock([RNSImageLoadingHelper handleRenderingModeForImage:image isTemplate:isTemplate]);
++    return;
++  }
++
+ #if !defined(NDEBUG) // We're in debug mode here
+   if (imageSource.packagerAsset) {
+     // We use `+ [RCTConvert UIImage:]` only in debug mode, because it is deprecated, however
 diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
 index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
 --- a/ios/tabs/host/RNSTabsHostComponentView.mm
@@ -414,6 +502,40 @@ index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105
      } else
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
      {
+diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
+--- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
+--- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
 diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
 index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37d385bdd7 100644
 --- a/lib/typescript/types.d.ts
@@ -435,6 +557,23 @@ index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37
      /**
       * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
       *
+diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
+index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
+--- a/src/components/helpers/prepareHeaderBarButtonItems.ts
++++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
+@@ -48,7 +48,11 @@ const prepareMenu = (
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`,
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
+       };
+     }),
+   };
 diff --git a/src/fabric/ModalScreenNativeComponent.ts b/src/fabric/ModalScreenNativeComponent.ts
 index 1633ff0f123543e159d3eee451c73e978f6dbd77..c24764d17d7e9fa4908fbe86e8f0c20d755a3a00 100644
 --- a/src/fabric/ModalScreenNativeComponent.ts
@@ -480,54 +619,3 @@ index 3ec38fa0c19fc3aa444394e22737d23d4220e978..58cdcfd65a8bcf4cca643128b9fa4cf3
    /**
     * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
     *
-diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
-index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
---- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
-+++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
-@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
-         xcassetName,
-         imageSource,
-         templateSource,
--        menuId: `${currentPath}-${index}-${side}`
-+        // Vespin: the id carries the action's title as well as its place, because native
-+        // hands back only the id, which is looked up in the items as they stand at the tap.
-+        // A tap on a menu still open from before an update (Stop, where Run now stands)
-+        // otherwise ran the new item at the same place; now it matches nothing.
-+        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
-       };
-     })
-   };
-diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
-index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
---- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
-+++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
-@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
-         xcassetName,
-         imageSource,
-         templateSource,
--        menuId: `${currentPath}-${index}-${side}`
-+        // Vespin: the id carries the action's title as well as its place, because native
-+        // hands back only the id, which is looked up in the items as they stand at the tap.
-+        // A tap on a menu still open from before an update (Stop, where Run now stands)
-+        // otherwise ran the new item at the same place; now it matches nothing.
-+        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
-       };
-     })
-   };
-diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
-index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
---- a/src/components/helpers/prepareHeaderBarButtonItems.ts
-+++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
-@@ -48,7 +48,11 @@ const prepareMenu = (
-         xcassetName,
-         imageSource,
-         templateSource,
--        menuId: `${currentPath}-${index}-${side}`,
-+        // Vespin: the id carries the action's title as well as its place, because native
-+        // hands back only the id, which is looked up in the items as they stand at the tap.
-+        // A tap on a menu still open from before an update (Stop, where Run now stands)
-+        // otherwise ran the new item at the same place; now it matches nothing.
-+        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
-       };
-     }),
-   };

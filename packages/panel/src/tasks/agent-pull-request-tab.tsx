@@ -124,6 +124,7 @@ import {
   Tooltip,
   useMenu,
   useMinute,
+  useNearView,
   VisuallyHidden,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
@@ -175,7 +176,7 @@ import {
   type TabActionGroups,
   useHandedTabActions,
 } from "../desktop/strip-tabs.js";
-import { failureShown, pictureUnread } from "../failure-report.js";
+import { failureShown, pictureUnread, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
   repositoryPullRequestChecksQuery,
@@ -293,6 +294,7 @@ import {
   usePullRequestWrites,
   WritePlaceProvider,
 } from "./pull-request-writes.js";
+import { repeatKeys } from "./repeat-keys.js";
 import { PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-model.js";
 import {
   THREAD_REVEAL_WORDS,
@@ -304,6 +306,7 @@ import {
 } from "./thread-reveal.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
+import { type ConversationOlder, useConversationOlder } from "./use-conversation-older.js";
 import { usePlaceStanding } from "./use-link-standing.js";
 import { linkPressOf, type OpenHere, OpenHereFirst, useOpenLink } from "./use-open-link.js";
 
@@ -338,6 +341,9 @@ const PULL_REQUEST_WORDS = {
   NO_CHECKS: PULL_REQUEST_READ_WORDS.NO_CHECKS,
   NO_CONVERSATION: PULL_REQUEST_READ_WORDS.NO_CONVERSATION,
   NO_MATCHING: "No matching comments.",
+  READING_EARLIER: PULL_REQUEST_READ_WORDS.READING_EARLIER,
+  EARLIER_FAILED: PULL_REQUEST_READ_WORDS.EARLIER_FAILED,
+  earlierToRead: PULL_REQUEST_READ_WORDS.earlierToRead,
   HIDE_BOTS: "Hide bots",
   HIDE_RESOLVED: "Hide resolved",
   VIEW_OPTIONS: "View options",
@@ -648,6 +654,9 @@ function Checks({
   checks: readonly PullRequestCheck[];
   live: boolean;
 }): React.JSX.Element {
+  // Note that a check is keyed by its App and name, so one read again in another place keeps its row.
+  const keys = repeatKeys(checks, (check) => [check.app, check.name]);
+
   const counts = CHECK_ORDER.flatMap((state) => {
     const count = checks.filter((check) => check.state === state).length;
 
@@ -663,7 +672,7 @@ function Checks({
       ) : (
         <CheckList>
           {checks.map((check, at) => (
-            <CheckRow key={`${at}`} pictures={pictures} check={check} live={live} />
+            <CheckRow key={keys[at]} pictures={pictures} check={check} live={live} />
           ))}
         </CheckList>
       )}
@@ -1471,6 +1480,8 @@ interface OverviewParts {
   readonly pullRequest: Part<AgentOverviewPullRequest>;
   readonly checks: Part<AgentOverviewChecks>;
   readonly conversation: Part<AgentOverviewConversation>;
+  /** The conversation's older page, read as the reader nears its top; none where it offers none. */
+  readonly older?: ConversationOlder | undefined;
   readonly ask: {
     readonly pullRequest: ReadAgain;
     readonly checks: () => void;
@@ -1941,6 +1952,53 @@ function DescriptionPart({
   );
 }
 
+/**
+ * The line over a conversation's entries saying how many earlier ones
+ * GitHub holds, which asks for the page of them as it nears the view, so
+ * they are laid over the entries drawn as the reader scrolls up to them;
+ * where its last ask failed, that failure with Try again. Note that the
+ * entries' run is anchored at its start, so the page laid between this line
+ * and the entry the reader is on moves no entry drawn.
+ */
+function ConversationOlderLine({
+  older,
+  earlier,
+}: {
+  older: ConversationOlder;
+  earlier: number;
+}): React.JSX.Element {
+  const [place, { near }] = useNearView();
+  const { load } = older;
+
+  useEffect(() => {
+    if (near) load();
+  }, [near, load]);
+
+  if (older.failed) {
+    return (
+      <div className="pull-request-failure px-row-inset">
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.PULL_REQUEST_CONVERSATION_READ)}
+          onRetry={older.retry}
+        >
+          {PULL_REQUEST_WORDS.EARLIER_FAILED}
+        </ErrorState>
+      </div>
+    );
+  }
+
+  return (
+    <p
+      ref={place}
+      className="pull-request-earlier mx-0 mt-0 mb-control-gap px-row-inset self-start max-w-full text-caption text-muted-foreground"
+    >
+      {older.loading
+        ? PULL_REQUEST_WORDS.READING_EARLIER
+        : PULL_REQUEST_WORDS.earlierToRead(earlier)}
+    </p>
+  );
+}
+
 function ConversationPart({
   parts,
   shown,
@@ -1994,7 +2052,9 @@ function ConversationPart({
       fold={fold}
       end={filterControls}
     >
-      {earlier === 0 || url === undefined ? null : (
+      {parts.older !== undefined ? (
+        <ConversationOlderLine older={parts.older} earlier={earlier} />
+      ) : earlier === 0 || url === undefined ? null : (
         <p className="pull-request-earlier mx-0 mt-0 mb-control-gap px-row-inset self-start max-w-full text-caption text-muted-foreground">
           <OnGitHubLink href={url}>{PULL_REQUEST_WORDS.earlier(earlier)}</OnGitHubLink>
         </p>
@@ -2882,10 +2942,14 @@ function PullRequestTabBody({
     return header.then(() => undefined);
   };
 
+  const conversationPart = partOf(conversationRead);
+  const older = useConversationOlder(asked, landed(conversationPart));
+
   const parts: OverviewParts = {
     pullRequest: partOf(pullRequestRead),
     checks: partOf(checksRead),
-    conversation: partOf(conversationRead),
+    conversation: conversationPart,
+    older,
     ask,
   };
 
@@ -2970,18 +3034,6 @@ function PullRequestTabBody({
 
   if (!chaptersSeen && view === PULL_REQUEST_VIEW.CHAPTERS) setChaptersSeen(true);
   const overview = landed(parts.pullRequest);
-  const head = overview?.merging?.headSha;
-  const headSeen = useRef(head);
-  const changesNow = useRef(changes);
-  changesNow.current = changes;
-  useEffect(() => {
-    const was = headSeen.current;
-    headSeen.current = head;
-
-    if (was === undefined || head === undefined || was === head) return;
-
-    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
-  }, [head]);
 
   const chapters = useChaptersRead(
     source,

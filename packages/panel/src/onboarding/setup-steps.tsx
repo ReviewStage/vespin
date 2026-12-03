@@ -1,9 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { IRREVERSIBLE_WORDS } from "@repo/features/words";
+import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
-  GITHUB_PURPOSE,
+  EXPERIMENT,
   SETUP_AUDIENCE,
   SETUP_GATE,
   SETUP_STEP,
@@ -42,6 +44,7 @@ import { DELETE_WORDS } from "../settings/workspace-page.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { appStateQuery, selectAppSettingsView, selectWorkspacesFailed } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
@@ -84,7 +87,7 @@ const SETUP_FINISHED = keptKey(
  */
 const TEAM_DELETE_WORDS = {
   TITLE: (name: string) => `Delete ${name}?`,
-  BODY: "You chose Just me. Others joined it, so deleting it deletes it for them too. This can't be undone.",
+  BODY: `You chose Just me. Others joined it, so deleting it deletes it for them too. ${IRREVERSIBLE_WORDS}`,
   JOINED: (names: readonly string[]) => `${NAMES_LISTED.format(names)} joined it.`,
   VERB: "Delete and finish",
   KEEP: "Keep it and finish",
@@ -285,6 +288,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const last = at === steps.length - 1;
   // The team's workspace setup made and then left for Just me, which Finish deletes or asks about; none otherwise.
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
+  // Note that the delete asks for the workspace's name to be typed, as Settings' does, only under Unified surfaces.
+  const gateDelete = useWorkspaceExperiment(leftTeam, EXPERIMENT.UNIFIED_SURFACES);
 
   const leftRead = useQuery({
     ...workspaceMembersQuery(leftTeam),
@@ -442,7 +447,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
-        title={team === undefined ? "Create a team workspace" : "Your team workspace"}
+        title={NEW_WORKSPACE_WORDS.TITLE}
         foot={
           <AuthStepFoot
             at={at + 1}
@@ -469,7 +474,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         exit={exit}
         title="Connect an agent"
-        description="Set up a plan or an API key."
         foot={foot(agent, last ? "Finish" : "Continue")}
       >
         <AgentConnectSection onConnected={onConnected} />
@@ -483,7 +487,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         mark={<ProductMark />}
         exit={exit}
         title="Connect GitHub"
-        description={GITHUB_PURPOSE}
         foot={foot(reached, "Continue", true)}
       >
         {workspaceId === undefined ? null : (
@@ -493,8 +496,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  const teamName =
-    tasks.newTask.workspaces.find((one) => one.id === leftTeam)?.name ?? TEAM_DELETE_WORDS.UNNAMED;
+  const leftName = tasks.newTask.workspaces.find((one) => one.id === leftTeam)?.name;
+  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
 
   return (
     <>
@@ -510,6 +513,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       <ConfirmDialog
         open
         confirm={teamDelete}
+        gate={gateDelete ? leftName : undefined}
         other={{ verb: TEAM_DELETE_WORDS.KEEP, onPress: finishNow }}
         question={{
           title: TEAM_DELETE_WORDS.TITLE(teamName),

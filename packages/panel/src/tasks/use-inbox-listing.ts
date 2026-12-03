@@ -110,6 +110,18 @@ const NO_AGENTS: Readonly<Record<string, readonly InboxItem[]>> = {};
 /** No task kept beside the Inbox, which only the phone's kept rows name. */
 const NO_TASKS: readonly TaskSummary[] = [];
 
+/** Whether `older` holds any item, on a task or an agent. */
+function holdsAnyItem(older: AppInboxItems | undefined): boolean {
+  if (older === undefined) return false;
+
+  const lists = [
+    ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(older.agents ?? {}),
+  ];
+
+  return lists.some((items) => items.length > 0);
+}
+
 /** What an Inbox narrowed to a task lists: every item the task holds, open or settled, whoever it is addressed to, in one run. */
 const TASK_LISTS = {
   show: INBOX_SHOW.ALL,
@@ -344,8 +356,14 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
 
   // Note that All alone lists the account's older items, read a page at a time past the feed as its end comes into view, and never counts them (`use-inbox-older-pages.ts`).
   const listsOlder = narrowedTask === undefined && choices.show === INBOX_SHOW.ALL;
-  const olderPages = useInboxOlderPages(tasks.me, listsOlder && inbox.open && tasks.shown);
   const { data: olderHeld } = useQuery(inboxOlderQuery());
+
+  const olderPages = useInboxOlderPages(
+    tasks.me,
+    listsOlder && inbox.open && tasks.shown,
+    holdsAnyItem(olderHeld),
+  );
+
   // The list's search, which narrows what it lists, never what it counts, and asks the service for what it finds past what the host holds.
   const [query, setQuery] = useState("");
   const serviceSearch = useInboxServiceSearch(INBOX_SEARCH_PLACE.INBOX, query, tasks.signedIn);
@@ -609,8 +627,13 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
   // Note that the account's feed is waited on though no task holds an item, since it may hold threads on no task, while an account is signed in to read it.
   const feedUnread = tasks.signedIn && tasklessFeed.pending;
 
+  // Note that a task list the device kept is drawn, so its read still out says nothing of reading beside rows it holds; `missing` still waits on the read itself.
+  const listDrawn = tasks.listKept;
+
   const reading =
-    listUnread || feedUnread || holdings.some((holding) => !read.items.has(holding.taskId));
+    (listUnread && !listDrawn) ||
+    feedUnread ||
+    holdings.some((holding) => !read.items.has(holding.taskId));
 
   // An item asked for by a link or a notification that no read holds once every read has landed is
   // not there for the reader, whether it was deleted or is of a task they cannot read, and its pane

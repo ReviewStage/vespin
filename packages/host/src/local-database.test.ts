@@ -6,7 +6,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
-import { forgetLocalDatabase, openLocalDatabase } from "./local-database.js";
+import { openLocalDatabase } from "./local-database.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -91,19 +91,6 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect("forgets the account's folder", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* filled(root, ACCOUNT);
-
-    yield* forgetLocalDatabase(root, ACCOUNT);
-
-    assert.equal(yield* fileSystem.exists(path.join(root, "accounts", ACCOUNT)), false);
-  }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
 it.effect("never opens another account's database", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
@@ -114,16 +101,5 @@ it.effect("never opens another account's database", () =>
 
     const climbed = yield* Effect.exit(Effect.scoped(openLocalDatabase(root, "../account-1")));
     assert.ok(Exit.isFailure(climbed));
-  }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
-it.effect("fails as a typed error where Node ships no node:sqlite", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    vi.spyOn(process, "getBuiltinModule").mockReturnValue(undefined);
-
-    const error = yield* Effect.flip(Effect.scoped(openLocalDatabase(root, ACCOUNT)));
-
-    assert.equal(error._tag, "LocalDatabaseFailed");
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

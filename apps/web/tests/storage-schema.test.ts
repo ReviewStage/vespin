@@ -75,6 +75,7 @@ const DECLARED_TABLES = [
   "device",
   "device_agent_line",
   "device_agent_request",
+  "device_login_limit",
   "dispatch_waiters",
   "github_connect_intent",
   "github_install_intent",
@@ -170,6 +171,7 @@ const DECLARED_TABLES = [
   "workspace_sandbox_script_run",
   "workspace_sandbox_size",
   "workspace_token_repository",
+  "workspace_unchecked_app_repository",
   "write_receipt",
 ].sort();
 

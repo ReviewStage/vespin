@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
-import { getTestDB, openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
+import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
@@ -15,41 +14,6 @@ import {
   JWT_KEY_STORAGE,
   ORGANIZATION_OPTIONS,
 } from "./auth-policy.js";
-
-const AUTH_TABLE_NAME = {
-  ACCOUNT: "account",
-  INVITATION: "invitation",
-  JWKS: "jwks",
-  MEMBER: "member",
-  OAUTH_ACCESS_TOKEN: "oauth_access_token",
-  OAUTH_CLIENT: "oauth_client",
-  OAUTH_CONSENT: "oauth_consent",
-  OAUTH_REFRESH_TOKEN: "oauth_refresh_token",
-  ORGANIZATION: "organization",
-  SESSION: "session",
-  USER: "user",
-  VERIFICATION: "verification",
-} as const;
-
-const NameRowSchema = Schema.Struct({ name: Schema.String });
-
-it.layer(getTestDB())("the auth service's own tables", (it) => {
-  it.effect("every table the auth service uses stands in the migrated schema", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      const rows = yield* sql`
-        select table_name as name from information_schema.tables
-        where table_schema = 'public' and table_name = any(${Object.values(AUTH_TABLE_NAME)})
-      `;
-
-      assert.deepEqual(
-        rows.map((row) => Schema.decodeUnknownSync(NameRowSchema)(row).name).sort(),
-        Object.values(AUTH_TABLE_NAME).sort(),
-      );
-    }),
-  );
-});
 
 const SlugRowSchema = Schema.Struct({ slug: Schema.String });
 

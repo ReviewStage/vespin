@@ -7,15 +7,7 @@ import {
 } from "@repo/features/agent-boot-words";
 import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  ANNOUNCE,
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
-  RetryIcon,
-  TEXT_TONE,
-  Text,
-} from "@repo/ui";
+import { ANNOUNCE, RetryButton, TEXT_TONE, Text } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { pressMutation } from "../act-mutations.js";
@@ -119,15 +111,7 @@ export function AgentBootLine({
         <>
           <Text tone={TEXT_TONE.MUTED}>{bootFailedWords(line.failure)}</Text>
           {retry === undefined ? null : (
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={BUTTON_VARIANT.OUTLINE}
-              icon={<RetryIcon />}
-              disabled={isPending}
-              onClick={() => boot({ agentId: retry })}
-            >
-              {BOOT_WORDS.RETRY}
-            </Button>
+            <RetryButton disabled={isPending} onRetry={() => boot({ agentId: retry })} />
           )}
         </>
       );

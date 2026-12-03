@@ -1,7 +1,16 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": ["effect", "emojibase-data", "oxlint", "turbo"],
-  "ignoreBinaries": ["afconvert", "iconutil", "ditto", "openssl", "shasum", "tiffutil"],
+  "ignoreBinaries": [
+    "afconvert",
+    "iconutil",
+    "ditto",
+    "openssl",
+    "shasum",
+    "sips",
+    "tiffutil",
+    "xcode-select"
+  ],
   "workspaces": {
     ".": {
       "entry": [

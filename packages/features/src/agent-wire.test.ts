@@ -12,6 +12,7 @@ import {
   agentAttachmentsSchema,
   agentMessagesAnswerSchema,
   applyMessagesPage,
+  base64Bytes,
   DEVICE_STANDING,
   deviceStanding,
 } from "./agent-wire.js";
@@ -178,4 +179,13 @@ test("a message carries a binary file as a file of any other kind, never as a te
     "Some",
   );
   assert.equal(decode([{ name: "notes.zip", mediaType: "text/plain", data: zip }])._tag, "None");
+});
+
+test.each([
+  ["AA==", 1],
+  ["AAA=", 2],
+  ["AAAA", 3],
+  ["AAAAAA", 4],
+])("base64Bytes counts the bytes %j spells, padded or not: %i", (base64, bytes) => {
+  assert.equal(base64Bytes(base64), bytes);
 });

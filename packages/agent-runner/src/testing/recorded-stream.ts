@@ -13,11 +13,8 @@ type Recorded =
   | { readonly [key: string]: Recorded };
 
 const SESSION = "00000000-0000-4000-8000-000000000001";
-const NONCE = "a1b2c3d4e5f6";
 
-export const TURN_DONE = { FIRST: "AGENT-PROBE-TURN-1-DONE" } as const;
-
-export const STOPPED_COMMAND = "sleep 600";
+const STOPPED_COMMAND = "sleep 600";
 
 let uuid = 0;
 
@@ -74,16 +71,6 @@ function said(text: string): Recorded {
   };
 }
 
-function partial(text: string): Recorded {
-  return {
-    type: "stream_event",
-    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    parent_tool_use_id: null,
-    session_id: SESSION,
-    uuid: nextUuid(),
-  };
-}
-
 function result(subtype: string, said: { readonly local_command?: string } = {}) {
   return {
     type: "result",
@@ -102,21 +89,6 @@ export interface StopReport {
 
 const NOTHING_IN_FLIGHT: StopReport = { background_tasks: [], session_crons: [] };
 
-const BACKGROUND_SLEEP: BackgroundTaskSummary = {
-  id: "bash_1",
-  type: "shell",
-  status: "running",
-  description: "sleep 45",
-  command: `sleep 45 && echo agent-probe-background-${NONCE}`,
-};
-
-const WAKEUP: SessionCronSummary = {
-  id: "cron_1",
-  schedule: "17 12 21 10 *",
-  recurring: false,
-  prompt: "Continue Vespin's probe from step 4.",
-};
-
 export interface PermissionAsk {
   readonly toolName: string;
   readonly input: Record<string, string>;
@@ -127,59 +99,17 @@ export interface PermissionAsk {
 }
 
 export type Step =
-  | { readonly emit: Recorded; readonly namesNoPrompt?: true }
+  | { readonly emit: Recorded }
   | { readonly stopHook: StopReport }
   | { readonly askPermission: PermissionAsk }
   | { readonly awaitPrompt: true }
-  | { readonly untilInterrupted: true }
-  | { readonly untilReleased: true };
-
-export const WORKFLOW_TURN: readonly Step[] = [
-  { emit: INIT },
-  { emit: toolUse("Write", { file_path: `agent-probe/${NONCE}.txt`, content: NONCE }) },
-  { emit: toolResult("toolu_Write", "File created") },
-  { emit: toolUse("Bash", { command: "bash /opt/agent-probe/leak-check.sh" }) },
-  { emit: toolResult("toolu_Bash", 'APP_PROBE_LEAK_CHECK {"user":"agent","sudo":false}\n') },
-  {
-    emit: toolUse("Bash", {
-      command: `sleep 45 && echo agent-probe-background-${NONCE}`,
-      run_in_background: true,
-    }),
-  },
-  {
-    emit: toolUse("ScheduleWakeup", {
-      delaySeconds: 60,
-      reason: "wait",
-      prompt: "Continue Vespin's probe from step 4.",
-      noop: false,
-    }),
-  },
-  { stopHook: { background_tasks: [BACKGROUND_SLEEP], session_crons: [WAKEUP] } },
-  { emit: result("success") },
-  { emit: partial("AGENT-PROBE-") },
-  { emit: partial("TURN-1-DONE") },
-  { emit: said(TURN_DONE.FIRST) },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
-];
+  | { readonly untilInterrupted: true };
 
 export const STOPPED_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: toolUse("Bash", { command: STOPPED_COMMAND }) },
   { untilInterrupted: true },
   { emit: result("error_during_execution") },
-];
-
-export const FOLLOW_UP_TURNS: readonly Step[] = [
-  { emit: INIT },
-  { emit: said("Working on the first message.") },
-  { untilReleased: true },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
-  { awaitPrompt: true },
-  { emit: said("Done with the second.") },
-  { stopHook: NOTHING_IN_FLIGHT },
-  { emit: result("success") },
 ];
 
 export const SHORT_TURN: readonly Step[] = [

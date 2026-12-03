@@ -12,16 +12,7 @@ on:
       - .github/workflows/ios-simulators.yml
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited, ready_for_review, labeled]
-    paths:
-      - apps/mobile/**
-      - packages/ui-native/**
-      - packages/brand/**
-      - patches/**
-      - .github/workflows/ios-simulators.yml
-  pull_request_target:
-    branches: [main]
-    types: [closed, converted_to_draft]
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, closed, converted_to_draft]
     paths:
       - apps/mobile/**
       - packages/ui-native/**

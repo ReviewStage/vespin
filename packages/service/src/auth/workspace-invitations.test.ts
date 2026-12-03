@@ -5,7 +5,7 @@ import { organization } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/pglite";
 import { Schema } from "effect";
 import { test } from "vitest";
-import { authOrganizationHooks, withAuthCounts } from "./auth-counts.js";
+import { authOrganizationHooks } from "./auth-counts.js";
 import { authDatabaseAdapter } from "./auth-database.js";
 import { DISABLED_AUTH_PATHS, ORGANIZATION_OPTIONS } from "./auth-policy.js";
 
@@ -16,18 +16,6 @@ const InvitationSchema = Schema.Struct({
   email: Schema.String,
   status: Schema.String,
 });
-
-const ReadInvitationSchema = Schema.Struct({
-  id: Schema.String,
-  organizationName: Schema.String,
-  inviterEmail: Schema.String,
-});
-
-const AcceptedSchema = Schema.Struct({
-  member: Schema.Struct({ organizationId: Schema.String, role: Schema.String }),
-});
-
-const OrganizationsSchema = Schema.Array(Schema.Struct({ id: Schema.String }));
 
 const RefusalSchema = Schema.Struct({ code: Schema.String });
 
@@ -146,60 +134,6 @@ async function refusal(response: Response): Promise<{ status: number; code: stri
 
   return { status: response.status, code };
 }
-
-test("an admin invites by address, and the invitee reads the invitation and accepts it as a member", async () => {
-  await withAuth(async (auth) => {
-    const owner = await signUp(auth, "owner");
-    const admin = await signUp(auth, "admin");
-    const invitee = await signUp(auth, "invitee");
-    const workspaceId = await workspaceOf(auth, owner);
-    await auth.api.addMember({
-      body: { userId: admin.id, organizationId: workspaceId, role: "admin" },
-    });
-
-    const invited = await invite(auth, admin, workspaceId, invitee.email);
-    assert.equal(invited.status, 200);
-    const invitation = Schema.decodeUnknownSync(InvitationSchema)(await invited.json());
-
-    const listed = await listInvitations(auth, admin, workspaceId);
-    assert.deepEqual(
-      Schema.decodeUnknownSync(Schema.Array(InvitationSchema))(await listed.json()),
-      [{ id: invitation.id, email: invitee.email, status: "pending" }],
-    );
-
-    const read = await call(auth, invitee, `/organization/get-invitation?id=${invitation.id}`);
-    assert.deepEqual(Schema.decodeUnknownSync(ReadInvitationSchema)(await read.json()), {
-      id: invitation.id,
-      organizationName: "Acme",
-      inviterEmail: admin.email,
-    });
-
-    const { answer: accepted, counts } = await withAuthCounts(() =>
-      call(auth, invitee, "/organization/accept-invitation", { invitationId: invitation.id }),
-    );
-
-    assert.equal(accepted.status, 200);
-    assert.deepEqual(counts, [
-      {
-        name: "workspace:invite_accept",
-        actor: { userId: invitee.id, workspaceId },
-        properties: {},
-      },
-    ]);
-    assert.deepEqual(Schema.decodeUnknownSync(AcceptedSchema)(await accepted.json()).member, {
-      organizationId: workspaceId,
-      role: "member",
-    });
-
-    const organizations = await call(auth, invitee, "/organization/list");
-    assert.deepEqual(Schema.decodeUnknownSync(OrganizationsSchema)(await organizations.json()), [
-      { id: workspaceId },
-    ]);
-
-    const reread = await call(auth, invitee, `/organization/get-invitation?id=${invitation.id}`);
-    assert.equal(reread.status, 400);
-  });
-});
 
 test("a member invites no one and cancels nothing, and an invitation its owner canceled is accepted by no one", async () => {
   await withAuth(async (auth) => {

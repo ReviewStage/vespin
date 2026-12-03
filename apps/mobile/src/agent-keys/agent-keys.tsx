@@ -1,5 +1,3 @@
-// agent-keys.tsx -- the account's agent credentials as the phone draws them, Settings › Agents' and setup's Connect an agent alike: a section for Claude and one for Codex, each plan and API key a row with what it says of itself, and the ways to add one.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   CREDENTIAL_WORDS,
@@ -46,27 +44,19 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useWrite } from "../use-write.js";
 
-/** What the phone's own rows say beside the shared words. */
 const WORDS = {
-  /** A plan or key that stands. */
   CONNECTED: INTEGRATION_STATUS_WORDS[INTEGRATION_STATUS.CONNECTED],
-  /** Adding a Claude plan, which takes a token a computer prints. */
   ADD_CLAUDE_PLAN: "Paste a Claude token",
-  /** Adding a Codex plan, through ChatGPT's sign-in. */
   ADD_CODEX_PLAN: "Sign in with ChatGPT",
   ADD_KEY: (provider: CredentialProvider) => `Add an ${HARNESS_INFO[provider].keyName} API key`,
   READING: "Reading your keys",
 } as const;
 
-/** The routes a credential's adding opens, each a sheet over the screen it was asked from. */
 const AGENT_KEY_ROUTE = {
-  /** A Claude token or an API key pasted, by `provider` and `kind`. */
   PASTE: "/agent-key",
-  /** A Codex plan connected through ChatGPT's device-code sign-in. */
   CHATGPT: "/chatgpt-sign-in",
 } as const;
 
-/** What a paste saves: a Claude plan's token, or an API key. */
 export const PASTE_KIND = {
   TOKEN: "token",
   KEY: "key",
@@ -74,12 +64,10 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
-/** The sheet a credential of `provider` is pasted in, as a press on its section's Add row opens it, and Talk with no OpenAI API key saved. */
 export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
   return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
 }
 
-/** A credential the reader asked to take away, and the question that asks first. */
 export interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
@@ -92,29 +80,21 @@ export interface Removal {
   readonly verb: string;
 }
 
-/** The account's credentials as a screen reads them: the answer once read, whether the read failed, and Try again. */
 interface AgentKeysRead {
   readonly answer: AppProviderKeyList | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
 }
 
-/** The question that takes a credential away, to draw beside the screen, and what asks it. */
 interface AgentKeyRemoval {
   readonly ask: ReactElement;
   readonly remove: (removal: Removal) => void;
 }
 
-/** The host's read of the account's credentials, as a `select`: unread, failed, or its rows. */
 function heldKeys(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.PROVIDER_KEYS][accountId];
 }
 
-/**
- * The account's credentials, followed while the screen that reads them
- * stands and `followed` says it needs them: the answer once read, whether
- * the read failed, and Try again.
- */
 export function useAgentKeys(followed = true): AgentKeysRead {
   const acts = useHostActs();
   const accountId = signedInAccountId(useQuery({ ...appStateQuery, select: selectAccount }).data);
@@ -132,14 +112,12 @@ export function useAgentKeys(followed = true): AgentKeysRead {
   };
 }
 
-/** Whether any harness drawn can start an agent with the credentials read; none while they are read. */
 export function agentConnected(answer: ProviderKeysAnswer | undefined): boolean | undefined {
   return answer === undefined
     ? undefined
     : HARNESSES.some((provider) => harnessReady(answer, provider));
 }
 
-/** One harness's plans and keys, each a row saying how it stands, and the ways to add one. */
 function HarnessSection({
   provider,
   answer,
@@ -163,7 +141,6 @@ function HarnessSection({
           harness={provider}
           words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
           line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
-          // Note that a plan drawn at once is removed by nothing until the service has made it, since it holds no id of the service's yet.
           remove={
             plan.sending === true
               ? undefined
@@ -187,7 +164,7 @@ function HarnessSection({
       key={key.id}
       harness={provider}
       words={key.label ?? apiKeyName(key)}
-      line={keyLineWords(provider, key) ?? WORDS.CONNECTED}
+      line={keyLineWords(provider, key, now) ?? WORDS.CONNECTED}
       remove={
         key.sending === true
           ? undefined
@@ -231,11 +208,6 @@ function HarnessSection({
   );
 }
 
-/**
- * The question that takes a credential away, and its press: drawn beside the
- * screen's `Screen`, never inside it, as every ask stands, and asked by a
- * row's Disconnect or Delete key through `remove`.
- */
 export function useAgentKeyRemoval(): AgentKeyRemoval {
   const acts = useHostActs();
   const write = useWrite();
@@ -279,15 +251,6 @@ export function useAgentKeyRemoval(): AgentKeyRemoval {
   return { ask, remove: setAsked };
 }
 
-/**
- * The account's agent credentials, a section per harness, Claude's then
- * Codex's, as the panel's Agents cards stand: each plan and key a row
- * saying how it stands, taken away behind a swipe or its long press after
- * the question `onRemove` asks (`useAgentKeyRemoval`), and the ways to add
- * one under them. Cursor's keys, behind an experiment on the desktop, stay
- * there. While the read is out it says so, and a read that failed offers
- * Try again.
- */
 export function AgentKeySections({ onRemove }: { readonly onRemove: (removal: Removal) => void }) {
   const { answer, failed, retry } = useAgentKeys();
 

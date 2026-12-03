@@ -1,12 +1,15 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { AGENT_BOUNDS, type AgentSummary } from "@repo/features/agent-wire";
+import { teammateStarter } from "@repo/features/agent-starter";
+import { AGENT_BOUNDS, type AgentPage, type AgentSummary } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BUTTON_VARIANT,
   Button,
@@ -33,12 +36,13 @@ import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
-import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
+import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
@@ -80,6 +84,8 @@ const WORDS = {
   INSTRUCTIONS_LINE: "What it follows on every turn, from its next one on.",
   INSTRUCTIONS_PLACEHOLDER: "What it owns, how it works, who to ask…",
   INSTRUCTIONS_FAILED: "The instructions were not saved.",
+  INSTRUCTIONS_UNCONFIRMED:
+    "The latest instructions could not be read, so these can't be edited yet.",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
   READING: "Reading",
@@ -107,14 +113,21 @@ export type ManagerSettingsSubject = AgentSummary & {
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
   readonly instructions: string | undefined;
+  /** Whether the instructions drawn are a copy kept from an earlier launch the service has not yet answered over, which draw but take no edit, since a draft typed over them would replace a teammate's later save whole. */
+  readonly instructionsKept: boolean;
+  /** Where the read that would confirm the kept instructions failed: what failed beneath it and how to ask it again, offered beside them; none while it stands or answered. */
+  readonly instructionsUnconfirmed:
+    | { readonly cause: FailureFacts | undefined; readonly retry: () => void }
+    | undefined;
 };
 
 type ManagerSettingsDoors = AgentsControl;
 
 export interface ManagerSettingsActs {
-  readonly archive: MenuAction;
+  readonly renamable: boolean;
+  readonly archive: MenuAction | undefined;
   readonly archiving: boolean;
-  readonly deletion: MenuAction;
+  readonly deletion: MenuAction | undefined;
 }
 
 export interface ManagerSettingsAsk {
@@ -131,9 +144,11 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
 function IdentityRow({
   agent,
   agents,
+  renamable,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "rename" | "onFace">;
+  renamable: boolean;
 }): React.JSX.Element {
   const name = agent.title ?? "";
   const renaming = useMutation(agents.rename.options);
@@ -165,7 +180,7 @@ function IdentityRow({
             value={rename.asked ?? name}
             label={WORDS.NAME}
             editing={rename.editing}
-            onBegin={rename.begin}
+            onBegin={renamable ? rename.begin : undefined}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
         </ReplayMask>
@@ -293,20 +308,34 @@ function InstructionsRow({
         { agentId: agent.id },
       )}
       below={(control) => (
-        <ReplayMask>
-          <TextArea
-            label={WORDS.INSTRUCTIONS}
-            describedBy={control["aria-describedby"]}
-            invalid={control["aria-invalid"]}
-            value={typed ?? standing}
-            onChange={setTyped}
-            onBlur={save}
-            placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
-            maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
-            rows={4}
-            grow
-          />
-        </ReplayMask>
+        <>
+          <ReplayMask>
+            <TextArea
+              label={WORDS.INSTRUCTIONS}
+              describedBy={control["aria-describedby"]}
+              invalid={control["aria-invalid"]}
+              value={typed ?? standing}
+              onChange={setTyped}
+              onBlur={save}
+              readOnly={agent.instructionsKept}
+              placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+              maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+              rows={4}
+              grow
+            />
+          </ReplayMask>
+          {agent.instructionsUnconfirmed === undefined ? null : (
+            <ErrorState
+              failure={readFailedShown(
+                FAILURE_SURFACE.AGENTS_READ,
+                agent.instructionsUnconfirmed.cause,
+              )}
+              onRetry={agent.instructionsUnconfirmed.retry}
+            >
+              {WORDS.INSTRUCTIONS_UNCONFIRMED}
+            </ErrorState>
+          )}
+        </>
       )}
     />
   );
@@ -327,42 +356,49 @@ function GeneralSection({
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
+  const { archive, deletion } = acts;
 
   return (
     <>
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} />
+        <IdentityRow agent={agent} agents={agents} renamable={acts.renamable} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
       </SettingsSection>
-      <SettingsSection>
-        <SettingsRow
-          label={archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
-          description={archived ? WORDS.UNARCHIVE_LINE : WORDS.ARCHIVE_LINE}
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={acts.archiving}
-              busyLabel={WORDS.READING}
-              onClick={() => {
-                onClose();
-                acts.archive.onSelect();
-              }}
+      {archive === undefined && deletion === undefined ? null : (
+        <SettingsSection>
+          {archive === undefined ? null : (
+            <SettingsRow
+              label={archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
+              description={archived ? WORDS.UNARCHIVE_LINE : WORDS.ARCHIVE_LINE}
             >
-              {archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
-            </Button>
+              {() => (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  busy={acts.archiving}
+                  busyLabel={WORDS.READING}
+                  onClick={() => {
+                    onClose();
+                    archive.onSelect();
+                  }}
+                >
+                  {archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
+                </Button>
+              )}
+            </SettingsRow>
           )}
-        </SettingsRow>
-        <SettingsRow label={WORDS.DELETE_ROW} description={WORDS.DELETE_LINE}>
-          {() => (
-            <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} onClick={acts.deletion.onSelect}>
-              {WORDS.DELETE}
-            </Button>
+          {deletion === undefined ? null : (
+            <SettingsRow label={WORDS.DELETE_ROW} description={WORDS.DELETE_LINE}>
+              {() => (
+                <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} onClick={deletion.onSelect}>
+                  {WORDS.DELETE}
+                </Button>
+              )}
+            </SettingsRow>
           )}
-        </SettingsRow>
-      </SettingsSection>
+        </SettingsSection>
+      )}
     </>
   );
 }
@@ -380,12 +416,11 @@ function AutomationsSection({
   agent: SettingsManager;
   onClose: () => void;
 }): React.JSX.Element {
-  const automations = useAutomations(agent.workspaceId);
+  const { read, reload } = useAutomations(agent.workspaceId);
   const phone = usePhoneRoom();
   const { onOpen } = useAutomationsOpen();
   const workspaces = useAppStateSlice(selectWorkspaces);
   const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
-  const { read, reload } = automations;
   const listed = read !== undefined && "automations" in read ? read.automations : [];
   const aimed = listed.filter((automation) => aimedAt(automation, agent.id));
 
@@ -431,7 +466,6 @@ function AutomationsSection({
             order={DEFAULT_AUTOMATIONS_ORDER}
             workspace={workspace}
             narrow={phone}
-            automations={automations}
             onOpen={(automation) =>
               open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
             }
@@ -461,6 +495,64 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
+/** The Manager's page as its Settings reads it: its agent where read, whether the read failed and why, and how to ask it again. */
+interface ManagerPage {
+  readonly agent: AgentPage | undefined;
+  /** Whether the agent drawn is a copy kept from an earlier launch, which the one-shot read of its page has not yet confirmed. */
+  readonly kept: boolean;
+  /** Whether the one-shot read that would confirm a kept copy failed, so a Try again stands beside it. */
+  readonly confirmFailed: boolean;
+  readonly failed: boolean;
+  readonly cause: FailureFacts | undefined;
+  readonly retry: () => void;
+}
+
+/**
+ * The Manager's page, read while `reading` on the one-shot read of its page,
+ * with the shown agent's held read, kept across a launch, beside it, so its
+ * instructions draw at once, but `kept` until the one-shot read answers. Note that the held read
+ * alone never confirms them, since a model chosen meanwhile lays the kept
+ * page back as answered and drops the ask that was out (`choiceShown`), so a
+ * draft typed over it would replace a teammate's later save whole.
+ */
+function useManagerPage(agentId: string, reading: boolean): ManagerPage {
+  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading });
+  const held = useHeld(shownAgentQuery(reading ? agentId : undefined));
+  const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
+  const answer = read.data;
+  const answered = answer === undefined || "failure" in answer ? undefined : answer.agent;
+  const readFailed = read.isError || (answer !== undefined && "failure" in answer);
+
+  if (answered === undefined) {
+    const standing = heldValue(held);
+    const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
+
+    return {
+      agent: standing,
+      kept: standing !== undefined,
+      confirmFailed: standing !== undefined && readFailed,
+      failed: standing === undefined && (heldFailed || readFailed),
+      cause: heldFailed && standing === undefined ? held.cause : agentPageFailure(read),
+      retry: () => {
+        retryHeld({ agentId });
+        void read.refetch();
+      },
+    };
+  }
+
+  return {
+    agent: answered,
+    kept: false,
+    confirmFailed: false,
+    failed: readFailed,
+    cause: agentPageFailure(read),
+    retry: () => {
+      retryHeld({ agentId });
+      void read.refetch();
+    },
+  };
+}
+
 export function useManagerSettingsDialog(
   agent: ManagerSettingsSubject,
   agents: ManagerSettingsDoors,
@@ -471,18 +563,21 @@ export function useManagerSettingsDialog(
   const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
-  const read = useQuery({ ...agentPageQueryOptions(agent.id), enabled: open && shown });
-  const answer = read.data;
+  const page = useManagerPage(agent.id, open && shown);
+  const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
+  const unread = workspaceId === undefined && page.failed;
 
-  const page = answer === undefined || "failure" in answer ? undefined : answer.agent;
-  const workspaceId = agent.workspaceId ?? page?.workspaceId;
+  const instructions = page.agent === undefined ? undefined : (page.agent.instructions ?? "");
 
-  const unread =
-    workspaceId === undefined && (read.isError || (answer !== undefined && "failure" in answer));
-
-  const instructions = page === undefined ? undefined : (page.instructions ?? "");
-
-  const manager: SettingsManager = { ...agent, workspaceId, instructions };
+  const manager: SettingsManager = {
+    ...agent,
+    workspaceId,
+    instructions,
+    instructionsKept: page.kept,
+    instructionsUnconfirmed: page.confirmFailed
+      ? { cause: page.cause, retry: page.retry }
+      : undefined,
+  };
 
   const dialog = (
     <SettingsDialog
@@ -496,8 +591,8 @@ export function useManagerSettingsDialog(
     >
       {section !== SECTION.GENERAL && unread ? (
         <ErrorState
-          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, agentPageFailure(read))}
-          onRetry={() => void read.refetch()}
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, page.cause)}
+          onRetry={page.retry}
         >
           {WORDS.MANAGER_UNREAD}
         </ErrorState>
@@ -508,7 +603,7 @@ export function useManagerSettingsDialog(
           agents={agents}
           acts={acts}
           onClose={close}
-          onInstructionsSaved={() => void read.refetch()}
+          onInstructionsSaved={page.retry}
         />
       ) : null}
       {section === SECTION.PEOPLE && !unread ? (

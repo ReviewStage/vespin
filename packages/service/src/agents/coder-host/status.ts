@@ -45,6 +45,7 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { CODER_REFUSAL } from "./bounds.js";
@@ -81,6 +82,12 @@ export interface AgentStanding {
   readonly boot?: BootPhase | undefined;
 }
 
+/** The agent its status is read for: a full read or a list line, or a read that already says when it started and whether blank. */
+type StatusAgent =
+  | Agent
+  | Pick<AgentLine, "createdAt" | "brief">
+  | { readonly createdAt: Date; readonly blank: boolean };
+
 /** Whether an agent was started blank, as a full read or a list line says it. */
 export function startedBlank(agent: Agent | Pick<AgentLine, "brief">): boolean {
   const brief = "brief" in agent ? agent.brief : agentBriefOf(agent);
@@ -116,6 +123,26 @@ export function agentStatusOf(
   standing: AgentStanding,
 ): AgentStatus {
   return agentStatusAt(statusTurnOf(turn), statusStandingOf(standing));
+}
+
+/**
+ * Where the agent stands now, read whole: its newest turn, where its first
+ * launch stands, and whether it was started blank. Note that every service
+ * reader holding the agent reads its status through here, so a task's
+ * summary, an automation's run, and a tool's answer each say what the
+ * agent's own summary says.
+ */
+export function statusOfStanding(
+  agent: StatusAgent,
+  standing: Pick<AgentTurnStanding, "turn" | "boot">,
+  now: number,
+): AgentStatus {
+  return agentStatusOf(standing.turn, {
+    createdAt: agent.createdAt,
+    now,
+    blank: "blank" in agent ? agent.blank : startedBlank(agent),
+    boot: standing.boot,
+  });
 }
 
 /**
@@ -181,7 +208,7 @@ const LAUNCH_UNSTARTED_DETAIL = ", because of ";
  * model's failure, and a newer window names the host from the page's
  * `hostLost`, or the step from its `launch`.
  */
-export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
+const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [
     AGENT_FAILURE.GITHUB,
     [
@@ -223,7 +250,7 @@ export const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]]
  * as an abandoned one does. Every failure word neither here nor the
  * model's reads as `other`.
  */
-export const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
+const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
   [TURN_FAILURE.ABANDONED, AGENT_FAILURE.ABANDONED],
   [TURN_FAILURE.DEADLINE, AGENT_FAILURE.ABANDONED],
   [TURN_FAILURE.SESSION_ENDED, AGENT_FAILURE.SESSION_ENDED],
@@ -324,6 +351,50 @@ export function agentFailureOf(
   const named = FAILURE_WORDS.find(([, words]) => words.some((word) => detail.includes(word)));
 
   return named?.[0] ?? AGENT_FAILURE.MODEL;
+}
+
+/** The columns of an agent's newest turn a live statement reads its failure from. */
+type LatestTurnColumns = {
+  readonly id: SQLWrapper;
+  readonly status: SQLWrapper;
+  readonly failure: SQLWrapper;
+  readonly failureDetail: SQLWrapper;
+};
+
+/**
+ * Why the agent would read as failed, in the wire's word, as
+ * `agentFailureOf` above names it, as a fragment a live statement selects
+ * beside its newest turn (`live/agent-standing.ts`'s `latestTurnOf`): a
+ * session that never started where no turn stands, the sweep's word or the
+ * host's refusal a failed turn carries, and none for a turn that did not
+ * fail. The reader says it only where the status it reads is failed. Note
+ * that the turn's detail is matched here, so it never leaves the database.
+ * Its branch order is `agentFailureOf`'s, and `status.test.ts` runs both
+ * over one table.
+ */
+export function failureWordOf(latest: LatestTurnColumns): SQL<string | null> {
+  const named = FAILURE_WORDS.map(
+    ([word, refusals]) =>
+      sql`when ${sql.join(
+        refusals.map(
+          (refusal) => sql`strpos(coalesce(${latest.failureDetail}, ''), ${refusal}) > 0`,
+        ),
+        sql` or `,
+      )} then ${word}`,
+  );
+
+  const settled = SETTLED_FAILURES.map(
+    ([failure, word]) => sql`when ${latest.failure} = ${failure} then ${word}`,
+  );
+
+  return sql<string | null>`case
+    when ${latest.id} is null then ${AGENT_FAILURE.NOT_STARTED}
+    when ${latest.status} <> ${TURN_STATUS.FAILED} then null
+    ${sql.join(settled, sql` `)}
+    when ${latest.failure} is distinct from ${TURN_FAILURE.MODEL} then ${AGENT_FAILURE.OTHER}
+    ${sql.join(named, sql` `)}
+    else ${AGENT_FAILURE.MODEL}
+  end`;
 }
 
 /** The newest turn as a summary carries it (`AgentSummary`'s `turn`); none before the first. */
@@ -439,11 +510,10 @@ function summaryFields(
   const starter = names.get(agent.userId);
   const mac = macOf(agent, macs);
 
-  // Every agent stands on a task, which owns it, so the run's automation is never asked.
   const owner = agentOwnerOf({
     taskId: agent.taskId,
     runId: agent.automationRunId,
-    runAutomationId: null,
+    runAutomationId: agent.runAutomationId,
   });
 
   const turn = agentTurnOf(standing.turn);
@@ -467,12 +537,7 @@ function summaryFields(
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     createdAt: agent.createdAt.getTime(),
-    status: agentStatusOf(standing.turn, {
-      createdAt: agent.createdAt,
-      now,
-      blank: startedBlank(agent),
-      boot: standing.boot,
-    }),
+    status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,
     ...(turn === undefined ? undefined : { turn }),
     brief: agent.brief,

@@ -28,7 +28,6 @@ import {
   type ToolbarPlace,
   Tooltip,
   useMenu,
-  WORKING_MARK_MOTION,
 } from "@repo/ui";
 import {
   agentTab,
@@ -395,19 +394,6 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
 
   if (agent === undefined || look === undefined) return null;
 
-  const lapping =
-    chosen && shown
-      ? {
-          ...look,
-          icon: tabLook({
-            kind: TAB_KIND.AGENT,
-            name: label,
-            agent,
-            motion: WORKING_MARK_MOTION.LAP,
-          }).icon,
-        }
-      : look;
-
   const doors: TabDoors = {
     chosen,
     subject: shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(tab)),
@@ -423,7 +409,7 @@ const HeldStripAgentTab = memo(function HeldStripAgentTab({
   const drawn = {
     agent,
     agents,
-    look: lapping,
+    look,
     doors,
     shown,
     keys,
@@ -545,7 +531,7 @@ function MainTabsRow({ children }: { children: React.ReactNode }): React.JSX.Ele
   return <div className="main-tabs @container flex items-center gap-list-gap">{children}</div>;
 }
 
-export const DETAILS_WORDS = { HINT: "Task details", PLACE: "agents" } as const;
+const DETAILS_WORDS = { HINT: "Task details" } as const;
 
 export function TaskTopbar({
   task,

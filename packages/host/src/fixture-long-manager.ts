@@ -1,17 +1,3 @@
-/**
- * fixture-long-manager.ts -- a Manager days into its work, as the long Manager fixture stages it (`RUN_PROFILE.INBOX_MANAGER_LONG`): its chat's newest page held, with older pages past it, and its transcript's newest window, each turn dozens of calls deep, so opening its page is timed at a busy Manager's size.
- *
- * The host holds a Manager's chat a page at a time (`MANAGER_CHAT_PAGE`) and
- * its transcript as the live window's newest messages (`TRANSCRIPT_WINDOW`),
- * so this stages exactly that much: a page that opens its page as a real
- * busy one does, never more than a reader holds before scrolling back. Each
- * turn reads agents, messages them, runs a command on the Mac, and notes
- * what it did, between its words and its thoughts, as an orchestrating
- * Manager's turns do, and ends on a message to the chat; the lines between
- * the turns are the reader's chat messages and the other agents' reports.
- * Every word here is invented.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MESSAGE_LEAD,
@@ -31,16 +17,12 @@ import type { AppManagerChat, AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
 
-/** How far apart the Manager's turns began, so its window spans about a day and a half. */
 const TURN_EVERY = 20 * MINUTE;
 
-/** How many calls each turn makes, each a read, a message, or a command, as a busy Manager's turns do. */
 const CALLS_PER_TURN = 24;
 
-/** The turns the window holds: one line, then its turn, to every two of the window's messages. */
 const TURNS = TRANSCRIPT_WINDOW / 2;
 
-/** The workers the Manager reads and messages in turn, each by an id and a title of its own. */
 const WORKERS = [
   { id: "0d1f6a52-7c41-4b0e-9d8a-3e5f7a9b1c20", title: "Picture load speed" },
   { id: "1e2a7b63-8d52-4c1f-ae9b-4f6a8b0c2d31", title: "Paged reads and catch-up" },
@@ -48,7 +30,6 @@ const WORKERS = [
   { id: "3a4c9d85-af74-4e3b-80d1-6b8c0d2e4f53", title: "Simulator queue" },
 ] as const;
 
-/** What the reader writes in the chat, by turn. */
 const ASKS = [
   "Where does the release stand? Anything blocked on me?",
   "The Tasks list froze for a second after launch on the last build. Can someone look at it?",
@@ -57,7 +38,6 @@ const ASKS = [
   "What did the picture timing run show?",
 ] as const;
 
-/** What the other agents report back, by turn. */
 const REPORTS = [
   "The timing run finished: the first page drew in 410 ms on the quiet account, against 1.9 s with catch-up running beside it. Frames and traces are on the branch's assets, under the run's own folder.",
   "Rebased onto main and pushed. Checks are running; the only change since the last head is the review fix to the provider, which wraps the composer too now.",
@@ -65,11 +45,9 @@ const REPORTS = [
   "Merged. The queue took it on the first try. I closed the follow-up issue it fixed and moved the task to Done.",
 ] as const;
 
-/** What the Manager thinks over a turn, long enough to fold as a thought does. */
 const THOUGHT =
   "Three things are moving at once: the timing run, the rebuild, and the review on the picture work. The run's numbers decide whether the rebuild is worth its place in the queue, so I'll read where each agent stands before I move anything, then answer the reader with what is settled and what still waits on someone.";
 
-/** What the Manager says between its calls. */
 const WORDS = [
   "Reading where each agent stands first.",
   "The run has landed; checking its numbers against the last one.",
@@ -77,25 +55,21 @@ const WORDS = [
   "Noting what changed in the task's description.",
 ] as const;
 
-/** What a read of an agent answers: a page of its transcript, as long as a real one's first page runs. */
 const READ_PAGE = Array.from(
   { length: 12 },
   (_, n) =>
     `Said: step ${n + 1} of the run is done. The frames for it are under its folder, and the timing for each flow is in its log, with the slowest flow first and the build it ran on named at its head.`,
 ).join("\n");
 
-/** What a command on the Mac printed. */
 const MAC_OUTPUT = Array.from(
   { length: 30 },
   (_, n) => `vq  job-${String(n + 1).padStart(3, "0")}  queued   js     ~${(n + 1) * 5}m`,
 ).join("\n");
 
-/** A tool's call as the transcript stores it, answered. */
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireRecord): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
 }
 
-/** The `n`th call of turn `turn`: a read of a worker, a message to one, a command on the Mac, or a note in the description, in that rotation. */
 function callPart(turn: number, n: number): WireRecord {
   const worker = WORKERS[(turn + n) % WORKERS.length] ?? WORKERS[0];
   const callId = `fixture-long-manager-call-${turn}-${n}`;
@@ -136,17 +110,14 @@ function callPart(turn: number, n: number): WireRecord {
   }
 }
 
-/** The id of turn `turn`'s journal, which the chat's messages it sent name. */
 function turnId(turn: number): string {
   return `fixture-long-manager-turn-${turn}`;
 }
 
-/** When turn `turn` began, counted from `startedAt`. */
 function turnAt(startedAt: number, turn: number): number {
   return startedAt + turn * TURN_EVERY;
 }
 
-/** What the Manager sends the chat at the end of turn `turn`, as long as a busy Manager's reports run: a lead, a few points in bold with links among them, and what comes next. */
 function said(turn: number): string {
   const worker = WORKERS[turn % WORKERS.length] ?? WORKERS[0];
 
@@ -161,7 +132,6 @@ function said(turn: number): string {
   ].join("\n\n");
 }
 
-/** The line that opened turn `turn`: the reader's chat message on every even turn, another agent's report on every odd one. */
 function lineOf(
   startedAt: number,
   turn: number,
@@ -199,7 +169,6 @@ function lineOf(
   };
 }
 
-/** Turn `turn`'s journal: a thought, then its calls between its words, each in a step of its own, then its message to the chat. */
 function turnOf(startedAt: number, turn: number): AgentTranscriptMessage {
   const at = turnAt(startedAt, turn);
 
@@ -229,7 +198,6 @@ function turnOf(startedAt: number, turn: number): AgentTranscriptMessage {
   };
 }
 
-/** The long Manager's transcript as the live window holds it: its newest `TRANSCRIPT_WINDOW` messages, each turn after the line that opened it. */
 export function fixtureLongManagerTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -248,7 +216,6 @@ export function fixtureLongManagerTranscript(
   };
 }
 
-/** The long Manager's chat as the host holds its newest page, newest first: each turn's message, and before every even turn's the reader's ask, with older pages past them. */
 export function fixtureLongManagerChat(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -295,10 +262,22 @@ export function fixtureLongManagerChat(
     },
   ).flat();
 
-  // Note that every message is numbered in the chat's order, a few hundred past the first, so the page reads as the newest of a long chat.
   const numbered = oldestFirst.map((message, index) => ({ ...message, seq: 300 + index }));
   const page = numbered.toReversed().slice(0, MANAGER_CHAT_PAGE);
   const oldest = page.at(-1);
 
   return oldest === undefined ? { messages: page } : { messages: page, before: oldest.seq };
+}
+
+const GAP_RUN = { NEWER: 2, MISSING: 6 } as const;
+
+export function fixtureGapManagerChat(chat: AppManagerChat): AppManagerChat {
+  const newer = chat.messages.slice(0, GAP_RUN.NEWER);
+  const older = chat.messages.slice(GAP_RUN.NEWER + GAP_RUN.MISSING);
+  const above = newer.at(-1)?.seq;
+  const below = older[0]?.seq;
+
+  if (above === undefined || below === undefined) return chat;
+
+  return { ...chat, messages: [...newer, ...older], gaps: [{ above, below }] };
 }

@@ -60,9 +60,14 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- extendedWaitUntil:
-    visible: "Weekly digest email"
+      TAB: Home
+# Note that the digest is scrolled to, since at this size an iPhone's Home
+# stands Automations and Unread over Pinned, which leave it below the
+# window's foot; an iPad's Tasks stands it in sight, where the scroll does
+# nothing.
+- scrollUntilVisible:
+    element: "Weekly digest email"
+    direction: DOWN
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -158,7 +163,10 @@ env:
 # row's top, far over the tag, so it passed above the field with the tag
 # still under it; and that a row is held above the field rather than only on
 # screen, because at the fold it stood on the screen under the field, which
-# Maestro counts as shown.
+# Maestro counts as shown. Note that the tag's own option now carries tall
+# pictures, so the next option stands far past six drags, and the tag's
+# option's first picture, "On a desktop", which stands just under the tag,
+# is read instead (run 46871980527, iPhone, both themes).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -167,7 +175,7 @@ env:
           times: 6
           while:
             notVisible:
-              text: "Two states of the dock.*"
+              text: "On a desktop"
               above:
                 id: "composer-field"
           commands:
@@ -176,7 +184,7 @@ env:
                 end: "50%, 62%"
                 duration: 1000
       - assertVisible:
-          text: "Two states of the dock.*"
+          text: "On a desktop"
           above:
             id: "composer-field"
 # Note too that an iPad's page is scrolled well inside its trailing side

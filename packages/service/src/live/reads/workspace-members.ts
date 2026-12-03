@@ -1,22 +1,4 @@
-/**
- * workspace-members.ts -- a workspace's people's live read bound: its two statements, the tables they read, the topic that wakes it, and who it admits.
- *
- * The same rows and columns as `listMembers` and `listFormerMembers`, read
- * for the reader, and none at all once the reader is no longer a member, so
- * a subscription stays bound to the rule its endpoint checked
- * (`WORKSPACE_MEMBERS_READ`). A workspace the reader is no member of is
- * answered as not found.
- *
- * It is woken on the workspace's people's topic, by a membership and a
- * member's account alone, never by the workspace's work: every task, agent,
- * turn, and sandbox write names the workspace's own topic, and woke every
- * open people read of it to read its former members again, the service's
- * most read statement, for a list that only membership moves. Note that a
- * former member's work deleted, the one write of its work that moves who
- * counts as a former member, and a former member renaming themselves, who
- * is in no membership the account's write looks up, show at the hold's end.
- */
-
+import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { workspaceReachableBy } from "@repo/database/models/workspace-store";
 import { member, user } from "@repo/database/schemas/auth";
@@ -31,10 +13,63 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import { WORKSPACE_MEMBERS_READ } from "@repo/features/workspace-live";
-import { and, eq } from "drizzle-orm";
-import { formerOf } from "../../accounts/workspace-members.js";
+import { and, eq, not, or, type SQL, sql } from "drizzle-orm";
+import { formerOf, MEMBER_COLUMNS } from "../../accounts/workspace-members.js";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { admitWorkspaceMember } from "./workspace-member.js";
+
+interface PeopleParams {
+  readonly userId: string;
+  readonly workspaceId: string;
+}
+
+function movedAccounts(moved: SyncMoved): readonly string[] {
+  return [...moved.keys(userSync, user.id), ...moved.topics(memberSync, TOPIC.ACCOUNT)];
+}
+
+function withheldUnreached({ userId, workspaceId }: PeopleParams, keys: readonly string[]) {
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: sql<string>`moved.id` })
+      .from(
+        sql`jsonb_array_elements_text(${JSON.stringify([...new Set(keys)])}::jsonb) as moved(id)`,
+      )
+      .where(not(workspaceReachableBy(userId, workspaceId))),
+  );
+}
+
+function peopleStatements(
+  { userId, workspaceId }: PeopleParams,
+  narrowed?: { readonly members: SQL | undefined; readonly former: SQL },
+) {
+  const reached = workspaceReachableBy(userId, workspaceId);
+
+  return {
+    members: liveRowsStatement(
+      WORKSPACE_MEMBERS_READ.parts.members,
+      {
+        ordered: false,
+        columns: MEMBER_COLUMNS,
+      },
+      (selection) =>
+        queryBuilder
+          .select(selection)
+          .from(member)
+          .innerJoin(user, eq(user.id, member.userId))
+          .where(and(eq(member.organizationId, workspaceId), reached, narrowed?.members)),
+    ),
+    former: liveRowsStatement(
+      WORKSPACE_MEMBERS_READ.parts.former,
+      { ordered: false, columns: { userId: user.id, name: user.name, image: user.image } },
+      (selection) =>
+        queryBuilder
+          .select(selection)
+          .from(user)
+          .where(and(formerOf(workspaceId), reached, narrowed?.former)),
+    ),
+  };
+}
 
 export const workspaceMembersRead = bindLiveRead(WORKSPACE_MEMBERS_READ, {
   reads: [
@@ -47,39 +82,33 @@ export const workspaceMembersRead = bindLiveRead(WORKSPACE_MEMBERS_READ, {
     inboxItemSync,
   ],
   topics: ({ workspaceId }) => [[TOPIC.WORKSPACE_PEOPLE, workspaceId]],
-  statements: ({ userId, workspaceId }) => {
-    const reached = workspaceReachableBy(userId, workspaceId);
-
-    return {
-      members: liveRowsStatement(
-        WORKSPACE_MEMBERS_READ.parts.members,
-        {
-          ordered: false,
-          columns: {
-            userId: user.id,
-            name: user.name,
-            email: user.email,
-            role: member.role,
-            image: user.image,
-          },
-        },
-        (selection) =>
-          queryBuilder
-            .select(selection)
-            .from(member)
-            .innerJoin(user, eq(user.id, member.userId))
-            .where(and(eq(member.organizationId, workspaceId), reached)),
-      ),
-      former: liveRowsStatement(
-        WORKSPACE_MEMBERS_READ.parts.former,
-        { ordered: false, columns: { userId: user.id, name: user.name, image: user.image } },
-        (selection) =>
-          queryBuilder
-            .select(selection)
-            .from(user)
-            .where(and(formerOf(workspaceId), reached)),
-      ),
-    };
-  },
+  statements: (params) => peopleStatements(params),
   admit: admitWorkspaceMember,
+  delta: {
+    whole: [],
+    anyTopic: [],
+    unlogged: [descriptionRevisionSync],
+    own: {
+      members: memberSync,
+      former: [
+        { table: memberSync, topic: TOPIC.ACCOUNT },
+        { table: userSync, column: user.id },
+      ],
+    },
+    withheld: (params, moved) => ({
+      members: withheldUnreached(params, moved.keys(memberSync, member.id)),
+      former: withheldUnreached(params, movedAccounts(moved)),
+    }),
+    statements: (params, moved) => {
+      const accounts = movedAccounts(moved);
+
+      return peopleStatements(params, {
+        members: or(
+          liveKeysIn(member.id, moved.keys(memberSync, member.id)),
+          liveKeysIn(user.id, accounts),
+        ),
+        former: liveKeysIn(user.id, accounts),
+      });
+    },
+  },
 });

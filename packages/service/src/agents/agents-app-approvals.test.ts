@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listPendingApprovals, recordApprovalAsked } from "@repo/database/models/agent-approvals";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
@@ -13,7 +15,9 @@ import {
   PERMISSION_MODE_APPLIES,
 } from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE, agentAnswerSchema } from "@repo/features/agent-wire";
+import { NO_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -21,9 +25,11 @@ import {
   AGENT,
   fakeAgentSessions,
   messagedAgent,
+  openTask,
   readAnswer,
   refusal,
   request,
+  startAs,
 } from "../testing/agents-app-support.js";
 
 /**
@@ -33,7 +39,8 @@ import {
  * and settles its ask, by a member who controls the agent alone; and an ask
  * that no longer waits is refused with how it stands, writing nothing. A
  * new Claude Code agent starts on the mode its Start names, else on its
- * starter's Default permissions.
+ * starter's Default permissions, and one whose harness lacks that mode on
+ * the strictest it has, never on full access.
  * Synthetic accounts, agents, and calls throughout; the store is PGlite.
  */
 
@@ -157,6 +164,31 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
         );
         assert.deepEqual(agentSessions.answered, []);
         assert.equal((yield* listPendingApprovals(owner, agent.id)).length, 1);
+      }),
+  );
+
+  it.effect(
+    "a Start that names Ask for a Cursor agent, whose harness asks nobody, starts it on Auto rather than full access",
+    () =>
+      Effect.gen(function* () {
+        const { ask, owner, task } = yield* openTask();
+        yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.CURSOR]: true } });
+
+        const started = readAnswer(
+          agentAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(
+            startAs(owner, task.id, {
+              idempotencyKey: randomUUID(),
+              model: "cursor/composer-2.5",
+              effort: NO_EFFORT,
+              permissionMode: AGENT_PERMISSION_MODE.ASK,
+            }),
+          ),
+        );
+
+        assert.equal(started.agent.runtime, CONVERSATION_RUNTIME.CURSOR);
+        assert.equal(started.agent.permissionMode, AGENT_PERMISSION_MODE.AUTO);
       }),
   );
 });

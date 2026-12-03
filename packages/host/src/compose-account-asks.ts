@@ -6,14 +6,19 @@ import {
   type ChatGptDevicePollAnswerView,
   type GeminiPlanPollAnswerView,
   type GitHubTokenAnswerView,
+  type GitHubTokenSaveParams,
+  type MemorySaveParams,
   type ProviderKeyRemoveParams,
   type ProviderKeySaveParams,
   type ProviderKeysAnswerView,
+  type SoundAddParams,
+  type SubscriptionLabelParams,
   type SubscriptionOrderParams,
 } from "@repo/features/agent-view";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import { allowedCommandsAnswerSchema } from "@repo/features/allowed-command-wire";
+import { looksLikeCredential } from "@repo/features/credential-shape";
 import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { githubTokenAnswerSchema } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
@@ -44,7 +49,7 @@ import {
   gateClosed,
   gateOf,
 } from "./account-gate.js";
-import { soundChosen, soundRenamed } from "./account-preferences-follow.js";
+import { soundAdded, soundChosen, soundRenamed } from "./account-preferences-follow.js";
 import {
   type AppAllowedCommandList,
   type AppDevicePresence,
@@ -67,28 +72,33 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKeeping,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKeeping, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { heldHosts, hostRemove } from "./hosts-follow.js";
 import type { HeldSlice } from "./live-collection.js";
 import { heldMachineAsks } from "./machine-asks-follow.js";
 import { heldMachines, machineChange, machineRemove } from "./machines-follow.js";
-import { heldMemories, MemoriesKey, memoryForget, memorySave } from "./memory-follow.js";
+import {
+  heldMemories,
+  MemoriesKey,
+  type MemoriesMade,
+  type MemorySave,
+  memoryDrawn,
+  memoryForget,
+  memorySave,
+} from "./memory-follow.js";
 import {
   ALLOWED_COMMANDS_KIND,
   allowedCommandWritten,
+  GITHUB_TOKEN_KIND,
+  githubTokenRemoved,
+  githubTokenSaved,
   heldToAccount,
   PROVIDER_KEYS_KIND,
   providerKeyRemoved,
   providerKeySaved,
+  subscriptionRenamed,
   subscriptionsReordered,
 } from "./settings-writes.js";
 import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
@@ -159,8 +169,10 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly modelsMoved: Effect.Effect<void>;
   readonly repositoriesMoved?: Effect.Effect<void>;
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in any of the account's workspaces, behind which its Settings writes are drawn at once and the Settings reads kept here are drawn and written; each waits on the service, and nothing is kept, where not. */
-  readonly instant: ExperimentOn;
+  /** The account signed in, by its id and the name it goes by, as a memory drawn at once names its keeper. */
+  readonly member?:
+    | (() => { readonly userId: string; readonly name: string } | undefined)
+    | undefined;
 }
 
 export type AccountAsksAgentAct =
@@ -194,6 +206,7 @@ export interface AccountAsksComposer extends Composer {
 
 interface LiveFollows {
   readonly memories: HeldSlice<MemoriesKey>;
+  readonly memoriesMade: MemoriesMade;
   readonly hosts: HeldSlice<string>;
   readonly hostsHold: AccountHeld;
   readonly machines: HeldSlice<string>;
@@ -243,11 +256,10 @@ const keptGitHubTokenSchema = Schema.Struct({ token: githubTokenAnswerSchema.fie
 
 /**
  * One Settings read of the account's kept in `store` under `read`, whole and
- * under the account, behind Instant surfaces (`gatedKept`): each is a short
- * answer, one per account.
+ * under the account: each is a short answer, one per account.
  */
 function keptAccountRead<Rows, Kept>(
-  dependencies: Pick<AccountAsksDependencies, "held" | "instant">,
+  dependencies: Pick<AccountAsksDependencies, "held">,
   read: string,
   schema: Schema.Codec<Kept, unknown>,
   keptOf: (rows: Rows) => Kept,
@@ -255,20 +267,17 @@ function keptAccountRead<Rows, Kept>(
 ): HeldKeeping<string, Rows> {
   const store = dependencies.held;
 
-  return gatedKept(
-    store === undefined
-      ? NOT_STORED
-      : keptHeld(store, {
-          read,
-          version: 1,
-          entries: 1,
-          keyOf: (userId: string) => userId,
-          schema,
-          keptOf,
-          rowsOf,
-        }),
-    () => dependencies.instant(),
-  );
+  return store === undefined
+    ? NOT_STORED
+    : keptHeld(store, {
+        read,
+        version: 1,
+        entries: 1,
+        keyOf: (userId: string) => userId,
+        schema,
+        keptOf,
+        rowsOf,
+      });
 }
 
 function presenceOf(answer: DevicePresenceAnswer, askedAt: number): AppDevicePresence {
@@ -286,6 +295,8 @@ function liveFollows(
     const { client, kernel, accountId, pool } = dependencies;
     const gate = gateOf(dependencies);
 
+    const memoriesMade: MemoriesMade = new Map();
+
     const memories = yield* heldMemories({
       seal: ({ workspaceId, managerId }, userId, poll, after) =>
         asked(
@@ -300,6 +311,7 @@ function liveFollows(
       pool,
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.MEMORIES_FOLLOW),
       held: dependencies.held,
+      made: memoriesMade,
     });
 
     const hosts = yield* heldHosts({
@@ -320,7 +332,6 @@ function liveFollows(
       pool,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.MACHINES_FOLLOW),
       held: dependencies.held,
-      instant: dependencies.instant,
     });
 
     const machineAsks = yield* heldMachineAsks({
@@ -344,6 +355,7 @@ function liveFollows(
 
     return {
       memories,
+      memoriesMade,
       hosts,
       hostsHold: yield* accountHeld(hosts, accountId),
       machines,
@@ -441,7 +453,11 @@ function fetchedReads(
               "failure" in answer ? Option.none() : Option.some({ token: answer.token }),
             )
           : Effect.succeed(Option.none()),
-      tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
+      tell: yield* besidePool(
+        dependencies.pool,
+        GITHUB_TOKEN_KIND,
+        liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.GITHUB_TOKEN_FOLLOW),
+      ),
     });
 
     const commands = yield* heldFetch<typeof LIVE_READ.ALLOWED_COMMANDS, string>({
@@ -573,25 +589,43 @@ function allowedCommandWrite(
 
 /**
  * A Settings write's handler: drawn at once over the pool through
- * `declaration` where the account's writes are instant, held to the account
- * that asked it, and sent as `waited` sends it, drawn once the service
- * answers, where not.
+ * `declaration`, held to the account that asked it.
  */
-function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant" | "accountId">) {
+function atOnce(dependencies: Pick<AccountAsksDependencies, "pool" | "accountId">) {
   return <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
-    waited: (input: Input) => Effect.Effect<Answer>,
     elsewhere: Answer,
   ) => {
     const held = heldToAccount(declaration, dependencies.accountId, elsewhere);
 
     return (input: Input): Effect.Effect<Answer> =>
       Effect.suspend(() =>
-        dependencies.instant()
-          ? dependencies.pool.write(held, { input, accountId: dependencies.accountId() })
-          : waited(input),
+        dependencies.pool.write(held, { input, accountId: dependencies.accountId() }),
       );
   };
+}
+
+/**
+ * A memory's save as the pool writes it: a new one, with the account gate open, whose words look like no
+ * credential, drawn under a key minted for it, which its read is told it
+ * adopts (`memoriesMade`); any other as asked.
+ */
+function memorySaved(
+  dependencies: AccountAsksDependencies,
+  made: MemoriesMade,
+  save: MemorySaveParams,
+): MemorySave {
+  // Note that words that look like a credential are never drawn, since what is drawn goes out to the windows before the service's own check refuses them.
+  if (save.replaces !== undefined || looksLikeCredential(save.text) || !gateOf(dependencies)()) {
+    return { save, drawn: undefined };
+  }
+
+  const { kernel } = dependencies;
+  const drawn = memoryDrawn(save, kernel.createId(), dependencies.member?.(), kernel.now());
+
+  made.set(drawn.id, new MemoriesKey({ workspaceId: save.workspaceId, managerId: save.managerId }));
+
+  return { save, drawn };
 }
 
 function retriedFor(
@@ -610,6 +644,7 @@ function actsOf(
   asked: Asked,
   {
     memories,
+    memoriesMade,
     hosts,
     hostsHold,
     machines,
@@ -629,7 +664,7 @@ function actsOf(
     fetched,
   );
 
-  const instantly = instantOr(dependencies);
+  const instantly = atOnce(dependencies);
 
   const keySave = (save: ProviderKeySaveParams) =>
     Effect.flatMap(asked(client.saveProviderKey(save)), keysWritten);
@@ -639,6 +674,23 @@ function actsOf(
 
   const reorder = (order: SubscriptionOrderParams) =>
     Effect.flatMap(asked(client.reorderSubscriptions(order)), keysWritten);
+
+  const rename = (label: SubscriptionLabelParams) =>
+    Effect.flatMap(asked(client.renameSubscription(label)), keysWritten);
+
+  const tokenSave = (save: GitHubTokenSaveParams) =>
+    Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten);
+
+  const tokenRemove = () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten);
+
+  // Note that a sound belongs to the account alone, so one added is drawn at once, as the account's other Settings writes are, and held to the account that asked it, so one waiting its turn is never sent under another. A removal still waits on the service, since the row that played it is reset only once it is gone.
+  const soundAddNow = instantly(
+    soundAdded((sent) => asked(client.addSound(sent)), dependencies.accountId),
+    SIGNED_OUT_SINCE,
+  );
+
+  const soundAdd = (add: SoundAddParams) =>
+    Effect.suspend(() => soundAddNow({ add, drawnId: dependencies.kernel.createId() }));
 
   const commandWrite = (write: AllowedCommandWriteParams) =>
     Effect.suspend(() => {
@@ -652,21 +704,16 @@ function actsOf(
     });
 
   return {
-    PROVIDER_KEYS_SAVE: instantly(
-      providerKeySaved(keySave, dependencies.kernel),
-      keySave,
-      SIGNED_OUT_SINCE,
-    ),
-    PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), keyRemove, SIGNED_OUT_SINCE),
+    PROVIDER_KEYS_SAVE: instantly(providerKeySaved(keySave, dependencies.kernel), SIGNED_OUT_SINCE),
+    PROVIDER_KEYS_REMOVE: instantly(providerKeyRemoved(keyRemove), SIGNED_OUT_SINCE),
     PROVIDER_KEYS_FOR_AGENTS: (change) =>
       Effect.flatMap(asked(client.setProviderKeyForAgents(change)), keysWritten),
     PROVIDER_KEYS_USE_RESET_CREDIT: (spend) =>
       Effect.flatMap(asked(client.useResetCredit(spend)), keysWritten),
     PROVIDER_KEYS_REFRESH_USAGE: (refresh) =>
       Effect.flatMap(asked(client.refreshPlanUsage(refresh)), keysWritten),
-    SUBSCRIPTION_RENAME: (rename) =>
-      Effect.flatMap(asked(client.renameSubscription(rename)), keysWritten),
-    SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), reorder, SIGNED_OUT_SINCE),
+    SUBSCRIPTION_RENAME: instantly(subscriptionRenamed(rename), SIGNED_OUT_SINCE),
+    SUBSCRIPTIONS_REORDER: instantly(subscriptionsReordered(reorder), SIGNED_OUT_SINCE),
     CHATGPT_DEVICE_START: (start) => asked(client.startChatGptDeviceLogin(start)),
     CHATGPT_DEVICE_WAIT: ({ loginId, intervalSeconds }) => {
       const interval = Duration.seconds(intervalSeconds);
@@ -697,23 +744,27 @@ function actsOf(
       Effect.flatMap(asked(client.sendGeminiPlanLoginCode(code)), deviceAnswered),
     GEMINI_PLAN_CANCEL: (login) =>
       Effect.flatMap(asked(client.cancelGeminiPlanLogin(login)), deviceAnswered),
-    GITHUB_TOKEN_SAVE: (save) => Effect.flatMap(asked(client.saveGitHubToken(save)), tokenWritten),
-    GITHUB_TOKEN_REMOVE: () => Effect.flatMap(asked(client.removeGitHubToken()), tokenWritten),
+    GITHUB_TOKEN_SAVE: instantly(
+      githubTokenSaved(tokenSave, dependencies.kernel),
+      SIGNED_OUT_SINCE,
+    ),
+    GITHUB_TOKEN_REMOVE: instantly(githubTokenRemoved(tokenRemove), SIGNED_OUT_SINCE),
     ALLOWED_COMMANDS_WRITE: instantly(
       allowedCommandWritten(commandWrite, dependencies.kernel),
-      commandWrite,
       SIGNED_OUT_SINCE,
     ),
     MEMORIES_FORGET: declaredWrite(
       pool,
       memoryForget((forget) => asked(client.forgetMemory(forget))),
     ),
+    // Note that a new memory is drawn at once on its own read, under a key minted for it.
     MEMORIES_SAVE: declaredWrite(
       pool,
-      memorySave((save) => asked(client.saveMemory(save))),
+      memorySave((save) => asked(client.saveMemory(save)), { pool, made: memoriesMade }),
+      { read: (save) => Effect.sync(() => memorySaved(dependencies, memoriesMade, save)) },
     ),
     SOUND_READ: (read) => asked(client.readSound(read)),
-    SOUND_ADD: (add) => asked(client.addSound(add)),
+    SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
       pool,
       soundRenamed((rename) => asked(client.renameSound(rename)), dependencies.accountId),

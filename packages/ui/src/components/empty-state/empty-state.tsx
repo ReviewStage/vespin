@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ReplayWords } from "../../session-replay-marks.js";
 import { Empty, EmptyHeader, EmptyMedia } from "../../shadcn/empty.js";
 import { BUTTON_VARIANT, Button, type ButtonVariant } from "../button/button.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text, type TextElement } from "../text/text.js";
 
 const ROOM =
   "ui-empty-state flex min-h-0 flex-[1_1_0] flex-col items-center overflow-x-hidden overflow-y-auto before:flex-[2_1_0] after:flex-[3_1_0]";
@@ -56,6 +56,7 @@ function WayOn({
 export function EmptyState({
   icon,
   title,
+  titleAs = TEXT_ELEMENT.H3,
   replayUnmasked = false,
   action,
   secondary,
@@ -65,6 +66,8 @@ export function EmptyState({
 }: {
   icon?: ReactNode;
   title?: string | undefined;
+  /** The title's heading level: a section's by default, the page's own where the state stands for the whole window. */
+  titleAs?: TextElement | undefined;
   replayUnmasked?: boolean | undefined;
   action?: EmptyStateAction | undefined;
   secondary?: EmptyStateAction | undefined;
@@ -78,7 +81,7 @@ export function EmptyState({
         {icon === undefined ? null : <EmptyMedia aria-hidden="true">{icon}</EmptyMedia>}
         <EmptyHeader>
           {title === undefined ? null : (
-            <Text as={TEXT_ELEMENT.H3} variant={TEXT_VARIANT.LABEL}>
+            <Text as={titleAs} variant={TEXT_VARIANT.LABEL}>
               <ReplayWords unmasked={replayUnmasked}>{title}</ReplayWords>
             </Text>
           )}

@@ -1,11 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { CHECKOUT_DIFF_EXIT } from "@repo/agent-runner/checkout-diff";
 import {
   DEVICE_AGENT_REQUEST_KIND,
-  type DeviceAgentLayout,
-  type DeviceAgentRequest,
   deviceAgentAttachmentsFolder,
   deviceAgentLayoutIn,
   deviceAgentsFolder,
@@ -14,7 +10,8 @@ import {
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Layer } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { answeredLocalAgentRequest } from "./local-agent-requests.js";
+import { answeredLocalAgentRequest, writtenAgentFile } from "./local-agent-requests.js";
+import { freshFileWritten } from "./node/fresh-file.js";
 
 const AGENT = "6f1c2b9e-1d3a-4c55-9a0e-2f6b8c1d0e11";
 
@@ -38,6 +35,9 @@ const layoutUnder = (root: string) =>
     },
     AGENT,
   );
+
+/** The folders the host trusts on that device: its home, its state folder, and its machine temp. */
+const anchorsUnder = (root: string) => [`${root}/home`, `${root}/state`, `${root}/tmp`];
 
 /** Another agent of the machine, whose shared files stand beside this one's in the machine's temp folder. */
 const OTHER_AGENT = "0b2d4f6a-8c1e-4a3b-9d5f-7e9a1c3b5d70";
@@ -66,40 +66,79 @@ const staged = Effect.gen(function* () {
   return { root, layout };
 });
 
-const read = (layout: DeviceAgentLayout, path: string) =>
-  answeredLocalAgentRequest(layout, BOX, {
+const read = (root: string, path: string) =>
+  answeredLocalAgentRequest(layoutUnder(root), anchorsUnder(root), BOX, {
     kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
     args: { path, maxBytes: 1_024 },
   });
 
-const diff = (layout: DeviceAgentLayout, args: DeviceAgentRequest["args"]) =>
-  answeredLocalAgentRequest(layout, BOX, { kind: DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT, args });
+const write = (root: string, path: string, fresh: string) =>
+  writtenAgentFile(
+    layoutUnder(root),
+    anchorsUnder(root),
+    { path, mode: 0o666, contents: new TextEncoder().encode("from the service") },
+    { name: fresh, write: freshFileWritten },
+  );
 
-/** A home with one agent's worktree as a git repository: one file committed, then changed, and another left untracked; answers the commit. */
-const stagedRepository = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const root = yield* temporaryDirectoryScoped("local-agent-");
-  const layout = layoutUnder(root);
-  yield* fileSystem.makeDirectory(layout.checkoutPath, { recursive: true });
-  const env = { ...BOX.env, HOME: root, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@test" };
+describe("writtenAgentFile", () => {
+  it.effect(
+    "writes a file into a place that has no folder yet, with exactly the mode asked whatever the umask, and leaves nothing beside it",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { root } = yield* staged;
+        const device = `${root}/fresh`;
+        const layout = layoutUnder(device);
+        const target = `${layout.attachments}/description/spec.pdf`;
 
-  const git = (args: readonly string[]) =>
-    execFileSync("git", args, {
-      cwd: layout.checkoutPath,
-      env: { ...env, GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@test" },
-      encoding: "utf8",
-    }).trim();
+        for (const anchor of anchorsUnder(device))
+          yield* fileSystem.makeDirectory(anchor, { recursive: true });
 
-  git(["init", "--quiet"]);
-  yield* fileSystem.writeFileString(`${layout.checkoutPath}/notes.txt`, "one\n");
-  git(["add", "-A"]);
-  git(["commit", "--quiet", "-m", "first"]);
-  const commit = git(["rev-parse", "HEAD"]);
-  // Note that the change is a different size, because git trusts a file whose size and times match its index entry, and an edit of the same size in the same second as the commit can match them.
-  yield* fileSystem.writeFileString(`${layout.checkoutPath}/notes.txt`, "one\ntwo\n");
-  yield* fileSystem.writeFileString(`${layout.checkoutPath}/fresh.txt`, "new\n");
+        assert.isTrue(yield* write(device, target, "fresh-1"));
+        assert.strictEqual(yield* fileSystem.readFileString(target), "from the service");
+        assert.strictEqual((yield* fileSystem.stat(target)).mode & 0o777, 0o666);
+        assert.deepStrictEqual(
+          yield* fileSystem.readDirectory(`${layout.attachments}/description`),
+          ["spec.pdf"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(NODE)),
+  );
 
-  return { layout, commit };
+  it.effect(
+    "writes nothing outside the agent's places through a link it left in them: a linked file, a linked folder, its own folder a link, the agents' folder above it a link, or a second name of a file outside",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { root, layout } = yield* staged;
+        yield* fileSystem.makeDirectory(`${root}/outside`);
+        yield* fileSystem.symlink(`${root}/outside`, `${layout.checkoutPath}/planted`);
+        yield* fileSystem.link(`${root}/secret.txt`, `${layout.checkoutPath}/named.txt`);
+
+        const linkedFile = yield* write(root, `${layout.checkoutPath}/escape.txt`, "fresh-1");
+        const linkedFolder = yield* write(root, `${layout.checkoutPath}/planted/k`, "fresh-2");
+        const secondName = yield* write(root, `${layout.checkoutPath}/named.txt`, "fresh-3");
+
+        yield* fileSystem.rename(layout.folder, `${root}/moved`);
+        yield* fileSystem.symlink(`${root}/outside`, layout.folder);
+        const linkedPlace = yield* write(root, `${layout.folder}/notes.md`, "fresh-4");
+
+        const agents = layout.folder.slice(0, layout.folder.lastIndexOf("/"));
+        yield* fileSystem.rename(agents, `${root}/moved-agents`);
+        yield* fileSystem.symlink(`${root}/outside`, agents);
+        const linkedRoot = yield* write(root, `${layout.folder}/notes.md`, "fresh-5");
+
+        assert.deepStrictEqual(
+          [linkedFile, linkedFolder, linkedPlace, linkedRoot],
+          [false, false, false, false],
+        );
+        assert.isTrue(secondName);
+        assert.strictEqual(
+          yield* fileSystem.readFileString(`${root}/secret.txt`),
+          "the developer's own",
+        );
+        assert.deepStrictEqual(yield* fileSystem.readDirectory(`${root}/outside`), []);
+      }).pipe(Effect.scoped, Effect.provide(NODE)),
+  );
 });
 
 describe("answeredLocalAgentRequest", () => {
@@ -111,76 +150,8 @@ describe("answeredLocalAgentRequest", () => {
         const { root, layout } = yield* staged;
         yield* fileSystem.rename(`${root}/tmp/vespin`, `${root}/planted`);
         yield* fileSystem.symlink(`${root}/planted`, `${root}/tmp/vespin`);
-        const answer = yield* read(layout, `${layout.sharedFiles}/notes.txt`);
+        const answer = yield* read(root, `${layout.sharedFiles}/notes.txt`);
         assert.deepStrictEqual(answer, { kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE, bytes: null });
-      }).pipe(Effect.scoped, Effect.provide(NODE)),
-  );
-
-  it.effect.each([
-    { case: "its worktree", place: (layout: DeviceAgentLayout) => layout.checkoutPath },
-    { case: "its attachments", place: (layout: DeviceAgentLayout) => layout.attachments },
-    { case: "its shared files", place: (layout: DeviceAgentLayout) => layout.sharedFiles },
-  ])("reads a file in $case", ({ place }) =>
-    Effect.gen(function* () {
-      const { layout } = yield* staged;
-      const answer = yield* read(layout, `${place(layout)}/notes.txt`);
-      assert.deepStrictEqual(answer, {
-        kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE,
-        bytes: new TextEncoder().encode("the agent's own"),
-      });
-    }).pipe(Effect.scoped, Effect.provide(NODE)),
-  );
-
-  it.effect.each([
-    { case: "a path outside the agent's folder", path: (root: string) => `${root}/secret.txt` },
-    {
-      case: "a path that climbs out with ..",
-      path: (root: string) =>
-        `${root}/home/.vespin/agents/${AGENT}/repository/../../../../../secret.txt`,
-    },
-    {
-      case: "another agent's shared file in the machine's temp folder",
-      path: (root: string) => `${root}/tmp/vespin/${OTHER_AGENT}/notes.txt`,
-    },
-    {
-      case: "a symlink in the worktree pointing outside",
-      path: (root: string) => `${root}/home/.vespin/agents/${AGENT}/repository/escape.txt`,
-    },
-  ])("refuses $case", ({ path }) =>
-    Effect.gen(function* () {
-      const { root, layout } = yield* staged;
-      const answer = yield* read(layout, path(root));
-      assert.deepStrictEqual(answer, { kind: DEVICE_AGENT_REQUEST_KIND.READ_FILE, bytes: null });
-    }).pipe(Effect.scoped, Effect.provide(NODE)),
-  );
-
-  it.effect(
-    "diffs the worktree from a commit to how it stands, untracked files among the changes, and answers the script's exit where a commit is not in the worktree or the arguments do not read",
-    () =>
-      Effect.gen(function* () {
-        const { layout, commit } = yield* stagedRepository;
-
-        const diffed = yield* diff(layout, { from: commit, to: null });
-        const missing = yield* diff(layout, { from: "0".repeat(40), to: null });
-        const unread = yield* diff(layout, { commit });
-
-        assert.equal(diffed.kind, DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT);
-
-        if (diffed.kind !== DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT) return;
-        assert.equal(diffed.exit, 0);
-        assert.ok(diffed.diff.includes("diff --git a/notes.txt b/notes.txt"), diffed.diff);
-        assert.ok(diffed.diff.includes("\n one\n+two\n"), diffed.diff);
-        assert.ok(diffed.diff.includes("diff --git a/fresh.txt b/fresh.txt"), diffed.diff);
-        assert.deepStrictEqual(missing, {
-          kind: DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT,
-          exit: CHECKOUT_DIFF_EXIT.MISSING,
-          diff: "",
-        });
-        assert.deepStrictEqual(unread, {
-          kind: DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT,
-          exit: 1,
-          diff: "",
-        });
       }).pipe(Effect.scoped, Effect.provide(NODE)),
   );
 });

@@ -8,12 +8,10 @@ import {
   type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
-  RUNNER_EVENT,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { claimAgentRunnerLease } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
@@ -21,43 +19,33 @@ import {
   createAgent,
   latestTurnsOfReached,
   readAgentRouting,
-  recordAgentNativeSession,
-  runnerLaunchOf,
-  updateAgentChoice,
   updateAgentPermissionModeCommitted,
 } from "@repo/database/models/agent-store";
-import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
 import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-store";
+import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { installSkill } from "@repo/database/models/installed-skill-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
-import { runnerLinesPast } from "@repo/database/models/runner-line-store";
-import { queuedTurnOf } from "@repo/database/models/turn-state";
-import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
-import { storeWriter } from "@repo/database/models/writer";
-import { agentTable } from "@repo/database/schemas/agent";
+import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { BOOT_PHASE } from "@repo/features/agent-boot";
-import { AGENT_FAILURE, AGENT_KIND, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_FAILURE, AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
+  type DeviceCapability,
   deviceAgentLaunchSecretsSchema,
 } from "@repo/features/device-agent-wire";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { sessionKey } from "@repo/runtime/vocabulary";
 import type { Sandbox } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { MESSAGE_CHANNEL, type WireRecord } from "@repo/wire";
+import { MESSAGE_CHANNEL } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
-import { eq } from "drizzle-orm";
 import {
   Clock,
   Duration,
@@ -70,18 +58,9 @@ import {
   Result,
   Schema,
 } from "effect";
-import { type HttpClient, HttpRouter } from "effect/http";
-import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
+import type { HttpClient } from "effect/http";
 import { afterEach, vi } from "vitest";
-import {
-  MESSAGE_AUTHOR,
-  RUN_EVENT,
-  RUN_TURN_ORIGIN,
-  TURN_ORIGIN,
-  TURN_STATUS,
-  TURN_TRIGGER,
-} from "../../core.js";
+import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import {
   connectWorkspaceGitHub,
@@ -89,27 +68,22 @@ import {
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
   githubReaching,
   type InstallationFixture,
-  listingTokenOf,
-  NO_GITHUB,
-  type SentToGitHub,
 } from "../../testing/github-app-fake.js";
+import { sandboxLaunch } from "../../testing/runner-rig.js";
 import {
-  type FakeSandbox,
   launchBearer,
   launchLines,
   launchRead,
   readClaudeCodeConfig,
-  readInputLine,
   runnerSandboxApi,
   runnerTook,
+  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
-import { AGENT_TAG, SESSION_TAG } from "../agent-sandbox-open.js";
+import { changedAgent } from "../agent-change.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
-import { AgentMachine, type AgentMachineService } from "../machine/agent-machine.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
-import { RUNNER_EVENTS_PATH, runnerEventsApp } from "../native-events/runner-events-app.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
@@ -118,17 +92,15 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
-import { WORKSPACE_DRIVE, WorkspaceDriveFills, workspaceDriveName } from "../workspace-drive.js";
-import { consumeWorkspaceDriveBuild, WorkspaceDriveBuilds } from "../workspace-drive-builds.js";
-import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
-import { managerFirstBootHeld } from "./boot.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
-import { type RunnerSessionsOptions, runnerEnded, runnerIdled } from "./runner-sessions.js";
+import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -178,14 +150,6 @@ const RELAY_INSTALLATION: InstallationFixture = {
   login: RELAY.owner,
   repositories: [RELAY],
 };
-
-const CLI_SESSION = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
-
-/** Where the Agent SDK keeps the CLI's session in the store: the checkout's project, the main transcript. */
-const CLI_TRANSCRIPT = { projectKey: "-workspace-repository", sessionId: CLI_SESSION };
-
-/** The CLI session's root, its first entry, which every later one descends from. */
-const CLI_ROOT = { type: "user", uuid: "6b1f5d0c-3a51-4c56-9d0e-2f1c4b7a8e01", parentUuid: null };
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -296,6 +260,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     eventsUrl: EVENTS_URL,
     linesUrl: LINES_URL,
     mcpUrl: MCP_URL,
+    mcpToolTimeoutSeconds: 800,
     transcriptsUrl: TRANSCRIPTS_URL,
     picturesUrl: PICTURES_URL,
     tokenUrl: "https://app.test/api/agents/runner-token",
@@ -356,141 +321,30 @@ const deliveredOpen = (
     return opened;
   });
 
-/** A message written and sent, and where it was taken the turn it awaits delivered, as the agent-turns consumer hands it over (`turn-delivery.ts`). */
-const sentAndDelivered = (
-  sessions: Effect.Success<ReturnType<typeof sessionsFor>>,
-  sessionId: string,
-  agent: Agent,
-  text: string,
-) =>
-  Effect.gen(function* () {
-    const answer = yield* sessions.send(sessionId, yield* writtenLine(agent, text));
+/**
+ * The next command the fake starts held as it starts, after its launch took
+ * the runner lease and before any runner is recorded: `reached` once it is
+ * held, and `release` to let it go on.
+ */
+const heldAtStart = (api: ReturnType<typeof runnerSandboxApi>) => {
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
 
-    if (answer.outcome === SESSION_SEND_OUTCOME.ACCEPTED) {
-      yield* sessions.deliverTurn(sessionId, agent.conversationId);
-    }
+  api.hooks.onStart = async () => {
+    api.hooks.onStart = undefined;
+    started.resolve();
+    await held.promise;
+  };
 
-    return answer;
-  });
-
-/** The CLI's session as the events route records it from the runner's init, the store holding it from its root as the Agent SDK mirrors it. */
-const recordHeldSession = (
-  userId: string,
-  agent: { readonly id: string; readonly conversationId: string },
-) =>
-  Effect.gen(function* () {
-    assert.equal(yield* recordAgentNativeSession(userId, agent.id, CLI_SESSION), true);
-    yield* appendSessionEntries(userId, agent.conversationId, CLI_TRANSCRIPT, [CLI_ROOT]);
-  });
+  return {
+    reached: Effect.promise(() => started.promise),
+    release: Effect.sync(() => held.resolve()),
+  };
+};
 
 /** The developer's words of a message line: what follows the turn's own words, which lead every message (`turn-message.ts`). */
 const developerContent = (line: InputLine | undefined) =>
   line?.type === INPUT_LINE.MESSAGE ? line.content.slice(1) : [];
-
-/** What the launch reads past its config: its own lines, and the messages no earlier launch took, as its runner is handed them. */
-const handedLines = (userId: string, command: Parameters<typeof launchLines>[0]) =>
-  Effect.gen(function* () {
-    const { config } = yield* launchRead(command, readClaudeCodeConfig);
-    assert.ok(command?.agentId !== undefined);
-
-    const read = yield* runnerLinesPast(userId, command.agentId, {
-      launch: config.firstSequence,
-      after: 0,
-      limit: 50,
-    });
-
-    return read.map((line) => readInputLine(JSON.parse(line.text)));
-  });
-
-/** A turn of the agent's under way, as the events route queues and starts one, by the id a Stop names it by. */
-const turnUnderWay = (userId: string, agent: Agent) =>
-  Effect.gen(function* () {
-    // The turn a line queued, as a Start's, is the one its runner starts; one is queued for it where none stands.
-    const queued = yield* queuedTurnOf(agent.conversationId);
-    const turnId = Option.getOrElse(queued, () => randomUUID());
-    const target = { userId, conversationId: agent.conversationId };
-    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* writer.enqueueTurn(target, { turnId, runtimeTurnId: turnId, origin: TURN_ORIGIN.TYPED });
-    yield* writer.consume(target, {
-      kind: RUN_EVENT.TURN_STARTED,
-      conversationId: sessionKey(agent.conversationId),
-      turnId,
-      sequence: 1,
-      origin: RUN_TURN_ORIGIN.TYPED,
-      trigger: TURN_TRIGGER.ASK,
-      at: yield* Clock.currentTimeMillis,
-    });
-
-    return turnId;
-  });
-
-/**
- * The work run, the clock moved on by `step` a time at a time until the work
- * is done, at most `times` times, each after the event loop turned enough for
- * a wait the work armed to stand, and the work joined. Note that the clock
- * moves on until the work is done rather than a fixed count of times,
- * because a move made while the work is still reading the store, before it
- * armed its wait, moves nothing on.
- */
-
-/** Settles once the predicate holds, the event loop turning until it does. */
-const until = (holds: () => boolean) =>
-  Effect.promise(async () => {
-    while (!holds()) await new Promise<void>((settle) => setImmediate(settle));
-  });
-
-/**
- * A clock over the test's own that counts the waits of `step` begun and ended
- * on it, for sessions built on it, and the work run to its end on it, the
- * clock moved on by `step` each time the work waits one out, as a retry spaced
- * by it does. Note that a move waits on such a wait standing rather than on a
- * fixed drain, because a slow store would spend a drained move the work never
- * waited on, and a wait begun after the last move would stand forever.
- */
-const spacedClock = (step: Duration.Duration) =>
-  Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
-    const waits = { begun: 0, ended: 0 };
-
-    const watched: Clock.Clock = {
-      currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-      currentTimeMillis: clock.currentTimeMillis,
-      currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-      currentTimeNanos: clock.currentTimeNanos,
-      monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-      monotonicTimeNanos: clock.monotonicTimeNanos,
-      sleep: (duration) =>
-        Duration.equals(duration, step)
-          ? Effect.suspend(() => {
-              waits.begun += 1;
-
-              return Effect.ensuring(
-                clock.sleep(duration),
-                Effect.sync(() => {
-                  waits.ended += 1;
-                }),
-              );
-            })
-          : clock.sleep(duration),
-    };
-
-    const waitedOut = <A, E>(work: Effect.Effect<A, E>) =>
-      Effect.gen(function* () {
-        const fiber = yield* Effect.forkChild(work);
-        const done = () => fiber.pollUnsafe() !== undefined;
-
-        for (;;) {
-          yield* until(() => done() || waits.begun > waits.ended);
-
-          if (done()) return yield* Fiber.join(fiber);
-          const ended = waits.ended;
-          yield* TestClock.adjust(step);
-          yield* until(() => done() || waits.ended > ended);
-        }
-      });
-
-    return { clock: watched, waitedOut };
-  });
 
 /** The agent's newest turn, as its status reads it, and the word its failure is read as. */
 const newestTurn = (agent: Agent) =>
@@ -511,24 +365,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** What a repository agent's sessions are composed with beside the fake Vercel: what a test does as each request reaches GitHub. */
-interface RepositoryAgentSeams {
-  /** What a test does as each request reaches GitHub, and the answer it gives in the fake's place, where it gives one. */
-  readonly onGitHub?: (
-    sent: SentToGitHub,
-  ) => Response | undefined | void | Promise<Response | undefined | void>;
-  /** The edge runner the machine's checkout runs on, where not this test's own. */
-  readonly run?: SandboxRunner;
-  /** Whether the agent is a Manager on no task and in no repository, in the same workspace, in place of the task's coder. */
-  readonly manager?: boolean;
-}
-
 /** An account on its Claude plan with one agent on a task of the Relay repository, and its sessions over the fake Vercel given. */
-const repositoryAgent = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  installation: InstallationFixture = RELAY_INSTALLATION,
-  seams: RepositoryAgentSeams = {},
-) =>
+const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
@@ -536,49 +374,31 @@ const repositoryAgent = (
     );
     yield* savePlan(userId);
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
-    yield* connectWorkspaceGitHub(task.workspaceId, installation);
+    yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
 
-    const started = yield* createAgent(
-      userId,
-      seams.manager === true
-        ? {
-            taskId: null,
-            workspaceId: task.workspaceId,
-            idempotencyKey: "start-1",
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            descriptionSnapshot: null,
-            prompt: null,
-            repository: null,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-            kind: AGENT_KIND.MANAGER,
-          }
-        : {
-            taskId: task.id,
-            idempotencyKey: "start-1",
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            descriptionSnapshot: "# Relay\n",
-            prompt: null,
-            repository: RELAY_FULL_NAME,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-          },
-    );
+    const started = yield* createAgent(userId, {
+      taskId: task.id,
+      idempotencyKey: "start-1",
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: "# Relay\n",
+      prompt: null,
+      repository: RELAY_FULL_NAME,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+    });
 
     const agent = Option.getOrThrow(started).agent;
 
-    const github = githubReaching([installation], undefined, {}, async (sent) => {
-      if (new URL(sent.url).hostname === "vercel.com") {
-        return api.respond(sent.url, {
-          method: sent.method,
-          headers: sent.headers,
-          body: sent.body,
-          ...(sent.signal !== undefined && { signal: sent.signal }),
-        });
-      }
-
-      return (await seams.onGitHub?.(sent)) ?? undefined;
-    });
+    const github = githubReaching([RELAY_INSTALLATION], undefined, {}, (sent) =>
+      new URL(sent.url).hostname === "vercel.com"
+        ? api.respond(sent.url, {
+            method: sent.method,
+            headers: sent.headers,
+            body: sent.body,
+            ...(sent.signal !== undefined && { signal: sent.signal }),
+          })
+        : undefined,
+    );
 
     // The SDK's calls of Vercel reach the same fake as the client's, through its own `fetch`.
     const http = Layer.provideMerge(vercelSandboxOver(api.respond), github.layer);
@@ -587,57 +407,19 @@ const repositoryAgent = (
       Effect.provide(
         Layer.mergeAll(
           http,
-          machineOver(http, seams.run),
+          machineOver(http),
           Layer.succeed(HostedEnvironment, NO_KEYS),
           FIXTURE_IMAGE,
         ),
       ),
     );
 
-    return { userId, agent, sessions, http };
+    return { userId, agent, sessions };
   });
-
-/**
- * An installation of its own reaching the Relay repository, since the tests
- * share one store, in which an installation stays linked to the first
- * workspace that connected it.
- */
-function ownInstallation(): InstallationFixture {
-  return { ...RELAY_INSTALLATION, id: 1_000 + Math.floor(Math.random() * 1_000_000) };
-}
 
 /** Whether a run in the sandbox was the clone, by the variable only the clone is handed. */
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
-
-/** Whether a run in the sandbox claimed a workspace drive's folder as the checkout: handed a folder and the repository the checkout records. */
-const isClaim = (run: { readonly env: Readonly<Record<string, string>> }) =>
-  Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.FOLDER) &&
-  Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.REPOSITORY);
-
-/** The Relay repository's folder on its workspace's drive: `owner/name`, lower-cased. */
-const RELAY_FOLDER = "acme/relay";
-
-/** The agent's workspace's drive standing, as a fill that ended well leaves it, with no sandbox under its name. */
-const filledWorkspaceDrive = (api: ReturnType<typeof runnerSandboxApi>, agent: Agent) => {
-  const drive = {
-    id: `drv_${randomUUID()}`,
-    name: workspaceDriveName(agent.organizationId),
-    deleted: false,
-  };
-
-  api.drives.push(drive);
-
-  return drive;
-};
-
-/** The drive a sandbox mounts at the workspace, and the drive it was forked from, where it was. */
-const mountedDrive = (api: ReturnType<typeof runnerSandboxApi>, sandbox: FakeSandbox | undefined) =>
-  api.mountedAt(sandbox, WORKSPACE_DRIVE.MOUNT);
-
-/** The agent's own sandbox still standing, by the agent's tag. */
-const sandboxOfAgent = (api: ReturnType<typeof runnerSandboxApi>, agent: Agent) =>
-  api.sandboxes.find((each) => !each.deleted && each.tags[AGENT_TAG] === agent.id);
 
 /** A host's rule in a policy the fake took, as far as a swap reads it. */
 interface SentRule {
@@ -773,6 +555,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           picturesUrl: `${PICTURES_URL}${FIRST_LAUNCH}`,
           linesUrl: `${LINES_URL}${FIRST_LAUNCH}`,
           mcpUrl: MCP_URL,
+          mcpToolTimeoutSeconds: 800,
           transcriptsUrl: `${TRANSCRIPTS_URL}${FIRST_LAUNCH}`,
           integrations: [LINEAR_SERVER],
           installedSkills: "/opt/agent/installed-skills",
@@ -800,42 +583,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         for (const secret of [PLAN_TOKEN, bearer])
           assert.equal(environments.includes(secret), false);
-      }),
-  );
-
-  it.effect(
-    "a launch whose agent is deleted while its sandbox opens, as a workspace's delete takes it, starts no runner and throws the sandbox away",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const api = runnerSandboxApi();
-        const { userId, agent } = yield* openAgent;
-        const db = yield* Database;
-        const deleted = Effect.orDie(db.delete(agentTable).where(eq(agentTable.id, agent.id)));
-
-        // The agent's row goes once its sandbox has opened, before the launch in it records its bearer.
-        const deletedOnceOpened = Layer.effect(
-          AgentMachine,
-          Effect.gen(function* () {
-            const machine = yield* AgentMachine;
-
-            return {
-              ...machine,
-              open: (ask, use) =>
-                machine.open(ask, (opened, beside) => Effect.andThen(deleted, use(opened, beside))),
-            } satisfies AgentMachineService;
-          }),
-        ).pipe(Layer.provide(machineOver(api.layer)));
-
-        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(Layer.merge(services(api), deletedOnceOpened)),
-        );
-
-        yield* deliveredOpen(sessions, yield* writtenLine(agent, "Fix the invitations."));
-
-        assert.equal(api.sandboxes.length, 1);
-        assert.deepEqual(api.commands, []);
-        assert.equal(api.sandboxes[0]?.deleted, true);
       }),
   );
 
@@ -955,350 +702,82 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
-  it.effect("send writes a message line to the running runner, and cancel writes stop", () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const api = runnerSandboxApi();
-      const { userId, agent } = yield* openAgent;
-      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-
-      const opened = yield* deliveredOpen(
-        sessions,
-        yield* writtenLine(agent, "Fix the invitations."),
-      );
-
-      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-      const lineId = randomUUID();
-      yield* updateAgentChoice(userId, agent.id, {
-        model: "anthropic/claude-sonnet-5.5",
-        effort: "low",
-      });
-
-      const sent = yield* sessions.send(
-        opened.sessionId,
-        message(agent, "Also the emails.", lineId),
-      );
-
-      const turnId = yield* turnUnderWay(userId, agent);
-      const canceled = yield* sessions.cancel(opened.sessionId, turnId);
-
-      assert.deepEqual(sent, {
-        outcome: SESSION_SEND_OUTCOME.ACCEPTED,
-        sessionId: opened.sessionId,
-        deliveryId: lineId,
-      });
-      assert.equal(canceled.outcome, SESSION_CANCEL_OUTCOME.ACCEPTED);
-      assert.equal(api.commands.length, 1);
-
-      const [model, line, stop] = (yield* launchRead(
-        api.commands[0],
-        readClaudeCodeConfig,
-      )).lines.slice(1);
-      // The agent's model and effort as they stand, ahead of the message, so a change since the launch holds.
-
-      assert.deepEqual(model, {
-        type: INPUT_LINE.MODEL,
-        model: "claude-sonnet-5-5",
-        fast: false,
-        effort: "low",
-      });
-      assert.ok(line?.type === INPUT_LINE.MESSAGE);
-      assert.equal(line.uuid, lineId);
-      assert.deepEqual(developerContent(line), [{ type: "text", text: "Also the emails." }]);
-      // The stop names the launch running the turn, by its first event number.
-      assert.deepEqual(stop, { type: INPUT_LINE.STOP, launch: 0 });
-    }),
-  );
-
   it.effect(
-    "a message sent while a turn's-end stop is under way is never taken by the runner the stop ends, and its turn's delivery resumes the sandbox and launches a runner on it",
+    "a local agent goes on on the account's Claude plan once its machine's own login is at its limit, handed the plan's token for that launch where its machine takes it",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const api = runnerSandboxApi();
-        const { userId, agent } = yield* openAgent;
+        const { userId } = yield* openAgent;
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const onMac = runnerSandboxApi();
 
-        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(services(api)),
-        );
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(onMac.layer));
 
-        const opened = yield* deliveredOpen(
-          sessions,
-          yield* writtenLine(agent, "Fix the invitations."),
-        );
+        // Each machine's login is at its limit for an hour; only a host that says its runner takes a credential handed is handed one.
+        const launchedOn = (capabilities: readonly DeviceCapability[]) =>
+          Effect.gen(function* () {
+            const deviceId = randomUUID();
+            const layout = { ...DEVICE_LAYOUT, capabilities: [...capabilities] };
+            yield* registerDevice(userId, { id: deviceId, name: "Studio", ...layout });
+            yield* recordDeviceLoginLimit(userId, deviceId, CONVERSATION_RUNTIME.CLAUDE_CODE, {
+              resetsAt: new Date(Duration.toMillis(Duration.hours(1))),
+              named: true,
+            });
 
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        const target = { userId, conversationId: agent.conversationId };
-        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-        yield* runnerTook(agent.id);
-        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
-        const bearer = launchBearer(api, api.commands[0], SERVICE_HOST);
-        assert.ok(bearer !== undefined);
-        const launch = yield* runnerLaunchOf(agent.id);
+            const started = yield* createAgent(userId, {
+              taskId: task.id,
+              idempotencyKey: `start-${deviceId}`,
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: null,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.MAC_SIGN_IN,
+              machine: AGENT_MACHINE.DEVICE,
+              deviceId,
+            });
 
-        // The runner's events route over the test's store, which its ACCEPTED is posted to under its bearer.
-        const web = HttpRouter.toWebHandler(
-          runnerEventsApp({}).pipe(
-            HttpRouter.provideRequest(
-              Layer.mergeAll(
-                memorySandbox().layer,
-                Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
-                Layer.succeed(Database, yield* Database),
-                Layer.succeed(Clock.Clock, yield* Clock.Clock),
-                NO_GITHUB,
+            assert.ok(Option.isSome(started));
+            const { agent } = started.value;
+
+            const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+              Effect.provide(machines),
+              Effect.provide(services(onMac)),
+            );
+
+            const sent = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."));
+            assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
+
+            const claimed = Option.getOrThrow(
+              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+                Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
               ),
-            ),
-          ),
-          { disableLogger: true },
-        );
+            );
 
-        yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
-        const context = yield* Effect.context<DatabaseServices>();
+            assert.ok("secrets" in claimed);
+            const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
-        // The next message lands as Vercel takes the stop, while the runner still runs, and the
-        // runner, its read of its lines held open, takes it at once and posts its ACCEPTED.
-        api.hooks.onStop = async () => {
-          const line = await Effect.runPromiseWith(context)(writtenLine(agent, "Now the emails."));
-          await Effect.runPromiseWith(context)(sessions.send(opened.sessionId, line));
+            const secrets = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(
+              claimed.secrets,
+            );
 
-          await web.handler(
-            new Request(launchUrl(`https://${SERVICE_HOST}${RUNNER_EVENTS_PATH}`, launch), {
-              method: "POST",
-              headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
-              body: JSON.stringify({
-                events: [
-                  { sequence: 42, message: { type: RUNNER_EVENT.ACCEPTED, uuid: line.lineId } },
-                ],
-              }),
-            }),
-          );
-        };
-
-        const idled = yield* runnerIdled({
-          target,
-          sessionId: opened.sessionId,
-          sequence: 41,
-        }).pipe(Effect.provide(api.layer));
-
-        assert.equal(idled, true);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        assert.equal(sandboxOfAgent(api, agent)?.status, "running");
-        assert.equal(api.commands.length, 2);
-        assert.equal(api.commands[1]?.exitCode, null);
-
-        assert.ok(
-          JSON.stringify(yield* handedLines(userId, api.commands[1])).includes("Now the emails."),
-        );
-      }),
-  );
-
-  it.effect(
-    "a message to an agent whose sandbox stopped answers once its line is queued, and its turn's delivery resumes the sandbox once the stop's snapshot is taken",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const api = runnerSandboxApi();
-        const { userId, agent } = yield* openAgent;
-        const sequence = { next: 0 };
-        // The resume is tried again a spacing apart while the stop's snapshot is taken.
-        const spaced = yield* spacedClock(CODER.RESUME_WHILE_ENDING.SPACING);
-
-        const sessions = yield* sessionsFor(userId, sequence).pipe(
-          Effect.provide(services(api)),
-          Effect.provideService(Clock.Clock, spaced.clock),
-        );
-
-        const opened = yield* deliveredOpen(
-          sessions,
-          yield* writtenLine(agent, "Fix the invitations."),
-        );
-
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* recordHeldSession(userId, agent);
-        sequence.next = 42;
-        yield* runnerTook(agent.id);
-        yield* runnerEnded({
-          target: { userId, conversationId: agent.conversationId },
-          sessionId: opened.sessionId,
-          sequence: 41,
-        }).pipe(Effect.provide(api.layer));
-        api.idleStop();
-        // The stop's snapshot is still being taken as the message arrives, past more than one try.
-        api.snapshotting.remaining = 3;
-
-        const sent = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Now the emails."),
-        );
-
-        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        assert.equal(api.sandboxes[0]?.status, "stopped");
-        assert.equal(api.commands.length, 1);
-        yield* spaced.waitedOut(sessions.deliverTurn(opened.sessionId, agent.conversationId));
-        assert.equal(sandboxOfAgent(api, agent)?.status, "running");
-        assert.equal(api.commands.length, 2);
-        const { config } = yield* launchRead(api.commands[1], readClaudeCodeConfig);
-        assert.equal(config.resume, CLI_SESSION);
-        assert.deepEqual((yield* handedLines(userId, api.commands[1])).map(developerContent), [
-          [{ type: "text", text: "Now the emails." }],
-        ]);
-      }),
-  );
-
-  // Note that an agent from before the store keeps no transcript there, so its session starts fresh.
-  for (const stored of [true, false]) {
-    it.effect(
-      `a message after the stopped sandbox's snapshot expired deletes it and goes on in a fresh sandbox under the same name from the image, ${stored ? "resuming the CLI's session from the transcript the service keeps" : "starting the CLI's session fresh where the service keeps no transcript of it"}, and the installed skills written again`,
-      () =>
-        Effect.gen(function* () {
-          vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-          const api = runnerSandboxApi();
-          const { userId, agent } = yield* openAgent;
-          yield* installSkill(userId, {
-            owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
-            name: "incident-notes",
-            description: "Write incident notes.",
-            userInvocable: false,
-            source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-            files: [{ path: "SKILL.md", bytes: new TextEncoder().encode("Write them.\n") }],
+            return { payer: routing.payer, token: secrets.env[RUNNER_ENV.CLAUDE_TOKEN] };
           });
 
-          const skillUploads = () =>
-            api.uploads.filter((upload) =>
-              [...upload.keys()].some((path) => path.startsWith("/tmp/agent-installed-skills/")),
-            ).length;
-
-          const sequence = { next: 0 };
-          const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
-
-          const opened = yield* deliveredOpen(
-            sessions,
-            yield* writtenLine(agent, "Fix the invitations."),
-          );
-
-          assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-
-          if (stored) yield* recordHeldSession(userId, agent);
-          else assert.equal(yield* recordAgentNativeSession(userId, agent.id, CLI_SESSION), true);
-          sequence.next = 42;
-          yield* runnerTook(agent.id);
-          yield* runnerEnded({
-            target: { userId, conversationId: agent.conversationId },
-            sessionId: opened.sessionId,
-            sequence: 41,
-          }).pipe(Effect.provide(api.layer));
-          api.idleStop();
-          const [expired] = api.sandboxes;
-          assert.ok(expired !== undefined);
-          expired.snapshotExpired = true;
-
-          const sent = yield* sentAndDelivered(
-            sessions,
-            opened.sessionId,
-            agent,
-            "Now the emails.",
-          );
-
-          assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-          assert.equal(expired.deleted, true);
-          const fresh = api.sandboxes[1];
-          assert.ok(fresh !== undefined);
-          assert.equal(fresh.status, "running");
-          assert.equal(fresh.name, expired.name);
-          assert.equal(fresh.tags[SESSION_TAG], opened.sessionId);
-          assert.deepEqual([fresh.image, fresh.sourceSnapshotId], [expired.image, undefined]);
-          const relaunch = api.commands[1];
-          assert.equal(relaunch?.sandboxSessionId, fresh.currentSessionId);
-          const { config } = yield* launchRead(relaunch, readClaudeCodeConfig);
-          const [line] = yield* handedLines(userId, relaunch);
-          assert.equal(config.resume, stored ? CLI_SESSION : undefined);
-          assert.ok(line?.type === INPUT_LINE.MESSAGE);
-          assert.deepEqual(developerContent(line), [{ type: "text", text: "Now the emails." }]);
-          // The installed skills went with the expired disk, so the fresh sandbox is handed them again.
-          assert.equal(skillUploads(), 2);
-          // The session is found again by its tag, in the new sandbox alone.
-          const found = yield* sessions.send(opened.sessionId, message(agent, "And the docs."));
-          assert.equal(found.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-          assert.equal(api.sandboxes.length, 2);
-        }),
-    );
-  }
-
-  it.effect(
-    "a warm runner whose Manager's instructions changed since its launch is ended and relaunched for the next message, which its new launch is handed",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const api = runnerSandboxApi();
-        const { userId, agent } = yield* openAgent;
-        const sequence = { next: 1 };
-        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
-
-        const opened = yield* deliveredOpen(
-          sessions,
-          yield* writtenLine(agent, "Fix the invitations."),
-        );
-
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* runnerTook(agent.id);
-        sequence.next = 2;
-        // A member writes the instructions while the runner stands warm.
-        const instructions = "Triage billing bugs first.";
-
-        yield* (yield* Database)
-          .update(agentTable)
-          .set({ instructions })
-          .where(eq(agentTable.id, agent.id));
-
-        const sent = yield* sentAndDelivered(
-          sessions,
-          opened.sessionId,
-          { ...agent, instructions },
-          "Start on billing.",
-        );
-
-        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        const [first, second] = api.commands;
-        assert.ok(first !== undefined && second !== undefined);
-        assert.notEqual(first.exitCode, null);
-        assert.ok(JSON.stringify(yield* handedLines(userId, second)).includes("Start on billing."));
-      }),
-  );
-
-  it.effect(
-    "reset deletes the sandbox and retires the runner's bearer; a session gone answers retired",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const api = runnerSandboxApi();
-        const { userId, agent } = yield* openAgent;
-
-        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(services(api)),
-        );
-
-        const opened = yield* deliveredOpen(
-          sessions,
-          yield* writtenLine(agent, "Fix the invitations."),
-        );
-
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        // The runner took its line, so nothing of the session waits on a launch once it is reset.
-        yield* runnerTook(agent.id);
-
-        const reset = yield* sessions.reset(opened.sessionId);
-
-        assert.equal(reset.outcome, SESSION_RESET_OUTCOME.RESET);
-        assert.equal(api.sandboxes[0]?.deleted, true);
-        const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
-        assert.equal(routing.runnerTokenHash, null);
-        assert.equal(
-          (yield* sessions.reset(opened.sessionId)).outcome,
-          SESSION_RESET_OUTCOME.NO_ACTIVE_SESSION,
-        );
-        assert.deepEqual(yield* sessions.send(opened.sessionId, message(agent, "Hello?")), {
-          outcome: SESSION_SEND_OUTCOME.RETIRED,
+        assert.deepEqual(yield* launchedOn([DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS]), {
+          payer: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          token: PLAN_TOKEN,
         });
+        assert.deepEqual(yield* launchedOn([]), {
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          token: undefined,
+        });
+        assert.deepEqual(onMac.policies, []);
       }),
   );
 
@@ -1434,135 +913,208 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a Manager in no repository opens on its own fork of its workspace's drive, claims and clones nothing, and launches with the workspace's write token standing",
+    "a message sent under Ask while a warm launch on full access holds the lease is never handed to that launch, and goes to one that asks",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
-        const installation = ownInstallation();
-        const mints: { repositories?: unknown; permissions?: { contents?: string } }[] = [];
+        const { userId, agent } = yield* openAgent;
+        const sequence = { next: 1 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
 
-        const { agent, sessions } = yield* repositoryAgent(api, installation, {
-          manager: true,
-          onGitHub: (sent) => {
-            if (new URL(sent.url).pathname.endsWith("/access_tokens"))
-              mints.push(JSON.parse(sent.body));
-          },
-        });
-
-        const drive = filledWorkspaceDrive(api, agent);
-        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
 
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        const own = sandboxOfAgent(api, agent);
-        assert.equal(mountedDrive(api, own)?.forkedFrom, drive.name);
-        const ownRuns = api.runs.filter((run) => run.session === own?.currentSessionId);
-        assert.deepEqual([ownRuns.filter(isClone).length, ownRuns.filter(isClaim).length], [0, 0]);
-        // The fake mints a token for a whole installation as it does a listing's.
-        const writeHeader = `Basic ${Buffer.from(`x-access-token:${listingTokenOf(installation.id)}`).toString("base64")}`;
-        const ownPolicies = api.policies.filter((each) => each.session === own?.currentSessionId);
+        yield* runnerTook(agent.id);
+        // The sandbox stops idle with its runner, so the chat's warm call launches one with no
+        // message, on full access, held as its command starts, before any runner is recorded.
+        api.idleStop();
+        sequence.next = 2;
+        const warmStart = heldAtStart(api);
 
-        // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-        const launched = ownPolicies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
-
-        assert.ok(
-          JSON.stringify(launched?.allow?.["api.github.com"] ?? null).includes(writeHeader),
+        const warming = yield* Effect.forkChild(
+          sessions.warm(opened.sessionId, agent.conversationId),
         );
-        // That token was minted for the whole installation with the write a repository's carries.
-        assert.ok(
-          mints.some(
-            (each) => each.repositories === undefined && each.permissions?.contents === "write",
-          ),
+
+        yield* warmStart.reached;
+        // The member asks for approvals, then sends while the warm launch still holds the lease.
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
         );
-      }),
-  );
-
-  it.effect(
-    "a Manager in no repository launches where GitHub refuses its workspace's token, and a renewal GitHub refuses writes nothing over what stands",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const api = runnerSandboxApi();
-
-        const { agent, sessions } = yield* repositoryAgent(api, ownInstallation(), {
-          manager: true,
-          onGitHub: (sent) =>
-            new URL(sent.url).pathname.endsWith("/access_tokens") &&
-            JSON.parse(sent.body).repositories === undefined
-              ? new Response(null, { status: 503 })
-              : undefined,
-        });
-
-        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
-
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        assert.equal(api.commands.length, 1, "its runner started");
-        const policiesBefore = api.policies.length;
-
-        const sent = yield* sessions.send(opened.sessionId, message(agent, "And now?"));
 
         assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        assert.equal(api.policies.length, policiesBefore, "the refused renewal set nothing");
+        yield* warmStart.release;
+        yield* Fiber.join(warming);
+        const warm = api.commands[1];
+        assert.ok(warm !== undefined);
+        assert.equal(stdinRead(warm, readClaudeCodeConfig).config.permissionMode, undefined);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+
+        // The turn's delivery lets the warm runner go and hands the message to a launch that asks.
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[2];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
       }),
   );
 
   it.effect(
-    "a Manager in no repository whose workspace's drive misses the workspace's repositories is held as its first words open it, and its build fills them and boots it on a fork of the drive",
+    "an agent's first launch, numbered as a line for any launch is, takes no message on full access once the agent asks, and its delivery comes again for a launch that asks",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
 
-        const { agent, sessions, http } = yield* repositoryAgent(api, ownInstallation(), {
-          manager: true,
-        });
+        const sessions = yield* sessionsFor(userId, { next: ANY_LAUNCH }).pipe(
+          Effect.provide(services(api)),
+        );
 
-        const published: string[] = [];
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        // The Start's delivery launches on full access, held as its command starts.
+        const start = heldAtStart(api);
 
-        const fills = Layer.succeed(WorkspaceDriveFills, {
-          run: rootRunner,
-          image: Effect.succeed(IMAGE),
-        });
+        const delivering = yield* Effect.forkChild(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
 
-        const first = {
-          userId: agent.userId,
-          id: randomUUID(),
-          sendKey: randomUUID(),
-          text: "What's open?",
-          line: { sender: { kind: MESSAGE_SENDER.APP } },
+        yield* start.reached;
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* start.release;
+        const handover = yield* Fiber.join(delivering);
+        const first = api.commands[0];
+        assert.ok(first !== undefined);
+        const { config } = stdinRead(first, readClaudeCodeConfig);
+        assert.deepEqual([config.firstSequence, config.permissionMode], [ANY_LAUNCH, undefined]);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        // Its launch took nothing, so the delivery is not acknowledged, and comes again.
+        assert.equal(handover, TURN_HANDOVER.AWAITED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[1];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
+          "Fix the invitations.",
+          "Now the emails.",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a message written for an idle runner on full access is never handed to it once the agent asks before it reads, and goes to a launch that asks",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const sequence = { next: 1 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        // Its turn ends, and its runner waits warm for the next.
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        // The member asks for approvals before the runner reads the message written for it.
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        const warm = api.commands[0];
+        assert.ok(warm !== undefined);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+        sequence.next = 2;
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[1];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+      }),
+  );
+
+  it.effect(
+    "a message whose delivery was acknowledged for a launch on full access goes to a launch that asks once the agent asks before its runner reads",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        assert.equal(handed, TURN_HANDOVER.HANDED);
+        // The member asks for approvals once the delivery was acknowledged, before the runner reads.
+        const published: QueuedAgentTurn[] = [];
+
+        const queue: TurnQueueService = {
+          publish: (turn) => Effect.sync(() => void published.push(turn)),
         };
 
-        const held = yield* managerFirstBootHeld(sessions, agent, first).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              http,
-              fills,
-              Layer.succeed(WorkspaceDriveBuilds, {
-                publish: (built) => Effect.sync(() => void published.push(built.workspaceId)),
-              }),
-            ),
-          ),
+        yield* changedAgent(userId, agent, { permissionMode: AGENT_PERMISSION_MODE.ASK }).pipe(
+          Effect.provideService(TurnQueue, queue),
         );
 
-        assert.equal(held, true);
-        assert.deepEqual(published, [agent.organizationId]);
-        assert.equal(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
-        // The build lands later than the hold, so the session its boot claims is newer than the hold's.
-        yield* TestClock.adjust(Duration.seconds(30));
+        const first = api.commands[0];
+        assert.ok(first !== undefined);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        assert.deepEqual(
+          published.map((turn) => turn.conversationId),
+          [agent.conversationId],
+        );
 
-        const answer = yield* consumeWorkspaceDriveBuild(agent.organizationId, () =>
-          Effect.succeed(sessions),
-        ).pipe(Effect.provide(Layer.mergeAll(http, fills)));
+        // The delivery the change published lets the runner go and hands the message to a launch that asks.
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[1];
+        assert.ok(asking !== undefined);
 
-        assert.deepEqual(answer, { acknowledged: true });
-        assert.deepEqual(yield* workspaceDriveRepositories(agent.organizationId), [RELAY_FOLDER]);
         assert.equal(
-          mountedDrive(api, sandboxOfAgent(api, agent))?.forkedFrom,
-          workspaceDriveName(agent.organizationId),
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
         );
-        assert.notEqual(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
-        // The words the hold queued with its boot went to the runner the build booted.
-        assert.ok(JSON.stringify(yield* launchLines(api.commands[0])).includes("What's open?"));
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
+          "Fix the invitations.",
+        ]);
       }),
   );
 });

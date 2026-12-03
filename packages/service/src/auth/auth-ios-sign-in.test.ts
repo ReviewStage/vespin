@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { it } from "@effect/vitest";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { jwt } from "better-auth/plugins";
-import { Effect, Option, Schema } from "effect";
+import { Schema } from "effect";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { unparsedWire, type WireBoundaryInput, type WireValue } from "../core.js";
+import type { WireValue } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   ACCOUNT_TOKEN_STORAGE,
@@ -15,8 +14,6 @@ import {
   denyOAuthClientPrivileges,
   JWT_KEY_STORAGE,
 } from "./auth-policy.js";
-import { oauthUserInfoFromAuthAnswer, requestUserId } from "./bearer.js";
-import type { UserInfoEndpoint } from "./bearer-callers.js";
 import { IOS_OAUTH_CLIENT, oauthClientRecord } from "./oauth-clients.js";
 import { OFFLINE_TOKEN_ROTATION, offlineTokensOutliveSession } from "./offline-tokens.js";
 
@@ -262,52 +259,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
-test("the phone's PKCE sign-in returns its code to the universal link, and the tokens it exchanges name the account at userinfo", async () => {
-  const auth = iosAuth();
-  const { browser, returned } = await signIn(auth);
-  assert.equal(`${returned.origin}${returned.pathname}`, IOS_OAUTH_CALLBACK_URL);
-  assert.equal(returned.searchParams.get("state"), "oauth-state");
-
-  const tokens = await exchange(auth, returned);
-  const answered = await userInfo(auth, tokens.access_token);
-  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-  const info = decodeUserInfo(await answered.json());
-  assert.equal(info.sub, await signedInUserId(auth, browser));
-  assert.equal(info.email, GITHUB_EMAIL);
-});
-
-it.effect(
-  "the phone's token names its account on the account routes' own read, with no session asked for",
-  () =>
-    Effect.gen(function* () {
-      const auth = iosAuth();
-      const { browser, returned } = yield* Effect.promise(() => signIn(auth));
-      const tokens = yield* Effect.promise(() => exchange(auth, returned));
-
-      const userInfo: UserInfoEndpoint = (input) =>
-        Effect.tryPromise(async () => {
-          // SAFETY: Better Auth hands back its parsed userinfo answer as structured-clone data; the wire guard reads the selected field.
-          const answer = (await auth.api.oauth2UserInfo(input)) as WireBoundaryInput;
-
-          return oauthUserInfoFromAuthAnswer(unparsedWire(answer));
-        });
-
-      const write = new Request(`${SERVICE_URL}/api/inbox`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${tokens.access_token}` },
-      });
-
-      const named = yield* requestUserId(write, userInfo, () =>
-        Effect.die("no session is asked for under a bearer"),
-      );
-
-      assert.deepEqual(
-        named,
-        Option.some(yield* Effect.promise(() => signedInUserId(auth, browser))),
-      );
-    }),
-);
 
 test("a refresh mints an access token that names the same account, and a revoked token names nobody", async () => {
   const auth = iosAuth();

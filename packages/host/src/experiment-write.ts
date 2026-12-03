@@ -8,7 +8,7 @@ import type { SettingsStore } from "./settings-store.js";
 
 export const EXPERIMENT_UNANSWERED = "Could not save that switch. Try again.";
 
-export const EXPERIMENT_ACCOUNT_CHANGED = "The account changed before that switch landed.";
+const EXPERIMENT_ACCOUNT_CHANGED = "The account changed before that switch landed.";
 
 export interface ExperimentWriter {
   readonly write: (

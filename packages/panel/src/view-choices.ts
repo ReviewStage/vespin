@@ -1,19 +1,36 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
+  NO_VIEW_CHOICE_BOOK,
+  pendingViewChoice,
+  VIEW_CHOICE_MOVE_UP,
+  type ViewChoiceBook,
   type ViewChoiceLiveRow,
+  viewChoiceAnswered,
+  viewChoiceBookOf,
+  viewChoiceBookRead,
+  viewChoiceChosen,
+  viewChoiceDrawn,
+  viewChoiceMoveUp,
+  viewChoiceMoveUpAnswered,
   viewChoiceOf,
-  viewChoiceWrite,
 } from "@repo/features/view-choice-live";
-import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-wire";
+import type {
+  ViewChoiceKey,
+  ViewChoiceValue,
+  ViewChoiceWrite,
+} from "@repo/features/view-choice-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { STATUS_TONE } from "@repo/ui";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Option } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
+import { showToast } from "./toast.js";
 import { appStateIn, selectAccount, useAppStateSlice } from "./use-app-state.js";
 import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 
@@ -44,9 +61,12 @@ import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 export interface ViewChoiceControl<Key extends ViewChoiceKey> {
   readonly value: Option.Option<ViewChoiceValue<Key>>;
   readonly answered: boolean;
-  /** Keeps `value`, or forgets the choice with null, telling `settled` once the write has gone or been refused. */
-  readonly choose: (value: ViewChoiceValue<Key> | null, settled?: () => void) => void;
+  /** Keeps `value`, or forgets the choice with null, answering whether the account kept it: true too where it is the choice already drawn; `quietly` for a write nobody pressed, whose failure and refusal say nothing. */
+  readonly choose: (value: ViewChoiceValue<Key> | null, quietly?: boolean) => Promise<boolean>;
 }
+
+/** What a choice the service refused says, once the host has put the one before it back. */
+const CHOICE_REFUSED = "Couldn't keep that choice. Try again.";
 
 /** No choices, one list for every draw. */
 const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
@@ -65,6 +85,83 @@ function keptIn(client: QueryClient, accountId: string): boolean {
   return held !== undefined && selectViewChoices(held)[accountId]?.kept === true;
 }
 
+/** Each window's choices made on the account whose writes are not yet carried by its read, drawn over the account's. */
+const BOOKS = new WeakMap<QueryClient, Store<ViewChoiceBook>>();
+
+/** The store `client`'s window holds in `stores`, one for the window, made holding `empty` where none stands yet. */
+function windowStore<S>(
+  stores: WeakMap<QueryClient, Store<S>>,
+  client: QueryClient,
+  empty: () => S,
+): Store<S> {
+  const standing = stores.get(client);
+
+  if (standing !== undefined) return standing;
+  const made = createStore<S>(empty());
+  stores.set(client, made);
+
+  return made;
+}
+
+/** The rows of `accountId`'s choices the client holds, none read yet. */
+function rowsIn(client: QueryClient, accountId: string): readonly ViewChoiceLiveRow[] | undefined {
+  return client.getQueryData(viewChoicesQuery(accountId).queryKey);
+}
+
+/** The choice of `key` in `place` as the window draws it now: the one made and not yet carried, else the account's as read; none where neither. */
+function drawnNow<Key extends ViewChoiceKey>(
+  client: QueryClient,
+  accountId: string,
+  key: Key,
+  place: string | null,
+): Option.Option<ViewChoiceValue<Key>> {
+  const book = windowStore(BOOKS, client, () => NO_VIEW_CHOICE_BOOK).state;
+
+  return viewChoiceDrawn(
+    viewChoiceOf(rowsIn(client, accountId) ?? NO_CHOICES, key, place),
+    pendingViewChoice(viewChoiceBookOf(book, accountId), key, place),
+    key,
+  );
+}
+
+/**
+ * Keeps `chosen` for `key` in `place` on `accountId`, through `send`, which
+ * answers whether the account kept it: held in the window's book meanwhile,
+ * and until the account's read carries it. Note that a choice the same as
+ * the one drawn is never written (`viewChoiceChosen`).
+ */
+async function keepChoice<Key extends ViewChoiceKey>(
+  client: QueryClient,
+  accountId: string,
+  key: Key,
+  place: string | null,
+  chosen: ViewChoiceValue<Key> | null,
+  send: (write: ViewChoiceWrite) => Promise<boolean>,
+): Promise<boolean> {
+  const book = windowStore(BOOKS, client, () => NO_VIEW_CHOICE_BOOK);
+  const rows = rowsIn(client, accountId) ?? NO_CHOICES;
+
+  const made = viewChoiceChosen(
+    book.state,
+    accountId,
+    rows,
+    key,
+    place,
+    chosen,
+    crypto.randomUUID(),
+  );
+
+  if (made === undefined) return true;
+  book.setState(() => made.book);
+  const went = await send(made.sent.write);
+
+  // Note that only the service's answer is read as carrying the choice, never what the device kept.
+  const answered = keptIn(client, accountId) ? undefined : rowsIn(client, accountId);
+  book.setState((standing) => viewChoiceAnswered(standing, accountId, made.sent, went, answered));
+
+  return went;
+}
+
 /**
  * The account's choice of `key`, in `workspaceId` for a workspace's choice
  * and in none for the account's own. A surface with no place yet, a
@@ -78,6 +175,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
   const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
+  const writingQuietly = useMutation(actMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const rows = read.data ?? NO_CHOICES;
 
   // Note that choices the device kept from an earlier launch are drawn at once but are not the account's answer: a change made over them waits for the service's, as one made before any read does, so a kept choice another device has since changed is never written back.
@@ -88,56 +186,70 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     accountId !== undefined &&
     keptIn(client, accountId);
 
-  // Note that the value is decoded once for the rows read, so a record or a list stands as one object across draws until the rows move, and an effect over it runs only then.
-  const value = useMemo(
+  const book = windowStore(BOOKS, client, () => NO_VIEW_CHOICE_BOOK);
+
+  const own = useSelector(book, (all) =>
+    workspaceId === undefined
+      ? undefined
+      : pendingViewChoice(viewChoiceBookOf(all, accountId), key, workspaceId),
+  );
+
+  // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
+  const stored = useMemo(
     () => (workspaceId === undefined ? Option.none() : viewChoiceOf(rows, key, workspaceId)),
     [rows, key, workspaceId],
   );
 
+  const value = useMemo(() => viewChoiceDrawn(stored, own, key), [stored, own, key]);
+  const live = read.data !== undefined && !kept ? read.data : undefined;
+
+  // Note that every delivery of the account's read lets go the choices whose place it carries or moved, after the draw that read it, which still drew them over it.
+  useEffect(() => {
+    book.setState((all) => viewChoiceBookRead(all, accountId, live));
+  }, [book, accountId, live]);
+
   return {
     value,
     answered: workspaceId !== undefined && read.data !== undefined && !kept,
-    choose: (value, settled) => {
-      if (workspaceId === undefined) return;
-      const write = viewChoiceWrite(rows, key, workspaceId, value, crypto.randomUUID());
+    choose: async (chosen, quietly = false) => {
+      if (workspaceId === undefined || accountId === undefined) return false;
+      const sending = quietly ? writingQuietly : writing;
 
-      if (settled === undefined) {
-        writing.mutate(write);
+      // Note that a refusal the service answers comes back as an answer, which the host has already taken back over the read, so it is said here; a failure is the press's own toast.
+      return keepChoice(client, accountId, key, workspaceId, chosen, (write) =>
+        sending.mutateAsync(write).then(
+          (answer) => {
+            if (!("failure" in answer)) return true;
 
-        return;
-      }
+            if (!quietly) {
+              showToast({
+                replayUnmasked: true,
+                words: CHOICE_REFUSED,
+                tone: STATUS_TONE.DANGER,
+                failure: {
+                  surface: FAILURE_SURFACE.ACT,
+                  act: ACT_KIND.VIEW_CHOICE_WRITE,
+                  cause: answer,
+                },
+              });
+            }
 
-      // Note that the write is followed by its promise rather than a callback of the press's, which the library drops once the surface that pressed it goes, so `settled` is told either way.
-      writing.mutateAsync(write).then(settled, settled);
+            return false;
+          },
+          () => false,
+        ),
+      );
     },
   };
 }
 
-/** Places a choice is kept in (a workspace, or none for the account's own), by the account they were met under. */
-type Places = Map<string, Set<string | null>>;
-
-/** Whether `places` holds `workspaceId` under `accountId`. */
-function holdsPlace(places: Places, accountId: string, workspaceId: string | null): boolean {
-  return places.get(accountId)?.has(workspaceId) === true;
-}
-
-/** Adds `workspaceId` to `places` under `accountId`. */
-function addPlace(places: Places, accountId: string, workspaceId: string | null): void {
-  const held = places.get(accountId) ?? new Set<string | null>();
-  held.add(workspaceId);
-  places.set(accountId, held);
-}
-
 /**
- * Moves a choice this window kept itself up to the account, once the
- * account's read has answered: kept there where the account keeps none in
- * its place, and let go here through `forget` once the account kept it, or
- * at once where the account already keeps one, since another device made it
- * since. Note that it is tried once a mount for each account and place, so a
- * surface that moves to another workspace moves that workspace's choice too, and that a write refused or
- * unanswered leaves the window's copy where it was, since the host takes the
- * write back and nothing else would keep the choice; the next launch tries
- * again.
+ * Moves a choice this window kept itself up to the account, as
+ * `viewChoiceMoveUp` decides, once the account's read has answered: the
+ * window's copy is let go through `forget` once the account kept it. Note
+ * that a place is tried once a launch, across every surface that reads it,
+ * so a write refused or unanswered leaves the window's copy where it was,
+ * since nothing else would keep the choice; the next launch tries again.
  */
 export function useKeptMovedUp<Key extends ViewChoiceKey>(
   key: Key,
@@ -147,37 +259,25 @@ export function useKeptMovedUp<Key extends ViewChoiceKey>(
   forget: () => void,
 ): void {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
-  const rows = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId)).data;
-  const { mutateAsync: moveUp } = useMutation(actMutation(ACT_KIND.VIEW_CHOICE_WRITE));
-  const { answered, value } = choice;
+  const { answered, value, choose } = choice;
   const unkept = Option.isNone(value);
-  // The places this mount sent a move up for, and those whose move is still on its way, each by the account it was sent under.
-  const tried = useRef<Places>(new Map());
-  const moving = useRef<Places>(new Map());
 
   useEffect(() => {
-    if (!answered || kept === undefined || workspaceId === undefined || rows === undefined) return;
+    const next = viewChoiceMoveUp(accountId, key, workspaceId, {
+      answered,
+      kept: kept !== undefined,
+      unkept,
+    });
 
-    if (accountId === undefined) return;
+    if (next === VIEW_CHOICE_MOVE_UP.FORGET) forget();
 
-    // Note that the account's choice drawn while the move up is on its way is the move's own, so the window's copy waits for its answer.
-    if (!unkept) {
-      if (!holdsPlace(moving.current, accountId, workspaceId)) forget();
+    if (next !== VIEW_CHOICE_MOVE_UP.SEND || kept === undefined) return;
+    void choose(kept, true).then((went) => {
+      viewChoiceMoveUpAnswered(accountId, key, workspaceId);
 
-      return;
-    }
-
-    // Note that each place moves up once a mount, so a refused move waits for the next launch rather than being sent again as the read takes it back.
-    if (holdsPlace(tried.current, accountId, workspaceId)) return;
-    addPlace(tried.current, accountId, workspaceId);
-    addPlace(moving.current, accountId, workspaceId);
-
-    void moveUp(viewChoiceWrite(rows, key, workspaceId, kept, crypto.randomUUID()))
-      .then(forget, () => undefined)
-      .finally(() => {
-        moving.current.get(accountId)?.delete(workspaceId);
-      });
-  }, [answered, kept, unkept, key, workspaceId, rows, forget, moveUp, accountId]);
+      if (went) forget();
+    });
+  }, [accountId, answered, key, workspaceId, kept, unkept, choose, forget]);
 }
 
 /** What this window kept of a choice in its own storage, waiting to move up to the account, read as the account reads it; and the door that lets it go here (`use-kept.ts`'s `useKeptLeaving`, for one kept whole under a name of its own). */
@@ -201,9 +301,6 @@ type HeldChoices = ReadonlyMap<ViewChoiceKey, ReadonlyMap<string | null, unknown
 /** Each window's held choices, by the window's one Query client, so they go with the window. */
 const HELD = new WeakMap<QueryClient, Store<HeldChoices>>();
 
-/** Each window's choices made on the account whose writes are still out, drawn over the account's until they settle. */
-const PENDING = new WeakMap<QueryClient, Store<HeldChoices>>();
-
 /** Changes made before the account's read answered, in the order made, laid over `base` where the account keeps no choice in their place; each over the value of the key it waits under. */
 interface WaitingChanges {
   readonly base: ViewChoiceValue<ViewChoiceKey>;
@@ -218,21 +315,6 @@ type Waiting = ReadonlyMap<
 
 /** Each window's changes waiting on the account's read, kept apart from the surfaces that made them, which may be gone by the time it answers. */
 const WAITING = new WeakMap<QueryClient, Store<Waiting>>();
-
-/** The store `client`'s window holds in `stores`, one for the window, made holding `empty` where none stands yet. */
-function windowStore<S>(
-  stores: WeakMap<QueryClient, Store<S>>,
-  client: QueryClient,
-  empty: () => S,
-): Store<S> {
-  const standing = stores.get(client);
-
-  if (standing !== undefined) return standing;
-  const made = createStore<S>(empty());
-  stores.set(client, made);
-
-  return made;
-}
 
 /** `all` with `changed` waiting on `accountId`'s read for `key` in `place`, over `base`, and no other account's changes, since one made under another account is never its to keep. */
 function waitingWith(
@@ -317,10 +399,8 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
   const onAccount = staged || accountId === undefined ? undefined : place;
   const choice = useViewChoice(key, onAccount);
   const held = windowStore<HeldChoices>(HELD, client, () => new Map());
-  const pending = windowStore<HeldChoices>(PENDING, client, () => new Map());
   const where = place ?? null;
   const heldNow = useSelector(held, (all) => heldIn(all, key, where));
-  const pendingNow = useSelector(pending, (all) => heldIn(all, key, where));
   const [left, forgetLeft] = earlier;
 
   const waiting = windowStore<Waiting>(WAITING, client, () => new Map());
@@ -334,7 +414,7 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
   const drawn =
     onAccount === undefined
       ? (heldNow ?? own ?? fallback)
-      : (pendingNow ?? Option.getOrElse(choice.value, () => own ?? fallback));
+      : Option.getOrElse(choice.value, () => own ?? fallback);
 
   const laid = (waitingNow?.changes ?? []).reduce<ViewChoiceValue<ViewChoiceKey>>(
     (was, changed) => changed(was),
@@ -354,25 +434,16 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
       return;
     }
 
-    pending.setState((all) => heldWith(all, key, place, next));
-
-    // Note that a press made since stands until its own write settles.
-    choice.choose(next, () =>
-      pending.setState((all) =>
-        heldIn(all, key, place) === next ? heldWith(all, key, place, undefined) : all,
-      ),
-    );
+    void choice.choose(next);
   };
 
   // The choice standing as a change is pressed: the window's own, or the account's as the window reads it now.
   const standing = (): ViewChoiceValue<Key> => {
-    if (onAccount === undefined) return heldIn(held.state, key, where) ?? own ?? fallback;
-    const rows = client.getQueryData(viewChoicesQuery(accountId).queryKey) ?? NO_CHOICES;
+    if (onAccount === undefined || accountId === undefined) {
+      return heldIn(held.state, key, where) ?? own ?? fallback;
+    }
 
-    return (
-      heldIn(pending.state, key, where) ??
-      Option.getOrElse(viewChoiceOf(rows, key, onAccount), () => own ?? fallback)
-    );
+    return Option.getOrElse(drawnNow(client, accountId, key, onAccount), () => own ?? fallback);
   };
 
   const { answered } = choice;
@@ -394,21 +465,19 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
 
     for (const [waitingKey, places] of mine ?? []) {
       for (const [waitingPlace, { base, changes }] of places) {
-        const stood = heldIn(pending.state, waitingKey, waitingPlace);
-        const kept = Option.getOrUndefined(viewChoiceOf(rows, waitingKey, waitingPlace));
-        const made = changes.reduce((was, changed) => changed(was), stood ?? kept ?? base);
-        pending.setState((held) => heldWith(held, waitingKey, waitingPlace, made));
+        const stood = drawnNow(client, accountId, waitingKey, waitingPlace);
 
-        const settled = () =>
-          pending.setState((held) =>
-            heldIn(held, waitingKey, waitingPlace) === made
-              ? heldWith(held, waitingKey, waitingPlace, undefined)
-              : held,
-          );
+        const made = changes.reduce(
+          (was, changed) => changed(was),
+          Option.getOrElse(stood, () => base),
+        );
 
-        writing
-          .mutateAsync(viewChoiceWrite(rows, waitingKey, waitingPlace, made, crypto.randomUUID()))
-          .then(settled, settled);
+        void keepChoice(client, accountId, waitingKey, waitingPlace, made, (write) =>
+          writing.mutateAsync(write).then(
+            (answer) => !("failure" in answer),
+            () => false,
+          ),
+        );
       }
     }
   });

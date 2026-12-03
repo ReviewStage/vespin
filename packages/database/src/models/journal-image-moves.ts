@@ -17,48 +17,23 @@ import { keptImageMetadata } from "./attached-file-parts.js";
 import { tombstoneUnwrittenUploads } from "./attachment-blob-tombstones.js";
 import { bumpedRevision, landedRevision } from "./writer.js";
 
-/**
- * journal-image-moves.ts -- the one-off move's reads and writes: the journal rows still queued, their image parts as `data:` URLs, and the one transaction that keeps their pictures and rewrites the parts to name them.
- *
- * The move (`packages/service/src/storage/journal-image-move.ts`) reads a
- * queued row's image parts with a digest of each, stores their bytes in
- * Blob, and then settles the row here in one transaction: the row is
- * locked, and only where every part it read still stands as it was read are
- * the pictures written beside the row's conversation, its parts rewritten to
- * the kept shape (`attached-file-parts.ts`) under a bump of the journal's
- * revision, each rewrite logged, and the row taken off the queue. A row
- * changed since it was read is left queued for the next sweep to read again.
- * A sweep claims its rows for a lease, and records each upload on its row
- * before making it; the uploads no committed picture names are tombstoned
- * as the row is released or dropped, or by the next sweep to take it where
- * the last one died first.
- * The pictures are written past the conversation's budget, since their
- * bytes were already kept, in the row.
- */
-
 type MoveEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** How a queued row was settled. */
 const JOURNAL_IMAGE_SETTLED = {
-  /** Its parts now name the pictures they were kept as. */
   REWRITTEN: "rewritten",
-  /** A part read changed before the rewrite, so nothing was written and the row stays queued. */
   CHANGED: "changed",
-  /** The row is gone, and so is its place in the queue. */
   GONE: "gone",
 } as const;
 
 export type JournalImageSettled =
   (typeof JOURNAL_IMAGE_SETTLED)[keyof typeof JOURNAL_IMAGE_SETTLED];
 
-/** An image part as a queued row keeps it: its place among the row's parts, the part, and a digest of it as read. */
 export interface JournalImagePart {
   readonly index: number;
   readonly part: FileUIPart;
   readonly digest: string;
 }
 
-/** A queued row's image parts, with the conversation they belong to and the account it is kept for. */
 export interface JournalImageRow {
   readonly messageId: string;
   readonly conversationId: string;
@@ -66,12 +41,10 @@ export interface JournalImageRow {
   readonly images: readonly JournalImagePart[];
 }
 
-/** A picture of the conversation already kept, which a part is rewritten to name. */
 export interface HeldJournalPicture {
   readonly id: string;
 }
 
-/** A picture whose bytes the move stored in Blob under the id it minted, to be written beside the conversation. */
 export interface StoredJournalPicture {
   readonly id: string;
   readonly blobKey: string;
@@ -82,7 +55,6 @@ export interface StoredJournalPicture {
   readonly byteCount: number;
 }
 
-/** One part to rewrite: where it stands, its digest as read, and the picture it is to name. */
 export interface JournalImageRewrite {
   readonly index: number;
   readonly digest: string;
@@ -90,20 +62,17 @@ export interface JournalImageRewrite {
   readonly picture: HeldJournalPicture | StoredJournalPicture;
 }
 
-/** A row settled: how, and how many of its parts were rewritten. */
 export interface JournalImageSettlement {
   readonly settled: JournalImageSettled;
   readonly rewritten: number;
 }
 
-/** The parts a row's image parts are read from: a developer's file over a `data:` URL of an image, each with its place and digest. */
 const imagePartsOf = (parts: SQL | typeof messages.parts) => sql`coalesce((
   select jsonb_agg(jsonb_build_object('index', image.place - 1, 'part', image.part, 'digest', md5(image.part::text)) order by image.place)
   from jsonb_array_elements(${parts}) with ordinality as image(part, place)
   where image.part ->> 'type' = 'file' and starts_with(image.part ->> 'url', 'data:image/')
 ), '[]'::jsonb)`;
 
-/** The digest of every part of a row, in order, as `imagePartsOf` digests one. */
 const partDigestsOf = (parts: typeof messages.parts) => sql`array(
   select md5(part.value::text)
   from jsonb_array_elements(${parts}) with ordinality as part(value, place)
@@ -130,7 +99,6 @@ const decodeUploads = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ id: Schema.String, keys: Schema.Array(Schema.String) })),
 );
 
-/** The part rewritten to name the picture it was kept as: no bytes, and the picture's id under today's provider key in place of any legacy one. */
 function keptPart(part: FileUIPart, attachmentId: string): FileUIPart {
   const { [LEGACY_APP_WORD]: _legacy, ...metadata } = part.providerMetadata ?? {};
 
@@ -141,7 +109,6 @@ function keptPart(part: FileUIPart, attachmentId: string): FileUIPart {
   };
 }
 
-/** The row's parts with each rewrite set in its place. */
 function rewrittenParts(rewrites: readonly { index: number; part: FileUIPart }[]): SQL {
   return rewrites.reduce<SQL>(
     (parts, { index, part }) =>
@@ -150,19 +117,12 @@ function rewrittenParts(rewrites: readonly { index: number; part: FileUIPart }[]
   );
 }
 
-/** Whether a picture is one the move stored, rather than one the conversation already kept. */
 function isStored(
   picture: HeldJournalPicture | StoredJournalPicture,
 ): picture is StoredJournalPicture {
   return "blobKey" in picture;
 }
 
-/**
- * Writes the stored pictures beside the conversation and answers the id
- * each picture's hash is kept under. Note that a picture whose bytes the
- * conversation came to keep since it was read stands down to the row kept,
- * so its stored copy is left unnamed, for its upload's tombstone.
- */
 const writePictures = (
   row: Pick<JournalImageRow, "conversationId" | "userId">,
   pictures: readonly StoredJournalPicture[],
@@ -196,7 +156,6 @@ const writePictures = (
     );
   });
 
-/** The pictures the conversation keeps of the bytes each hash names, by hash; a hash it keeps none of is not named. */
 export function readKeptJournalPictures(
   conversationId: string,
   sha256s: readonly string[],
@@ -219,12 +178,6 @@ export function readKeptJournalPictures(
   );
 }
 
-/**
- * Claims up to `limit` queued rows that wait to be moved and that no sweep
- * holds, until `leaseMillis` from now, answering their ids. Note that a row
- * another sweep is claiming at the same moment is passed over rather than
- * waited on.
- */
 export function claimJournalImageMoves(
   limit: number,
   leaseMillis: number,
@@ -256,7 +209,6 @@ export function claimJournalImageMoves(
   });
 }
 
-/** Records an upload on its row before it is made, so it is tombstoned whatever becomes of the sweep making it. */
 export function recordJournalImageUpload(
   messageId: string,
   upload: JournalImageUpload,
@@ -273,7 +225,6 @@ export function recordJournalImageUpload(
   );
 }
 
-/** Tombstones the row's recorded uploads that no picture names, and forgets them. */
 export function tombstoneJournalImageUploads(messageId: string): MoveEffect<void> {
   return Effect.gen(function* () {
     const db = yield* Database;
@@ -287,7 +238,6 @@ export function tombstoneJournalImageUploads(messageId: string): MoveEffect<void
     const uploads = yield* decodeUploads(row.uploads);
 
     if (uploads.length === 0) return;
-    // Note that the move writes its pictures itself, handing out no URL, so nothing lands after it and its tombstones are due at once.
     yield* tombstoneUnwrittenUploads(uploads, 0);
 
     yield* db
@@ -297,7 +247,6 @@ export function tombstoneJournalImageUploads(messageId: string): MoveEffect<void
   });
 }
 
-/** Lets a row the sweep holds go, its uploads no picture names tombstoned, for the next sweep to take where it still waits. */
 export function releaseJournalImageMove(messageId: string): MoveEffect<void> {
   return Effect.gen(function* () {
     yield* tombstoneJournalImageUploads(messageId);
@@ -311,7 +260,6 @@ export function releaseJournalImageMove(messageId: string): MoveEffect<void> {
   });
 }
 
-/** A queued row's image parts as it stands; nothing where the row is gone. */
 export function readJournalImageRow(messageId: string): MoveEffect<Option.Option<JournalImageRow>> {
   return Effect.gen(function* () {
     const db = yield* Database;
@@ -340,12 +288,6 @@ export function readJournalImageRow(messageId: string): MoveEffect<Option.Option
   });
 }
 
-/**
- * Settles a queued row in one transaction: where it is gone, drops it from
- * the queue; where a part named changed since it was read, writes nothing;
- * and otherwise writes the stored pictures, rewrites each part to name its
- * picture, logs each rewrite, and drops the row from the queue.
- */
 export function settleJournalImageRow(
   row: Pick<JournalImageRow, "messageId" | "conversationId" | "userId">,
   rewrites: readonly JournalImageRewrite[],
@@ -413,7 +355,6 @@ export function settleJournalImageRow(
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(settle));
 }
 
-/** Takes a row off the queue, as one moved, gone, or holding no image to move, its uploads no picture names tombstoned first. */
 export function dropJournalImageMove(messageId: string): MoveEffect<void> {
   return Effect.gen(function* () {
     yield* tombstoneJournalImageUploads(messageId);
@@ -424,7 +365,6 @@ export function dropJournalImageMove(messageId: string): MoveEffect<void> {
   });
 }
 
-/** Keeps a queued row from being taken again, naming why one of its images cannot be kept. */
 export function failJournalImageMove(
   messageId: string,
   failure: JournalImageMoveFailure,

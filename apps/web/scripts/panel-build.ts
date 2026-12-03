@@ -27,6 +27,7 @@ const LUCIDE_WHOLE_ID = "\0lucide-whole";
 const CONTENT_TYPES = new Map([
   [".png", "image/png"],
   [".m4a", "audio/mp4"],
+  [".js", "text/javascript"],
 ]);
 
 // A dynamic `import("lucide-react")`, as the icon picker spells it. Note that

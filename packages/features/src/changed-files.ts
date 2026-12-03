@@ -1,3 +1,4 @@
+import { sha256Hex } from "@repo/wire";
 import {
   type AgentChangedFile,
   CHANGED_FILE_STATUS,
@@ -5,6 +6,7 @@ import {
   PATCH_OMITTED,
 } from "./agent-wire.js";
 import { LOCKFILE_NAMES } from "./diff-hunks.js";
+import { countWords, TERM } from "./words.js";
 
 const LARGE_FILE_LINES = 1000;
 
@@ -41,7 +43,7 @@ export const STATUS_WORDS = {
 } as const satisfies Record<ChangedFileStatus, string>;
 
 export function filesWords(files: number): string {
-  return `${files} ${files === 1 ? "file" : "files"}`;
+  return countWords(files, TERM.FILE);
 }
 
 const MINUS = "−";
@@ -143,14 +145,6 @@ export function folderAndName(path: string): { readonly folder: string; readonly
     : { folder: path.slice(0, slash), name: path.slice(slash + 1) };
 }
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
-  );
-
-  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function gitHubFileDiffLink(pullRequestUrl: string, path: string): Promise<string> {
-  return `${pullRequestUrl.replace(/\/$/u, "")}/files#diff-${await sha256Hex(path)}`;
+export function gitHubFileDiffLink(pullRequestUrl: string, path: string): string {
+  return `${pullRequestUrl.replace(/\/$/u, "")}/files#diff-${sha256Hex(new TextEncoder().encode(path))}`;
 }

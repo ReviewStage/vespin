@@ -35,14 +35,14 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - assertVisible:
-          id: "tasks-tab"
+          id: "home-tab"
       - assertNotVisible:
-          id: "activity-tab"
+          id: "inbox-tab"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - assertNotVisible: "Activity"
+      - assertNotVisible: "Inbox"
 - assertNotVisible: "Recorded the invite flow"
 - takeScreenshot: inbox-off-tasks
 # A thread a link names still opens, on Tasks' stack, since no Inbox tab

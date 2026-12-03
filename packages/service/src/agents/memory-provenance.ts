@@ -19,7 +19,7 @@ import { Effect, Predicate } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { CODER_TOOL_SET, RETIRED_CODER_TOOL } from "./coder-host/tool-set.js";
 
-export const MEMORY_PROVENANCE_REFUSAL = {
+const MEMORY_PROVENANCE_REFUSAL = {
   AUTOMATION:
     "Not remembered: an automation opened this turn, so no member " +
     "settled what it holds. Keep a fact on a turn a member's own words open, if it still matters then.",
@@ -30,7 +30,7 @@ export const MEMORY_PROVENANCE_REFUSAL = {
     "Not remembered: where this turn's words came from could not be read. Carry on without it.",
 } as const;
 
-export const FORGET_PROVENANCE_REFUSAL = {
+const FORGET_PROVENANCE_REFUSAL = {
   AUTOMATION:
     "Not forgotten: an automation opened this turn, so no member asked for it. Forget a " +
     "memory on the turn a member's own words open, such as their answer on your thread.",

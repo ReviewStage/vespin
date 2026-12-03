@@ -124,7 +124,9 @@ export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames =
   const sync = input[LIVE_POLL.SYNC];
 
   const past = sync !== undefined && sync !== "";
-  const whole = !past && read.mode === LIVE_MODE.DELTA && poll?.after === undefined;
+  // Note that a delta read first asked with neither a sync id nor a poll is asked as a snapshot's is, as a task's inbox is behind a closed experiment, so it keeps the usual deadline.
+  const follows = sync !== undefined || poll !== undefined;
+  const whole = !past && follows && read.mode === LIVE_MODE.DELTA && poll?.after === undefined;
   const deadline = past ? HOSTED_DEADLINE.HELD : whole ? HOSTED_DEADLINE.WHOLE : undefined;
 
   return hostedCall(procedure, input, {

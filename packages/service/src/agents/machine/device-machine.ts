@@ -17,7 +17,7 @@ import {
 } from "@repo/database/models/device-agent-store";
 import { deviceLayout, devicesNamed, devicesSeenSince } from "@repo/database/models/device-store";
 import { hostRemoved } from "@repo/database/models/host-store";
-import { parseKeyRing, sealMacLaunchSecrets } from "@repo/database/models/provider-key-seal";
+import { sealMacLaunchSecrets } from "@repo/database/models/provider-key-seal";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { CHECKOUT_RESTORE_EXIT } from "@repo/features/checkout-restore";
@@ -56,12 +56,12 @@ import {
   Exit,
   Option,
   Redacted,
-  Result,
   Schema,
 } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
-import { agentCommitIdentity, type CheckoutServices } from "../coder-host/checkout.js";
+import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
+import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
@@ -84,7 +84,7 @@ import {
   type RunnerLaunch,
 } from "./agent-machine.js";
 
-export const MAC_MACHINE = {
+const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
@@ -347,16 +347,7 @@ function deviceMachineOver(
   const signsInOwnGithub = (pin: DeviceAgentPin) =>
     registered(pin, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
 
-  const keyRing = Effect.gen(function* () {
-    const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
-    const ring = keys === undefined ? undefined : parseKeyRing(keys);
-
-    if (ring === undefined || Result.isFailure(ring)) {
-      return yield* new LaunchRefused({ reason: "no key ring" });
-    }
-
-    return ring.success;
-  });
+  const keyRing = keyRingOf(Option.getOrUndefined(environment)?.providerKeyEncryptionKeys);
 
   return {
     owns: (session) => Effect.map(pinOfSession(session), Option.isSome),
@@ -484,13 +475,17 @@ function deviceMachineOver(
           const agent = yield* stored(readAgent(pin.userId, pin.agentId));
 
           if (Option.isNone(agent) || !hasRepository(agent.value))
-            return { agent, identity: Exit.succeed(undefined) };
+            return { agent, checkout: Exit.succeed(undefined) };
           const target = { userId: pin.userId, conversationId: agent.value.conversationId };
+          const keepsIdentity = yield* registered(pin, DEVICE_CAPABILITY.KEEPS_IDENTITY);
 
-          return { agent, identity: yield* Effect.exit(agentCommitIdentity(target, agent.value)) };
+          return {
+            agent,
+            checkout: yield* Effect.exit(launchCheckoutRead(target, agent.value, keepsIdentity)),
+          };
         });
 
-        const [, ready, { agent, identity }, ring] = yield* Effect.all(
+        const [, ready, { agent, checkout }, ring] = yield* Effect.all(
           [launch.started ?? Effect.void, launch.ready, read, keyRing],
           { concurrency: "unbounded" },
         );
@@ -506,7 +501,7 @@ function deviceMachineOver(
         const id = randomUUID();
         const handle: RunnerHandle = { ...place, command: id };
         yield* Effect.gen(function* () {
-          const commitsBy = yield* identity;
+          const reads = yield* checkout;
           const layout = yield* layoutOf(pin.userId, pin.agentId, pin.deviceId);
           const { lines, mark } = yield* launch.firstLines(ready, handle);
 
@@ -522,7 +517,10 @@ function deviceMachineOver(
             startBranch: agent.value.startBranch,
             firstSequence: mark.firstSequence,
             ...(mark.fingerprint !== undefined && { fingerprint: mark.fingerprint }),
-            ...(commitsBy !== undefined && { identity: commitsBy }),
+            ...(reads !== undefined && {
+              identity: reads.identity,
+              defaultBranch: reads.defaultBranch,
+            }),
           };
 
           yield* queued(pin, {

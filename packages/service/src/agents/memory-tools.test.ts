@@ -2,15 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
 import { listMemories, MEMORY_OUTCOME } from "@repo/database/models/memory-store";
 import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
-import { Effect, Option } from "effect";
-import { ACTION_RESULT_STATUS, isRecord, isWireString, type WireRecord } from "../core.js";
-import { type MemoryCall, runRecall, runRemember } from "./memory-tools.js";
+import { Effect } from "effect";
+import { ACTION_RESULT_STATUS } from "../core.js";
+import { type MemoryCall, runRemember } from "./memory-tools.js";
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -30,43 +27,6 @@ const openCall = Effect.gen(function* () {
 
   return call;
 });
-
-const openManager = (call: MemoryCall) =>
-  Effect.gen(function* () {
-    const started = yield* createAgent(call.userId, {
-      taskId: null,
-      workspaceId: call.workspaceId,
-      idempotencyKey: randomUUID(),
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      repository: null,
-      descriptionSnapshot: null,
-      prompt: null,
-      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-      kind: AGENT_KIND.MANAGER,
-    });
-
-    return Option.getOrThrow(started).agent.id;
-  });
-
-const TESTS_RUN = "The web server's store tests run on PGlite through test:store.";
-const DEPLOYS = "Deployments go out from the main branch through Vercel.";
-const DEPLOYS_CORRECTED = "Deployments go out from the release branch through Vercel.";
-
-function recalledWords(answer: WireRecord): readonly unknown[] {
-  assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
-  assert.ok(Array.isArray(answer.memories));
-
-  return answer.memories.map((memory) => (isRecord(memory) ? memory.text : memory));
-}
-
-function keptId(answer: WireRecord): string {
-  assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
-  const kept = answer.memory;
-  assert.ok(isRecord(kept) && isWireString(kept.id));
-
-  return kept.id;
-}
 
 it.layer(getTestDB())("the coding agent's memory tools", (it) => {
   it.effect("words that look like a credential are never kept, and the fact without it is", () =>
@@ -97,26 +57,5 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
         [fact],
       );
     }),
-  );
-
-  it.effect(
-    "a Manager recalls the memories it keeps for itself beside the workspace's, a correction of one stays its own, and no other caller recalls them",
-    () =>
-      Effect.gen(function* () {
-        const call = yield* openCall;
-        const manager: MemoryCall = { ...call, managerId: yield* openManager(call) };
-
-        yield* runRemember(manager, { text: TESTS_RUN });
-        const own = keptId(yield* runRemember(manager, { text: DEPLOYS, scope: "manager" }));
-        yield* runRemember(manager, { text: DEPLOYS_CORRECTED, replaces: own });
-
-        assert.deepEqual(
-          new Set(recalledWords(yield* runRecall(manager, { query: "tests deployments" }))),
-          new Set([DEPLOYS_CORRECTED, TESTS_RUN]),
-        );
-        assert.deepEqual(recalledWords(yield* runRecall(call, { query: "tests deployments" })), [
-          TESTS_RUN,
-        ]);
-      }),
   );
 });

@@ -85,7 +85,7 @@ import {
   REVIEWER_KIND,
 } from "@repo/features/pull-request-write-wire";
 import { agentMarkedPullRequest } from "@repo/features/task-agents-model";
-import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
+import { SHOW_LESS_WORDS, SHOW_MORE_WORDS, VERB } from "@repo/features/words";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   HELD_STANDING,
@@ -153,6 +153,7 @@ import {
   type PullRequestKey,
   type PullRequestWrites,
   type ReviewOptions,
+  useConversationOlderPages,
   usePullRequestParts,
   usePullRequestRetry,
   usePullRequestWrites,
@@ -184,6 +185,9 @@ const MENU_WORDS = {
 } as const;
 
 const OPENS_ROW = { ON_GITHUB: "on-github" } as const;
+
+/** The row of a conversation's earlier entries, read as the reader scrolls to it, which takes no press. */
+const OLDER_ROW = "older-entries";
 
 const SENTENCE_PART = " · ";
 
@@ -516,7 +520,7 @@ function pickerNote(options: ReviewOptions, offered: number, none: string): read
   if (options.read.standing === HELD_STANDING.NEVER_FAILED) {
     return [
       said(REVIEW_PICKER_WORDS.FAILED, GLYPH.FAILED),
-      { ...said(REVIEW_PICKER_WORDS.RETRY, GLYPH.RETRY), disabled: false, onPress: options.retry },
+      { ...said(VERB.TRY_AGAIN, GLYPH.RETRY), disabled: false, onPress: options.retry },
     ];
   }
 
@@ -855,9 +859,11 @@ function PullRequestPage({
   const [asked, setAsked] = useState<AskedPress | undefined>(undefined);
   const [writing, setWriting] = useState<ReviewWriting | undefined>(undefined);
   const pullRequest = heldValue(parts.pullRequest)?.pullRequest ?? undefined;
-  const held = usePullRequestChangesHeld(key, pullRequest?.merging?.headSha);
+  const held = usePullRequestChangesHeld(key);
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
+  // Note that a read of the earlier entries that failed says so on their row, a tap on which reads them again.
+  const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
 
@@ -1174,6 +1180,8 @@ function PullRequestPage({
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
+      // Note that a conversation read in pages holds the rows on the screen still as its older page lands above them.
+      holdsRows={older !== undefined}
       onSelect={(row) => {
         const route = pushes.get(row);
 
@@ -1185,6 +1193,8 @@ function PullRequestPage({
           router.push(onOwnTab(thread));
         } else if (row === OPENS_ROW.ON_GITHUB) {
           openInSafari(url);
+        } else if (row === OLDER_ROW) {
+          older?.onRetry();
         } else {
           setOpened((was) => toggled(was, row));
         }
@@ -1376,17 +1386,30 @@ function PullRequestPage({
           />
         ) : (
           <>
-            {conversation.earlier === 0 ? null : (
+            {conversation.earlier === 0 ? null : older === undefined ? (
               <MarkRow
                 id={OPENS_ROW.ON_GITHUB}
                 mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
                 title={PULL_REQUEST_READ_WORDS.earlierCount(conversation.earlier)}
                 opens={url}
               />
+            ) : (
+              <MarkRow
+                id={OLDER_ROW}
+                mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
+                title={
+                  older.failed
+                    ? PULL_REQUEST_READ_WORDS.EARLIER_FAILED
+                    : older.reading
+                      ? PULL_REQUEST_READ_WORDS.READING_EARLIER
+                      : PULL_REQUEST_READ_WORDS.earlierToRead(conversation.earlier)
+                }
+                onShown={older.onRead}
+              />
             )}
             {conversation.conversation.flatMap((entry) => [
               <ConversationEntryRow
-                key={entry.url}
+                key={entry.id ?? entry.url}
                 id={entry.url}
                 by={githubFace(entry.by)}
                 standing={

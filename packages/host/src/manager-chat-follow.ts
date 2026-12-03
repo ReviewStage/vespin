@@ -17,89 +17,52 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGE,
+  MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
+  MANAGER_CHAT_THREAD_PAGE,
+  MANAGER_CHAT_THREAD_READ,
+  MANAGER_CHAT_TOP_PAGE,
+  type ManagerChatLiveMessage,
   type ManagerChatPageView,
+  type ManagerChatThreadView,
   managerChatPageOf,
   managerChatPageViewSchema,
+  managerChatThreadPageOf,
+  managerChatThreadViewSchema,
   withEditPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
-import { Clock, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
+import { Clock, Data, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import {
   type AppManagerChat,
   type AppManagerChats,
+  type AppManagerChatThread,
+  type AppManagerChatThreads,
   type ManagerChatGap,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  keptNested,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 
-/**
- * manager-chat-follow.ts -- each Manager's chat the windows show, its newest page followed over the service's held poll and the older pages read past it laid after it, told whole on its app-state slice.
- *
- * A Manager's chat is its own rows (`manager_chat_message`), read a page at
- * a time, newest first (`@repo/features/manager-chat-live`). A window holds
- * a chat by its agent's id while it shows it, and the host follows the
- * chat's newest page while any window holds it, the few let go lately
- * standing paused, so a chat shown again draws its messages in its first
- * frame (`heldSlice`). Each newest page is laid over the older pages held
- * (`withNewestPage`), so a chat read back keeps what it read as messages
- * land. An older page is read once, its rows inline, and laid past the
- * messages held only while they still end where it was asked
- * (`withOlderPage`), so one that answers after the held chat moved leaves
- * no gap.
- *
- * A message the reader sends stands drawn on the chat from the moment it is
- * sent (`sending`), whether or not the chat is held, until a row written
- * under the key it went under stands in the chat's messages, which lets it go
- * in the draw the row lands in, whether the read brings the row before the
- * send answers or after. A send the service leaves unanswered is sent again
- * before it answers (`unanswered-resend.ts`), so it stands on its way
- * meanwhile. One the service
- * refused stands marked with why until it is sent again under its key,
- * which draws it on its way again, or let go (`unsend`). Note that the
- * messages on their way are kept for the account that sent them, and a
- * sign-out lets them all go, since the next account signed in may reach the
- * same chat but never another's words that did not go. The signed-in
- * account's are also kept on disk, in its local database beside its refused
- * agent messages (`local-queues.ts`), each as refused (`keptSends`), so a
- * relaunch draws one the host quit on while it went as Not sent where it
- * went, rather than losing it: all of each but the facts of its failure,
- * which no window draws. One carrying files is kept in memory alone, since
- * its files' bytes stay out of the database and it would go again without
- * them.
- *
- * Each chat a window opened keeps its newest page on disk too, the 40
- * opened last (`held-kept.ts`), so a launch draws a chat at once from what
- * the phone or the Mac last read of it, as Slack opens a channel from its
- * local store, and the chat's first read replaces it in place.
- *
- * A reaction the reader gives a message, or takes off it, is written into
- * the chat held as the service takes it (`reacting`), as a read would
- * carry it, so it stands from the answer rather than from the next read;
- * the window draws it before that, while it is asked. One refused writes
- * nothing. An edit of the reader's own message is written into the chat
- * held the same way (`editing`), its words those given and marked edited.
- */
-
-/** A read the service did not answer, as the client and the gate tell it, with what failed beneath it where the client said. */
 interface ChatUnanswered {
   readonly failure: string;
   readonly cause?: FailureFacts;
 }
 
-/** The part every chat's read answers: its messages. Note that the asks standing on them ride on parts of their own (`askItems`, `askMessages`, `askFiles`), which a service before them leaves out, so each delivery's rows carry whichever parts its answer named. */
 type ChatPart = "messages";
 
-/** A chat's read sealed, its rows inline where it was polled. */
 type ChatSealed = SealedRead<ChatPart>;
 
-/** A delivery's rows, by part, as they arrive, before they are decoded. */
 type ChatRows = Readonly<Record<ChatPart, readonly unknown[]>>;
 
-/** One page of a Manager's chat as it is sealed: the agent's, for the account, before the `seq` it names, the newest where it names none. */
 export interface ManagerChatPageAsked {
   readonly agentId: string;
   readonly userId: string;
@@ -107,64 +70,66 @@ export interface ManagerChatPageAsked {
 }
 
 export interface ManagerChatFollowDependencies {
-  /** The read of the page asked sealed, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     page: ManagerChatPageAsked,
     poll: boolean,
     after?: string,
   ) => Effect.Effect<ChatSealed | ChatUnanswered>;
-  /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
-  /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
-  /** Epoch milliseconds now, which a message sent is stamped with. */
   readonly now: () => number;
   readonly tell: (held: AppManagerChats) => void;
-  /** Where the account keeps each chat's newest page across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether the windows draw a chat's gaps (`DrawsGaps`), so a newest page past the messages held is laid after them; none replaces them with it. */
   readonly drawsGaps?: boolean | undefined;
+  readonly threadsApart?: boolean | undefined;
+  readonly sealThread?: (
+    thread: ManagerChatThreadAsked,
+    poll: boolean,
+    after?: string,
+  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  readonly tellThreads?: (held: AppManagerChatThreads) => void;
 }
 
-/** A person's message sent to a Manager's chat, as the service is asked it. */
+interface ManagerChatThreadAsked {
+  readonly agentId: string;
+  readonly root: string;
+  readonly userId: string;
+  readonly before?: number;
+}
+
+export class ManagerChatThreadKey extends Data.Class<{
+  readonly agentId: string;
+  readonly root: string;
+}> {}
+
 type ChatSend = (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
 
-/** A member's reaction to a message of a Manager's chat, as the service is asked it. */
 type ChatReact = (params: ManagerChatReactParams) => Effect.Effect<ManagerChatReactAnswerView>;
 
-/** A member's edit of their own message of a Manager's chat, as the service is asked it. */
 type ChatEdit = (params: ManagerChatEditParams) => Effect.Effect<ManagerChatEditAnswerView>;
 
-/** The held chats, the read of an older page of one laid on them, and the reader's messages on their way to one drawn over it, kept on disk as they move. */
 export type HeldManagerChats = HeldSlice<string> &
   HeldRows<string, AppManagerChat> & {
-    /** Reads the page of `agentId`'s chat before `before` and lays it past the messages held where they still end there: whether it landed, or why it was not read. */
+    readonly threads: HeldSlice<ManagerChatThreadKey> & {
+      readonly older: (
+        key: ManagerChatThreadKey,
+        before: number,
+      ) => Effect.Effect<AgentTranscriptOlderAnswer>;
+    };
     readonly older: (agentId: string, before: number) => Effect.Effect<AgentTranscriptOlderAnswer>;
-    /** `send` drawn on the chat as the message it sends: on its way from the moment it is asked until its row lands, or refused, marked with why. */
     readonly sending: (send: ChatSend) => ChatSend;
-    /** A refused message let go, by the key it went under. */
     readonly unsend: (params: ManagerChatUnsendParams) => Effect.Effect<void>;
-    /** `react` written into the chat held as the reaction it gives or takes off, once the service takes it. */
     readonly reacting: (react: ChatReact) => ChatReact;
-    /** `edit` written into the chat held as the words it gives the message, marked edited, once the service takes it. */
     readonly editing: (edit: ChatEdit) => ChatEdit;
-    /** The signed-in account's messages on their way, each as the local database keeps it, refused. */
     readonly keptSends: () => readonly unknown[];
-    /** Each moving of the messages on their way, which has the database keep them again. */
     readonly sendsMoved: Stream.Stream<void>;
-    /** `account`'s messages as the database kept them laid back, refused, where none under their key stands; an entry that is no chat message's left alone. */
     readonly sendsRestored: (account: string, kept: readonly unknown[]) => Effect.Effect<void>;
   };
 
 const decodePage = Schema.decodeUnknownOption(MANAGER_CHAT_READ.rows);
 
-/**
- * A message on its way to a Manager's chat as the local database keeps it,
- * beside the refused agent messages (`agent-queue-writes.ts`), under a key of
- * its own, so neither reads the other's: its chat, its words, and why it did
- * not go, but its sender, who is the store's account, and the facts of its
- * failure.
- */
+const decodeThreadPage = Schema.decodeUnknownOption(MANAGER_CHAT_THREAD_READ.rows);
+
 const keptSendSchema = Schema.Struct({
   managerChat: Schema.Struct({
     agentId: Schema.String,
@@ -181,10 +146,8 @@ type KeptSend = typeof keptSendSchema.Type;
 const decodeKeptSend = Schema.decodeUnknownOption(keptSendSchema);
 const encodeKeptSend = Schema.encodeSync(keptSendSchema);
 
-/** What a message on its way is kept refused as: why the service refused it, or unanswered, since one still going as the host quits never went for all it knows. */
 const UNSENT: ManagerChatRefusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
-/** `message` to `agentId`'s chat as the database keeps it; none for one carrying files. */
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
   const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
 
@@ -203,14 +166,12 @@ function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | un
   };
 }
 
-/** The message the database kept, sent by `sentBy`, by its chat's agent; none where it keeps no refusal. */
 function sendOfKept(kept: KeptSend, sentBy: string): [string, ManagerChatSending] | undefined {
   const { agentId, refused, ...message } = kept.managerChat;
 
   return "failure" in refused ? [agentId, { ...message, sentBy, refused }] : undefined;
 }
 
-/** A sealed answer as a follow reads it, a failure as `pushedFailure` reads it while the account still `stands` or not. */
 function sealedOrGone(
   sealed: ChatSealed | ChatUnanswered,
   stands: boolean,
@@ -218,21 +179,45 @@ function sealedOrGone(
   return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
-/** How many chats keep their newest page across a launch, the oldest opened let go first. */
 const KEPT_CHATS = 40;
 
-/** What a chat keeps across a launch: its newest page alone, of the messages newer than its newest gap, and where the next older page stands before it, never its messages on their way, which the local database keeps apart. */
-function keptPage(chat: AppManagerChat): ManagerChatPageView {
-  const { asks, ...kept } = withAsks(keptRun(chat), undefined, chat.asks);
+const KEPT_OLDER_CHARACTERS = 128 * 1024;
+
+const KEPT_RUN_CHARACTERS = 512 * 1024;
+
+function keptPage(chat: AppManagerChat, apart: boolean, room: number): ManagerChatPageView {
+  return keptOfLength(chat, apart ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE, apart, room);
+}
+
+function keptOfLength(
+  chat: AppManagerChat,
+  length: number,
+  apart: boolean,
+  room = 0,
+): ManagerChatPageView {
+  const { asks, ...kept } = withAsks(keptRun(chat, length, room), undefined, chat.asks, apart);
 
   return asks === undefined ? kept : { ...kept, asks };
 }
 
-/** The messages a chat keeps across a launch and where the next older page stands before them (`keptPage`). */
-function keptRun({ messages, before, gaps }: AppManagerChat): AppManagerChat {
+function keptRun(
+  { messages, before, gaps }: AppManagerChat,
+  length: number,
+  room: number,
+): AppManagerChat {
   const gap = gaps?.[0];
   const run = gap === undefined ? messages : messages.filter((message) => message.seq >= gap.above);
-  const page = run.slice(0, MANAGER_CHAT_PAGE);
+  let count = Math.min(run.length, length);
+  let size = 0;
+
+  for (const message of room > 0 ? run.slice(count) : []) {
+    size += JSON.stringify(message).length;
+
+    if (size > room) break;
+    count += 1;
+  }
+
+  const page = run.slice(0, count);
   const oldest = page.at(-1);
 
   if (page.length < run.length && oldest !== undefined) {
@@ -244,32 +229,31 @@ function keptRun({ messages, before, gaps }: AppManagerChat): AppManagerChat {
   return before === undefined ? { messages } : { messages, before };
 }
 
-/** Each chat's newest page kept in `store` across a launch, its messages on their way drawn on it as it is laid back (`drawn`). */
 function keptChats(
   store: HeldKeptStore,
   drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
+  apart: boolean,
 ): HeldKept<string, AppManagerChat> {
-  const kept = keptHeld(store, {
-    read: "managerChat",
-    version: 1,
+  const run = keptHeld(store, {
+    read: "managerChatRun",
+    version: apart ? 2 : 1,
     entries: KEPT_CHATS,
+    characters: KEPT_RUN_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: managerChatPageViewSchema,
-    keptOf: keptPage,
+    keptOf: (chat: AppManagerChat) => keptPage(chat, apart, KEPT_OLDER_CHARACTERS),
     rowsOf: (page): ManagerChatPageView => page,
   });
 
   return {
+    ...run,
     loaded: (agentId) =>
-      Effect.map(kept.loaded(agentId), (page) =>
+      Effect.map(run.loaded(agentId), (page) =>
         page === undefined ? undefined : drawn(agentId, page),
       ),
-    keep: kept.keep,
-    forget: kept.forget,
   };
 }
 
-/** Every part's rows an older page's answer carries inline, its asks' among them where the service answers them; none where its messages carry none. */
 function rowsAnswered(sealed: ChatSealed): ChatRows | undefined {
   const queries: Readonly<Record<string, { readonly rows?: readonly unknown[] }>> = sealed.queries;
 
@@ -283,17 +267,16 @@ function rowsAnswered(sealed: ChatSealed): ChatRows | undefined {
     : (Object.fromEntries(rows) as ChatRows);
 }
 
-/** The page a delivery's rows stand for; none where a row does not decode. */
-function pageOfRows(rows: ChatRows): Option.Option<ManagerChatPageView> {
-  return Option.map(decodePage(rows), managerChatPageOf);
+function pageOfRows(rows: ChatRows, apart: boolean): Option.Option<ManagerChatPageView> {
+  return Option.map(decodePage(rows), (decoded) =>
+    managerChatPageOf(decoded, apart ? MANAGER_CHAT_PAGING.TOP : undefined),
+  );
 }
 
-/** The newest `seq` of the messages held, newest first; none where none are held. */
 function newestSeq(chat: AppManagerChat): number | undefined {
   return chat.messages[0]?.seq;
 }
 
-/** The chat held without its messages on their way, as a page laid over it is answered. */
 function heldPart({ messages, before, gaps, asks }: AppManagerChat): AppManagerChat {
   return {
     messages,
@@ -303,64 +286,69 @@ function heldPart({ messages, before, gaps, asks }: AppManagerChat): AppManagerC
   };
 }
 
-/**
- * `chat` with the asks standing on its messages, each read with the
- * message it stands on: from `fresh` first, the page just read, then from
- * `held`, each item once, and none standing on a message the chat no longer
- * holds; none where neither says any, as a service before them answers.
- */
 function withAsks(
   chat: AppManagerChat,
   fresh: readonly InboxItem[] | undefined,
   held: readonly InboxItem[] | undefined,
+  apart: boolean,
 ): AppManagerChat {
   const { asks: _asks, ...rest } = chat;
 
   if (fresh === undefined && held === undefined) return rest;
   const on = new Set(chat.messages.map((message) => message.id));
-  const seen = new Set<string>();
 
-  const asks = [...(fresh ?? []), ...(held ?? [])].filter((item) => {
-    if (seen.has(item.id) || !on.has(item.key)) return false;
-    seen.add(item.id);
+  for (const message of apart ? chat.messages : []) {
+    for (const reply of message.thread?.asked ?? []) on.add(reply);
+  }
 
-    return true;
-  });
+  const byId = new Map<string, InboxItem>();
 
-  return { ...rest, asks };
+  for (const item of [...(fresh ?? []), ...(held ?? [])]) {
+    const was = byId.get(item.id);
+
+    if (on.has(item.key) && (was === undefined || item.revision > was.revision)) {
+      byId.set(item.id, item);
+    }
+  }
+
+  return { ...rest, asks: [...byId.values()] };
 }
 
-/**
- * A chat's newest page laid over the chat held, whether this session read it
- * or a launch before kept it: the page whole, its messages taking the place
- * of the copies held, then every older message held past it, and where the
- * next older page is read before, as the held chat says. Note that no
- * message held is let go and none is laid before one held, so a page landing
- * never moves a row a window drew: where the page does not reach back to the
- * messages held, they stay under it, and the messages between are a gap
- * (`gaps`), read as a reader reaches it (`withGapPage`). A page that reaches
- * the chat's start holds every message, so it alone is drawn.
- */
 function withNewestPage(
   held: AppManagerChat | undefined,
   page: ManagerChatPageView,
   drawsGaps: boolean,
+  apart: boolean,
+  cut: boolean,
 ): AppManagerChat {
-  return withAsks(newestOver(held, page, drawsGaps), page.asks, held?.asks);
+  return withAsks(newestOver(held, page, drawsGaps, cut), page.asks, held?.asks, apart);
 }
 
-/** The messages, gaps, and older cursor of a newest page laid over the chat held (`withNewestPage`). */
+function reachingHeld(held: AppManagerChat, page: ManagerChatPageView): ManagerChatPageView {
+  const floor = held.messages.at(-1)?.seq;
+  const oldest = page.messages.at(-1)?.seq;
+
+  if (held.before === undefined || floor === undefined || oldest === undefined) return page;
+
+  if (oldest >= floor) return page;
+  const messages = page.messages.filter((message) => message.seq >= floor);
+
+  return messages.length === 0 ? page : { ...page, messages, before: held.before };
+}
+
 function newestOver(
   held: AppManagerChat | undefined,
-  page: ManagerChatPageView,
+  answered: ManagerChatPageView,
   drawsGaps: boolean,
+  cut: boolean,
 ): AppManagerChat {
-  const oldest = page.messages.at(-1)?.seq;
   const newest = held === undefined ? undefined : newestSeq(held);
 
-  if (held === undefined || page.before === undefined || oldest === undefined) return page;
+  if (held === undefined || newest === undefined) return answered;
+  const page = cut ? reachingHeld(held, answered) : answered;
+  const oldest = page.messages.at(-1)?.seq;
 
-  if (newest === undefined) return page;
+  if (page.before === undefined || oldest === undefined) return page;
   const kept = heldPart(held);
 
   if (oldest > newest) {
@@ -377,7 +365,6 @@ function newestOver(
 
   if (older.length === 0) return page;
 
-  // Note that a gap the page now reads into is narrowed to what lies under it, and one it reads through is closed.
   const gaps = (kept.gaps ?? []).flatMap((gap): readonly ManagerChatGap[] => {
     if (gap.above < oldest) return [gap];
 
@@ -391,16 +378,11 @@ function newestOver(
   };
 }
 
-/**
- * A page read into one of the chat's gaps, before its `above`, laid inside
- * it: the messages held over the gap, the page's messages newer than those
- * held under it, then those under it; the gap closed where the page reached
- * them or the chat's start, else narrowed to below the page's oldest.
- */
 function withGapPage(
   held: AppManagerChat,
   gap: ManagerChatGap,
   page: ManagerChatPageView,
+  apart: boolean,
 ): AppManagerChat {
   const kept = heldPart(held);
 
@@ -410,7 +392,6 @@ function withGapPage(
 
   const oldest = page.messages.at(-1)?.seq;
   const closes = page.before === undefined || oldest === undefined || oldest <= gap.below;
-  // Note that the page runs unbroken up to the gap, so a message held under it, from the page's oldest or the chat's start, that the page no longer carries is one a rewind elsewhere let go.
   const carried = new Set(page.messages.map((message) => message.id));
 
   const spanFrom =
@@ -441,19 +422,15 @@ function withGapPage(
     },
     page.asks,
     held.asks,
+    apart,
   );
 }
 
-/**
- * An older page of a chat, read before the `seq` `before` names, laid past
- * the chat held: the messages held, then the page, and where the next older
- * page is read before as the page says. None where the chat held no longer
- * ends at `before`, as after a newer page took its place, or is not held.
- */
 function withOlderPage(
   held: AppManagerChat | undefined,
   before: number,
   page: ManagerChatPageView,
+  apart: boolean,
 ): AppManagerChat | undefined {
   if (held === undefined || held.before !== before) return undefined;
   const kept = heldPart(held);
@@ -467,10 +444,10 @@ function withOlderPage(
     },
     page.asks,
     held.asks,
+    apart,
   );
 }
 
-/** Follows `agentId`'s newest page live until let go, each page laid over the older ones held, drawn with the messages on their way (`drawn`), and told through `answers`, and unanswered where a page could not be read. */
 function followChat(
   dependencies: ManagerChatFollowDependencies,
   agentId: string,
@@ -480,12 +457,9 @@ function followChat(
     chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
   ) => AppManagerChat,
 ): Effect.Effect<void> {
-  // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
-  /** Whether that account still stands signed in behind an open gate. */
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
 
-  /** Whether the service last refused the chat for good: an agent the account no longer reaches, or one that is no Manager. */
   let refused = false;
 
   return pushLive({
@@ -497,8 +471,7 @@ function followChat(
             return sealedOrGone(sealed, stands());
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-    decode: pageOfRows,
-    // Note that a chat refused for good lets go of what the device kept of it, so a Manager deleted, or one the account no longer reaches, is never drawn again; and that a page over a chat kept from an earlier launch is laid over it as over one read this session, so no row the kept chat drew moves (`withNewestPage`).
+    decode: (rows) => pageOfRows(rows, dependencies.threadsApart === true),
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
@@ -506,13 +479,112 @@ function followChat(
         }
 
         answers.answered(
-          drawn(agentId, withNewestPage(answers.rows(), page, dependencies.drawsGaps === true)),
+          drawn(
+            agentId,
+            withNewestPage(
+              answers.rows(),
+              page,
+              dependencies.drawsGaps === true,
+              dependencies.threadsApart === true,
+              dependencies.threadsApart === true,
+            ),
+          ),
         );
       }),
   });
 }
 
-/** `sending` with `message` in its key's place, or after the rest where none stands under its key. */
+function threadOf(
+  joined: AppManagerChat,
+  root: ManagerChatLiveMessage | undefined,
+  fresh: readonly InboxItem[] | undefined,
+  held: readonly InboxItem[] | undefined,
+): AppManagerChatThread {
+  const messages = root === undefined ? joined.messages : [...joined.messages, root];
+  const { asks, ...laid } = withAsks({ ...joined, messages }, fresh, held, false);
+
+  return {
+    ...laid,
+    messages: joined.messages,
+    ...(asks === undefined ? undefined : { asks }),
+    ...(root === undefined ? undefined : { root }),
+  };
+}
+
+function repliesOf(thread: AppManagerChatThread | undefined): AppManagerChat | undefined {
+  if (thread === undefined) return undefined;
+  const { root: _root, ...replies } = thread;
+
+  return replies;
+}
+
+function followThread(
+  dependencies: ManagerChatFollowDependencies,
+  key: ManagerChatThreadKey,
+  answers: HeldAnswers<AppManagerChatThread>,
+  landed: (page: ManagerChatThreadView) => void,
+): Effect.Effect<void> {
+  const userId = dependencies.accountId();
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+  const seal = dependencies.sealThread;
+  let refused = false;
+
+  return pushLive({
+    seal: (poll, after) =>
+      dependencies.gate() && userId !== undefined && seal !== undefined
+        ? Effect.map(
+            seal({ agentId: key.agentId, root: key.root, userId }, poll, after),
+            (sealed) => {
+              refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+              return sealedOrGone(sealed, stands());
+            },
+          )
+        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    decode: (rows) => Option.map(decodeThreadPage(rows), managerChatThreadPageOf),
+    publish: (page, cause) =>
+      Effect.sync(() => {
+        if (page === undefined) {
+          return refused ? answers.refused(cause) : answers.unanswered(cause);
+        }
+
+        landed(page);
+        const held = answers.rows();
+        const { root, ...replies } = page;
+        const joined = withNewestPage(repliesOf(held), replies, true, false, true);
+
+        answers.answered(threadOf(joined, root, page.asks, held?.asks));
+      }),
+  });
+}
+
+const KEPT_THREAD_RUNS = { MANAGERS: 4, EACH: 10 } as const;
+
+function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThreadView {
+  const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false, room);
+
+  return threadOf(kept, thread.root, undefined, thread.asks);
+}
+
+function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
+  const nested = keptNested(store, {
+    read: "managerChatThreadRun",
+    version: 2,
+    entries: KEPT_THREAD_RUNS.MANAGERS,
+    each: KEPT_THREAD_RUNS.EACH,
+    characters: KEPT_RUN_CHARACTERS,
+    outerOf: ({ agentId }: ManagerChatThreadKey) => agentId,
+    innerOf: ({ root }: ManagerChatThreadKey) => root,
+    schema: managerChatThreadViewSchema,
+  });
+
+  return {
+    ...nested,
+    keep: (key, thread) =>
+      Effect.suspend(() => nested.keep(key, keptThread(thread, KEPT_OLDER_CHARACTERS))),
+  };
+}
+
 function withSending(
   sending: readonly ManagerChatSending[],
   message: ManagerChatSending,
@@ -522,25 +594,14 @@ function withSending(
   return at === -1 ? [...sending, message] : sending.with(at, message);
 }
 
-/**
- * The held lifetime over every Manager's chat the windows show
- * (`heldSlice`), told whole on its slice: each chat's newest page as its
- * follow last told it with the older pages read past it and the messages on
- * their way, kept where a later read does not answer, and failed where it
- * never answered. A chat let go stops following, its messages standing for
- * a window that steps back to it. One the service refused for good, an
- * agent the account does not reach or one that is no Manager, is told failed
- * and followed no longer until every window lets it go and one holds it anew.
- */
 export function heldManagerChats(
   dependencies: ManagerChatFollowDependencies,
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
   return Effect.gen(function* () {
-    /** The reader's messages on their way to each chat, by the agent's id, oldest sent first. */
+    const apart = dependencies.threadsApart === true;
     const sendings = new Map<string, readonly ManagerChatSending[]>();
     const moves = yield* PubSub.unbounded<void>();
 
-    /** `agentId`'s messages on their way as `sending`, told as a move where they moved. */
     const sendingsAre = (agentId: string, sending: readonly ManagerChatSending[]) => {
       if (sending === sendings.get(agentId) || (sending.length === 0 && !sendings.has(agentId))) {
         return;
@@ -551,7 +612,6 @@ export function heldManagerChats(
       PubSub.publishUnsafe(moves, undefined);
     };
 
-    /** `chat` with the messages on their way to it, each whose row it holds, by the key it went under, let go. */
     const drawn = (
       agentId: string,
       chat: ManagerChatPageView & Pick<AppManagerChat, "gaps">,
@@ -581,22 +641,124 @@ export function heldManagerChats(
       follow: (agentId, answers) => followChat(dependencies, agentId, answers, drawn),
       tell: dependencies.tell,
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn),
+      kept:
+        dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn, apart),
     });
 
-    // Note that a chat not read yet draws its messages on their way with its first page, so nothing is laid over a chat that holds none.
     const redraw = (agentId: string) => {
       const chat = slice.rowsOf(agentId);
 
       if (chat !== undefined) slice.lay(agentId, drawn(agentId, chat));
     };
 
+    const repliesLanded = (agentId: string, page: ManagerChatPageView) => {
+      const landed = new Set(page.messages.map((message) => message.clientKey));
+      const was = sendings.get(agentId) ?? [];
+      const sending = was.filter((message) => !landed.has(message.clientKey));
+
+      if (sending.length === was.length) return;
+      sendingsAre(agentId, sending);
+      redraw(agentId);
+    };
+
+    const threadRoots = new Map<string, Set<string>>();
+
+    const threads = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_THREAD, ManagerChatThreadKey>({
+      empty: NO_KEYS_HELD,
+      path: ({ agentId, root }) => [agentId, root],
+      gate: dependencies.gate,
+      follow: (key, answers) => {
+        threadRoots.set(key.agentId, (threadRoots.get(key.agentId) ?? new Set()).add(key.root));
+
+        return followThread(dependencies, key, answers, (page) => repliesLanded(key.agentId, page));
+      },
+      tell: (held) => dependencies.tellThreads?.(held),
+      pause: true,
+      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+    });
+
+    const threadsLaid = (
+      agentId: string,
+      step: (messages: readonly ManagerChatLiveMessage[]) => readonly ManagerChatLiveMessage[],
+    ) => {
+      for (const root of threadRoots.get(agentId) ?? []) {
+        const key = new ManagerChatThreadKey({ agentId, root });
+        const thread = threads.rowsOf(key);
+
+        if (thread === undefined) continue;
+        const messages = step(thread.messages);
+        const stands = thread.root === undefined ? undefined : step([thread.root])[0];
+
+        if (messages !== thread.messages || stands !== thread.root) {
+          threads.lay(key, {
+            ...thread,
+            messages,
+            ...(stands === undefined ? undefined : { root: stands }),
+          });
+        }
+      }
+    };
+
+    const threadOlder = (key: ManagerChatThreadKey, before: number) =>
+      Effect.gen(function* () {
+        const userId = dependencies.accountId();
+        const seal = dependencies.sealThread;
+
+        if (!dependencies.gate() || userId === undefined || seal === undefined) {
+          return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        }
+
+        const sealed = yield* seal({ agentId: key.agentId, root: key.root, userId, before }, true);
+
+        if (!dependencies.gate() || dependencies.accountId() !== userId) {
+          return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        }
+
+        if ("failure" in sealed) {
+          return {
+            failure:
+              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
+                ? AGENT_CALL_FAILURE.NOT_FOUND
+                : AGENT_CALL_FAILURE.UNANSWERED,
+          };
+        }
+
+        const rows = rowsAnswered(sealed);
+
+        const page =
+          rows === undefined
+            ? Option.none()
+            : Option.map(decodeThreadPage(rows), managerChatThreadPageOf);
+
+        if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        const { root, ...older } = page.value;
+
+        const laidOn = (held: AppManagerChatThread | undefined) => {
+          const replies = repliesOf(held);
+          const gap = replies?.gaps?.find((each) => each.above === before);
+
+          const laid =
+            replies !== undefined && gap !== undefined
+              ? withGapPage(replies, gap, older, false)
+              : withOlderPage(replies, before, older, false);
+
+          return laid === undefined
+            ? undefined
+            : threadOf(laid, held?.root ?? root, older.asks, held?.asks);
+        };
+
+        const landed = threads.paged(key, laidOn);
+
+        if (landed) repliesLanded(key.agentId, page.value);
+
+        return { landed };
+      });
+
     const draw = (agentId: string, message: ManagerChatSending) => {
       sendingsAre(agentId, withSending(sendings.get(agentId) ?? [], message));
       redraw(agentId);
     };
 
-    // Note that the page is polled with no `after`, so its rows come inline at once rather than held for a move.
     const older = (agentId: string, before: number) =>
       Effect.gen(function* () {
         const userId = dependencies.accountId();
@@ -617,23 +779,31 @@ export function heldManagerChats(
         }
 
         const rows = rowsAnswered(sealed);
-        const page = rows === undefined ? Option.none() : pageOfRows(rows);
+        const page = rows === undefined ? Option.none() : pageOfRows(rows, apart);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
-        const held = slice.rowsOf(agentId);
-        const gap = held?.gaps?.find((each) => each.above === before);
 
-        const laid =
-          held !== undefined && gap !== undefined
-            ? withGapPage(held, gap, page.value)
-            : withOlderPage(held, before, page.value);
+        const laidOn = (held: AppManagerChat | undefined) => {
+          const gap = held?.gaps?.find((each) => each.above === before);
 
-        if (laid !== undefined) slice.lay(agentId, drawn(agentId, laid));
+          return held !== undefined && gap !== undefined
+            ? withGapPage(held, gap, page.value, apart)
+            : withOlderPage(held, before, page.value, apart);
+        };
 
-        return { landed: laid !== undefined };
+        const landed = slice.paged(agentId, (held) => {
+          const laid = laidOn(held);
+
+          return laid === undefined || held?.sending === undefined
+            ? laid
+            : { ...laid, sending: held.sending };
+        });
+
+        if (landed) redraw(agentId);
+
+        return { landed };
       });
 
-    // Note that a message sent again under its key takes its refused one's place, drawn on its way again in the same draw.
     const sending =
       (send: ChatSend): ChatSend =>
       (params) =>
@@ -652,14 +822,12 @@ export function heldManagerChats(
 
           draw(agentId, message);
 
-          // Note that a send cut off while it waited to go again stands Not sent, so its line never stands on its way for good.
           const answer = yield* Effect.onInterrupt(send(params), () =>
             Effect.sync(() =>
               draw(agentId, { ...message, refused: { failure: AGENT_CALL_FAILURE.UNANSWERED } }),
             ),
           );
 
-          // Note that a message the service took stands on its way until its row lands, which may be before this answer or after.
           if ("failure" in answer) draw(agentId, { ...message, refused: answer });
 
           return answer;
@@ -683,8 +851,13 @@ export function heldManagerChats(
           const { agentId, ...press } = params;
           const chat = slice.rowsOf(agentId);
 
-          if ("failure" in answer || chat === undefined) return answer;
-          slice.lay(agentId, { ...chat, messages: withReactionPress(chat.messages, press) });
+          if ("failure" in answer) return answer;
+
+          if (chat !== undefined) {
+            slice.lay(agentId, { ...chat, messages: withReactionPress(chat.messages, press) });
+          }
+
+          threadsLaid(agentId, (messages) => withReactionPress(messages, press));
 
           return answer;
         });
@@ -697,10 +870,15 @@ export function heldManagerChats(
           const { agentId, messageId, text } = params;
           const chat = slice.rowsOf(agentId);
 
-          if ("failure" in answer || !answer.changed || chat === undefined) return answer;
+          if ("failure" in answer || !answer.changed) return answer;
           const editedAt = yield* Clock.currentTimeMillis;
-          const messages = withEditPress(chat.messages, { messageId, text, editedAt });
-          slice.lay(agentId, { ...chat, messages });
+          const press = { messageId, text, editedAt };
+
+          if (chat !== undefined) {
+            slice.lay(agentId, { ...chat, messages: withEditPress(chat.messages, press) });
+          }
+
+          threadsLaid(agentId, (messages) => withEditPress(messages, press));
 
           return answer;
         });
@@ -717,11 +895,9 @@ export function heldManagerChats(
       );
     };
 
-    // Note that one sent since the host started stands as it is, since it is the newer word.
     const sendsRestored = (account: string, kept: readonly unknown[]) =>
       Effect.sync(() => {
         for (const entry of kept) {
-          // Note that an entry of the refused agent messages', or one a build of another shape kept, reads as none and is left alone.
           const decoded = decodeKeptSend(entry);
           const read = Option.isNone(decoded) ? undefined : sendOfKept(decoded.value, account);
 
@@ -734,18 +910,24 @@ export function heldManagerChats(
         }
       });
 
-    // Note that a sign-out lets every message on its way go with the chats, since they are the signed-out account's words, and its database with them.
     const end = Effect.andThen(
       Effect.sync(() => {
         sendings.clear();
         PubSub.publishUnsafe(moves, undefined);
       }),
-      slice.end,
+      Effect.andThen(
+        Effect.andThen(
+          Effect.sync(() => threadRoots.clear()),
+          threads.end,
+        ),
+        slice.end,
+      ),
     );
 
     return {
       ...slice,
       end,
+      threads: { ...threads, older: threadOlder },
       older,
       sending,
       unsend,

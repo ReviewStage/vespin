@@ -1,18 +1,3 @@
-/**
- * machine-commands.ts -- the account's unclaimed Mac commands' live read bound: its one statement, the table it reads, the topic that wakes it, and how often a held poll looks.
- *
- * The account's commands of the kinds the Mac's query names that no Mac has
- * claimed yet, of those the device it names may claim, read as its held read always read them
- * (`machineCommandKindsRead`), each with the instant it was queued in epoch
- * milliseconds (`MACHINE_COMMANDS_READ`). Note that it names no claim window,
- * because a live read measures nothing from the clock: the claim
- * (`claimMachineCommand`) keeps the window, on the service's clock.
- *
- * It is woken by a command queued, claimed, settled, or taken back, each of
- * which names the account, and a held poll looks at it every second, since
- * a Mac waits on what it hears.
- */
-
 import { queryBuilder } from "@repo/database/core/query";
 import { machineCommand } from "@repo/database/schemas/machine-command";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -46,7 +31,6 @@ export const machineCommandsRead = bindLiveRead(MACHINE_COMMANDS_READ, {
           .where(
             and(
               eq(machineCommand.userId, userId),
-              // Note that a Mac that joined as a device hears what was queued for it or for none, and one naming none only the latter, as its claim takes them.
               device === ""
                 ? isNull(machineCommand.deviceId)
                 : or(isNull(machineCommand.deviceId), eq(machineCommand.deviceId, device)),
