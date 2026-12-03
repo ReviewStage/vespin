@@ -3137,9 +3137,11 @@ function AgentTabView({
     [usage, payer, payerSubscriptionId, context],
   );
 
+  const mayGoNow = queuedMayGoNow(bootStanding);
+
   const dockQueue = useMemo(
-    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing }),
-    [reachesQueue, standing.working, queueEditing],
+    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing, mayGoNow }),
+    [reachesQueue, standing.working, queueEditing, mayGoNow],
   );
 
   const dockPlace = useMemo(
@@ -3301,7 +3303,7 @@ function AgentTabView({
             editing={queueEditing.editing}
             onMove={queue.move}
             onSteer={
-              queuedMayGoNow(bootStanding)
+              mayGoNow
                 ? (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
                 : undefined
             }

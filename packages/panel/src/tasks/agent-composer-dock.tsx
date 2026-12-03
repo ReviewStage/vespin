@@ -71,7 +71,13 @@ function DrawnComposerDock({
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
   closedRemedy: ReactNode;
   queue:
-    | { readonly controls: boolean; readonly working: boolean; readonly editing: QueueEditing }
+    | {
+        readonly controls: boolean;
+        readonly working: boolean;
+        readonly editing: QueueEditing;
+        /** Whether a queued message may go now (`queuedMayGoNow`); absent where it always may. */
+        readonly mayGoNow?: boolean | undefined;
+      }
     | undefined;
   place: {
     readonly owner: Actor | undefined;
@@ -145,7 +151,7 @@ function DrawnComposerDock({
                       onQueue: queueEditing.queue,
                       editing: queueEditing.editing !== undefined,
                       onSave: queueEditing.save,
-                      onSteer: queueEditing.steer,
+                      onSteer: queue.mayGoNow === false ? undefined : queueEditing.steer,
                       onCancel: queueEditing.cancel,
                     }
               }
