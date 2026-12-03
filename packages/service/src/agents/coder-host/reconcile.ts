@@ -44,7 +44,7 @@ import { RUNNER_RECORD } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
-import { touchAgentSandbox } from "../sandbox-use.js";
+import { keptUpIfEnding } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
@@ -61,6 +61,10 @@ const KEEP_UP_SWEEP = {
   CONCURRENCY: 10,
   TOUCH: Duration.seconds(10),
   SWEEP: Duration.seconds(40),
+  // Note that the sweep extends only a sandbox ending within 3 minutes, because events keep every
+  // held or running one further out; the next sweep comes within a minute plus at most a minute of
+  // the Schedule's jitter, so one found with more than 3 minutes left still has 1 when it comes.
+  ENDING_WITHIN: Duration.minutes(3),
 } as const;
 
 const RECONCILE_SWEEP = { AGENTS: 20, CONCURRENCY: 5 } as const;
@@ -517,15 +521,28 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
     ]);
 
     const names = [...new Set([...running, ...held])];
+    let missedByEvents = 0;
+    let unconfirmed = 0;
 
     const touched = (name: string) =>
-      touchAgentSandbox(name).pipe(
+      keptUpIfEnding(name, KEEP_UP_SWEEP.ENDING_WITHIN).pipe(
         Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
-        Effect.flatMap((done) =>
-          Option.isSome(done)
-            ? Effect.void
-            : Effect.logWarning("a running turn's or held sandbox was not touched in time"),
-        ),
+        Effect.flatMap((done) => {
+          if (Option.isNone(done)) {
+            unconfirmed += 1;
+
+            return Effect.logWarning("a running turn's or held sandbox was not touched in time");
+          }
+
+          if (done.value) missedByEvents += 1;
+
+          return Effect.void;
+        }),
+        Effect.catch((failure) => {
+          unconfirmed += 1;
+
+          return Effect.logWarning(`a sandbox was not touched: ${failure.message}`);
+        }),
       );
 
     const swept = yield* Effect.forEach(names, touched, {
@@ -538,6 +555,10 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
         "the running turns' and held sandboxes were not all touched in time",
       );
     }
+
+    yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
+      Effect.annotateLogs({ sandboxes: names.length, missedByEvents, unconfirmed }),
+    );
 
     return names.length;
   },
