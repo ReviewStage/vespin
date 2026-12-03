@@ -1993,8 +1993,6 @@ const TRIAGE_KEYS: readonly SheetGroup[] = [
 
 const STOOD_ON_INSET = 12;
 
-const NO_KEYS: readonly string[] = [];
-
 /** The keys a feed laid as `order` and `laid` hold them drew in `view`: in the Inbox, Needs you's over New's; in All, every one. */
 function laidKeysOf(order: readonly string[], laid: FeedLaid, view: FeedView): readonly string[] {
   if (view === FEED_VIEW.ALL) return order;
