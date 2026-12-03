@@ -17,6 +17,8 @@ import {
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords, SIGNED_OUT_WORDS } from "@repo/features/words";
+import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -43,6 +45,8 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "../integration
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { useAppStateSlice } from "../use-app-state.js";
+import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -284,13 +288,18 @@ function SearchedRows({
   const [query, setQuery] = useState("");
   const shown = filter ?? { query, onQueryChange: setQuery };
 
+  const custom = useAppStateSlice(SELECT_CUSTOM_MCP_ANYWHERE);
+
   return (
     <>
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
+      {custom === true ? <CustomMcpServersSection /> : null}
     </>
   );
 }
+
+const SELECT_CUSTOM_MCP_ANYWHERE = selectExperimentInAnyWorkspace(EXPERIMENT.CUSTOM_MCP_SERVERS);
 
 const OPENS_NOTHING = () => undefined;
 
