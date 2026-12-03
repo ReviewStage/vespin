@@ -629,9 +629,9 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
 
         const notices = () =>
-          calls
-            .filter((call) => call.method === "chat.postMessage")
-            .map((call) => [call.args.channel, call.args.thread_ts]);
+          calls.flatMap((call) =>
+            call.method === "chat.postMessage" ? [[call.args.channel, call.args.thread_ts]] : [],
+          );
 
         yield* TestClock.adjust("1 minute");
         yield* recordSlackAgentThread({
