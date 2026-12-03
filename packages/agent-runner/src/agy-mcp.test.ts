@@ -131,11 +131,13 @@ it.effect(
         });
       });
 
+      let marks = 0;
+
       const relay = yield* runAgyMcpRelay(
         SERVER,
         "ycombinator",
         Redacted.make(BEARER),
-        { stdin, stdout },
+        { stdin, stdout, onListed: () => (marks += 1) },
         server,
       ).pipe(Effect.forkChild);
 
@@ -156,6 +158,8 @@ it.effect(
       // Note that agy names a tool `mcp_<server>_<tool>` within 64 characters, so ycombinator's leave 48.
       assert.deepEqual(tools, ["search_companies", "profile_get", `long_${"x".repeat(43)}`]);
       assert.deepEqual(called, ["search.companies"]);
+      // Note that the relay marks itself listed once agy has its listing, which the launch waits on before its first prompt.
+      assert.equal(marks, 1);
     }),
 );
 

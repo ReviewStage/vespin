@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
@@ -400,32 +401,42 @@ it.effect(
     }),
 );
 
-it.effect(
-  "fails the turn as it starts, saying why, where our server lists none of the tools an agent answers with",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService(undefined, [
-        { name: "read_slack", inputSchema: { type: "object" } },
-      ]);
+it.effect.each([
+  {
+    name: "fails the turn as it starts, saying why and prompting nothing, where our server lists none of the tools an agent answers with",
+    tools: [{ name: "read_slack", inputSchema: { type: "object" } }],
+    lists: true,
+  },
+  {
+    name: "fails the turn as it starts, saying why and prompting nothing, where agy has not listed our server's tools within the wait",
+    tools: LISTED_TOOLS,
+    lists: false,
+  },
+])("$name", ({ tools, lists }) =>
+  Effect.gen(function* () {
+    const service = fakeService(undefined, tools);
+    const { agy, write, run } = yield* launch([{ lists, prompts: [] }], service);
 
-      const { agy, write, run } = yield* launch([{ prompts: [] }], service);
+    yield* write(CONFIG);
+    yield* write(message("Still there?", LINE.FIRST));
 
-      yield* write(CONFIG);
-      yield* write(message("Still there?", LINE.FIRST));
+    // Note that agy is given twenty seconds to list our server's tools, so time moves a second at a time until the turn ends.
+    for (let second = 0; second < 30 && run.pollUnsafe() === undefined; second += 1) {
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
+      yield* TestClock.adjust("1 second");
+    }
 
-      assert.deepEqual(
-        [yield* Fiber.join(run), messagesOf(service.applied).at(-1), agy.spawned.length],
-        [
-          RUNNER_END.FAILED,
-          {
-            type: RUNNER_EVENT.END,
-            reason: RUNNER_END.FAILED,
-            detail: GEMINI_TOOLS_MISSING_DETAIL,
-          },
-          0,
-        ],
-      );
-    }),
+    const prompted = agy.spawned.flatMap((process) => receivedParams(process, "session/prompt"));
+
+    assert.deepEqual(
+      [yield* Fiber.join(run), messagesOf(service.applied).at(-1), prompted],
+      [
+        RUNNER_END.FAILED,
+        { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: GEMINI_TOOLS_MISSING_DETAIL },
+        [],
+      ],
+    );
+  }),
 );
 
 /** What agy wrote in the agent's place when Google kept answering 503 for the model (production, Dec 3, 2026). */

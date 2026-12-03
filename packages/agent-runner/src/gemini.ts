@@ -17,7 +17,14 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { agyInstallScript } from "./agy-install.js";
-import { AGY_RELAY_BEARER, agyToolPlanFor, agyTrimNoteOf, writeAgyMcpConfig } from "./agy-mcp.js";
+import {
+  AGY_RELAY_BEARER,
+  AGY_RELAY_LISTED_DIR,
+  agyServersUnlisted,
+  agyToolPlanFor,
+  agyTrimNoteOf,
+  writeAgyMcpConfig,
+} from "./agy-mcp.js";
 import {
   type Approvals,
   cutInput,
@@ -79,6 +86,7 @@ import {
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
+  MCP_SERVER,
   PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -477,6 +485,7 @@ function agyEnvironment(
   login: Login,
   bashEnv: string,
   bearer: Redacted.Redacted,
+  listed: string,
 ) {
   return {
     ...env,
@@ -488,6 +497,7 @@ function agyEnvironment(
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
     // Note that agy's MCP relays read the bearer here, which the BASH_ENV file unsets for every shell agy runs.
     [AGY_RELAY_BEARER]: Redacted.value(bearer),
+    [AGY_RELAY_LISTED_DIR]: listed,
     [BASH_ENV]: bashEnv,
   };
 }
@@ -1294,12 +1304,21 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         Effect.sync(() => rmSync(join(bashEnv, ".."), { recursive: true, force: true })),
       );
 
+      // Note that each relay marks itself here once agy has listed its tools, in the folder the launch removes as it ends.
+      const listed = join(bashEnv, "..", "listed");
+
+      yield* Effect.try({
+        try: () => mkdirSync(listed, { mode: 0o700 }),
+        catch: (cause) =>
+          new GeminiFailed({ detail: `agy's relay folder could not be made: ${detailOf(cause)}` }),
+      });
+
       const agent = yield* spawnAcpAgent(
         {
           executable,
           args: agyArgs(home),
           cwd: config.cwd,
-          env: agyEnvironment(env, login, bashEnv, bearer),
+          env: agyEnvironment(env, login, bashEnv, bearer, listed),
         },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
@@ -1336,6 +1355,22 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const images = capabilities?.promptCapabilities?.image === true;
       const loads = capabilities?.loadSession === true;
       const session = yield* openSession(agent, config, loads);
+
+      // Note that agy declares to the model only the tools of servers it has listed, so the first prompt waits on them.
+      const unlisted = yield* agyServersUnlisted(
+        listed,
+        plan.servers.map(({ server }) => server.name),
+      );
+
+      if (unlisted.includes(MCP_SERVER)) {
+        return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
+      }
+
+      for (const server of unlisted) {
+        yield* Effect.logWarning(
+          `agent-runner: agy had not listed ${server}'s tools as it started`,
+        );
+      }
 
       return { agent, images, session };
     }),
