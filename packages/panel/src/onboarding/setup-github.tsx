@@ -7,14 +7,7 @@ import {
   type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import {
-  andList,
-  noMatchWords,
-  orList,
-  readFailedWords,
-  readingWords,
-  TERM,
-} from "@repo/features/words";
+import { andList, noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -108,8 +101,8 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
  * Note that a GitHub account connects to one workspace alone, so where
  * another of the account's workspaces already holds one, GitHub shows it as
  * installed and never sends the browser back for this one. The install
- * names those workspaces and their accounts before the press, and the wait
- * says what to do where GitHub does not come back.
+ * names those workspaces and their accounts, before the press and through
+ * the wait, and the wait says what to do where GitHub does not come back.
  */
 
 /** The step's words: labels and facts alone. */
@@ -128,12 +121,9 @@ const WORDS = {
     LEAD: "A GitHub account can be connected to only one workspace. To work in its repositories, use ",
     TAIL: ".",
   },
-  /** The wait's hint, around the workspaces it names, or "another workspace" where the window knows none. */
-  STUCK: {
-    LEAD: "Don't see your account? If GitHub shows it as already installed, it's connected to ",
-    ANOTHER: "another workspace",
-    TAIL: ". Choose another account or organization on GitHub.",
-  },
+  /** The wait's hint, which names no workspace, since the window never sees which account was picked on GitHub. */
+  STUCK:
+    "Don't see your account? If GitHub shows it as already installed, it's connected to another workspace. Choose another account or organization on GitHub.",
   LIST: "Repositories agents reach",
   SEARCH: "Search repositories",
   PRIVATE: "Private",
@@ -468,18 +458,18 @@ function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX
   );
 }
 
-/** What to do where GitHub does not come back: an account it shows as installed is another workspace's, named where the window knows it. */
-function StuckHint({ held }: { held: readonly GitHubHeldElsewhere[] }): React.JSX.Element {
+/** The notices of every other workspace holding GitHub accounts, standing before the press and through the wait. */
+function HeldElsewhereNotices({
+  held,
+}: {
+  held: readonly GitHubHeldElsewhere[];
+}): React.JSX.Element {
   return (
-    <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      {WORDS.STUCK.LEAD}
-      {held.length === 0 ? (
-        WORDS.STUCK.ANOTHER
-      ) : (
-        <ReplayMask>{orList(held.map(({ name }) => name))}</ReplayMask>
-      )}
-      {WORDS.STUCK.TAIL}
-    </Text>
+    <>
+      {held.map((one) => (
+        <HeldElsewhereNotice key={one.workspaceId} held={one} />
+      ))}
+    </>
   );
 }
 
@@ -506,8 +496,11 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
   if (opened) {
     return (
       <Stack gap={GAP.CONTROL}>
+        <HeldElsewhereNotices held={held} />
         <WaitingLine>{WORDS.WAITING}</WaitingLine>
-        <StuckHint held={held} />
+        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {WORDS.STUCK}
+        </Text>
         <span className="flex">
           <Button
             variant={BUTTON_VARIANT.QUIET}
@@ -525,9 +518,7 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
 
   return (
     <Stack gap={GAP.CONTROL}>
-      {held.map((one) => (
-        <HeldElsewhereNotice key={one.workspaceId} held={one} />
-      ))}
+      <HeldElsewhereNotices held={held} />
       <ProviderButton
         provider={MARK_PROVIDER.GITHUB}
         name="GitHub"
