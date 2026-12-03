@@ -14,7 +14,7 @@ import {
   type ListMarker,
   LOCKED_KIND,
   type LockedKind,
-  writtenDocument,
+  writtenPieces,
 } from "@repo/features/document-blocks";
 import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
 import { markdownTree, markdownTreeKept } from "@repo/features/markdown-tree";
@@ -54,6 +54,18 @@ import {
 import { useChipMarkOf } from "./chip-mark.js";
 import type { ChipMarkOf } from "./chip-mark-model.js";
 import { type DiagramDrawing, DiagramRenderer, useDiagramPictures } from "./diagram.js";
+import {
+  anchoredSpans,
+  type BlockSpan,
+  blockThreads,
+  commentableBlocks,
+  commentPlace,
+  type DocumentComments,
+  keptWrites,
+  readSpans,
+  type WrittenSpans,
+  writtenSpans,
+} from "./document-field-comments.js";
 import { editedBlocks, editedLines, type FieldLine, fieldLines } from "./document-field-model.js";
 import {
   FORMAT_ACT,
@@ -236,6 +248,8 @@ interface DocumentFieldProps {
   readonly opensAt?: DocumentFieldOpening | undefined;
   /** How the document's pictures are drawn, each as the media it names in its own line, as the read rows draw it; none draws each as a pill of its words. */
   readonly media?: DocumentMedia | undefined;
+  /** The document's open comment threads, whose counts stand beside its blocks, and Comment in its edit menu; none stands none. */
+  readonly comments?: DocumentComments | undefined;
   /** Told as the field gives up the keyboard, such as the keyboard put away or a scroll that dismissed it; never while its own link prompt holds the keyboard, after which the field takes it back. */
   readonly onBlur?: (() => void) | undefined;
   /** Comment in the edit menu on the words selected, handed their span of the Markdown the field would save now, the words they quote, and that Markdown; none where the document takes no comments. */
@@ -258,6 +272,8 @@ interface Told {
   readonly markdown: string;
   readonly base: string;
   readonly lines: readonly FieldLine[];
+  /** Where each block stands in the field's last few writes against `base`, newest first, the write of `markdown` among them. */
+  readonly written: readonly WrittenSpans[];
 }
 
 /** What the field tells after a change: its lines, and how many changes it has made. */
@@ -731,6 +747,7 @@ function FieldWords({
   keepClear,
   opensAt,
   media,
+  comments,
   onBlur,
   onComment,
 }: DocumentFieldProps) {
@@ -819,6 +836,38 @@ function FieldWords({
         ? undefined
         : blocksMedia(read, media, drawn, diagramOf, landed),
     [media, drawn, read, diagramOf, landed],
+  );
+
+  // Where each block stands in the Markdown the lines stand on, and the counts of the threads on each.
+  const opened = useMemo(
+    (): WrittenSpans => ({ markdown: base, spans: readSpans(read) }),
+    [base, read],
+  );
+
+  // Where each block stands in the Markdown the threads were anchored against: the one the field opened on, or one of its own writes since; none where the field wrote no such Markdown, whose threads it stands no count of rather than one beside the wrong block.
+  const anchored = useMemo(
+    (): readonly BlockSpan[] | undefined =>
+      comments === undefined
+        ? undefined
+        : anchoredSpans(comments.markdown, opened, own ? told.written : []),
+    [comments, opened, own, told],
+  );
+
+  // The blocks a thread can be started on from the ⋯, read once for each placing, so a rule, which holds no words to quote, offers none.
+  const commentable = useMemo(
+    () =>
+      comments === undefined || anchored === undefined
+        ? undefined
+        : commentableBlocks(comments.markdown, anchored),
+    [anchored, comments],
+  );
+
+  const threaded = useMemo(
+    () =>
+      comments === undefined || anchored === undefined
+        ? undefined
+        : blockThreads(anchored, comments),
+    [anchored, comments],
   );
 
   const onMediaElsewhere = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) =>
@@ -919,9 +968,27 @@ function FieldWords({
 
     const edited = editedBlocks(told.lines.map((line) => toldLine(line, files)));
     // Note that the document is written against the Markdown whose blocks were last handed, which the lines' sources name.
-    const markdown = writtenDocument(handed.markdown, edited, files, read);
+    const pieces = writtenPieces(handed.markdown, edited, files, read);
+
+    // Note that the field keeps where each block was written, so a thread the service anchored against this save finds its block by the block, never by the offsets the field opened on, which typing above it moves.
+    const wrote = writtenSpans(
+      pieces,
+      edited.map((block) => block.from),
+    );
+
+    const { markdown } = wrote;
+    const base = handed.markdown;
     setSeen(told.changes);
-    setTold({ markdown, base: handed.markdown, lines: editedLines(edited) });
+
+    setTold((before) => ({
+      markdown,
+      base,
+      lines: editedLines(edited),
+      written: keptWrites(wrote, before?.base === base ? before.written : [], [
+        comments?.markdown,
+        comments?.sending,
+      ]),
+    }));
 
     if (markdown !== value) onChange(markdown);
 
@@ -1025,6 +1092,20 @@ function FieldWords({
         onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
         value={handed.value}
         media={shelf?.held}
+        comments={threaded?.marks}
+        onCommentOpen={({ nativeEvent }) => threaded?.opens.get(nativeEvent.block)?.()}
+        blockComment={anchored === undefined ? undefined : COMMENT_ACT}
+        commentableBlocks={commentable}
+        onBlockComment={({ nativeEvent }) => {
+          const span = anchored?.find((each) => each.block === nativeEvent.block);
+
+          const place =
+            span === undefined || comments === undefined
+              ? undefined
+              : commentPlace(comments.markdown, span);
+
+          if (place !== undefined) comments?.onBlockComment(place);
+        }}
         look={look}
         placeholder={placeholder}
         editable={editable}

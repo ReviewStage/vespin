@@ -100,7 +100,7 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onComment", "onMediaElsewhere", "onMediaFailed")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onCommentOpen", "onComment", "onBlockComment", "onMediaElsewhere", "onMediaFailed")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
@@ -108,6 +108,10 @@ public final class PillFieldModule: Module {
 
       Prop("media") { (view: DocumentFieldView, media: [MediaRecord]?) in
         view.takeMedia(media ?? [])
+      }
+
+      Prop("comments") { (view: DocumentFieldView, comments: [CommentMarkRecord]?) in
+        view.takeComments(comments ?? [])
       }
 
       Prop("look") { (view: DocumentFieldView, look: LookRecord) in
@@ -128,6 +132,14 @@ public final class PillFieldModule: Module {
 
       Prop("comment") { (view: DocumentFieldView, comment: CommentActRecord?) in
         view.comment = comment
+      }
+
+      Prop("blockComment") { (view: DocumentFieldView, comment: CommentActRecord?) in
+        view.blockComment = comment
+      }
+
+      Prop("commentableBlocks") { (view: DocumentFieldView, blocks: [Int]?) in
+        view.commentable = Set(blocks ?? [])
       }
 
       Prop("fitsWords") { (view: DocumentFieldView, fits: Bool?) in

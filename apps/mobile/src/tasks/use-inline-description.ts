@@ -92,6 +92,7 @@ export interface InlineDescription {
   readonly draft: string;
   readonly onChange: (words: string) => void;
   readonly editable: boolean;
+  readonly sending: string | undefined;
   readonly problem: string | undefined;
   readonly onAtWord: (word: CaretAtWord | undefined) => void;
   readonly mentions: DocumentPageMentions | undefined;
@@ -374,6 +375,7 @@ export function useInlineDescription(
     draft: editor.draft,
     onChange: (words) => update(editorTyped(live.current, words)),
     editable: editor.sending === undefined || !editor.closing,
+    sending: editor.sending?.description.value,
     problem: problemOf(editor, conflict?.note),
     onAtWord,
     mentions: offered,

@@ -151,6 +151,7 @@ import {
   buzz,
   type ColumnBar,
   ConfirmAsk,
+  type DocumentComments,
   DocumentField,
   EmptyState,
   type Face,
@@ -3253,6 +3254,29 @@ function InlineDescriptionSection({
   );
 
   const media = useDescriptionPictures(inline.editing ? body : undefined, files);
+  const openCommentThread = useOpenCommentThread();
+  const threads = useTaskComments(task.id);
+
+  const comments = useMemo(
+    (): DocumentComments => ({
+      markdown: body,
+      sending: inline.sending,
+      threads: threads.filter(threadOpen).flatMap((thread) =>
+        thread.anchor === undefined
+          ? []
+          : [
+              {
+                at: thread.anchor.from,
+                onOpen: () => openCommentThread(task.id, thread.id),
+              },
+            ],
+      ),
+      heard: COMMENT_WORDS.heard,
+      onBlockComment: (place) => openNewComment(task.id, place),
+    }),
+    [body, inline.sending, threads, openCommentThread, openNewComment, task.id],
+  );
+
   const room = useDockRoom();
 
   if (inline.editing) {
@@ -3277,6 +3301,7 @@ function InlineDescriptionSection({
               keepClear={inline.mentions === undefined ? undefined : room}
               opensAt={inline.opensAt}
               media={media}
+              comments={comments}
               onBlur={inline.onBlur}
               onComment={(commented) => openNewComment(task.id, commented)}
               testID={DESCRIPTION_FIELD_ID}

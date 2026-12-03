@@ -607,31 +607,38 @@ function printBlock(block: BlockContent): string {
   }
 }
 
+export function writtenPieces(
+  markdown: string,
+  edited: readonly EditedBlock[],
+  files: ReadonlySet<string> = new Set(),
+  read: readonly DocumentBlock[] = documentBlocks(markdown, files),
+): readonly string[] {
+  const ending = markdown.includes(CRLF) ? CRLF : "\n";
+  const close = markdown.slice(markdown.trimEnd().length);
+
+  return edited.map((block, index) => {
+    const original = block.from === undefined ? undefined : read[block.from];
+    const last = index === edited.length - 1;
+
+    if (original !== undefined && contentKey(original) === contentKey(block)) {
+      const ended = block.from === read.length - 1;
+
+      if (ended === last) return original.source;
+
+      return original.source.trimEnd() + (last ? close : BLOCK_GAP.replaceAll("\n", ending));
+    }
+
+    const printed = printBlock(block) + (last ? close.replaceAll(CRLF, "\n") : BLOCK_GAP);
+
+    return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
+  });
+}
+
 export function writtenDocument(
   markdown: string,
   edited: readonly EditedBlock[],
   files: ReadonlySet<string> = new Set(),
   read: readonly DocumentBlock[] = documentBlocks(markdown, files),
 ): string {
-  const ending = markdown.includes(CRLF) ? CRLF : "\n";
-  const close = markdown.slice(markdown.trimEnd().length);
-
-  return edited
-    .map((block, index) => {
-      const original = block.from === undefined ? undefined : read[block.from];
-      const last = index === edited.length - 1;
-
-      if (original !== undefined && contentKey(original) === contentKey(block)) {
-        const ended = block.from === read.length - 1;
-
-        if (ended === last) return original.source;
-
-        return original.source.trimEnd() + (last ? close : BLOCK_GAP.replaceAll("\n", ending));
-      }
-
-      const printed = printBlock(block) + (last ? close.replaceAll(CRLF, "\n") : BLOCK_GAP);
-
-      return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
-    })
-    .join("");
+  return writtenPieces(markdown, edited, files, read).join("");
 }
