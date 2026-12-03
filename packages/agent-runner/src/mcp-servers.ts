@@ -39,6 +39,7 @@ export function mcpServersOf(
   >,
 ): readonly McpServer[] {
   const toolTimeoutSeconds = config.mcpToolTimeoutSeconds ?? UNNAMED_TOOL_TIMEOUT_SECONDS;
+
   const ours: McpServer = {
     name: MCP_SERVER,
     url: config.mcpUrl,
