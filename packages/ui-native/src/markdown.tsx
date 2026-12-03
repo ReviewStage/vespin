@@ -50,6 +50,7 @@ import {
   PictureSetProvider,
   useKeeping,
   useKeptActs,
+  useLeadActs,
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
@@ -69,6 +70,7 @@ import {
   type MarkdownChip,
   type MarkdownRun,
   type MarkdownSuggestion,
+  type MarkedWords,
   markdownBlocks,
 } from "./markdown-model.js";
 import { MediaBox } from "./media-box.js";
@@ -85,6 +87,7 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { Press } from "./press.js";
+import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import {
   SUGGESTION_LOOK,
@@ -92,9 +95,15 @@ import {
   type SuggestionLook,
   suggestionHeard,
 } from "./suggestion-look.js";
-import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import {
+  type BrandColors,
+  clearOf,
+  type StatusTone,
+  toneColor,
+  useColors,
+} from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
-import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
+import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
 /** Each heading level's size and weight, a step above the body's words, never past a page's own heading. */
@@ -290,6 +299,8 @@ interface Drawing {
   readonly viewPictures: ReturnType<typeof usePicturesView>;
   /** How many lists stand around the words, which a bullet's mark follows as a browser's does: a disc, then a ring, then a square; none outside a list. */
   readonly listDepth?: number | undefined;
+  /** Opens the comment thread marked words stand under, by its id; none where no words are marked. */
+  readonly openMarked: ((id: string) => void) | undefined;
 }
 
 /** A chip of a GitHub page as its standing draws it: its mark, its name, and its state's words after it. */
@@ -665,24 +676,66 @@ function Runs({
   return runs.map((run, at) => <RunView key={at} run={run} drawing={drawing} />);
 }
 
+/** How marked words are drawn: their look, and the press that opens their thread. */
+interface MarkedLook {
+  readonly style?: TextStyle;
+  readonly onPress?: () => void;
+}
+
+/**
+ * What words a comment thread stands on wear: the attention ink's underline,
+ * as a document marks commented words, and a press that opens the thread;
+ * nothing for words no thread stands on.
+ */
+function markedLook(marked: string | undefined, drawing: Drawing, struck = false): MarkedLook {
+  const { openMarked, colors } = drawing;
+
+  if (marked === undefined || openMarked === undefined) return {};
+
+  // Note that struck words keep their strike under the underline, so a comment never changes what the words say.
+  return {
+    style: {
+      textDecorationLine: struck ? "underline line-through" : "underline",
+      textDecorationColor: colors.ATTENTION,
+    },
+    onPress: () => openMarked(marked),
+  };
+}
+
 function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing: Drawing }) {
   const { colors } = drawing;
 
   switch (run.kind) {
-    case MARKDOWN_RUN.WORDS:
-      return <Text style={wordStyle(run)}>{run.text}</Text>;
-    case MARKDOWN_RUN.CODE:
+    case MARKDOWN_RUN.WORDS: {
+      const look = markedLook(run.marked, drawing, run.struck);
+
+      return (
+        <Text style={[wordStyle(run), look.style]} onPress={look.onPress}>
+          {run.text}
+        </Text>
+      );
+    }
+
+    case MARKDOWN_RUN.CODE: {
+      const look = markedLook(run.marked, drawing);
+
       return (
         <Text
-          style={{
-            fontFamily: MONOSPACE_FONT,
-            fontSize: ROLE_SIZE.ROW_LINE,
-            backgroundColor: colors.WELL,
-          }}
+          style={[
+            {
+              fontFamily: MONOSPACE_FONT,
+              fontSize: ROLE_SIZE.ROW_LINE,
+              backgroundColor: colors.WELL,
+            },
+            look.style,
+          ]}
+          onPress={look.onPress}
         >
           {run.text}
         </Text>
       );
+    }
+
     case MARKDOWN_RUN.LINK: {
       const onPress = open(run.target, drawing);
 
@@ -732,32 +785,58 @@ function lineHeard(runs: readonly MarkdownRun[], drawing: Drawing): string | und
   );
 }
 
-/** What opens from a line of words: each chip and link that goes anywhere, by the words it is heard as. */
-type LineOpening = { readonly name: string; readonly label: string; readonly onOpen: () => void };
+/** What opens from a line of words: each chip and link that goes anywhere, by the words it is heard as, and each comment thread its words stand under, by its id. */
+type LineOpening = {
+  readonly name: string;
+  readonly label: string;
+  readonly onOpen: () => void;
+  readonly thread?: string | undefined;
+};
 
 /** What a line's custom action says before what it opens. */
 const OPEN_WORD = "Open";
 
+/** What a line's custom action says before the words a comment thread stands on. */
+const OPEN_COMMENT_WORDS = "Open comment on";
+
 /**
- * Each chip and link in a line that opens somewhere, in the order they
+ * Each chip, link, and comment thread in a line that opens somewhere, in the order they
  * stand. Note that iOS lists only a paragraph's words to VoiceOver, never a
  * view standing in it, so a chip is never its own element; it is offered as
  * one of the line's actions instead, named by what it opens.
  */
 function lineOpenings(runs: readonly MarkdownRun[], drawing: Drawing): readonly LineOpening[] {
   const openings: LineOpening[] = [];
-  collectOpenings(runs, drawing, openings);
+  collectOpenings(runs, runs, drawing, openings);
 
   return openings;
 }
 
-/** Adds each chip and link in `runs` that opens somewhere to `openings`, a link's own first and then any its words hold. */
+/** Adds each chip and link in `runs` that opens somewhere to `openings`, a link's own first and then any its words hold, and each comment thread its words stand under once, named by its words across the whole `line`. */
 function collectOpenings(
   runs: readonly MarkdownRun[],
+  line: readonly MarkdownRun[],
   drawing: Drawing,
   openings: LineOpening[],
 ): void {
   for (const run of runs) {
+    if (
+      (run.kind === MARKDOWN_RUN.WORDS || run.kind === MARKDOWN_RUN.CODE) &&
+      run.marked !== undefined
+    ) {
+      const { marked } = run;
+      const { openMarked } = drawing;
+
+      if (openMarked !== undefined && !openings.some((opening) => opening.thread === marked)) {
+        openings.push({
+          name: `open-${openings.length}`,
+          label: `${OPEN_COMMENT_WORDS} ${markedText(line, marked)}`,
+          onOpen: () => openMarked(marked),
+          thread: marked,
+        });
+      }
+    }
+
     if (run.kind === MARKDOWN_RUN.CHIP) {
       const onOpen = open(run.chip.target, drawing);
 
@@ -781,7 +860,17 @@ function collectOpenings(
             const source = peekPicture(ref);
 
             if (source != null) {
-              view([{ source: pictureUri(source), title: run.name, subtitle: undefined }], 0);
+              view(
+                [
+                  {
+                    source: pictureUri(source),
+                    title: run.name,
+                    subtitle: undefined,
+                    caption: undefined,
+                  },
+                ],
+                0,
+              );
             }
           },
         });
@@ -803,9 +892,26 @@ function collectOpenings(
         openings.push({ name: `open-${openings.length}`, label: `${OPEN_WORD} ${words}`, onOpen });
       }
 
-      collectOpenings(run.runs, drawing, openings);
+      collectOpenings(run.runs, line, drawing, openings);
     }
   }
+}
+
+/** The words of a line's runs one comment thread stands on, across every run its words are cut into, a link's words among them, as VoiceOver names the thread. */
+function markedText(runs: readonly MarkdownRun[], thread: string): string {
+  const words = (inside: readonly MarkdownRun[]): string =>
+    inside
+      .map((run) => {
+        if (run.kind === MARKDOWN_RUN.LINK) return words(run.runs);
+
+        return (run.kind === MARKDOWN_RUN.WORDS || run.kind === MARKDOWN_RUN.CODE) &&
+          run.marked === thread
+          ? run.text
+          : "";
+      })
+      .join("");
+
+  return words(runs).trim();
 }
 
 /** A run's plain words, as a link's text is heard. */
@@ -871,6 +977,7 @@ function Line({
   const openings = lineOpenings(runs, drawing);
   const heard = lineHeard(runs, drawing);
   const lined = { ...drawing, lineSize: style?.fontSize ?? drawing.lineSize };
+  const leading = lineLeading(drawing.prose, style);
 
   const actions =
     openings.length === 0
@@ -888,7 +995,7 @@ function Line({
       {...(heading === true ? { accessibilityRole: "header" as const } : {})}
       {...actions}
       {...(onFirstLine === undefined ? {} : { onTextLayout: firstLineOf(onFirstLine) })}
-      style={[drawing.prose, style]}
+      style={[drawing.prose, style, leading]}
     >
       <Runs runs={runs} drawing={lined} />
       {after === undefined ? null : (
@@ -1128,11 +1235,6 @@ function ListItem({
       />
     </View>
   );
-}
-
-/** A color with none of it showing, the clear end of a fade into it. */
-function clearOf(color: string): string {
-  return /^#[\da-f]{6}$/iu.test(color) ? `${color}00` : "transparent";
 }
 
 /** A fade over a sideways scroller's edge into its card's fill, toward the edge it stands at. */
@@ -1410,6 +1512,8 @@ type PictureProps = {
   readonly source: PictureRef | null | undefined;
   /** What the picture shows, heard in its place. */
   readonly alt: string;
+  /** The words drawn under it, which its viewer stands over its foot; none where it has none. */
+  readonly caption?: string | undefined;
   /** A tile's fixed shape, width over height, the picture standing whole inside it, as wide as its tile; the picture's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
   /** Reads the picture again where it could not be read; none offers nothing. */
@@ -1443,6 +1547,7 @@ export function Quote({ children }: { readonly children: ReactNode }) {
 export function Picture({
   source: ref,
   alt,
+  caption,
   tileAspect,
   onRetry,
   fill = false,
@@ -1462,8 +1567,9 @@ export function Picture({
     uri == null ? undefined : { kind: KEPT_KIND.PICTURE, source: uri, name: heard };
 
   const acts = useKeptActs(kept);
+  const lead = useLeadActs();
   const drawn = useRef<ComponentRef<typeof View>>(null);
-  const show = usePictureView(uri, heard, drawn);
+  const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
 
   // Note that a tile fills its tile at the tile's shape, and any other picture stands at its own shape and size, held to the one rule every message's media keeps (`mediaFrame`) in its box (`MediaBox`).
   const frame = tileAspect === undefined ? mediaFrame(size ?? natural, bounds) : undefined;
@@ -1483,16 +1589,18 @@ export function Picture({
     );
   }
 
-  // Note that a picture that could not be read says so in its well, as the panel's stand-in does, rather than spin as one still on its way.
+  // Note that a picture that could not be read says so in its well, as the panel's stand-in does, rather than spin as one still on its way, and still holds what its message hands it, such as Reply in thread or Show work, since it may be the one thing of its message drawn.
   if (source === null) {
     return (
       <MediaBox frame={frame}>
-        <MediaFailed
-          line={MEDIA_READ_WORDS.PICTURE_FAILED}
-          heard={unreadWords(alt)}
-          onRetry={onRetry}
-          style={well}
-        />
+        <HeldMenu acts={lead}>
+          <MediaFailed
+            line={MEDIA_READ_WORDS.PICTURE_FAILED}
+            heard={unreadWords(alt)}
+            onRetry={onRetry}
+            style={well}
+          />
+        </HeldMenu>
       </MediaBox>
     );
   }
@@ -1540,10 +1648,13 @@ const UNNAMED_FILE = "Attachment";
 function PictureBlock({
   source,
   alt,
+  caption,
   drawing,
 }: {
   readonly source: string;
   readonly alt: string;
+  /** The words under it, which a picture's viewer stands over its foot too. */
+  readonly caption: string | undefined;
   readonly drawing: Drawing;
 }) {
   const file = drawing.fileAt(source);
@@ -1569,6 +1680,7 @@ function PictureBlock({
       <Picture
         source={drawing.pictureSource(source)}
         alt={alt}
+        caption={caption}
         size={drawing.pictureSize(source)}
         onRetry={retry === undefined ? undefined : () => retry(source)}
       />
@@ -1781,7 +1893,12 @@ function BlockView({
     case MARKDOWN_BLOCK.PICTURE:
       return (
         <CaptionedMedia caption={block.caption}>
-          <PictureBlock source={block.source} alt={block.alt} drawing={drawing} />
+          <PictureBlock
+            source={block.source}
+            alt={block.alt}
+            caption={block.caption}
+            drawing={drawing}
+          />
         </CaptionedMedia>
       );
     case MARKDOWN_BLOCK.DETAILS:
@@ -1834,11 +1951,28 @@ function Blocks({
 /** How a run of words is set: as a message's, in the body's size and ink, as a row's muted line under its title, an option's detail say, or in the body's size in the muted ink, as an ask asked no longer stands stepped back (`SteppedBack`). */
 export const MARKDOWN_LOOK = {
   MESSAGE: "message",
+  /** A conversation's words, a flat message's (`MessageRow`) and an agent's under its name: a message's, its lines at the prose's leading (`PROSE_LEADING`). */
+  CONVERSATION: "conversation",
   LINE: "line",
   STEPPED_BACK: "stepped-back",
 } as const;
 
 export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+
+/**
+ * How tall a line of its own size stands (`style`) where the look sets its
+ * words' leading, such as a conversation's (`PROSE_LEADING`): the look's
+ * share of the line's size, so a heading keeps its words' room rather than
+ * the body's height; none where the look sets none or the line keeps the
+ * look's size.
+ */
+function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
+  const size = style?.fontSize;
+
+  if (prose.lineHeight === undefined || size === undefined) return undefined;
+
+  return { lineHeight: (size * prose.lineHeight) / (prose.fontSize ?? PROSE_SIZE) };
+}
 
 /** What a line's words are set in, by the look and the window's colors. */
 function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
@@ -1849,6 +1983,12 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return { fontSize: PROSE_SIZE, color: colors.TEXT_MUTED };
     case MARKDOWN_LOOK.MESSAGE:
       return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
+    case MARKDOWN_LOOK.CONVERSATION:
+      return {
+        fontSize: PROSE_SIZE,
+        lineHeight: PROSE_SIZE * PROSE_LEADING,
+        color: colors.TEXT_BODY,
+      };
   }
 }
 
@@ -1893,6 +2033,10 @@ type MarkdownProps = {
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   /** Muted words standing right after the words, run on after the last paragraph's, as an edited message's "(edited)"; none on most words. */
   readonly after?: string | undefined;
+  /** The words comment threads stand on, by offsets into the words, each underlined in the attention ink; none marks nothing. Note that the words are read again only when this changes, so a caller hands the same one while the threads stand. */
+  readonly marked?: readonly MarkedWords[] | undefined;
+  /** Opens the thread marked words stand under, on a press on them. */
+  readonly onOpenMarked?: ((id: string) => void) | undefined;
 };
 
 /** A picture the words name by its marker, as its chip draws it: the address it is drawn from, none while its bytes are on their way and `null` where they could not be read, and what reads it again. */
@@ -1979,19 +2123,18 @@ export function Markdown({
   wordPictures,
   wordPicture = noWordPicture,
   after,
+  marked,
+  onOpenMarked,
 }: MarkdownProps) {
   const colors = useColors();
   const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
-  const [measured, setMeasured] = useState<number | undefined>(undefined);
-  const [measuredAt, setMeasuredAt] = useState(width);
-
-  // Note that a change of the window's width, a fold, an unfold, or a turn, forgets the width measured, since words in a bubble that wraps its words are measured no wider than they stood and would hold their chips there for good.
-  if (measuredAt !== width) {
-    setMeasuredAt(width);
-    setMeasured(undefined);
-  }
+  // Note that the width measured is the drawn words', so a recycled row's words handed another item measure theirs anew rather than hold the last item's (`useRecycledRowState`).
+  // Note that a change of the window's width, a fold, an unfold, or a turn, forgets the width measured too, since words in a bubble that wraps its words are measured no wider than they stood and would hold their chips there for good.
+  const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
+  // Note that the blocks a recycled row drew for another item are drawn anew, so nothing one of them held of its item (a table's widths, a picture's size, a fold left open, a block's scroll) stands under the next; the same item's words growing as it streams keep them.
+  const row = useRecycledRow();
 
   const blocks = useMemo(
     () =>
@@ -2003,8 +2146,9 @@ export function Markdown({
         githubWords,
         diagrams,
         pictures: wordPictures,
+        marked,
       }),
-    [words, repository, typed, githubWords, diagrams, wordPictures],
+    [words, repository, typed, githubWords, diagrams, wordPictures, marked],
   );
 
   // The names the words' chips found as they drew, by chip, for the blocks they were read from, so a line's label and actions say what each chip shows; the words read again start none.
@@ -2051,6 +2195,7 @@ export function Markdown({
     suggestion,
     wordPicture,
     viewPictures,
+    openMarked: onOpenMarked,
   };
 
   // Note that muted words after the words run on after the last paragraph's, as Slack's "(edited)" does, and stand on a line of their own after any other block.
@@ -2069,10 +2214,15 @@ export function Markdown({
       >
         {diagrams ? (
           <DiagramRenderer>
-            <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
+            <Blocks
+              key={row}
+              blocks={blocks}
+              drawing={drawing}
+              after={runsOn ? after : undefined}
+            />
           </DiagramRenderer>
         ) : (
-          <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
+          <Blocks key={row} blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
         )}
         {after === undefined || runsOn ? null : (
           <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{after}</Text>

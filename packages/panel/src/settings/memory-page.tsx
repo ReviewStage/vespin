@@ -89,6 +89,7 @@ import { mutationOptions, useIsMutating, useMutation, useQuery } from "@tanstack
 import { Predicate } from "effect";
 import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import { actFailureWords, sendAct } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { ActorLine, ActorRef } from "../actor-ref.js";
 import { useAppCommand } from "../app-commands.js";
 import { ANSWER_ACCEPTED, sameAnswer, useConfirmAct } from "../confirm-act.js";
@@ -106,6 +107,7 @@ import { useMentionDoors } from "../tasks/task-mentions.js";
 import { useKnownNames } from "../tasks/use-known-names.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import { useHeldThroughExit } from "../use-held-through-exit.js";
+import { rejectedWith, useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import {
@@ -598,27 +600,38 @@ function NothingShown({
  * the one before answered, the first refusal stopping the rest. Note that
  * the host draws a forget gone the moment it is asked and keeps it gone
  * until the read carries it, so the answer only says whether it was taken.
+ * Under Instant surfaces (`atOnce`) every forget is laid at once, the
+ * question going as it is pressed, and the answer is the first refusal
+ * among them, each refused memory coming back on its own.
  */
-function memoriesForgetMutation(place: MemoriesFollowParams) {
+function memoriesForgetMutation(place: MemoriesFollowParams, atOnce: boolean) {
   return mutationOptions({
     mutationKey: [ACT_KIND.MEMORIES_FORGET, place.workspaceId, place.managerId],
-    mutationFn: (ids: readonly string[]): Promise<ActionResult> =>
-      ids.reduce<Promise<ActionResult>>(
-        (before, id) =>
-          before.then((result) =>
-            result.status !== ACTION_RESULT_STATUS.ACCEPTED
-              ? result
-              : sendAct(ACT_KIND.MEMORIES_FORGET, { ...place, id })
-                  .catch(() => undefined)
-                  .then(
-                    (answer): ActionResult =>
-                      answer === undefined || "failure" in answer
-                        ? { status: ACTION_RESULT_STATUS.REJECTED, reason: PAGE_LINE.FORGET_FAILED }
-                        : { status: ACTION_RESULT_STATUS.ACCEPTED },
-                  ),
-          ),
-        Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED }),
-      ),
+    mutationFn: (ids: readonly string[]): Promise<ActionResult> => {
+      const forgetOne = (id: string) =>
+        sendAct(ACT_KIND.MEMORIES_FORGET, { ...place, id })
+          .catch(() => undefined)
+          .then(
+            (answer): ActionResult =>
+              answer === undefined || "failure" in answer
+                ? { status: ACTION_RESULT_STATUS.REJECTED, reason: PAGE_LINE.FORGET_FAILED }
+                : ANSWER_ACCEPTED,
+          );
+
+      return atOnce
+        ? Promise.all(ids.map((id) => forgetOne(id))).then(
+            (answers) =>
+              answers.find((each) => each.status !== ACTION_RESULT_STATUS.ACCEPTED) ??
+              ANSWER_ACCEPTED,
+          )
+        : ids.reduce<Promise<ActionResult>>(
+            (before, id) =>
+              before.then((result) =>
+                result.status !== ACTION_RESULT_STATUS.ACCEPTED ? result : forgetOne(id),
+              ),
+            Promise.resolve(ANSWER_ACCEPTED),
+          );
+    },
   });
 }
 
@@ -662,8 +675,8 @@ const FIELD_SELECTOR = EDITOR_ROOT_SELECTOR;
 const CARD_SELECTOR = '[aria-modal="true"]';
 
 /**
- * The card a memory's words are written in: New task's card over the
- * window (`new-task-dialog.tsx`), its head naming what it does, over the
+ * The card a memory's words are written in: a card over the
+ * window, its head naming what it does, over the
  * agent's box (`MessageBox` as `agent-composer.tsx` draws it), its words,
  * dictation, and round send, which saves. ⌘↩ saves, since a bare Return
  * writes a line; Esc in the words and a press outside put it away, which a
@@ -772,11 +785,15 @@ function refusalNote(result: ActionResult): ComposerNote | undefined {
  * and no other Edit or Add opens over it, while a save is out. An edit goes
  * with its memory: one deleted meanwhile puts the card away, and the answer
  * that follows finds no opening of its own standing, so it opens nothing
- * again.
+ * again. Under Instant surfaces the card goes as Save is pressed, the host
+ * drawing the words at once, and a refusal is said in a toast.
  */
 function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>) {
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
   const [openings, setOpenings] = useState(0);
+  const instant = useInstantWorkspaceWrites(place.workspaceId);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_SAVE);
+  const { mutateAsync: saveAtOnce } = useMutation(actMutation(ACT_KIND.MEMORIES_SAVE));
 
   const saving = useMutation({
     mutationKey: [ACT_KIND.MEMORIES_SAVE, place.workspaceId, place.managerId],
@@ -812,6 +829,21 @@ function useMemoryEditor(place: MemoriesFollowParams, kept: ReadonlySet<string>)
     }
 
     const { opening } = editing;
+
+    // Note that the host draws the words over the memory as they are asked, so the card goes at once, its save sent apart from the card's own mutation so nothing holds it busy, and a refusal, the old words back, is said in a toast.
+    if (instant) {
+      setEditing(undefined);
+      void saveAtOnce({
+        ...place,
+        text: words,
+        ...(editing.replaces !== undefined && { replaces: editing.replaces.id }),
+      })
+        .then(saveAnswered, (cause: unknown) => rejectedWith(actFailureWords(cause)))
+        .then(refusalToast);
+
+      return;
+    }
+
     void saving
       .mutateAsync({ text: words, replaces: editing.replaces?.id })
       .then(saveAnswered, (cause: unknown): ActionResult => {
@@ -873,10 +905,13 @@ function MemoryList({
   /** The step the workspace's links name it by, which a memory's source is written under. */
   workspaceStep: string;
 }): React.JSX.Element {
-  const forgets = memoriesForgetMutation(place);
+  const atOnce = useInstantWorkspaceWrites(place.workspaceId);
+  const forgetRefusalToast = useRefusalToast(FAILURE_SURFACE.MEMORY_FORGET);
+  const forgets = memoriesForgetMutation(place, atOnce);
   const forgettingAll = useMutation(forgets);
-  // Note that a forget out locks every Forget in its workspace until it answers.
-  const forgetting = useIsMutating({ mutationKey: forgets.mutationKey }) > 0;
+  const out = useIsMutating({ mutationKey: forgets.mutationKey }) > 0;
+  // Note that a forget out locks every Forget in its workspace until it answers, but under Instant surfaces, where the host has already drawn it gone and each forget is its own write.
+  const forgetting = out && !atOnce;
   const { members, former } = useMemberDirectory();
   const agents = useKnownNames().agents;
   const copy = useCopyToast();
@@ -939,10 +974,14 @@ function MemoryList({
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, chosen.length > 0 ? unchoose : undefined);
   const forgettable = asked.filter((memory) => memory.forgettable);
 
-  const forgetConfirmAct = useConfirmAct(forgettingAll, {
-    send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
-    answered: sameAnswer,
-  });
+  const forgetConfirmAct = useConfirmAct(
+    forgettingAll,
+    {
+      send: () => forgettingAll.mutateAsync(forgettable.map((memory) => memory.id)),
+      answered: sameAnswer,
+    },
+    { on: atOnce, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: forgetRefusalToast },
+  );
 
   const forgetConfirm = useConfirmDialog(
     { subject: asked.length > 0, surfaceOpen: true },
@@ -1139,6 +1178,7 @@ export function MemorySection({
       <ReadFailed
         line={PAGE_LINE.WORKSPACES_FAILED}
         surface={FAILURE_SURFACE.WORKSPACES_READ}
+        error={undefined}
         onRetry={onRetryWorkspaces}
       />
     ) : (
@@ -1165,6 +1205,7 @@ export function MemorySection({
     <ReadFailed
       line={PAGE_LINE.FAILED}
       surface={FAILURE_SURFACE.MEMORIES_READ}
+      error={memories.error}
       about={{ workspaceId: workspace.id }}
       onRetry={() => retryMemories.mutate(placeOf(workspace.id, scope))}
     />

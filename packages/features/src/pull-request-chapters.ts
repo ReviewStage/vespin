@@ -30,7 +30,8 @@ import { DIFF_ROW, type DiffHunk, LOCKFILE_NAMES, patchHunks } from "./diff-hunk
  * is read as the newline it meant (`unescapeLiteralNewlines`). What a
  * chapter draws is its own hunks out of each file's patch
  * (`chapterPatches`), with the review threads on them (`threadInChapter`)
- * and the lines they change (`chapterLineCounts`).
+ * and the lines they change (`chapterLineCounts`); it is viewed once every
+ * file it draws is marked viewed on GitHub (`chapterViewed`).
  */
 
 /** What a chapter is: a step of the story a model told, or the fixed "Other changes" chapter that closes it. */
@@ -58,7 +59,7 @@ export const CHAPTER_RISK = {
 export const HEADER_ONLY_OLD_START = 0;
 
 /** A hunk by its git coordinates: its file's path, and the line it starts at on the old side, or 0 for a file with no hunks. */
-export const hunkRefSchema = EffectSchema.Struct({
+const hunkRefSchema = EffectSchema.Struct({
   path: EffectSchema.String,
   oldStart: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(HEADER_ONLY_OLD_START)),
 });
@@ -86,12 +87,12 @@ const forwardLines = EffectSchema.makeFilter(
  * additions, the old file's where it counts deletions, from its first line
  * to its last.
  */
-export const lineRefSchema = EffectSchema.Struct(lineRefFields).check(forwardLines);
+const lineRefSchema = EffectSchema.Struct(lineRefFields).check(forwardLines);
 
 export type LineRef = typeof lineRefSchema.Type;
 
 /** One change a reviewer should weigh, in Markdown, and the lines it is on. */
-export const keyChangeSchema = EffectSchema.Struct({
+const keyChangeSchema = EffectSchema.Struct({
   content: EffectSchema.String,
   lineRefs: EffectSchema.Array(lineRefSchema),
 });
@@ -426,6 +427,22 @@ export function chapterPatches(
       },
     ];
   });
+}
+
+/** The paths of the files a chapter draws, in the order it first names each. */
+export function chapterPaths(
+  chapter: Chapter,
+  files: readonly AgentChangedFile[],
+): readonly string[] {
+  return chapterPatches(chapter, files).map((file) => file.path);
+}
+
+/** Whether every file of a chapter is marked viewed; never for a chapter that holds none. */
+export function chapterViewed(
+  paths: readonly string[],
+  viewed: (path: string) => boolean,
+): boolean {
+  return paths.length > 0 && paths.every(viewed);
 }
 
 /** Whether a line stands among the lines a hunk counts from `start`. */

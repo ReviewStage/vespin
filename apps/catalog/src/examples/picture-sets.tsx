@@ -17,7 +17,9 @@ import { CatalogSection } from "../section";
  * picture-sets.tsx -- several pictures shown together: a few in one row at
  * their own shapes, captioned and stretched to the column; many as
  * thumbnails that wrap, six drawn, the last veiled with how many more; a
- * call's few as thumbnails, one still read and one not kept; and what
+ * call's few as thumbnails, one still read and one not kept; a message's
+ * pictures as thumbnails, its recording playing where it stands above them
+ * (the Video player's example); and what
  * stands in a picture's place alone, read or gone. A press only counts,
  * since opening a picture over the window is the app's.
  */
@@ -131,6 +133,27 @@ function PictureSets(): React.JSX.Element {
               onOpen={open}
             />
           </PictureSet>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="picture-sets-message" title="A message's, as thumbnails">
+        <div className="catalog-column">
+          <PictureSet label="Pictures attached" count={2} thumbnails>
+            <PictureSetTile
+              state={screenshot(1280, 800, "#7aa7f4", "#3d5ac8")}
+              width={1280}
+              height={800}
+              words="Members page"
+              onOpen={open}
+            />
+            <PictureSetTile
+              state={screenshot(1280, 800, "#7af4b3", "#3dc87e")}
+              width={1280}
+              height={800}
+              words="Invite sent"
+              onOpen={open}
+            />
+          </PictureSet>
+          <OpenedLine opened={opened} />
         </div>
       </CatalogSection>
       <CatalogSection

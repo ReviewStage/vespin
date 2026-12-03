@@ -1,38 +1,7 @@
-/**
- * bump-agent-pins.mjs -- move the pinned Claude Agent SDK, Codex, or Cursor's SDK to a newer npm release, every pin of it read off the release itself.
- *
- * `pnpm --filter @repo/agent-runner bump:agent-pins [claude|codex|cursor][@<version>]...`,
- * every tool where none is named. For each tool it picks the newest stable
- * release npm has held for at least `MIN_AGE_HOURS` (or the version named),
- * and where that is newer than the pin, it rewrites every place the release
- * lives together, as `tools/oxlint/vespin/guards/agent-pins.ts` holds them:
- * `src/pins.ts`'s sandbox pin and `HOST_CLI_VERSION`, each host pin's
- * address, size, SHA-256, and file digests, and each of its parts'
- * (`AgentToolPin.PARTS`, the Mac's Cursor SDK's), the image's `ARG`s
- * (`apps/web/agent-image/Dockerfile`), and, for Claude and Cursor, this
- * package's SDK dependency and the lockfile, whose platform packages
- * (`@cursor/sdk-linux-x64` and its siblings) move with the SDK, and for
- * Codex, the generated app-server protocol (`generate-codex-protocol.mjs`).
- *
- * Note that nothing here loosens what a host checks: each archive is fetched
- * from the address its pin names, which must be npm's own tarball address,
- * held to npm's SHA-512 integrity before anything is read off it, and a
- * signed build's Developer ID team is read off its Mach-O signature and must
- * be the team pinned already, as must the programs a pin digests, so
- * a release that changes either stops the bump for a person to decide. A
- * pin's parts are read alike: its platform package moves with the release,
- * a dependency moves to the release its new manifest names exactly, or stays
- * where it still meets the range named, or is dropped where no new manifest
- * names it, and a release that names a range its part no longer meets, or a
- * dependency no part pins, stops the bump. Each
- * bump it makes is printed to stdout as one line of JSON
- * (`{"tool","from","to"}`, and Claude's `claude` beside it); everything else
- * goes to stderr.
- */
-
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -47,7 +16,6 @@ import path from "node:path";
 import { Predicate } from "effect";
 import * as pins from "../src/pins.ts";
 
-/** How long npm must have held a release before it is taken, so one pulled for a fault within the day is never pinned. */
 const MIN_AGE_HOURS = 24;
 
 const REGISTRY = "https://registry.npmjs.org";
@@ -61,7 +29,6 @@ const PINS_FILE = path.join(packageRoot, "src", "pins.ts");
 const PACKAGE_FILE = path.join(packageRoot, "package.json");
 const DOCKERFILE = path.join(repositoryRoot, "apps", "web", "agent-image", "Dockerfile");
 
-/** Mach-O's magic numbers and the one load command read here (`<mach-o/loader.h>`, `<kern/cs_blobs.h>`). */
 const MACH_O = {
   MAGIC_64: 0xfeedfacf,
   FAT_MAGIC: 0xcafebabe,
@@ -69,11 +36,9 @@ const MACH_O = {
   LC_CODE_SIGNATURE: 0x1d,
   EMBEDDED_SIGNATURE: 0xfade0cc0,
   CODE_DIRECTORY: 0xfade0c02,
-  /** The first CodeDirectory version to carry a team. */
   SUPPORTS_TEAM_ID: 0x20200,
 };
 
-/** Each tool: its npm package, its host pins with the npm package and version each build is, and where its versions stand. */
 const TOOLS = {
   claude: {
     title: "Claude Agent SDK",
@@ -99,20 +64,41 @@ const TOOLS = {
     title: "Cursor SDK",
     package: CURSOR_SDK,
     current: () => pins.CURSOR_SDK_PIN.VERSION,
-    // Note that the image installs the SDK from npm, its platform package beside it, so the Mac's pin alone is read off archives.
     hostPins: [["CURSOR_SDK_MAC_PIN", pins.CURSOR_SDK_MAC_PIN, CURSOR_SDK, ""]],
   },
 };
 
-/** The tools whose SDK this package depends on by name, which the lockfile moves with. */
+const AGY = "agy";
+
+const AGY_PLATFORMS = {
+  x64: { manifest: "linux_amd64", folder: "linux-x64" },
+  arm64: { manifest: "linux_arm64", folder: "linux-arm" },
+};
+
+const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
+
+// A fabricated sign-in no Google account stands behind, in the shape agy 1.5.21 writes.
+const AGY_LOGIN_CHECK = {
+  TOKEN: {
+    token: {
+      access_token: "bump-check-access",
+      token_type: "Bearer",
+      refresh_token: "bump-check-refresh",
+      expiry: "2099-01-01T00:00:00Z",
+    },
+    auth_method: "consumer",
+  },
+  LOADED: "keyringAuth: loaded token",
+  API_KEY_METHOD: "gemini-api-key",
+  WAIT_MS: 90_000,
+};
+
 const SDK_DEPENDENCY = { claude: SDK, cursor: CURSOR_SDK };
 
-/** Write a line of progress to stderr, which stdout's JSON leaves clean. */
 function say(line) {
   process.stderr.write(`${line}\n`);
 }
 
-/** Run a command from the repository's root, its output to stderr. */
 function run(command, args, cwd = repositoryRoot) {
   execFileSync(command, args, { cwd, stdio: ["ignore", process.stderr, process.stderr] });
 }
@@ -125,7 +111,6 @@ async function registryJson(name) {
   return answer.json();
 }
 
-/** A stable `x.y.z` as numbers, or undefined for a prerelease or a platform build (`0.167.0-linux-x64`). */
 function stable(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version);
 
@@ -139,7 +124,6 @@ function newer(left, right) {
   return index !== -1 && a[index] > b[index];
 }
 
-/** The newest stable release at or below `latest` that npm has held for `MIN_AGE_HOURS`. */
 async function chooseRelease(name) {
   const packument = await registryJson(name);
   const latest = packument["dist-tags"].latest;
@@ -158,13 +142,6 @@ async function chooseRelease(name) {
   return settled.reduce((best, version) => (newer(version, best) ? version : best));
 }
 
-/**
- * The executables a pin's digests must cover: each regular file with an
- * executable bit under the kept `members` that stands in a folder the pinned
- * `files` already name one in, by its path under `root`. Note that a new
- * program beside the pinned ones (another `bin/codex-*`) is what this
- * catches, while a folder of libraries the pin never digested is left alone.
- */
 function pinnedExecutables(root, members, files) {
   const folders = new Set(files.map((file) => path.dirname(file)));
   const found = [];
@@ -190,7 +167,6 @@ function pinnedExecutables(root, members, files) {
   return found.sort();
 }
 
-/** The team a CodeDirectory names, or undefined where its version carries none. */
 function codeDirectoryTeam(bytes, directory) {
   if (bytes.readUInt32BE(directory) !== MACH_O.CODE_DIRECTORY) throw new Error("no CodeDirectory");
 
@@ -203,7 +179,6 @@ function codeDirectoryTeam(bytes, directory) {
   return bytes.toString("latin1", start, bytes.indexOf(0, start));
 }
 
-/** The embedded signature's first CodeDirectory (slot 0), read from its SuperBlob, which is big-endian. */
 function signatureTeam(bytes, blob) {
   if (bytes.readUInt32BE(blob) !== MACH_O.EMBEDDED_SIGNATURE) throw new Error("no signature");
   const count = bytes.readUInt32BE(blob + 8);
@@ -219,7 +194,6 @@ function signatureTeam(bytes, blob) {
   throw new Error("a signature with no CodeDirectory");
 }
 
-/** Where a binary's arm64 Mach-O starts: the file's start, or its arm64 slice of a universal binary. */
 function arm64Slice(bytes) {
   if (bytes.readUInt32BE(0) !== MACH_O.FAT_MAGIC) return 0;
   const count = bytes.readUInt32BE(4);
@@ -233,12 +207,6 @@ function arm64Slice(bytes) {
   throw new Error("a universal binary with no arm64 slice");
 }
 
-/**
- * The Developer ID team a macOS binary's signature claims, read from its
- * Mach-O as `codesign -dv` reports it. Note that this only reads the claim:
- * the Mac verifies the signature before it keeps the build, and here the
- * claim must be the team already pinned.
- */
 function machOTeam(file) {
   const bytes = readFileSync(file);
   const base = arm64Slice(bytes);
@@ -262,7 +230,6 @@ function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** An archive npm keeps, fetched and held to npm's own integrity before anything is read off it. */
 async function fetchArchive(name, version, archive) {
   const manifest = await registryJson(`${name}/${version}`);
 
@@ -283,7 +250,6 @@ async function fetchArchive(name, version, archive) {
   return bytes;
 }
 
-/** A part's npm package and archive file name, read off its address (`<registry>/<name>/-/<file>`). */
 function partOf(archive) {
   const match = /^https:\/\/registry\.npmjs\.org\/(.+)\/-\/([^/]+)$/u.exec(archive);
 
@@ -292,7 +258,6 @@ function partOf(archive) {
   return { name: match[1], file: match[2] };
 }
 
-/** Whether a stable `x.y.z` meets an npm range of the shapes npm's manifests here name: exact, `^x.y.z`, or such joined by `||`; any other shape meets none, which stops the bump. */
 function meets(version, range) {
   return range.split("||").some((each) => {
     const want = each.trim();
@@ -301,7 +266,6 @@ function meets(version, range) {
 
     if (!want.startsWith("^") || !stable(want.slice(1))) return false;
     const [have, floor] = [stable(version), stable(want.slice(1))];
-    // Note that a caret holds the first part that is not zero, as npm reads it.
     const held = floor.findIndex((part) => part !== 0);
     const fixed = held === -1 ? 3 : held + 1;
 
@@ -311,7 +275,6 @@ function meets(version, range) {
   });
 }
 
-/** A manifest's dependencies a host must keep beside it: its own and its peers, an optional peer left out. */
 function requiredOf(manifest) {
   const optional = manifest.peerDependenciesMeta ?? {};
 
@@ -322,14 +285,7 @@ function requiredOf(manifest) {
   return [...Object.entries(manifest.dependencies ?? {}), ...peers];
 }
 
-/**
- * The release one of a pin's parts is at, read off the new manifests read so
- * far: its platform package at the release itself, a dependency at the
- * release a manifest names exactly, or where it stands while it still meets
- * the range named; undefined where no manifest names it yet.
- */
 function partRelease(label, each, name, to, manifests) {
-  // Note that the platform package's address names `HOST_CLI_VERSION`, so the version edit moves it, never a write of its file.
   if (each.name === `${name}-darwin-arm64`) return { ...each, version: to, withRelease: true };
   const named = manifests.flatMap(requiredOf).find(([dependency]) => dependency === each.name);
 
@@ -345,16 +301,6 @@ function partRelease(label, each, name, to, manifests) {
   return { ...each, version, withRelease: false };
 }
 
-/**
- * The release each of a pin's parts is at the new release, read from the
- * release's own manifest and then each chosen part's, until a pass chooses
- * none more, so a dependency's own dependency is found whatever the parts'
- * order. A part no new manifest names is dropped, as a release that stops
- * depending on it (one that bundles it instead) leaves it unread on the Mac.
- * Fails where a manifest names a range its part no longer meets and names no
- * exact release, or names a dependency no part pins, or where any
- * manifest's range is not met by the release chosen for that part.
- */
 async function partReleases(label, pin, name, to) {
   const manifests = [await registryJson(`${name}/${to}`)];
   const parts = pin.PARTS.map((part) => ({ part, ...partOf(part.ARCHIVE) }));
@@ -375,7 +321,6 @@ async function partReleases(label, pin, name, to) {
     }
   }
 
-  // Note that every range any new manifest names is held to the release chosen for it, so two parts that disagree stop the bump, as does a dependency no part keeps, which would be missing on the Mac.
   for (const [dependency, range] of manifests.flatMap(requiredOf)) {
     const version = chosen.get(dependency)?.version;
 
@@ -389,11 +334,6 @@ async function partReleases(label, pin, name, to) {
   return parts.map((each) => chosen.get(each.name) ?? { ...each, dropped: true });
 }
 
-/**
- * Each of a pin's parts at its new release, fetched and held to npm's
- * integrity, and unpacked where the kept build keeps it under `root`, or
- * marked dropped where the release no longer names it.
- */
 async function readParts(label, pin, name, to, root, scratch) {
   if (pin.PARTS === undefined) return [];
   const reads = [];
@@ -428,11 +368,6 @@ async function readParts(label, pin, name, to, root, scratch) {
   return reads;
 }
 
-/**
- * A host pin as the new release reads: its address, size, and digests, and
- * its parts', each read off its archive, its kept layout, team, and
- * executables checked to be the pin's own.
- */
 async function readHostPin([label, pin, name, suffix], from, to) {
   const archive = pin.ARCHIVE.replaceAll(from, to);
   say(`  ${label}: ${archive}`);
@@ -453,7 +388,6 @@ async function readHostPin([label, pin, name, suffix], from, to) {
 
     const kept = pinnedExecutables(root, members, pinned);
 
-    // Note that a pin may digest a file that runs without being executable, an SDK's entry or a native module, which need only stand.
     const unpinned = kept.filter((file) => !pinned.includes(file));
 
     const absent = pinned.filter(
@@ -481,12 +415,10 @@ async function readHostPin([label, pin, name, suffix], from, to) {
   }
 }
 
-/** A size as `pins.ts` writes it, its thousands set off by underscores. */
 function sizeLiteral(bytes) {
   return String(bytes).replace(/\B(?=(\d{3})+(?!\d))/gu, "_");
 }
 
-/** `text` with `from` replaced by `to`, where `from` stands exactly once. */
 function replaceOnce(text, from, to, where) {
   const count = text.split(from).length - 1;
 
@@ -496,10 +428,8 @@ function replaceOnce(text, from, to, where) {
   return text.replace(from, () => to);
 }
 
-/** `pins.ts` with one dropped part's object taken out of its pin's `PARTS`, found by its archive, which names it alone. */
 function dropPart(text, archive) {
   const escaped = archive.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  // Note that a dependency's object holds no braces of its own, so its text runs from the brace before its archive to the first after.
   const object = new RegExp(`\\n[ \\t]*\\{\\s*ARCHIVE: ${escaped},[^{}]*\\},`, "gu");
   const count = text.match(object)?.length ?? 0;
 
@@ -508,7 +438,6 @@ function dropPart(text, archive) {
   return text.replace(object, "");
 }
 
-/** `pins.ts` with a part's archive, size, and digest moved to what its new release reads: a dependency's file name where it moved, and a dropped part taken out. */
 function writePart(text, read) {
   const archive = `npmArchive("${read.name}", "${read.from}")`;
 
@@ -527,7 +456,6 @@ function writePart(text, read) {
   );
 }
 
-/** `pins.ts` with a host pin's size and digests, and its parts', moved to what its new release reads. */
 function writeHostPin(text, read) {
   let next = replaceOnce(text, `"${read.pin.SHA256}"`, `"${read.sha256}"`, "pins.ts");
   next = replaceOnce(
@@ -544,12 +472,10 @@ function writeHostPin(text, read) {
   return read.parts.reduce(writePart, next);
 }
 
-/** A file rewritten through `edit`, with what it wrote. */
 function rewrite(file, edit) {
   writeFileSync(file, edit(readFileSync(file, "utf8")));
 }
 
-/** Every version-naming line of the sandbox's pin, the hosts' versions, and the image moved for one tool. */
 function versionEdits(tool, from, to, claude) {
   if (tool === "claude") {
     return {
@@ -590,7 +516,6 @@ function versionEdits(tool, from, to, claude) {
   };
 }
 
-/** The `claude` binary a release of the SDK carries, as the SDK's own manifest names it. */
 async function claudeCodeVersion(version) {
   const manifest = await registryJson(`${SDK}/${version}`);
 
@@ -601,11 +526,6 @@ async function claudeCodeVersion(version) {
   return manifest.claudeCodeVersion;
 }
 
-/**
- * One tool moved to `to`: every host pin read off the release first, so a
- * release that fails a check leaves every file as it stood, then each file
- * written, then what is generated from them.
- */
 async function bump(tool, to) {
   const spec = TOOLS[tool];
   const from = spec.current();
@@ -632,7 +552,6 @@ async function bump(tool, to) {
     rewrite(PACKAGE_FILE, (text) =>
       replaceOnce(text, `"${dependency}": "${from}"`, `"${dependency}": "${to}"`, "package.json"),
     );
-    // Note that the lockfile is moved alone, then installed from as every checkout is, so the guard reads the SDK it names.
     run("pnpm", ["install", "--lockfile-only"]);
     run(path.join(repositoryRoot, "scripts", "bootstrap.sh"), []);
   } else {
@@ -642,7 +561,189 @@ async function bump(tool, to) {
   return { tool, from, to, ...(claude && { claude }) };
 }
 
-/** The tools asked for, each with the version named or undefined for the newest settled release. */
+async function readAgyBuild(arch, { manifest: platform, folder }) {
+  const answer = await fetch(`${pins.AGY_PIN.MANIFEST}/${platform}.json`);
+
+  if (!answer.ok) throw new Error(`agy's ${platform} manifest answered ${answer.status}`);
+  const { version, url, sha512 } = await answer.json();
+
+  const named = url.startsWith(AGY_BUCKET)
+    ? /^([^/]+)-(\d+)\/([^/]+)\/[^/]+\.tar\.gz$/u.exec(url.slice(AGY_BUCKET.length))
+    : null;
+
+  if (!stable(version) || named === null || named[1] !== version || named[3] !== folder) {
+    throw new Error(
+      `agy's ${platform} manifest names ${version} at ${url}, not a stable ${folder} build on Google's bucket`,
+    );
+  }
+
+  const tarball = await fetch(url);
+
+  if (!tarball.ok) throw new Error(`${url} answered ${tarball.status}`);
+  const bytes = Buffer.from(await tarball.arrayBuffer());
+
+  if (createHash("sha512").update(bytes).digest("hex") !== sha512) {
+    throw new Error(`${url} is not the SHA-512 its manifest names`);
+  }
+
+  return { arch, version, build: named[2], url, sha512, size: bytes.length, bytes };
+}
+
+function agyAnswers(binary, home, env, requests) {
+  return new Promise((resolve, reject) => {
+    const agy = spawn(binary, ["acp", "--disable-telemetry"], {
+      cwd: home,
+      env: { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: "1", ...env },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+
+    const answers = [];
+    let pending = "";
+    const timer = setTimeout(() => agy.kill(), AGY_LOGIN_CHECK.WAIT_MS);
+
+    const ask = () => {
+      const next = requests[answers.length];
+
+      if (next === undefined) return agy.kill();
+      agy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: answers.length + 1, ...next })}\n`);
+    };
+
+    agy.stdout.on("data", (chunk) => {
+      pending += chunk;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const message = JSON.parse(line);
+
+        if (message.id === answers.length + 1 && message.method === undefined) {
+          answers.push(message);
+          ask();
+        }
+      }
+    });
+    agy.stdin.on("error", () => agy.kill());
+    agy.on("error", reject);
+    agy.on("exit", () => {
+      clearTimeout(timer);
+      resolve(answers);
+    });
+    ask();
+  });
+}
+
+// Note that we run the new build rather than search its bytes, because agy joins the token's name at run time.
+async function checkAgyLoginFiles(read) {
+  const scratch = mkdtempSync(path.join(tmpdir(), "agy-login-check-"));
+
+  try {
+    const archive = path.join(scratch, "agy.tar.gz");
+    const unpacked = path.join(scratch, "build");
+    const home = path.join(scratch, "home");
+    const state = path.join(home, pins.AGY_FOLDER.IN_HOME);
+    const token = path.join(state, pins.AGY_PIN.LOGIN_FILES.TOKEN);
+    const authState = path.join(state, pins.AGY_PIN.LOGIN_FILES.AUTH_STATE);
+    const binary = path.join(unpacked, pins.AGY_PIN.MEMBER);
+
+    const initialize = {
+      method: "initialize",
+      params: { protocolVersion: 1, clientCapabilities: {} },
+    };
+
+    writeFileSync(archive, read.bytes);
+    mkdirSync(unpacked);
+    mkdirSync(path.dirname(token), { recursive: true });
+    run("tar", ["-xzf", archive, "-C", unpacked]);
+    writeFileSync(token, JSON.stringify(AGY_LOGIN_CHECK.TOKEN));
+
+    await agyAnswers(binary, home, { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" }, [
+      initialize,
+      { method: "session/new", params: { cwd: home, mcpServers: [] } },
+    ]);
+    const logs = path.join(state, "log");
+    const logged = readdirSync(logs).map((name) => readFileSync(path.join(logs, name), "utf8"));
+
+    if (!logged.some((text) => text.includes(AGY_LOGIN_CHECK.LOADED))) {
+      throw new Error(
+        `agy ${read.version}-${read.build} read no sign-in from ${pins.AGY_FOLDER.IN_HOME}/${pins.AGY_PIN.LOGIN_FILES.TOKEN}: find the file it reads and move AGY_PIN.LOGIN_FILES with this bump`,
+      );
+    }
+
+    rmSync(authState, { force: true });
+    await agyAnswers(binary, home, { GEMINI_API_KEY: "bump-check-key" }, [
+      initialize,
+      { method: "authenticate", params: { methodId: AGY_LOGIN_CHECK.API_KEY_METHOD } },
+    ]);
+
+    if (!existsSync(authState)) {
+      throw new Error(
+        `agy ${read.version}-${read.build} wrote no auth state at ${pins.AGY_FOLDER.IN_HOME}/${pins.AGY_PIN.LOGIN_FILES.AUTH_STATE}: find the file it writes and move AGY_PIN.LOGIN_FILES with this bump`,
+      );
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+async function bumpAgy() {
+  const from = pins.AGY_PIN.VERSION;
+  const reads = [];
+
+  for (const [arch, platform] of Object.entries(AGY_PLATFORMS)) {
+    reads.push(await readAgyBuild(arch, platform));
+  }
+
+  const [{ version: to, build }] = reads;
+
+  if (reads.some((read) => read.version !== to || read.build !== build)) {
+    throw new Error(
+      `agy's manifests name different releases: ${reads.map((read) => `${read.version}-${read.build}`).join(", ")}`,
+    );
+  }
+
+  if (!newer(to, from) && !(to === from && build !== pins.AGY_PIN.BUILD)) {
+    say(`agy: ${from} is current (${to} is the newest release)`);
+
+    return undefined;
+  }
+
+  const runnable = reads.find((read) => process.platform === "linux" && read.arch === process.arch);
+
+  if (runnable === undefined) {
+    throw new Error(`run the agy bump on Linux, where its new build runs to check its login files`);
+  }
+
+  await checkAgyLoginFiles(runnable);
+  say(`agy: ${from}-${pins.AGY_PIN.BUILD} -> ${to}-${build}`);
+  rewrite(PINS_FILE, (text) =>
+    reads.reduce(
+      (next, read) => {
+        const pinned = pins.AGY_PIN.BUILDS[read.arch];
+
+        return [
+          [pinned.ARCHIVE, read.url],
+          [`BYTES: ${sizeLiteral(pinned.BYTES)},`, `BYTES: ${sizeLiteral(read.size)},`],
+          [pinned.SHA512, read.sha512],
+        ].reduce((edited, [old, now]) => replaceOnce(edited, old, now, "pins.ts"), next);
+      },
+      replaceOnce(
+        replaceOnce(
+          text,
+          `VERSION: "${from}",\n  BUILD:`,
+          `VERSION: "${to}",\n  BUILD:`,
+          "pins.ts",
+        ),
+        `BUILD: "${pins.AGY_PIN.BUILD}"`,
+        `BUILD: "${build}"`,
+        "pins.ts",
+      ),
+    ),
+  );
+  run("pnpm", ["exec", "biome", "format", "--write", PINS_FILE]);
+
+  return { tool: AGY, from, to };
+}
+
 function requested(args) {
   const asked = args.length > 0 ? args : Object.keys(TOOLS);
 
@@ -659,11 +760,19 @@ function requested(args) {
 }
 
 async function main(args) {
-  for (const { tool, version } of requested(args)) {
+  const others = args.filter((arg) => arg !== AGY);
+  const asked = args.length > 0 && others.length === 0 ? [] : requested(others);
+
+  if (args.includes(AGY)) {
+    const bumped = await bumpAgy();
+
+    if (bumped !== undefined) process.stdout.write(`${JSON.stringify(bumped)}\n`);
+  }
+
+  for (const { tool, version } of asked) {
     const spec = TOOLS[tool];
     const to = version ?? (await chooseRelease(spec.package));
 
-    // Note that a pin is moved only forward from a newest release, since npm's `latest` can briefly point back.
     if (version === undefined && !newer(to, spec.current())) {
       say(`${spec.title}: ${spec.current()} is current (${to} is the newest settled release)`);
       continue;

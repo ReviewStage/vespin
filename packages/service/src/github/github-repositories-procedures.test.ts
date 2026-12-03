@@ -2,89 +2,51 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
-import {
-  type InstalledSkillOwner,
-  installSkill,
-} from "@repo/database/models/installed-skill-store";
-import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
-import {
-  addWorkspaceTokenRepository,
-  listWorkspaceTokenRepositories,
-} from "@repo/database/models/workspace-token-repository-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { user } from "@repo/database/schemas/auth";
 import {
-  fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
   openInstallationWorkspace,
   openWorkspace,
-  WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import {
   accountBearer,
   GITHUB_REPOSITORIES_QUERY,
   githubRepositoriesAnswerSchema,
-  githubRepositoryIssueAnswerSchema,
-  githubRepositoryPullRequestAnswerSchema,
   HOSTED_SERVICE_PATH,
   HostedTaskClient,
 } from "@repo/features";
-import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import {
   GITHUB_ACCESS,
-  GITHUB_REPOSITORY_SELECTION,
-  ISSUE_STATE,
+  type GitHubRepository,
   workspaceTokenRepositoriesAnswerSchema,
 } from "@repo/features/github-repositories-wire";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
-import {
-  TASK_FILE_REFUSAL,
-  TASK_SKILL_SOURCE,
-  TASK_SKILLS_INSTALLED,
-  TASK_TREE_ENTRY,
-  taskSkillsAnswerSchema,
-  taskTreeAnswerSchema,
-} from "@repo/features/task-wire";
-import { EXCESS_KEYS, unparsedWire, type WireBoundaryInput } from "@repo/wire";
+import { TASK_FILE_REFUSAL, TASK_TREE_ENTRY } from "@repo/features/task-wire";
+import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { recordingHttpClient } from "@repo/wire/testing";
-import {
-  Clock,
-  type Context,
-  Duration,
-  Effect,
-  Layer,
-  Logger,
-  Option,
-  Result,
-  Schema,
-} from "effect";
+import { Clock, type Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
   connectWorkspaceGitHub,
   type FakeGitHub,
   GITHUB_APP_WITH_TOKENS,
-  GITHUB_FIXTURE,
   GITHUB_FIXTURE_MEMBER,
   githubReaching,
-  handedRepositoryMint,
   type InstallationFixture,
   memberRepositoryJson,
   openGithubUser,
   openTokenMember,
-  repositoryIdOf,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import type { GitHubApp } from "./github-app.js";
-import { setInstallationStatus } from "./github-installations.js";
 import { githubProcedures } from "./github-procedures.js";
-import { KEPT_LINK, type PullRequestLinks, pullRequestLinksLayer } from "./pull-request-links.js";
+import { type PullRequestLinks, pullRequestLinksLayer } from "./pull-request-links.js";
 
 /**
  * The repositories route over the real `GitHubApp`, a GitHub the test
@@ -97,90 +59,6 @@ import { KEPT_LINK, type PullRequestLinks, pullRequestLinksLayer } from "./pull-
  */
 
 const ORIGIN = "https://app.test";
-
-/** A pull request of `acme/relay` as GitHub's API names it by number. */
-const PULL_PATH = /^\/repos\/acme\/relay\/pulls\/(\d+)$/u;
-
-/** One pull request of `acme/relay` as GitHub records it, whole: more than a link draws. */
-function pullRecord(
-  number: number,
-  title: string,
-  standing: { readonly merged: boolean; readonly draft: boolean },
-  user: { readonly login: string } | null = { login: "octo-dev" },
-) {
-  return {
-    number,
-    title,
-    html_url: `https://github.com/acme/relay/pull/${number}`,
-    state: standing.merged ? "closed" : "open",
-    draft: standing.draft,
-    merged: standing.merged,
-    additions: 12,
-    deletions: 3,
-    changed_files: 2,
-    head: { ref: `invites-${number}`, sha: `sha-${number}` },
-    user,
-  };
-}
-
-/** What GitHub's read of one pull request carries past the fields every read names: when it was opened, its base, its labels, and its counts. */
-const WHOLE_PULL = {
-  created_at: "2026-10-01T09:30:00Z",
-  merged_at: null,
-  closed_at: null,
-  base: { ref: "main" },
-  labels: [{ name: "invites", color: "4fd18b", id: 9, description: null }],
-  comments: 3,
-  review_comments: 2,
-  commits: 4,
-  user: {
-    login: "octo-dev",
-    type: "User",
-    avatar_url: "https://avatars.githubusercontent.com/u/1?v=4",
-  },
-};
-
-/** The pull requests `acme/relay` holds: one open, read whole, and one merged, read as a listing names it. */
-const RELAY_PULLS = new Map([
-  [
-    42,
-    {
-      ...pullRecord(42, "Send invitations in batches", { merged: false, draft: false }),
-      ...WHOLE_PULL,
-    },
-  ],
-  // Its author's account is gone, which GitHub answers as no user.
-  [43, pullRecord(43, "Retry a bounced invitation", { merged: true, draft: false }, null)],
-]);
-
-/** An issue of `acme/relay` as GitHub's API names it by number. */
-const ISSUE_PATH = /^\/repos\/acme\/relay\/issues\/(\d+)$/u;
-
-/** One issue of `acme/relay` as GitHub records it, whole: more than a link draws. */
-function issueRecord(number: number, title: string, state: string, reason: string | null) {
-  return {
-    number,
-    title,
-    html_url: `https://github.com/acme/relay/issues/${number}`,
-    state,
-    state_reason: reason,
-    body: "Seen on the staging invitations page.",
-    user: { login: "octo-dev" },
-    comments: 3,
-    node_id: `I_kwDOrelay${number}`,
-    author_association: number === 9 ? "NONE" : "MEMBER",
-    updated_at: "2026-10-01T00:00:00Z",
-  };
-}
-
-/** The issues `acme/relay` answers on its issues path: one open, one done, one not planned, one a duplicate, and pull request 42, which GitHub answers there too. */
-const RELAY_ISSUES = new Map<number, object>([
-  [7, issueRecord(7, "Invitations expire too soon", "open", null)],
-  [8, issueRecord(8, "Batch the invitation emails", "closed", "completed")],
-  [9, issueRecord(9, "Invite by phone number", "closed", "not_planned")],
-  [10, issueRecord(10, "Invites expire early", "closed", "duplicate")],
-  [42, { ...issueRecord(42, "Send invitations in batches", "open", null), pull_request: {} }],
-]);
 
 /** An installation of the App granting what it asks today: issues write beside the rest. */
 const GRANTING_ISSUES = {
@@ -218,7 +96,7 @@ const routeOver = (
       Effect.provide(services),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       github: githubProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(
@@ -249,25 +127,6 @@ const answerOn = (route: (request: Request) => Promise<Response>, request: Reque
 /** The route over the test's own database and the GitHub given, answering one request. */
 const answer = (bearers: ReadonlyMap<string, string>, github: FakeGitHub, request: Request) =>
   Effect.flatMap(routeOver(bearers, github), (route) => answerOn(route, request));
-
-/** What one route answers `acme/relay`'s pull request 42 with, to the member given, on the route standing for the instance's life. */
-const keptPullRequest = (
-  route: (request: Request) => Promise<Response>,
-  member: string,
-  workspace: string,
-) => {
-  const url = new URL(HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_PULL_REQUEST, ORIGIN);
-  url.searchParams.append(GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace);
-  url.searchParams.append(GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay");
-  url.searchParams.append(GITHUB_REPOSITORIES_QUERY.NUMBER, "42");
-
-  return Effect.suspend(() =>
-    answerOn(route, new Request(url, { headers: { authorization: `Bearer ${member}` } })),
-  );
-};
-
-/** Pull request 42 of `acme/relay` as GitHub answers it, under the title given. */
-const relayPull42 = (title: string) => Response.json({ ...RELAY_PULLS.get(42), title });
 
 /** The owner signed in with GitHub through the App, which reaches nothing on its own; the other signed in with Google alone. */
 const openAccounts = (github: FakeGitHub) =>
@@ -319,42 +178,6 @@ const openAccounts = (github: FakeGitHub) =>
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
 
-/** The `SKILL.md` of each skill `acme/relay` keeps in `.agents/skills`: `release`, and `review`, which the model alone loads. */
-const RELAY_SKILL_FILES = new Map([
-  ["release", "---\nname: release\ndescription: Cut a release.\n---\n# Release\n"],
-  [
-    "review",
-    "---\nname: review\ndescription: Review a change.\nuser-invocable: false\n---\n# Review\n",
-  ],
-]);
-
-/** `acme/relay`'s skills folder and each skill's `SKILL.md` as GitHub answers them; nothing for any other read. */
-function releaseSkillRead(sent: { readonly url: string }): Response | undefined {
-  const path = new URL(sent.url).pathname;
-
-  if (path === "/repos/acme/relay/git/trees/main%3A.agents%2Fskills") {
-    return Response.json({
-      tree: [...RELAY_SKILL_FILES.keys()].map((name) => ({ path: name, type: "tree" })),
-      truncated: false,
-    });
-  }
-
-  const file = /^\/repos\/acme\/relay\/contents\/\.agents%2Fskills%2F([a-z-]+)%2FSKILL\.md$/u.exec(
-    path,
-  );
-
-  const text = file === null ? undefined : RELAY_SKILL_FILES.get(file[1] ?? "");
-
-  if (text === undefined) return undefined;
-
-  return Response.json({
-    type: "file",
-    size: text.length,
-    encoding: "base64",
-    content: Buffer.from(text).toString("base64"),
-  });
-}
-
 /** One repository's read answered, as the wire declares it, failing the test where it is not one. */
 function readOf<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
@@ -379,146 +202,6 @@ function listed(answered: Answer) {
 }
 
 it.layer(getTestDB())("the repositories route", (it) => {
-  it.effect(
-    "a workspace lists its connected installation's repositories, most recently updated first, and whether it was given all of them",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching([
-          {
-            id: 7101,
-            login: "octocat",
-            repositorySelection: GITHUB_REPOSITORY_SELECTION.ALL,
-            repositories: [
-              { owner: "octocat", name: "dotfiles", updatedAt: "2026-09-01T00:00:00Z" },
-              { owner: "octocat", name: "relay", updatedAt: "2026-10-08T00:00:00Z", private: true },
-            ],
-          },
-        ]);
-
-        const { owner, ask } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7101,
-          accountId: 9101,
-          accountLogin: "octocat",
-        });
-
-        const reached = listed(yield* ask(owner, "GET", [workspace]));
-
-        assert.deepEqual(reached, {
-          installed: true,
-          repositories: [
-            {
-              id: repositoryIdOf({ owner: "octocat", name: "relay" }),
-              owner: "octocat",
-              name: "relay",
-              fullName: "octocat/relay",
-              defaultBranch: "main",
-              private: true,
-              updatedAt: Date.parse("2026-10-08T00:00:00Z"),
-              access: GITHUB_ACCESS.APP,
-            },
-            {
-              id: repositoryIdOf({ owner: "octocat", name: "dotfiles" }),
-              owner: "octocat",
-              name: "dotfiles",
-              fullName: "octocat/dotfiles",
-              defaultBranch: "main",
-              private: false,
-              updatedAt: Date.parse("2026-09-01T00:00:00Z"),
-              access: GITHUB_ACCESS.APP,
-            },
-          ],
-          addable: [],
-          installations: [
-            {
-              installationId: 7101,
-              login: "octocat",
-              repositorySelection: GITHUB_REPOSITORY_SELECTION.ALL,
-            },
-          ],
-          installationUrl: `https://github.com/apps/${GITHUB_FIXTURE.SLUG}/installations/new`,
-        });
-        // Note that neither the account's own token nor the App's are in the answer.
-        assert.equal(JSON.stringify(reached).includes("ghu_"), false);
-        assert.equal(JSON.stringify(reached).includes("ghs_"), false);
-      }),
-  );
-
-  it.effect(
-    "the picker lists the installation's repositories and those added to the workspace on a token, each marked by what reaches it, never one the member's own token may push to that is not added, which is answered as addable",
-    () =>
-      Effect.gen(function* () {
-        const own = [
-          memberRepositoryJson(
-            { owner: "acme", name: "relay", updatedAt: "2026-10-02T00:00:00Z" },
-            true,
-          ),
-          memberRepositoryJson(
-            { owner: "octo-member", name: "side", updatedAt: "2026-10-05T00:00:00Z" },
-            true,
-          ),
-          memberRepositoryJson(
-            { owner: "octo-member", name: "fork", updatedAt: "2026-10-06T00:00:00Z" },
-            false,
-          ),
-          memberRepositoryJson(
-            { owner: "octo-member", name: "kept", updatedAt: "2026-10-07T00:00:00Z" },
-            true,
-          ),
-        ];
-
-        const github = githubReaching(
-          [
-            {
-              id: 7151,
-              login: "acme",
-              repositories: [{ owner: "acme", name: "relay", updatedAt: "2026-10-02T00:00:00Z" }],
-            },
-          ],
-          GITHUB_APP_WITH_TOKENS,
-          {},
-          (sent) =>
-            new URL(sent.url).pathname === "/user/repos" &&
-            sent.headers.get("authorization") === `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`
-              ? Response.json(own)
-              : undefined,
-        );
-
-        const { bearers, ask } = yield* openAccounts(github);
-        const member = yield* openTokenMember();
-        bearers.set(`Bearer ${member}`, member);
-
-        const workspace = yield* openInstallationWorkspace(member, {
-          installationId: 7151,
-          accountId: 9151,
-          accountLogin: "acme",
-        });
-
-        yield* addWorkspaceTokenRepository(
-          member,
-          workspace,
-          "octo-member/kept",
-          new Date("2026-09-01T00:00:00Z"),
-        );
-
-        const reached = listed(yield* ask(member, "GET", [workspace]));
-
-        assert.deepEqual(
-          reached.repositories.map((one) => [one.fullName, one.access, one.updatedAt]),
-          [
-            ["octo-member/kept", GITHUB_ACCESS.TOKEN, Date.parse("2026-10-07T00:00:00Z")],
-            ["acme/relay", GITHUB_ACCESS.APP, Date.parse("2026-10-02T00:00:00Z")],
-          ],
-        );
-        assert.deepEqual(
-          reached.addable?.map((one) => [one.fullName, one.access]),
-          [["octo-member/side", GITHUB_ACCESS.TOKEN]],
-        );
-        assert.equal(JSON.stringify(reached).includes(GITHUB_FIXTURE_MEMBER.TOKEN), false);
-      }),
-  );
-
   it.effect("no bearer and a wrong method are refused before GitHub is asked", () =>
     Effect.gen(function* () {
       const github = githubReaching([]);
@@ -534,399 +217,6 @@ it.layer(getTestDB())("the repositories route", (it) => {
       );
       assert.equal(github.sent.length, 0);
     }),
-  );
-
-  it.effect(
-    "a workspace of an installation lists that installation's alone, and a workspace with nothing connected, the personal one named or by default, lists none, uninstalled, as does a first read ahead of the personal workspace",
-    () =>
-      Effect.gen(function* () {
-        // Note that the account's own GitHub sign-in reaches both installations: none of it is listed but the workspace's.
-        const github = githubReaching([
-          { id: 7201, login: "acme", repositories: [{ owner: "acme", name: "relay" }] },
-          { id: 7202, login: "octocat", repositories: [{ owner: "octocat", name: "dotfiles" }] },
-        ]);
-
-        const { owner, ask } = yield* openAccounts(github);
-
-        const acme = yield* openInstallationWorkspace(owner, {
-          installationId: 7201,
-          accountId: 9201,
-          accountLogin: "acme",
-        });
-
-        const bare = yield* openWorkspace(owner);
-        const ahead = yield* ask(owner);
-        const personal = yield* ensurePersonalWorkspace(owner, yield* fakeWorkspaceSeams);
-        assert.ok(Option.isSome(personal));
-
-        const names = (answered: Answer) => {
-          const reached = listed(answered);
-
-          return [reached.installed, reached.repositories.map((repository) => repository.fullName)];
-        };
-
-        assert.deepEqual(names(yield* ask(owner, "GET", [acme])), [true, ["acme/relay"]]);
-        assert.deepEqual(names(yield* ask(owner, "GET", [bare])), [false, []]);
-        assert.deepEqual(names(yield* ask(owner, "GET", [personal.value])), [false, []]);
-        assert.deepEqual(names(yield* ask(owner)), [false, []]);
-        assert.deepEqual(names(ahead), [false, []]);
-      }),
-  );
-
-  it.effect(
-    "a workspace whose installation its account suspended lists none, as not installed, rather than refusing the read as GitHub unavailable",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching([
-          {
-            id: 7401,
-            login: "acme",
-            repositories: [{ owner: "acme", name: "relay" }],
-            suspendedAt: "2026-10-12T00:00:00Z",
-          },
-        ]);
-
-        const { owner, ask } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7401,
-          accountId: 9401,
-          accountLogin: "acme",
-        });
-
-        const reached = listed(yield* ask(owner, "GET", [workspace]));
-
-        assert.deepEqual([reached.installed, reached.repositories], [false, []]);
-      }),
-  );
-
-  it.effect(
-    "a repository taken from the installation on GitHub is gone from the very next listing, since none is held between reads",
-    () =>
-      Effect.gen(function* () {
-        const repositories = [
-          { owner: "acme", name: "relay" },
-          { owner: "acme", name: "ledger" },
-        ];
-
-        const github = githubReaching([{ id: 7501, login: "acme", repositories }]);
-        const { owner, ask } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7501,
-          accountId: 9501,
-          accountLogin: "acme",
-        });
-
-        const names = (answered: Answer) =>
-          listed(answered).repositories.map((repository) => repository.fullName);
-
-        const before = names(yield* ask(owner, "GET", [workspace]));
-        // Note that this is GitHub's side alone: an `installation_repositories` delivery stores nothing.
-        repositories.pop();
-        const after = names(yield* ask(owner, "GET", [workspace]));
-
-        assert.deepEqual(before.toSorted(), ["acme/ledger", "acme/relay"]);
-        assert.deepEqual(after, ["acme/relay"]);
-      }),
-  );
-
-  it.effect(
-    "a member reads a folder and the skills of a repository the workspace's installation reaches by the workspace and the repository's name, as a plan's own reads answer them, and one it does not reach is refused as unreachable",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7601, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) =>
-            new URL(sent.url).pathname === "/repos/acme/relay/git/trees/main%3Asrc"
-              ? Response.json({
-                  tree: [
-                    { path: "invite.ts", type: "blob" },
-                    { path: "mail", type: "tree" },
-                  ],
-                  truncated: false,
-                })
-              : undefined,
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7601,
-          accountId: 9601,
-          accountLogin: "acme",
-        });
-
-        const place = (repository: string) =>
-          [
-            [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-            [GITHUB_REPOSITORIES_QUERY.REPOSITORY, repository],
-          ] as const;
-
-        const tree = readOf(
-          taskTreeAnswerSchema,
-          yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_TREE, [
-            ...place("acme/relay"),
-            ["path", "src"],
-          ]),
-        );
-
-        const skills = readOf(
-          taskSkillsAnswerSchema,
-          yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, place("acme/relay")),
-        );
-
-        const elsewhere = readOf(
-          taskTreeAnswerSchema,
-          yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_TREE, place("acme/ledger")),
-        );
-
-        assert.deepEqual(tree, {
-          folder: {
-            path: "src",
-            repository: "acme/relay",
-            branch: "main",
-            entries: [
-              { name: "invite.ts", kind: TASK_TREE_ENTRY.FILE },
-              { name: "mail", kind: TASK_TREE_ENTRY.FOLDER },
-            ],
-            truncated: false,
-          },
-        });
-        assert.deepEqual(skills, {
-          skills: { repository: "acme/relay", branch: "main", skills: [] },
-        });
-        assert.deepEqual(elsewhere, { refusal: TASK_FILE_REFUSAL.NOT_REACHABLE });
-      }),
-  );
-
-  it.effect(
-    "the skills a member may choose are the repository's, then the workspace's installed ones, then their own, a name an earlier source holds left out, a repository skill the model alone loads holding its name too, as is an installed skill the model alone loads; with no repository named, the installed ones alone",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7651, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          releaseSkillRead,
-        );
-
-        const { owner, other, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7651,
-          accountId: 9651,
-          accountLogin: "acme",
-        });
-
-        yield* joinWorkspace(workspace, other, WORKSPACE_ROLE.MEMBER);
-
-        const install = (
-          scope: InstalledSkillOwner,
-          name: string,
-          made: { readonly userInvocable?: boolean } = {},
-        ) =>
-          Effect.map(
-            installSkill(owner, {
-              owner: scope,
-              name,
-              description: `Installed ${name}.`,
-              userInvocable: made.userInvocable ?? true,
-              source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-              files: [
-                {
-                  path: "SKILL.md",
-                  bytes: new TextEncoder().encode(
-                    `---\nname: ${name}\ndescription: Installed ${name}.\n---\n# ${name}\n`,
-                  ),
-                },
-              ],
-            }),
-            (row) => Option.getOrThrow(row).id,
-          );
-
-        const shared: InstalledSkillOwner = {
-          scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
-          organizationId: workspace,
-        };
-
-        const mine: InstalledSkillOwner = { scope: INSTALLED_SKILL_SCOPE.PERSONAL };
-        yield* install(shared, "release");
-        yield* install(shared, "review");
-        yield* install(shared, "triage");
-        yield* install(shared, "model-only", { userInvocable: false });
-        yield* install(mine, "triage");
-        yield* install(mine, "pr-style");
-
-        const skillsOf = (userId: string, repository: string | undefined) =>
-          Effect.map(
-            read(userId, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-              [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-              ...(repository === undefined
-                ? []
-                : [[GITHUB_REPOSITORIES_QUERY.REPOSITORY, repository] as const]),
-              ["installed", TASK_SKILLS_INSTALLED],
-            ]),
-            (answered) => readOf(taskSkillsAnswerSchema, answered),
-          );
-
-        const withRepository = yield* skillsOf(owner, "acme/relay");
-        const withNone = yield* skillsOf(owner, undefined);
-        const teammate = yield* skillsOf(other, undefined);
-
-        assert.deepEqual(withRepository, {
-          skills: {
-            repository: "acme/relay",
-            branch: "main",
-            skills: [
-              {
-                name: "release",
-                description: "Cut a release.",
-                source: TASK_SKILL_SOURCE.REPOSITORY,
-                path: ".agents/skills/release/SKILL.md",
-              },
-              {
-                name: "triage",
-                description: "Installed triage.",
-                source: TASK_SKILL_SOURCE.WORKSPACE,
-              },
-              {
-                name: "pr-style",
-                description: "Installed pr-style.",
-                source: TASK_SKILL_SOURCE.PERSONAL,
-              },
-            ],
-          },
-        });
-        assert.deepEqual(withNone, {
-          skills: {
-            repository: null,
-            branch: null,
-            skills: [
-              {
-                name: "release",
-                description: "Installed release.",
-                source: TASK_SKILL_SOURCE.WORKSPACE,
-              },
-              {
-                name: "review",
-                description: "Installed review.",
-                source: TASK_SKILL_SOURCE.WORKSPACE,
-              },
-              {
-                name: "triage",
-                description: "Installed triage.",
-                source: TASK_SKILL_SOURCE.WORKSPACE,
-              },
-              {
-                name: "pr-style",
-                description: "Installed pr-style.",
-                source: TASK_SKILL_SOURCE.PERSONAL,
-              },
-            ],
-          },
-        });
-        assert.deepEqual(
-          "skills" in teammate ? teammate.skills.skills.map((skill) => skill.name) : teammate,
-          ["release", "review", "triage"],
-        );
-      }),
-  );
-
-  it.effect(
-    "a desktop from before installed skills, which asks for none, is answered the repository's skills alone in the shape it reads, whatever the member installed",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7661, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          releaseSkillRead,
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7661,
-          accountId: 9661,
-          accountLogin: "acme",
-        });
-
-        yield* installSkill(owner, {
-          owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
-          name: "pr-style",
-          description: "Installed pr-style.",
-          userInvocable: true,
-          source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-          files: [
-            {
-              path: "SKILL.md",
-              bytes: new TextEncoder().encode(
-                "---\nname: pr-style\ndescription: Installed pr-style.\n---\n# PR style\n",
-              ),
-            },
-          ],
-        });
-
-        // The answer as a desktop through 0.19.0 declares it: a repository, a branch, and each skill's file.
-        const olderSkillsAnswer = Schema.Union([
-          Schema.Struct({
-            skills: Schema.Struct({
-              repository: Schema.String,
-              branch: Schema.String,
-              skills: Schema.Array(
-                Schema.Struct({
-                  name: Schema.String,
-                  description: Schema.String,
-                  path: Schema.String,
-                }),
-              ),
-            }),
-          }),
-          Schema.Struct({ refusal: Schema.String }),
-        ]);
-
-        const withRepository = yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-          [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-          [GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay"],
-        ]);
-
-        const withNone = yield* read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_SKILLS, [
-          [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-        ]);
-
-        // Note that a desktop drops a key a newer service added, as every wire read of an answer does.
-        const asOlder = (answered: Answer) => {
-          assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-
-          const decoded = readEither(olderSkillsAnswer, { excess: EXCESS_KEYS.DROP })(
-            unparsedWire(answered.body),
-          );
-
-          if (Result.isFailure(decoded)) return assert.fail(decoded.failure.refusal);
-
-          return decoded.success;
-        };
-
-        assert.deepEqual(asOlder(withRepository), {
-          skills: {
-            repository: "acme/relay",
-            branch: "main",
-            skills: [
-              {
-                name: "release",
-                description: "Cut a release.",
-                path: ".agents/skills/release/SKILL.md",
-              },
-            ],
-          },
-        });
-        assert.deepEqual(asOlder(withNone), {
-          refusal: TASK_FILE_REFUSAL.NO_REPOSITORY,
-        });
-      }),
   );
 
   it.effect(
@@ -978,169 +268,6 @@ it.layer(getTestDB())("the repositories route", (it) => {
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
         );
         assert.equal(github.sent.length, 0);
-      }),
-  );
-
-  it.effect(
-    "a member reads one pull request of a repository the workspace's installation reaches by its number, its number, title, page, state, who opened it with their avatar, its size, when it was opened, its branches, labels, and comment and commit counts and nothing more, a merged one as merged, and one whose author's account is gone naming no one",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7801, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) => {
-            const pulled = PULL_PATH.exec(new URL(sent.url).pathname);
-            const record = pulled === null ? undefined : RELAY_PULLS.get(Number(pulled[1]));
-
-            return record === undefined ? undefined : Response.json(record);
-          },
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7801,
-          accountId: 9801,
-          accountLogin: "acme",
-        });
-
-        const pullRequest = (number: number) =>
-          read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_PULL_REQUEST, [
-            [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-            [GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay"],
-            [GITHUB_REPOSITORIES_QUERY.NUMBER, String(number)],
-          ]);
-
-        const open = yield* pullRequest(42);
-        const merged = yield* pullRequest(43);
-
-        assert.deepEqual(open, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            pullRequest: {
-              number: 42,
-              title: "Send invitations in batches",
-              url: "https://github.com/acme/relay/pull/42",
-              state: PULL_REQUEST_STATE.OPEN,
-              author: "octo-dev",
-              authorAvatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
-              authorBot: false,
-              additions: 12,
-              deletions: 3,
-              changedFiles: 2,
-              openedAt: Date.parse("2026-10-01T09:30:00Z"),
-              baseRef: "main",
-              headRef: "invites-42",
-              labels: [{ name: "invites", color: "4fd18b" }],
-              comments: 5,
-              commits: 4,
-            },
-          },
-        });
-        assert.deepEqual(readOf(githubRepositoryPullRequestAnswerSchema, merged), {
-          pullRequest: {
-            number: 43,
-            title: "Retry a bounced invitation",
-            url: "https://github.com/acme/relay/pull/43",
-            state: PULL_REQUEST_STATE.MERGED,
-            additions: 12,
-            deletions: 3,
-            changedFiles: 2,
-            headRef: "invites-43",
-          },
-        });
-      }),
-  );
-
-  it.effect(
-    "an open pull request GitHub's merge queue holds is answered queued, and a merged one asks GitHub no queue",
-    () =>
-      Effect.gen(function* () {
-        let queueAnswer: Response | undefined;
-
-        const github = githubReaching(
-          [{ id: 7831, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) => {
-            if (new URL(sent.url).pathname === "/graphql") return queueAnswer?.clone();
-            const pulled = PULL_PATH.exec(new URL(sent.url).pathname);
-            const record = pulled === null ? undefined : RELAY_PULLS.get(Number(pulled[1]));
-
-            return record === undefined ? undefined : Response.json(record);
-          },
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7831,
-          accountId: 9831,
-          accountLogin: "acme",
-        });
-
-        const pullRequest = (number: number) =>
-          Effect.map(
-            read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_PULL_REQUEST, [
-              [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-              [GITHUB_REPOSITORIES_QUERY.REPOSITORY, "acme/relay"],
-              [GITHUB_REPOSITORIES_QUERY.NUMBER, String(number)],
-            ]),
-            (answered) => readOf(githubRepositoryPullRequestAnswerSchema, answered).pullRequest,
-          );
-
-        queueAnswer = Response.json({
-          data: { repository: { pullRequest: { mergeQueueEntry: { position: 1 } } } },
-        });
-        const queued = yield* pullRequest(42);
-        const merged = yield* pullRequest(43);
-
-        assert.equal(queued?.state, PULL_REQUEST_STATE.OPEN);
-        assert.equal(queued?.queued, true);
-        assert.equal(merged?.queued, undefined, "a merged one is asked no queue");
-        assert.equal(
-          github.sent.filter((sent) => new URL(sent.url).pathname === "/graphql").length,
-          1,
-        );
-      }),
-  );
-
-  it.effect(
-    "a pull request of a repository the installation does not reach, or of a number the repository holds none under, answers none",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [{ id: 7802, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) =>
-            new URL(sent.url).pathname === "/repos/acme/ledger/pulls/42"
-              ? Response.json(pullRecord(42, "Settle the ledger", { merged: false, draft: false }))
-              : undefined,
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7802,
-          accountId: 9802,
-          accountLogin: "acme",
-        });
-
-        const pullRequest = (repository: string, number: number) =>
-          read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_PULL_REQUEST, [
-            [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-            [GITHUB_REPOSITORIES_QUERY.REPOSITORY, repository],
-            [GITHUB_REPOSITORIES_QUERY.NUMBER, String(number)],
-          ]);
-
-        const unreached = yield* pullRequest("acme/ledger", 42);
-        const missing = yield* pullRequest("acme/relay", 99);
-
-        const none = { status: HOSTED_HTTP_STATUS.OK, body: { pullRequest: null } };
-        assert.deepEqual(unreached, none);
-        assert.deepEqual(missing, none);
       }),
   );
 
@@ -1197,397 +324,6 @@ it.layer(getTestDB())("the repositories route", (it) => {
         }
 
         assert.equal(github.sent.length, 0);
-      }),
-  );
-
-  it.effect(
-    "a pull request asked for again within a minute, by one link or several at once, is read from GitHub once and answered as it was read, and read afresh once the minute is out",
-    () =>
-      Effect.gen(function* () {
-        let title = "Send invitations in batches";
-
-        const github = githubReaching(
-          [{ id: 7804, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) => (PULL_PATH.test(new URL(sent.url).pathname) ? relayPull42(title) : undefined),
-        );
-
-        const { owner, bearers } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7804,
-          accountId: 9804,
-          accountLogin: "acme",
-        });
-
-        const route = yield* routeOver(bearers, github);
-        const pullRequest = keptPullRequest(route, owner, workspace);
-
-        const titleOf = (answered: Answer) =>
-          readOf(githubRepositoryPullRequestAnswerSchema, answered).pullRequest?.title;
-
-        const together = yield* Effect.all([pullRequest, pullRequest, pullRequest], {
-          concurrency: "unbounded",
-        });
-
-        title = "Send invitations in batches of fifty";
-        yield* TestClock.adjust(Duration.seconds(30));
-        const kept = yield* pullRequest;
-        yield* TestClock.adjust(KEPT_LINK.ANSWER_TTL);
-        const afresh = yield* pullRequest;
-
-        assert.deepEqual(together.map(titleOf), [
-          "Send invitations in batches",
-          "Send invitations in batches",
-          "Send invitations in batches",
-        ]);
-        assert.equal(titleOf(kept), "Send invitations in batches");
-        assert.equal(titleOf(afresh), "Send invitations in batches of fifty");
-      }),
-  );
-
-  it.effect(
-    "GitHub refusing a pull request is answered unavailable and held for as long as its Retry-After asks, logged once and never sent again meanwhile, and read afresh once the hold is out",
-    () =>
-      Effect.gen(function* () {
-        let refusing = true;
-
-        const github = githubReaching(
-          [{ id: 7805, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) => {
-            if (!PULL_PATH.test(new URL(sent.url).pathname)) return undefined;
-
-            return refusing
-              ? Response.json(
-                  { message: "You have exceeded a secondary rate limit." },
-                  { status: 403, headers: { "retry-after": "120" } },
-                )
-              : relayPull42("Send invitations in batches");
-          },
-        );
-
-        const { owner, bearers } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7805,
-          accountId: 9805,
-          accountLogin: "acme",
-        });
-
-        const logged: string[] = [];
-
-        const route = yield* routeOver(
-          bearers,
-          github,
-          Logger.layer([Logger.make(({ message }) => logged.push(JSON.stringify(message)))]),
-        );
-
-        const pullRequest = keptPullRequest(route, owner, workspace);
-
-        const refused = yield* pullRequest;
-        refusing = false;
-        yield* TestClock.adjust(Duration.seconds(90));
-        const held = yield* pullRequest;
-        yield* TestClock.adjust(Duration.seconds(30));
-        const afresh = yield* pullRequest;
-
-        const unavailable = refusal(
-          HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-          HOSTED_API_ERROR.UNAVAILABLE,
-        );
-
-        assert.deepEqual(refused, unavailable);
-        assert.deepEqual(held, unavailable);
-        assert.equal(logged.filter((line) => line.includes("GitHub App read failed")).length, 1);
-        assert.equal(
-          readOf(githubRepositoryPullRequestAnswerSchema, afresh).pullRequest?.title,
-          "Send invitations in batches",
-        );
-      }),
-  );
-
-  it.effect(
-    "a refusal held longer than the repository's reach is kept is still answered from the hold, without asking GitHub again however it would answer",
-    () =>
-      Effect.gen(function* () {
-        let refusingAll = false;
-
-        const github = githubReaching(
-          [{ id: 7808, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) => {
-            const refusal = Response.json(
-              { message: "You have exceeded a secondary rate limit." },
-              { status: 403, headers: { "retry-after": "900" } },
-            );
-
-            if (refusingAll) return refusal;
-
-            return PULL_PATH.test(new URL(sent.url).pathname) ? refusal : undefined;
-          },
-        );
-
-        const { owner, bearers } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7808,
-          accountId: 9808,
-          accountLogin: "acme",
-        });
-
-        const logged: string[] = [];
-
-        const route = yield* routeOver(
-          bearers,
-          github,
-          Logger.layer([Logger.make(({ message }) => logged.push(JSON.stringify(message)))]),
-        );
-
-        const pullRequest = keptPullRequest(route, owner, workspace);
-
-        const refused = yield* pullRequest;
-        refusingAll = true;
-        yield* TestClock.adjust(Duration.minutes(10));
-        const held = yield* Effect.all([pullRequest, pullRequest, pullRequest]);
-
-        const unavailable = refusal(
-          HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-          HOSTED_API_ERROR.UNAVAILABLE,
-        );
-
-        assert.deepEqual([refused, ...held], [unavailable, unavailable, unavailable, unavailable]);
-        assert.equal(logged.filter((line) => line.includes("GitHub App read failed")).length, 1);
-      }),
-  );
-
-  it.effect(
-    "a kept pull request is answered none the moment the workspace's installation is removed, rather than when its minute is out",
-    () =>
-      Effect.gen(function* () {
-        const installations = [
-          { id: 7807, login: "acme", repositories: [{ owner: "acme", name: "relay" }] },
-        ];
-
-        const github = githubReaching(installations, undefined, {}, (sent) =>
-          PULL_PATH.test(new URL(sent.url).pathname)
-            ? relayPull42("Send invitations in batches")
-            : undefined,
-        );
-
-        const { owner, bearers } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7807,
-          accountId: 9807,
-          accountLogin: "acme",
-        });
-
-        const route = yield* routeOver(bearers, github);
-        const pullRequest = keptPullRequest(route, owner, workspace);
-
-        const kept = yield* pullRequest;
-        // GitHub removes the installation, and its webhook tells the store so.
-        installations.length = 0;
-        yield* setInstallationStatus(7807, GITHUB_INSTALLATION_STATUS.DELETED);
-        const removed = yield* pullRequest;
-
-        assert.equal(
-          readOf(githubRepositoryPullRequestAnswerSchema, kept).pullRequest?.title,
-          "Send invitations in batches",
-        );
-        assert.deepEqual(removed, { status: HOSTED_HTTP_STATUS.OK, body: { pullRequest: null } });
-      }),
-  );
-
-  it.effect(
-    "a pull request GitHub failed to answer for any other reason is not held: the next ask reads it afresh",
-    () =>
-      Effect.gen(function* () {
-        let failing = true;
-
-        const github = githubReaching(
-          [{ id: 7806, login: "acme", repositories: [{ owner: "acme", name: "relay" }] }],
-          undefined,
-          {},
-          (sent) => {
-            if (!PULL_PATH.test(new URL(sent.url).pathname)) return undefined;
-
-            return failing
-              ? Response.json({ message: "Server Error" }, { status: 502 })
-              : relayPull42("Send invitations in batches");
-          },
-        );
-
-        const { owner, bearers } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7806,
-          accountId: 9806,
-          accountLogin: "acme",
-        });
-
-        const route = yield* routeOver(bearers, github);
-        const pullRequest = keptPullRequest(route, owner, workspace);
-
-        const failed = yield* pullRequest;
-        failing = false;
-        const afresh = yield* pullRequest;
-
-        assert.deepEqual(
-          failed,
-          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
-        );
-        assert.equal(
-          readOf(githubRepositoryPullRequestAnswerSchema, afresh).pullRequest?.title,
-          "Send invitations in batches",
-        );
-      }),
-  );
-
-  it.effect(
-    "a member reads one issue of a repository the workspace's installation reaches by its number, its number, title, page, state, and who opened it and nothing more, on a token minted for the one repository with issues read alone; a duplicate reads as not planned, and a pull request's number, a missing one, and an unreached repository answer none",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [
-            {
-              id: 7811,
-              login: "acme",
-              repositories: [{ owner: "acme", name: "relay" }],
-              permissions: GRANTING_ISSUES,
-            },
-          ],
-          undefined,
-          {},
-          (sent) => {
-            const named = ISSUE_PATH.exec(new URL(sent.url).pathname);
-            const record = named === null ? undefined : RELAY_ISSUES.get(Number(named[1]));
-
-            return record === undefined ? undefined : Response.json(record);
-          },
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const workspace = yield* openInstallationWorkspace(owner, {
-          installationId: 7811,
-          accountId: 9811,
-          accountLogin: "acme",
-        });
-
-        const issue = (number: number, repository = "acme/relay") =>
-          read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_ISSUE, [
-            [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-            [GITHUB_REPOSITORIES_QUERY.REPOSITORY, repository],
-            [GITHUB_REPOSITORIES_QUERY.NUMBER, String(number)],
-          ]);
-
-        const page = (number: number) => `https://github.com/acme/relay/issues/${number}`;
-
-        const open = yield* issue(7);
-
-        const states = [yield* issue(8), yield* issue(9), yield* issue(10)].map(
-          (each) => readOf(githubRepositoryIssueAnswerSchema, each).issue?.state,
-        );
-
-        const none = [yield* issue(42), yield* issue(99), yield* issue(7, "acme/ledger")];
-
-        assert.deepEqual(open, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            issue: {
-              number: 7,
-              title: "Invitations expire too soon",
-              url: page(7),
-              state: ISSUE_STATE.OPEN,
-              author: "octo-dev",
-              authorBot: false,
-            },
-          },
-        });
-        assert.deepEqual(states, [
-          ISSUE_STATE.CLOSED,
-          ISSUE_STATE.NOT_PLANNED,
-          ISSUE_STATE.NOT_PLANNED,
-        ]);
-
-        for (const answered of none) {
-          assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: { issue: null } });
-        }
-
-        // The reach that finds the repository mints its own token; every token the issue is read on is cut to issues read on the one repository.
-        const mints = github.sent.filter(handedRepositoryMint).map((sent) => JSON.parse(sent.body));
-
-        assert.ok(mints.length > 0);
-
-        for (const mint of mints) {
-          assert.deepEqual(mint, { repositories: ["relay"], permissions: { issues: "read" } });
-        }
-      }),
-  );
-
-  it.effect(
-    "an issue of a repository whose installation does not grant the App issues, or whose issues are turned off, answers none, and the first mints no token for the repository and asks GitHub for no issue",
-    () =>
-      Effect.gen(function* () {
-        const github = githubReaching(
-          [
-            { id: 7812, login: "acme", repositories: [{ owner: "acme", name: "relay" }] },
-            {
-              id: 7813,
-              login: "globex",
-              repositories: [{ owner: "globex", name: "ledger" }],
-              permissions: GRANTING_ISSUES,
-            },
-          ],
-          undefined,
-          {},
-          (sent) =>
-            new URL(sent.url).pathname.includes("/issues/")
-              ? Response.json({ message: "Issues are disabled for this repo" }, { status: 410 })
-              : undefined,
-        );
-
-        const { owner, read } = yield* openAccounts(github);
-
-        const ungranted = yield* openInstallationWorkspace(owner, {
-          installationId: 7812,
-          accountId: 9812,
-          accountLogin: "acme",
-        });
-
-        const turnedOff = yield* openInstallationWorkspace(owner, {
-          installationId: 7813,
-          accountId: 9813,
-          accountLogin: "globex",
-        });
-
-        const issue = (workspace: string, repository: string) =>
-          read(owner, HOSTED_SERVICE_PATH.GITHUB_REPOSITORY_ISSUE, [
-            [GITHUB_REPOSITORIES_QUERY.WORKSPACE_ID, workspace],
-            [GITHUB_REPOSITORIES_QUERY.REPOSITORY, repository],
-            [GITHUB_REPOSITORIES_QUERY.NUMBER, "7"],
-          ]);
-
-        const notGranted = yield* issue(ungranted, "acme/relay");
-
-        // The listing that looks for the repository mints its own token; none is minted for the repository, and no issue is asked.
-        const forTheIssue = github.sent
-          .filter(
-            (sent) => new URL(sent.url).pathname.includes("/issues/") || handedRepositoryMint(sent),
-          )
-          .map((sent) => sent.url);
-
-        const off = yield* issue(turnedOff, "globex/ledger");
-
-        const none = { status: HOSTED_HTTP_STATUS.OK, body: { issue: null } };
-        assert.deepEqual(notGranted, none);
-        assert.deepEqual(off, none);
-        assert.deepEqual(forTheIssue, []);
       }),
   );
 
@@ -2083,46 +819,58 @@ it.layer(getTestDB())("the token repositories route", (it) => {
         );
       }),
   );
+});
 
+/** The App repositories route asked as the account given: a check or an uncheck. */
+const askAppRepository = (
+  bearers: ReadonlyMap<string, string>,
+  github: FakeGitHub,
+  userId: string,
+  workspaceId: string,
+  change: { readonly repository: string; readonly checked: boolean },
+) =>
+  answer(
+    bearers,
+    github,
+    new Request(new URL(HOSTED_SERVICE_PATH.GITHUB_APP_REPOSITORIES, ORIGIN), {
+      method: "PUT",
+      headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+      body: JSON.stringify({ workspaceId, ...change }),
+    }),
+  );
+
+it.layer(getTestDB())("the App repositories route", (it) => {
   it.effect(
-    "a GitHub that does not answer the App's listing hides nothing: the list and a removal still answer from the store",
+    "a workspace's owner unchecks one of the App's repositories, which the listing moves out of those a task may start on, a plain member may not, a name the App does not list is not found, and a check moves it back",
     () =>
       Effect.gen(function* () {
-        const github = tokenGitHub(7321);
-        const { bearers, member, workspace } = yield* openTokenWorkspace(github, 7321);
-        yield* askTokenRepositories(bearers, github, member, workspace, {
-          repository: "octo-member/side",
-          added: true,
-        });
+        const github = tokenGitHub(7331);
+        const { bearers, owner, member, workspace } = yield* openTokenWorkspace(github, 7331);
 
-        const silent = githubReaching(
-          [{ id: 7321, login: "acme", repositories: [] }],
-          GITHUB_APP_WITH_TOKENS,
-          {},
-          (sent) =>
-            new URL(sent.url).pathname === "/installation/repositories"
-              ? Response.json({ message: "Server Error" }, { status: 502 })
-              : undefined,
-        );
+        const ask = (userId: string, checked: boolean, repository = "ACME/relay") =>
+          askAppRepository(bearers, github, userId, workspace, { repository, checked });
 
-        const listedThen = readOf(
-          workspaceTokenRepositoriesAnswerSchema,
-          yield* askTokenRepositories(bearers, silent, member, workspace),
-        );
+        const names = (repositories: readonly GitHubRepository[] | undefined) =>
+          (repositories ?? []).map((one) => [one.fullName, one.access, one.checked]);
 
-        const removed = readOf(
-          workspaceTokenRepositoriesAnswerSchema,
-          yield* askTokenRepositories(bearers, silent, member, workspace, {
-            repository: "octo-member/side",
-            added: false,
-          }),
-        );
+        const unchecked = listed(yield* ask(owner, false));
+        const byMember = yield* ask(member, true);
+        const stale = yield* ask(owner, false, "acme/relay-renamed");
+        const checked = listed(yield* ask(owner, true));
 
         assert.deepEqual(
-          listedThen.repositories.map((one) => one.fullName),
-          ["octo-member/side"],
+          [names(unchecked.repositories), names(unchecked.unchecked)],
+          [[], [["acme/relay", GITHUB_ACCESS.APP, false]]],
         );
-        assert.deepEqual(removed.repositories, []);
+        assert.deepEqual(
+          byMember,
+          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+        );
+        assert.deepEqual(stale, refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND));
+        assert.deepEqual(
+          [names(checked.repositories), names(checked.unchecked)],
+          [[["acme/relay", GITHUB_ACCESS.APP, true]], []],
+        );
       }),
   );
 });

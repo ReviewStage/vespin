@@ -14,58 +14,34 @@ import {
 } from "../native/microphone-route";
 import type { DesktopConfig } from "./desktop-config";
 
-/** How often the microphone is read while System Settings stands open over the app, as Settings reads computer use's grants. */
 const MICROPHONE_AWAY_READ_MS = 1000;
 
-/** Electron's media-access status word, read as one this build names; Electron documents no other. */
 const readMicrophoneStatusWord = Schema.decodeUnknownSync(
   Schema.Literals(Object.values(MICROPHONE_STATUS)),
 );
 
-/** The capabilities this node offers the host by name; a capability no node offers is a typed refusal there. */
 interface NativeNodeCapabilities {
-  /** Hands an address to the operating system; a throw is an open that did not land. */
   openExternal: (url: string) => Promise<void>;
 }
 
 interface NativeNodeDependencies {
   config: DesktopConfig;
-  /** Where what these devices answer is written; the windows are told from it. */
   state: AppStateStore;
 }
 
 export interface NativeNode extends DesktopService {
   readonly capabilities: NativeNodeCapabilities;
-  /**
-   * Reads macOS's own answer now and writes it to the document. The
-   * permission is the system's to move, and it moves while the app runs, so
-   * every reader takes it afresh rather than trusting what was written last.
-   */
   refreshMicrophoneStatus: () => MicrophoneStatus;
   requestMicrophone: () => Promise<MicrophoneStatus>;
-  /**
-   * Reads the microphone every second until the app comes to the front
-   * again, as System Settings opens over it, so a grant the developer makes
-   * there is seen while they are still behind it; one that turns it on
-   * calls `onGranted` and ends the read. A window covered that long is told
-   * no document, so the come-forward is main's to do here.
-   */
   watchMicrophoneUntilActive: (onGranted: () => void) => void;
   microphoneRouteWatcher: () => MicrophoneRouteWatch | undefined;
 }
 
-/**
- * What this machine's own devices answer: the capabilities the host asks this
- * node for by name, the microphone's permission, and the watcher that reports
- * where the developer would be heard from. None of it reads audio or writes a
- * device.
- */
 export function createNativeNode(dependencies: NativeNodeDependencies): NativeNode {
   const { config, state } = dependencies;
   let microphoneRouteWatcher: MicrophoneRouteWatch | undefined;
   let microphoneAwayRead: ReturnType<typeof setInterval> | undefined;
 
-  /** One write of what this machine's own devices answer, into the one document. */
   function writeAudio(patch: {
     microphoneStatus?: MicrophoneStatus;
     microphoneRoute?: MicrophoneRoute | undefined;
@@ -96,7 +72,6 @@ export function createNativeNode(dependencies: NativeNodeDependencies): NativeNo
     return status;
   }
 
-  /** The microphone read again where the developer may have changed it in System Settings; written only where it moved, so a read tells the windows nothing new. */
   function rereadMicrophone(): void {
     if (readMicrophoneStatus() !== state.snapshot().audio.microphoneStatus)
       refreshMicrophoneStatus();
@@ -107,7 +82,6 @@ export function createNativeNode(dependencies: NativeNodeDependencies): NativeNo
     microphoneAwayRead = undefined;
   }
 
-  /** The microphone read again as the app comes to the front, which ends any read while it was away. */
   function microphoneOnActive(): void {
     stopMicrophoneAwayRead();
     rereadMicrophone();

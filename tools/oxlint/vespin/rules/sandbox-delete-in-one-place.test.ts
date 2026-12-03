@@ -23,7 +23,6 @@ RuleTester.it = it;
 
 const tester = new RuleTester();
 
-/** The code in a generator's body, after the import, as an `Effect.gen` body yields the service. */
 function inGenerator(code: string): string {
   return `${SANDBOX}function* body() {\n${code}\n}`;
 }
@@ -34,9 +33,7 @@ function service(code: string): { code: string; filename: string } {
 
 tester.run("sandbox-delete-in-one-place", sandboxDeleteInOnePlaceRule, {
   valid: [
-    // A map's or a table's delete is no sandbox's.
     service(`const api = yield* Sandbox;\nwaiting.delete(id);\ndb.delete(agent);`),
-    // The file that owns deleting an agent's sandbox deletes it.
     { code: inGenerator("const api = yield* Sandbox;\napi.delete(name);"), filename: OWNER_FILE },
   ],
   invalid: [
@@ -44,7 +41,6 @@ tester.run("sandbox-delete-in-one-place", sandboxDeleteInOnePlaceRule, {
       ...service(`const api = yield* Sandbox;\napi.delete(name);`),
       errors: [{ messageId: "deleteOutsideOwner", data: { name: "delete" } }],
     },
-    // However the service is reached: typed, through a callback, or yielded in place.
     {
       ...service(
         `function f(own: SandboxService) { return own.delete(name); }\nSandbox.use((api) => api.deleteDrive(name));\n(yield* Sandbox).delete(name);`,
@@ -55,7 +51,6 @@ tester.run("sandbox-delete-in-one-place", sandboxDeleteInOnePlaceRule, {
         { messageId: "deleteOutsideOwner", data: { name: "delete" } },
       ],
     },
-    // A helper that deletes one is refused by name.
     {
       code: 'import { consumeSandboxRelease } from "./session-sandboxes.js";\nconsumeSandboxRelease(name);',
       filename: SERVICE_FILE,

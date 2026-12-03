@@ -2,6 +2,7 @@
  * workspace-settings-words.ts -- what Settings › Workspace says about its members, its invitations, and leaving, on the desktop, the web, and the iOS app alike.
  */
 
+import { WORKSPACE_CALL_FAILURE } from "./workspace-call.js";
 import { INVITATION_ROLE } from "./workspace-invitation-wire.js";
 
 /** What a member's ⋯ offers and what its removal asks, the role changes the owner's alone. */
@@ -84,6 +85,12 @@ export const LEAVE_WORDS = {
   OWNER: "You're its owner. Make an admin the owner first, then you can leave.",
   OWNER_NO_ADMIN:
     "You're its owner. Make a member an admin, then make them the owner, and you can leave.",
+  /** The owner of a workspace no one else is in, who has no member to promote: only an admin can be handed it. */
+  OWNER_ALONE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it.",
+  /** The same on the iOS app, which has no Delete: it says where the workspace can be deleted. */
+  OWNER_ALONE_ELSEWHERE:
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it on the desktop or the web.",
   OWN: (name: string | undefined) =>
     name === undefined
       ? "Your own workspace isn't affected."
@@ -123,3 +130,20 @@ export const PHOTO_REFUSAL = {
   UNREADABLE: (name: string) => `${name} could not be read.`,
   TOO_LARGE: (name: string) => `${name} is too large for a workspace photo.`,
 } as const;
+
+/** What Settings › Slack says where the team's channels could not be read, by the refusal the read named. */
+const SLACK_CHANNELS_REFUSED = new Map<string, string>([
+  [WORKSPACE_CALL_FAILURE.NOT_FOUND, "This workspace is no longer available to you."],
+  [
+    WORKSPACE_CALL_FAILURE.NOT_PERMITTED,
+    "Only the workspace's owners and admins can see its Slack channels.",
+  ],
+]);
+
+/** Why the Slack team's channels could not be read: the refusal named in words, and the generic line for a failure with no named reason. */
+export function slackChannelsFailedWords(refusal: string | undefined): string {
+  return (
+    (refusal === undefined ? undefined : SLACK_CHANNELS_REFUSED.get(refusal)) ??
+    "Could not read the Slack team's channels."
+  );
+}

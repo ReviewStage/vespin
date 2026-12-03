@@ -101,6 +101,13 @@
   --ui-color-working-tint: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
   --ui-color-starting-tint: color-mix(in srgb, var(--ui-color-starting) 14%, transparent);
   --ui-color-attention-tint: color-mix(in srgb, var(--ui-color-attention) 14%, transparent);
+  /* A feed card that needs the reader, washed faintly in the attention ink
+     under its words: fainter in the dark, where amber over a dark ground
+     turns brown under the boxes the card holds. */
+  --ui-color-attention-wash: light-dark(
+    color-mix(in srgb, var(--ui-color-attention) 6%, transparent),
+    color-mix(in srgb, var(--ui-color-attention) 4%, transparent)
+  );
   --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
   --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
@@ -191,6 +198,7 @@
   --ui-color-working-tint: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
   --ui-color-starting-tint: color-mix(in srgb, var(--ui-color-starting) 14%, transparent);
   --ui-color-attention-tint: color-mix(in srgb, var(--ui-color-attention) 14%, transparent);
+  --ui-color-attention-wash: color-mix(in srgb, var(--ui-color-attention) 6%, transparent);
   --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
   --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
@@ -258,6 +266,7 @@
   --ui-color-working-tint: color-mix(in srgb, var(--ui-color-working) 14%, transparent);
   --ui-color-starting-tint: color-mix(in srgb, var(--ui-color-starting) 14%, transparent);
   --ui-color-attention-tint: color-mix(in srgb, var(--ui-color-attention) 14%, transparent);
+  --ui-color-attention-wash: color-mix(in srgb, var(--ui-color-attention) 4%, transparent);
   --ui-color-complete-tint: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --ui-color-merged-tint: color-mix(in srgb, var(--ui-color-merged) 14%, transparent);
   --ui-color-danger-tint: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
@@ -314,4 +323,14 @@
     color-mix(in srgb, var(--ui-color-text) 8%, var(--ui-color-sidebar)),
     var(--ui-color-sidebar)
   );
+}
+
+/* The open row of a column of rows (`NavItem`'s current place, `ListRow`'s
+   sheet look): its ground and its edge, lifted as a card is, in the
+   surface's fill with a hairline and the card's shadow. A column that
+   draws its open row another way sets both (the sidebar's,
+   `--ui-sidebar-row-current-*`). */
+[data-ui-profile] {
+  --ui-row-current-fill: var(--ui-color-surface);
+  --ui-row-current-edge: 0 0 0 1px var(--ui-color-border), var(--ui-shadow-card);
 }

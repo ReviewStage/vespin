@@ -27,10 +27,11 @@ import { agentName } from "@repo/features/model-label";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxWithOlder } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { inArray, useLiveQuery } from "@tanstack/react-db";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
-import { inboxItemsQuery } from "../live-reads.js";
+import { inboxItemsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { agentPageQueryOptions } from "./agent-reads.js";
 
@@ -99,9 +100,9 @@ export function useTasklessInboxGroups(
   models: readonly CatalogModel[] | undefined,
   older?: AppInboxItems | undefined,
 ): TasklessInboxGroups {
-  const feed = useQuery(inboxItemsQuery());
-  const fed = feed.data?.agents;
-  const { data: feedData } = feed;
+  const feed = useHeld(inboxItemsQuery());
+  const feedData = heldValue(feed);
+  const fed = feedData?.agents;
 
   const all = useMemo(
     () =>
@@ -221,7 +222,7 @@ export function useTasklessInboxGroups(
     whole: fed,
     listed: withOlder,
     listedWhole: all ?? fed,
-    pending: feed.isPending || naming,
-    failed: feed.isError,
+    pending: feed.standing === HELD_STANDING.NEVER || naming,
+    failed: feed.standing === HELD_STANDING.NEVER_FAILED,
   };
 }

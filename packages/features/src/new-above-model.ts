@@ -1,41 +1,90 @@
-/**
- * new-above-model.ts -- which entries of a feed came to stand above the one the reader holds, the count a feed's "↑ N new" says.
- *
- * A feed lists its newest entries first and keeps the reader on the entry
- * they read as others land above it, so it says how many landed: each key
- * standing above the held entry now that did not stand above it before,
- * whether new to the feed or moved up past the reader. The count is kept
- * across changes, each landing adding to it and an entry gone from the
- * feed leaving it, until the reader goes up to them or lets it go.
- *
- * It reads no DOM and no React, so the panel and the iPhone count alike.
- */
+function movedUp(before: readonly string[], after: readonly string[]): ReadonlySet<string> {
+  const listed = new Set(after);
 
-/** The keys standing before `key` in `keys`; none where `key` is not among them. */
-function keysBefore(keys: readonly string[], key: string): readonly string[] {
-  const at = keys.indexOf(key);
+  const was = new Map<string, number>();
 
-  return at < 0 ? [] : keys.slice(0, at);
+  for (const key of before) if (listed.has(key)) was.set(key, was.size);
+
+  const kept = after.filter((key) => was.has(key));
+  const ranks = kept.map((key) => was.get(key) ?? 0);
+
+  const tops: number[] = [];
+  const back: number[] = [];
+
+  ranks.forEach((rank, at) => {
+    let low = 0;
+    let high = tops.length;
+
+    while (low < high) {
+      const middle = (low + high) >> 1;
+
+      if ((ranks[tops[middle] ?? 0] ?? 0) < rank) low = middle + 1;
+      else high = middle;
+    }
+
+    back[at] = low > 0 ? (tops[low - 1] ?? -1) : -1;
+    tops[low] = at;
+  });
+
+  const run = new Set<number>();
+
+  for (let at = tops.at(-1) ?? -1; at >= 0; at = back[at] ?? -1) run.add(at);
+
+  return new Set(kept.filter((key, at) => !run.has(at) && at < (was.get(key) ?? 0)));
 }
 
-/**
- * The keys counted new once the feed's keys went from `before` to `after`
- * with the reader holding `held`: those `counted` still listed, and each
- * key standing above `held` in `after` that did not in `before`. The very
- * set where nothing changed of it.
- */
-export function landedAbove(
-  counted: ReadonlySet<string>,
-  before: readonly string[],
-  after: readonly string[],
-  held: string,
-): ReadonlySet<string> {
-  const listed = new Set(after);
-  const stood = new Set(keysBefore(before, held));
-  const landed = keysBefore(after, held).filter((key) => !stood.has(key) && !counted.has(key));
-  const kept = [...counted].filter((key) => listed.has(key));
+export interface HeldRows {
+  readonly keys: ReadonlySet<string>;
+  readonly rising: ReadonlySet<string>;
+}
 
-  return landed.length === 0 && kept.length === counted.size
-    ? counted
-    : new Set([...kept, ...landed]);
+export interface NewAboveCount {
+  readonly counted: ReadonlySet<string>;
+  readonly risen: ReadonlySet<string>;
+}
+
+export const NO_NEW_ABOVE: NewAboveCount = { counted: new Set(), risen: new Set() };
+
+export function newAboveCounted(input: {
+  readonly was: NewAboveCount;
+  readonly held: HeldRows;
+  readonly keys: readonly string[];
+  readonly shown: readonly string[] | undefined;
+  readonly rising: readonly string[];
+}): NewAboveCount {
+  const { was, held, keys } = input;
+  const drawn = new Set(input.shown ?? keys);
+  const listed = new Set(keys.filter((key) => drawn.has(key)));
+  const moved = movedUp([...held.keys], keys);
+  const rose = new Set(input.rising.filter((key) => !held.rising.has(key)));
+
+  const landed = keys.filter(
+    (key) => (!held.keys.has(key) || moved.has(key) || rose.has(key)) && drawn.has(key),
+  );
+
+  const still = new Set(landed);
+
+  const risen = new Set(
+    landed.filter(
+      (key) =>
+        held.keys.has(key) && !moved.has(key) && !(was.counted.has(key) && !was.risen.has(key)),
+    ),
+  );
+
+  const kept = [...was.counted].filter(
+    (key) => listed.has(key) && !(was.risen.has(key) && !still.has(key)),
+  );
+
+  const added = landed.filter((key) => !was.counted.has(key));
+
+  const counted =
+    added.length === 0 && kept.length === was.counted.size
+      ? was.counted
+      : new Set([...kept, ...added]);
+
+  const sameRisen = risen.size === was.risen.size && [...risen].every((key) => was.risen.has(key));
+
+  return counted === was.counted && sameRisen
+    ? was
+    : { counted, risen: sameRisen ? was.risen : risen };
 }

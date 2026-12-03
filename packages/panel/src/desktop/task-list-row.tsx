@@ -152,7 +152,7 @@ function OpenPullRequests({ task }: { task: TaskSummary }): React.JSX.Element | 
 /**
  * Draws a row of the task `handed` as the list holds it now, so a delivery
  * moving that task alone, as each turn of its agents does, draws this row and
- * not the list holding it (`useRecentTasks`, `useNamedTasksAtRest`); the task
+ * not the list holding it (`useNamedTasksAtRest`); the task
  * handed stands until the list holds it, as a row leaving or one not listed
  * yet does.
  */
@@ -250,7 +250,7 @@ export function TaskListRow({
     openPullRequests(pullRequests).length > 0 &&
     taskAgentsStatus(task.agents, pullRequests).kind === TASK_AGENTS_STATUS.PULL_REQUEST;
 
-  const actions = useTaskMenuItems(tasks, task.id, task.name, {
+  const actions = useTaskMenuItems(tasks, task.id, {
     rename: rename.begin,
     drawn: true,
     kind: TASK_MENU_KIND.ROW,

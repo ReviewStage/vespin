@@ -982,6 +982,7 @@ interface StandingFields {
   readonly status?: TaskStatus;
   readonly priority?: TaskPriority;
   readonly assignee?: NonNullable<TaskSummary["assignee"]> | null;
+  readonly manager?: NonNullable<TaskSummary["manager"]> | null;
 }
 
 /** An agent's answer to a write as whether it was kept, with what refused it where it was not. */
@@ -1032,14 +1033,17 @@ export const ROW_WRITE = {
         status: statusOf(task),
         priority: priorityOf(task),
         assignee: task.assignee ?? null,
+        manager: task.manager ?? null,
       };
     },
-    // Note that a member assigned is compared by id alone, because the name the window drew them by gives way to the service's.
-    holds: ({ assignee, ...now }, { assignee: wanted, ...rest }) =>
+    // Note that a member assigned and a Manager are compared by id alone, because the name the window drew them by gives way to the service's.
+    holds: ({ assignee, manager, ...now }, { assignee: wanted, manager: wantedManager, ...rest }) =>
       holdsEach(now, rest) &&
-      (wanted === undefined || (assignee?.userId ?? null) === (wanted?.userId ?? null)),
+      (wanted === undefined || (assignee?.userId ?? null) === (wanted?.userId ?? null)) &&
+      (wantedManager === undefined ||
+        (manager?.agentId ?? null) === (wantedManager?.agentId ?? null)),
     kind: ACT_KIND.TASKS_SET_STANDING,
-    send: (send, taskId, { assignee, ...standing }) =>
+    send: (send, taskId, { assignee, manager, ...standing }) =>
       askKept(
         send({
           taskId,
@@ -1049,6 +1053,11 @@ export const ROW_WRITE = {
             : assignee === null
               ? { assigneeId: null }
               : { assigneeId: assignee.userId, assigneeName: assignee.name }),
+          ...(manager === undefined
+            ? undefined
+            : manager === null
+              ? { managerAgentId: null }
+              : { managerAgentId: manager.agentId, manager }),
         }),
       ),
     unmasked: true,

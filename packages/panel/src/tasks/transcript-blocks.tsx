@@ -250,7 +250,7 @@ import { WorkingTime } from "./working-time.js";
  * An address the window opens nothing for, a file's say: a link's line,
  * dotted, with the address as its hint.
  */
-export const INERT_LINK_CLASS =
+const INERT_LINK_CLASS =
   "text-link-inert underline decoration-dotted decoration-inert-link decoration-1 underline-offset-[0.24em]";
 
 /**
@@ -1270,6 +1270,9 @@ const CALL_ICON = {
   [CALL_KIND.LIST_PORTS]: PlugIcon,
   [CALL_KIND.SHARE_PORT]: LinkIcon,
   [CALL_KIND.UNSHARE_PORT]: UnlinkIcon,
+  [CALL_KIND.READ_SANDBOX_SETUP]: ScrollTextIcon,
+  [CALL_KIND.EDIT_SANDBOX_SETUP]: PencilLineIcon,
+  [CALL_KIND.EDIT_RUN_ACTION]: PencilLineIcon,
   [CALL_KIND.UPDATE_AGENT]: PencilLineIcon,
   [CALL_KIND.READ_TASK]: FileTextIcon,
   [CALL_KIND.CREATE_SECTION]: FolderPlusIcon,
@@ -1290,6 +1293,7 @@ const CALL_ICON = {
   [CALL_KIND.READ_PAGE]: () => <EntityGlyph kind={ENTITY_KIND.PAGE} />,
   [CALL_KIND.SHOW_IMAGE]: ImageIcon,
   [CALL_KIND.OPEN_PULL_REQUEST]: () => <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
+  [CALL_KIND.PULL_REQUEST_EVIDENCE]: () => <EntityGlyph kind={ENTITY_KIND.PULL_REQUEST} />,
   [CALL_KIND.SLEEP]: TimerIcon,
   [CALL_KIND.SCHEDULE_WAKEUP]: AlarmClockCheckIcon,
   [CALL_KIND.CANCEL_WAKEUP]: AlarmClockOffIcon,
@@ -1428,9 +1432,6 @@ function calledChip(
 
 /** Whose Mac a transcript's Mac commands ran on, its agent's starter, the reader's own among them (`macOwnerOf`); none where the window cannot tell, whose ran on the reader's own as far as it knows. */
 const MacOwnerContext = createContext<Actor | undefined>(undefined);
-
-/** Names whose Mac the transcript under it ran its Mac commands on. */
-export const MacOwnerProvider = MacOwnerContext.Provider;
 
 /** Whose Mac the transcript ran its Mac commands on, as `MacOwnerProvider` names it; none where the window cannot tell. */
 export function useMacOwner(): Actor | undefined {

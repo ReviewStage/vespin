@@ -16,6 +16,20 @@ env:
     commands:
       - tapOn:
           point: "50%, 20%"
+# Note that an action sheet anchored to a view stands where its view does,
+# so a row near the list's top stands it over the tap's point, and the tap
+# fell on the sheet itself (tasks.yaml's Mark as Done? on Weekly digest
+# email, which Home's Unread stands near its top, run 46927654981); where the
+# question still stands once the tap settled, the tap off goes lower in the
+# window, clear of a sheet anchored up there.
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "${QUESTION}"
+      notVisible: "Cancel"
+    commands:
+      - tapOn:
+          point: "50%, 75%"
 - runFlow:
     when:
       visible: "Cancel"

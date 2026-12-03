@@ -12,7 +12,7 @@
  * asked.
  */
 
-import { AUTOMATION_FOLLOW } from "@repo/features/automation-view";
+import { AUTOMATION_FOLLOW, type AutomationRunsOlderView } from "@repo/features/automation-view";
 import type {
   AutomationRunSummary,
   AutomationSummary,
@@ -35,19 +35,23 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   selectAutomationRuns,
   selectWorkspaceAutomations,
+  selectWorkspaceExperiment,
   selectWorkspaceRuns,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import { BUZZ, buzz, GLYPH, ROW_ACTION_TONE, type RowAction } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-/** A held read as a page draws it: its rows once read, whether it failed before it ever answered, and its Try again. */
+/** A held read as a page draws it (`useHeld`): its rows, kept from an earlier launch or live, whether it failed before it ever answered, and its Try again. */
 export interface AutomationsRead<Rows> {
   readonly rows: Rows | undefined;
   readonly failed: boolean;
@@ -68,10 +72,7 @@ export function useWorkspaceAutomations(
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectWorkspaceAutomations(workspaceId ?? ""), [workspaceId]),
-  });
+  const held = useHeld(useMemo(() => selectWorkspaceAutomations(workspaceId ?? ""), [workspaceId]));
 
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
@@ -80,7 +81,7 @@ export function useWorkspaceAutomations(
     );
   }, [acts, workspaceId]);
 
-  return { rows: held?.rows, failed: held?.failed === true, retry };
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 /** One automation's runs, newest fired first, followed while the caller is drawn; none while no automation is named. */
@@ -92,10 +93,7 @@ export function useAutomationRuns(
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.RUNS, id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectAutomationRuns(automationId ?? ""), [automationId]),
-  });
+  const held = useHeld(useMemo(() => selectAutomationRuns(automationId ?? ""), [automationId]));
 
   const retry = useCallback(() => {
     if (automationId === undefined) return;
@@ -104,7 +102,88 @@ export function useAutomationRuns(
     );
   }, [acts, automationId]);
 
-  return { rows: held?.rows, failed: held?.failed === true, retry };
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
+}
+
+/** An automation's older runs as the All runs page draws them: its ask of the next page, and where the last one stands. */
+export interface OlderRuns {
+  /** Asks the next page; none where nothing older stands to read or the experiment is off in the workspace. */
+  readonly load: (() => void) | undefined;
+  /** Asks the page again after it failed, as Try again does. */
+  readonly retry: () => void;
+  readonly failed: boolean;
+}
+
+/**
+ * The shared pager of older runs: asks `read` for the next page as the
+ * reader scrolls to the oldest run drawn (`oldest`), where Instant surfaces
+ * is on in `workspaceId`. Note that the host lays each page under the held
+ * runs, so no drawn row moves; and that once `read` says nothing older
+ * stands the ask stops at the oldest run drawn, while a failed page stops
+ * there until Try again. `read` is the act of the runs paged, so one automation's
+ * and a workspace's share it.
+ */
+function useOlderRunsPage(
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+  read: () => Promise<AutomationRunsOlderView>,
+): OlderRuns {
+  const select = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    [workspaceId],
+  );
+
+  const { data: on = false } = useQuery({ ...appStateQuery, select });
+  const [stopped, setStopped] = useState<{ at: string; failed: boolean } | undefined>(undefined);
+  // The run the ask out was made below, read by a scroll in the same tick as another.
+  const out = useRef<string | undefined>(undefined);
+
+  const ask = useCallback(() => {
+    if (!on || oldest === undefined || out.current === oldest) return;
+    const at = oldest;
+    out.current = at;
+    setStopped(undefined);
+
+    read().then(
+      (answer) => {
+        if (out.current !== at) return;
+        out.current = undefined;
+
+        if ("failure" in answer) setStopped({ at, failed: true });
+        else if (!answer.more) setStopped({ at, failed: false });
+      },
+      () => {
+        if (out.current !== at) return;
+        out.current = undefined;
+        setStopped({ at, failed: true });
+      },
+    );
+  }, [on, oldest, read]);
+
+  const here = stopped?.at === oldest ? stopped : undefined;
+  const standing = on && oldest !== undefined && here === undefined;
+
+  return {
+    load: standing ? ask : undefined,
+    retry: ask,
+    failed: on && here?.failed === true,
+  };
+}
+
+/** One automation's runs older than those held, in the workspace `workspaceId` it stands in. */
+export function useOlderRuns(
+  automationId: string,
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+): OlderRuns {
+  const acts = useHostActs();
+
+  const read = useCallback(
+    () => acts[ACT_KIND.AUTOMATIONS_RUNS_OLDER]({ automationId, workspaceId: workspaceId ?? "" }),
+    [acts, automationId, workspaceId],
+  );
+
+  return useOlderRunsPage(workspaceId, oldest, read);
 }
 
 /** Every run of one workspace's automations, newest fired first, followed while the caller is drawn; none while no workspace is named. */
@@ -116,10 +195,7 @@ export function useWorkspaceRuns(
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]),
-  });
+  const held = useHeld(useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]));
 
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
@@ -129,12 +205,12 @@ export function useWorkspaceRuns(
     }).catch(retryLost);
   }, [acts, workspaceId]);
 
-  return { rows: held?.rows, failed: held?.failed === true, retry };
+  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 /** What the workspace's integrations say to the Automations pages: whether its Slack bot is connected, so a run's result may be sent on Slack, and its Sentry, through whose installation a Sentry trigger's events arrive; neither while the read is out or failed. */
 export interface WorkspaceIntegrations {
-  readonly slackBot: boolean;
+  readonly slackBot: boolean | undefined;
   readonly sentry: WorkspaceSentry | undefined;
 }
 
@@ -152,7 +228,11 @@ export function useWorkspaceIntegrations(workspaceId: string): WorkspaceIntegrat
 
   const rows = useQuery({ ...appStateQuery, select }).data;
 
-  return { slackBot: rows?.slack.team !== undefined, sentry: rows?.sentry };
+  // Note that the bot is unknown while the read is out, so nothing offers to connect a workspace that may hold one.
+  return {
+    slackBot: rows === undefined ? undefined : rows.slack.team !== undefined,
+    sentry: rows?.sentry,
+  };
 }
 
 /** An automation's writes on the phone: Run now, its switch, Take over, and Delete. */

@@ -62,9 +62,17 @@ export function threadOfRows(rows: readonly ThreadMessage[]): readonly InboxMess
   return [...rows].sort(inboxThreadOrder).map(messageOf);
 }
 
-/** A message of a thread, by its id, kept on disk where the account's database keeps the Inbox. */
+/**
+ * A message of a thread, by its id, kept on disk where the account's
+ * database keeps the Inbox, and indexed there by the thread it stands on,
+ * since every read of the kind asks for a thread's messages: a thread as it
+ * opens, and the follow after each answer, for those of the threads it
+ * moved (`account-items-stored.ts`). Note that without it each of those
+ * reads had SQLite read every message kept.
+ */
 export const INBOX_MESSAGE: RowKind<ThreadMessage, NoChange> = {
   key: (message) => message.id,
   stored: { name: "inboxMessage", version: INBOX_KEPT_VERSION },
+  indexed: [(message) => message.threadId],
   drawn: () => undefined,
 };

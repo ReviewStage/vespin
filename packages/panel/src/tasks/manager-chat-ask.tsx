@@ -28,17 +28,22 @@
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
-import { managerThreadReason, waitingOnWords } from "@repo/features/inbox-feed-model";
+import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   type ChatAsk,
+  type ChatThreadReplies,
   chatAskOf,
+  chatThreadAsk,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
-import { type MetaReasonValue, QuietWords, STATUS_TONE, useMinute } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
+import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
+import type { ManagerChatLine } from "@repo/features/manager-chat-view";
+import { heldValue } from "@repo/host/held-read";
+import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
 import { Equal } from "effect";
 import {
   createContext,
@@ -50,22 +55,24 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { managerThreadsQuery } from "../live-reads.js";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
-  AnsweredCard,
   AskControls,
   DraftQuestion,
   HeldControls,
+  OptionKeysContext,
   QuestionResolve,
   sendFromPane,
+  useOptionNumbers,
+  WaitingMarker,
 } from "./inbox-ask-controls.js";
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
-import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
@@ -110,6 +117,44 @@ export function useMessageResolve(messageId: string): MenuAction | undefined {
     : resolveAction([item], asks.onResolve);
 }
 
+/** The asks of the Manager whose chat is drawn; none outside a Manager's page or card. */
+export function useChatAsks(): ManagerAsks | undefined {
+  return useContext(ManagerAsksContext);
+}
+
+/**
+ * The replies of the thread on the chat message `root`, its chat `replies`
+ * read, as its summary says them (`chatRowThreadReplies`): its chat replies and
+ * the answers its asks were given in the Inbox, which its tab lays among
+ * them as their writers' own (`threadRowsOf`), so the summary counts and
+ * faces what the tab draws. Outside a Manager's page or card, its chat
+ * replies alone.
+ */
+/** No ids, as a thread whose replies are read names no reply apart. */
+const NO_IDS: readonly string[] = [];
+
+export function useThreadReplies(
+  root: string,
+  replies: readonly ManagerChatLine[],
+  summary?: ManagerChatThreadSummary | undefined,
+): ChatThreadReplies {
+  const asks = useContext(ManagerAsksContext);
+  const messages = replies.map(({ message }) => message);
+  // Note that the root's summary names the replies an ask stands on, whose asks ride on the chat's page, where its replies are not all read.
+  const asked = summary?.asked ?? NO_IDS;
+
+  // The asks the thread's root and replies carry, each with its Inbox thread, whose answers stand among its replies.
+  const threadAsks = [...new Set([root, ...messages.map(({ id }) => id), ...asked])].flatMap(
+    (id) => {
+      const item = asks?.byMessage.get(id);
+
+      return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+    },
+  );
+
+  return chatRowThreadReplies(messages, threadAsks, summary);
+}
+
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
 function readerAskOf(
   asks: ManagerAsks,
@@ -149,10 +194,9 @@ export function useThreadMark(
   const now = useMinute();
   const root = messages[0];
 
-  const { data: thread } = useQuery({
-    ...managerThreadsQuery(asks?.readerId),
-    select: (page) => page.threads.find((each) => each.agentId === agentId && each.rootId === root),
-  });
+  const thread = heldValue(useHeld(managerThreadsQuery(asks?.readerId)))?.threads.find(
+    (each) => each.agentId === agentId && each.rootId === root,
+  );
 
   if (asks === undefined) return undefined;
 
@@ -182,44 +226,26 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
 }
 
 /**
- * The ask a Manager's message carries, under its words: the answer it was
- * given, or, while it waits on another member, its controls held still and
- * whom it waits on; nothing while it waits on the reader, whose thread's
- * box holds it, nor for a message that asks nothing. Where the thread lays
- * the answer among its messages as the member's own (`answerApart`), as a
- * feed's card does, an answered ask draws nothing here.
+ * The ask a Manager's message carries, under its words, while it waits on
+ * another member: its controls held still and whom it waits on, as the
+ * Inbox's thread draws an ask waiting on someone else (`HeldControls`,
+ * `WaitingMarker`). Nothing while it waits on the reader, whose thread's
+ * box holds it, nor once answered, since the answer stands in the thread
+ * as its writer's own message (`AskAnswerMessage`), nor for a message that
+ * asks nothing.
  */
-export function ChatMessageAsk({
-  messageId,
-  answerApart = false,
-}: {
-  messageId: string;
-  /** Whether the answer stands apart, as its writer's own message in the thread, rather than under the ask. */
-  answerApart?: boolean | undefined;
-}): React.JSX.Element | null {
+export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
-  if (found === undefined || found.ask.kind === CHAT_ASK.READER) return null;
-
-  if (answerApart && found.ask.kind === CHAT_ASK.ANSWERED) return null;
+  if (found?.ask.kind !== CHAT_ASK.OTHER) return null;
   const { asks, ask } = found;
 
   // Note that the ask stands inside the item's pictures, so the media its options carry are read and open as in the Inbox.
   return (
     <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
-        {ask.kind === CHAT_ASK.ANSWERED ? (
-          <>
-            <AnsweredCard ask={ask.ask} title={ask.item.title} answers={ask.answers} />
-            {/* Note that the answer's note and files stand under its card, since an answer in the Inbox writes no message of the chat's. */}
-            <MessageWords itemId={ask.item.id} message={ask.reply} images={asks.inbox.images} />
-          </>
-        ) : (
-          <>
-            <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
-            <QuietWords>{waitingOnWords(ask.waitsOn.name)}</QuietWords>
-          </>
-        )}
+        <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
+        <WaitingMarker on={ask.waitsOn} />
       </div>
     </InboxPictures>
   );
@@ -292,6 +318,16 @@ export function ItemReplyBox({
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
   // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
+  // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
+  const keys = useContext(OptionKeysContext);
+
+  useOptionNumbers({
+    box: pane,
+    ask: keys === undefined ? undefined : ask,
+    draft: inbox.draftOf(item),
+    onPicks: onDraft,
+    hears: () => keys?.() === true,
+  });
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
@@ -314,6 +350,7 @@ export function ItemReplyBox({
             },
             onDraft,
           }}
+          numbered={keys !== undefined}
         />
       </DraftQuestion>
     );
@@ -464,6 +501,7 @@ export function ChatThreadBox({
   replyScope,
   chatBox,
   inThread,
+  askAt,
 }: {
   /** The thread's messages by id, its root first. */
   messages: readonly string[];
@@ -475,6 +513,8 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
   inThread: ThreadSender;
+  /** Where in the thread's log the ask's box stands whole, its controls over its field, so it scrolls with the thread's words after the last of them, as the thread's side pane draws it: null for the moment before that place is drawn, where it stands nowhere; none where it stands here, in the thread's foot. */
+  askAt?: HTMLElement | null | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -514,14 +554,86 @@ export function ChatThreadBox({
   if (asks === undefined || asking === undefined) return chatBox;
 
   return (
-    <AskBox
-      key={asking.item.id}
-      asks={asks}
-      item={asking.item}
-      ask={asking.ask}
-      agent={agent}
-      replyScope={replyScope}
-      inThread={inThread}
-    />
+    <MovingBox at={askAt}>
+      <AskBox
+        key={asking.item.id}
+        asks={asks}
+        item={asking.item}
+        ask={asking.ask}
+        agent={agent}
+        replyScope={replyScope}
+        inThread={inThread}
+      />
+    </MovingBox>
+  );
+}
+
+/**
+ * Draws `children` at `at`, in place where `at` is none, and nowhere while
+ * it is null. Note that they are drawn once, through a portal into one box
+ * of their own that a move carries from place to place, so nothing in them
+ * is drawn anew as they move: a dictation running in the field goes on.
+ * The control that held the keyboard as the move began takes it back where
+ * it lands, where nothing took it meanwhile, since leaving the document
+ * blurs it.
+ */
+function MovingBox({
+  at,
+  children,
+}: {
+  at: HTMLElement | null | undefined;
+  children: ReactNode;
+}): ReactNode {
+  const [box] = useState(() => {
+    const made = document.createElement("div");
+    made.className = "min-w-0";
+
+    return made;
+  });
+
+  // Where the box stands while `at` is none.
+  const foot = useRef<HTMLDivElement>(null);
+  // Where the box stood as last drawn, and the control that held the keyboard as it moved from there.
+  const drawnAt = useRef(at);
+  const carried = useRef<HTMLElement | undefined>(undefined);
+
+  // Note that the move is read as it is drawn, before it blurs the control it carries, so a control the reader left, by Escape or otherwise, is never focused again.
+  if (drawnAt.current !== at) {
+    drawnAt.current = at;
+    const held = document.activeElement;
+
+    // Note that a move through the moment the log's place is not yet drawn keeps the control it carries until one lands.
+    if (carried.current === undefined && held instanceof HTMLElement && box.contains(held)) {
+      carried.current = held;
+    }
+  }
+
+  useLayoutEffect(() => {
+    const place = at ?? foot.current;
+
+    if (place === null) return;
+
+    if (box.parentElement !== place) place.append(box);
+
+    const was = carried.current;
+
+    if (was === undefined) return;
+    carried.current = undefined;
+    const holder = document.activeElement;
+
+    // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
+    if (holder !== null && holder !== document.body && holder.isConnected) return;
+
+    if (was.isConnected) was.focus();
+  }, [at, box]);
+
+  // Note that the box leaves with the ask, wherever it stands.
+  useLayoutEffect(() => () => box.remove(), [box]);
+
+  return (
+    <>
+      {at === undefined ? <div ref={foot} className="min-w-0" /> : null}
+      {createPortal(children, box)}
+    </>
   );
 }

@@ -210,8 +210,8 @@ export const SEARCH_CHAT_TOOL = {
 export const REACT_CHAT_TOOL = {
   name: AGENT_TOOL.REACT_CHAT,
   description:
-    "Add a reaction to a message in your chat, or take yours off with `remove`. React `thumbsup` " +
-    "to acknowledge a message where a reply would add nothing.",
+    "Add a reaction to a message in your chat, or take yours off with `remove`. An acknowledgment " +
+    "with nothing new to add is a `thumbsup` reaction, never a message.",
   inputSchema: REACT_CHAT_INPUT,
 } as const;
 

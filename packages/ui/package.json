@@ -28,6 +28,7 @@
     "./landed": "./src/components/landed/landed.js",
     "./manager-face": "./src/components/manager-face/manager-face.js",
     "./manager-face-picker": "./src/components/manager-face/manager-face-picker.js",
+    "./manager-face-picture": "./src/components/manager-face/manager-face-picture.js",
     "./daily-bars": "./src/chart/daily-bars.js",
     "./markdown": "./src/markdown/markdown.js",
     "./markdown-class": "./src/markdown/markdown-class.js",
@@ -39,7 +40,6 @@
     "./microphone-access": "./src/microphone-access.js",
     "./sort-direction": "./src/sort-direction.js",
     "./tab-strip-model": "./src/tab-strip-model.js",
-    "./section-icon-model": "./src/section-icon-model.js",
     "./github-html": "./src/github-html.js",
     "./held-link": "./src/held-link.js",
     "./link-route": "./src/link-route.js",
@@ -64,7 +64,6 @@
     "./testing/held-exits": "./src/testing/held-exits.js",
     "./testing/point-at-turns": "./src/testing/point-at-turns.js",
     "./testing/reported-failure": "./src/testing/reported-failure.js",
-    "./testing/selectable-list": "./src/testing/selectable-list.js",
     "./use-clipped": "./src/use-clipped.js",
     "./visible-viewport": "./src/visible-viewport.js",
     "./clip-room": "./src/components/anchored-popover/clip-room.js",
@@ -103,7 +102,7 @@
     "recharts": "catalog:",
     "remark-gfm": "4.0.1",
     "streamdown": "2.7.1",
-    "tailwind-merge": "3.7.1"
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "catalog:",

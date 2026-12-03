@@ -35,7 +35,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - assertVisible: "Pinned"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
@@ -69,22 +69,25 @@ onFlowComplete:
       - runFlow:
           file: subflows/switcher.yaml
       - assertVisible: "Settings"
-      - assertVisible: "Manage"
+      - assertVisible: "Workspace settings"
       - takeScreenshot: ipad-switcher-settings
-      - tapOn:
-          id: "switcher-settings"
+      - runFlow:
+          file: subflows/account-settings.yaml
       - waitForAnimationToEnd
-      - assertVisible: "Ada Lovelace"
+      # Note that Settings is known by its account row's words, never by
+      # the account's name, because the sidebar's switcher names the
+      # account too and stands beside the sheet, so the name never went.
+      - assertVisible: ".*Signed in with GitHub.*"
       - runFlow:
           file: subflows/close-sheet.yaml
       - extendedWaitUntil:
-          notVisible: "Ada Lovelace"
+          notVisible: ".*Signed in with GitHub.*"
           timeout: 5000
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd
 # A compact window, the iPhone's, names its workspace as the Inbox's one
-# leading button, whose list holds the workspaces, New workspace, the
-# workspace's Manage, then the account opening Settings, and keeps the
+# leading button, whose list holds the workspaces, New workspace and
+# Workspace settings, then the account opening Settings, and keeps the
 # system's tab bar, minimizing it as the Tasks list scrolls down, Search
 # staying on its own glass beside it.
 - runFlow:
@@ -94,14 +97,14 @@ onFlowComplete:
       - runFlow:
           file: subflows/switcher.yaml
       - assertVisible: "Settings"
-      - assertVisible: "Manage"
+      - assertVisible: "Workspace settings"
       - takeScreenshot: switcher-settings
       # Note that the switcher's menu is left by its own Settings, which
       # opens Settings, closed again by a swipe down, rather than by a tap
       # off the menu, which landed on its Relay row and switched the
       # workspace (vjnatc2).
-      - tapOn:
-          id: "switcher-settings"
+      - runFlow:
+          file: subflows/account-settings.yaml
       - waitForAnimationToEnd
       - assertVisible: "Ada Lovelace"
       - runFlow:
@@ -112,7 +115,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Tasks
+            TAB: Home
       - assertVisible: "Weekly digest email"
       - waitForAnimationToEnd
       - takeScreenshot: tab-bar

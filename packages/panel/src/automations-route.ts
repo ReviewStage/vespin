@@ -204,7 +204,7 @@ export function useAutomationsOpen(): AutomationsOpen {
   const navigate = useNavigate();
   const exits = useRoutedExits();
   const placeNow = useWindowPlaceNow();
-  // Only grows: every automation the window has seen deleted.
+  // Every automation the window has seen deleted; one only leaves where a deletion drawn at once was refused (`useAutomationDeletion`).
   const deleted = useRoutedMemory().deletedAutomations;
 
   const standsAt = (to: AutomationsPlace, workspace: string) =>
@@ -238,7 +238,7 @@ export function useAutomationsRoute(input: { narrow: boolean }): AutomationsRout
   const navigate = useNavigate();
   const standing = useAutomationsPlace();
   const { onOpen, standsAt } = useAutomationsOpen();
-  // Only grows: every automation the window has seen deleted.
+  // Every automation the window has seen deleted; one only leaves where a deletion drawn at once was refused (`useAutomationDeletion`).
   const deleted = useRoutedMemory().deletedAutomations;
   const { standingIn } = standing;
 

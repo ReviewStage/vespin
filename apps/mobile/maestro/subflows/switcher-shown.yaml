@@ -1,0 +1,19 @@
+# switcher-shown.yaml -- asserts the workspace switcher stands: on an iPad, at the head of its sidebar, shown first where it is hidden; elsewhere, at the leading edge of a list's bar, by its id, or on the folded iPhone Duo, whose bar's own menu carries none (`stackBarSwitcher`), by what it is heard as.
+appId: dev.vespin.ios
+env:
+  ROTATES: ${ROTATES || 'true'}
+---
+- runFlow:
+    file: show-sidebar.yaml
+- runFlow:
+    when:
+      true: ${ROTATES == 'true'}
+    commands:
+      - assertVisible:
+          id: "workspace-switcher"
+- runFlow:
+    when:
+      true: ${ROTATES != 'true'}
+    commands:
+      - assertVisible:
+          text: "Workspace: .*"

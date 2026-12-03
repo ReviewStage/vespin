@@ -1,4 +1,5 @@
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { workspaceSentryAnswerSchema } from "@repo/features/sentry-install-wire";
 import type {
   TasksWorkspaceParams,
   TasksWorkspaceSentryAnswer,
@@ -19,19 +20,30 @@ import {
 } from "@repo/features/workspace-integrations-live";
 import {
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
+  NOT_KEPT,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { type AppHostReads, type AppWorkspaceIntegrations, NO_KEYS_HELD } from "./app-state.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
   followTakingRows,
   LIVE_GONE,
+  type LiveFailure,
   restarting,
   type TxWait,
 } from "./live-follow.js";
@@ -81,12 +93,6 @@ interface SlackBotRow extends SlackInstallationLiveRow {
 /** A workspace's Slack bot as the pool holds it, by the workspace, every write to it a change of its fields or its deletion. */
 const SLACK_BOT = fieldKind((row: SlackBotRow) => row.workspaceId);
 
-/** A seal the service did not answer, `gone` where the read names nothing the account reaches any more. */
-interface Unsealed {
-  readonly failure: string;
-  readonly gone?: boolean;
-}
-
 export interface WorkspaceIntegrationsDependencies {
   /** One workspace's integrations sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
@@ -94,7 +100,7 @@ export interface WorkspaceIntegrationsDependencies {
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<WorkspaceIntegrationsLiveAnswer | Unsealed>;
+  ) => Effect.Effect<WorkspaceIntegrationsLiveAnswer | LiveFailure>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */
@@ -104,6 +110,37 @@ export interface WorkspaceIntegrationsDependencies {
   /** Hears that a held workspace's Slack bot was connected or disconnected after its read first answered, as Slack's channels are asked again on. */
   readonly slackMoved: (workspaceId: string) => Effect.Effect<void>;
   readonly tell: (held: AppWorkspaceIntegrations) => void;
+  /** Where the account keeps each workspace's integrations last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in a workspace, behind which its kept integrations are drawn and written; none keeps none. */
+  readonly instant?: ExperimentOn | undefined;
+}
+
+/** The workspaces whose integrations a device keeps, the most recently read first. */
+const KEPT_WORKSPACES = 16;
+
+/** A workspace's integrations as a device keeps them, as the read draws them. */
+const keptWorkspaceIntegrationsSchema = Schema.Struct({
+  sentry: workspaceSentryAnswerSchema,
+  slack: Schema.Struct({
+    configured: Schema.Boolean,
+    team: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    defaultRepository: Schema.optionalKey(Schema.String),
+    channelRepositories: Schema.Record(Schema.String, Schema.String),
+  }),
+});
+
+/** Each workspace's integrations last read kept in `store`, under the workspace: its Sentry installations and its Slack bot, never a credential, which no answer carries. */
+function keptWorkspaceIntegrations(store: HeldKeptStore): HeldKept<string, WorkspaceIntegrations> {
+  return keptHeld(store, {
+    read: "workspaceIntegrations",
+    version: 1,
+    entries: KEPT_WORKSPACES,
+    keyOf: (workspaceId: string) => workspaceId,
+    schema: keptWorkspaceIntegrationsSchema,
+    keptOf: (integrations: WorkspaceIntegrations) => integrations,
+    rowsOf: (kept): WorkspaceIntegrations => kept,
+  });
 }
 
 /** The workspaces' integrations the windows hold, and what the host does for them. */
@@ -130,16 +167,17 @@ function slackBotRowOf(rows: WorkspaceIntegrationsLiveRows): readonly SlackBotRo
   return [{ ...installation, channelRepositories }];
 }
 
-/** The workspace's integrations as the reads hold them now, every write standing drawn over them. */
+/** The workspace's integrations as the reads hold them now, every write standing drawn over them, or, `confirmed`, as the service alone answered them, which is what is kept. */
 function integrationsOf(
   configured: IntegrationsConfigured,
   sentry: HeldRows<SentryInstallationLiveRow>,
   slack: HeldRows<SlackBotRow>,
+  confirmed = false,
 ): WorkspaceIntegrations {
-  const bots = slack.rows();
+  const bots = confirmed ? slack.synced() : slack.rows();
 
   return workspaceIntegrationsOfLive(configured, {
-    sentryInstallations: sentry.rows(),
+    sentryInstallations: confirmed ? sentry.synced() : sentry.rows(),
     slackInstallation: bots,
     slackChannelRepositories: bots.flatMap((bot) =>
       Object.entries(bot.channelRepositories).map(([channelId, repository]) => ({
@@ -167,7 +205,10 @@ function followIntegrations(
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
 
-  const seal = (poll: boolean, after?: string) =>
+  const seal = (
+    poll: boolean,
+    after?: string,
+  ): Effect.Effect<WorkspaceIntegrationsLiveAnswer | LiveFailure> =>
     userId === undefined
       ? Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true })
       : dependencies.seal(workspaceId, userId, poll, after);
@@ -177,7 +218,7 @@ function followIntegrations(
       const first = yield* seal(false);
 
       if ("failure" in first) {
-        if (first.failure !== LIVE_SIGNED_OUT.failure) answers.unanswered();
+        if (first.failure !== LIVE_SIGNED_OUT.failure) answers.unanswered(first.cause);
 
         return first.gone !== true;
       }
@@ -192,10 +233,15 @@ function followIntegrations(
       let refused = false;
 
       const drawn: Effect.Effect<void> = Effect.sync(() => {
-        if (answered) answers.answered(integrationsOf(configured, sentry, slack));
+        if (answered) {
+          answers.answered(integrationsOf(configured, sentry, slack), () =>
+            integrationsOf(configured, sentry, slack, true),
+          );
+        }
       });
 
       const read = {
+        kept: ephemeral(NOT_KEPT.HOLDER),
         redraw: () => drawn,
         confirmation: () => {
           const handed = wait;
@@ -280,6 +326,10 @@ export function heldWorkspaceIntegrations(
           else waits.set(workspaceId, wait);
         }),
       tell: dependencies.tell,
+      kept: gatedKept(
+        dependencies.held === undefined ? NOT_STORED : keptWorkspaceIntegrations(dependencies.held),
+        (workspaceId) => dependencies.instant?.(workspaceId) === true,
+      ),
     });
 
     return {

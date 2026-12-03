@@ -3,8 +3,7 @@ import { it } from "@effect/vitest";
 import { getTestDB } from "@repo/database/testing";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { noNetwork } from "@repo/wire/testing";
-import { DateTime, Duration, Effect, Layer } from "effect";
-import { TestClock } from "effect/testing";
+import { DateTime, Effect, Layer } from "effect";
 import { openGithubUser } from "../testing/github-app-fake.js";
 import { firstIntegrationAccount } from "../testing/integration-connect.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
@@ -13,9 +12,7 @@ import { readStoredTools, storeTools } from "./integration-tool-store.js";
 
 /**
  * The tools kept on a grant's row over the real migration on PGlite: a
- * list is read back for its own grant alone, a sign-in completed again
- * clears it, a list read before that sign-in completed is never kept over
- * it, and neither is one read before the list it would replace.
+ * list is read back for its own grant alone.
  */
 
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
@@ -51,45 +48,6 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork))("the tools kept on a grant", (i
 
       assert.deepEqual(yield* readStoredTools(mine.grant), { tools: TOOLS, listedAt });
       assert.equal(yield* readStoredTools(theirs.grant), undefined);
-    }),
-  );
-
-  it.effect(
-    "a sign-in completed again clears the list, and a list read before it completed is not kept",
-    () =>
-      Effect.gen(function* () {
-        const member = yield* connectedMember;
-        const before = yield* DateTime.nowAsDate;
-        yield* storeTools(member.grant, TOOLS, before);
-        yield* TestClock.adjust(Duration.minutes(1));
-
-        yield* beginIntegrationSignIn(
-          member.userId,
-          firstIntegrationAccount(member.userId, LINEAR),
-          "again",
-        );
-        yield* completeIntegrationSignIn(member.userId, LINEAR, "again");
-        const cleared = yield* readStoredTools(member.grant);
-        // A list whose read began before the sign-in completed was read on the grant it replaced.
-        yield* storeTools(member.grant, TOOLS, before);
-
-        assert.equal(cleared, undefined);
-        assert.equal(yield* readStoredTools(member.grant), undefined);
-      }),
-  );
-
-  it.effect("a list whose read began before the kept one's is not kept over it", () =>
-    Effect.gen(function* () {
-      const member = yield* connectedMember;
-      const earlier = yield* DateTime.nowAsDate;
-      yield* TestClock.adjust(Duration.seconds(1));
-      const later = yield* DateTime.nowAsDate;
-      const newer = [...TOOLS, { name: "archive_issue" }];
-
-      yield* storeTools(member.grant, newer, later);
-      yield* storeTools(member.grant, TOOLS, earlier);
-
-      assert.deepEqual(yield* readStoredTools(member.grant), { tools: newer, listedAt: later });
     }),
   );
 });

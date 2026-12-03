@@ -1,13 +1,9 @@
-// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Activity, the Inbox's tab, with its count, Tasks, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window over a conversation or while the Inbox stands in Select mode. An iPad stands the place its sidebar picked, with no tabs.
+// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Home, on the Tasks tab's route, DMs, with its count of unread conversations, Activity, the Inbox's tab, with its count, and search, Automations a row of Home's rather than a tab, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window while the Inbox stands in Select mode, as a conversation's own screen hides it (`TabStack`). An iPad stands the place its sidebar picked, with no tabs.
 
-import {
-  IOS_TAB,
-  iosRouteAgent,
-  iosRouteHidesTabs,
-  iosTabOfGroup,
-} from "@repo/features/ios-app-links";
+import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import {
   CallAccessory,
+  FailureNoticeColumn,
   GLYPH,
   useColors,
   useWindowSizeClass,
@@ -18,9 +14,10 @@ import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
+import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
-import { useInboxBadge } from "../../../inbox/use-inbox.js";
+import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { useNewTaskAfterSetup } from "../../../setup/setup-place.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
@@ -78,11 +75,19 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // the system's white figures read at under 3:1 on the dark theme's accent,
 // counted on the same threads the Inbox lists. Search is the system's search
 // tab (`role="search"`), which the system stands on its own round glass at the
-// bar's trailing end. Note that the bar holds no round + for New task, which
+// bar's trailing end, and which keeps its field as it was left, as Apple's
+// search tabs do: expo-router turns on UIKit's `automaticallyActivatesSearch`,
+// which raised the keyboard at every tap, so it is turned off here, and
+// `prominent` keeps Search on its own glass on iOS 27, where UIKit detaches a
+// search tab only while that activation is on (iOS 26 detaches it always, and
+// takes no `prominent`). Note that the bar holds no round + for New task, which
 // held that round slot on iOS 27 and pushed Search in among the tabs, where
 // four labeled tabs left the Inbox's count under the selected tab's glass
-// (the developer, Nov 24, 2026); New task is the compose button on every tab
-// root's bar instead (`useComposeAction`), as Mail and Messages stand it.
+// (the developer, Nov 24, 2026); New task floats over the bar instead, as a
+// round of the system's glass at the trailing foot of Home's, DMs' and
+// Activity's own lists (`NewTaskFloatingAction`, round 4), as Slack stands
+// its compose over its tabs, and stays the compose on Search's and
+// Automations' bars (`useComposeAction`).
 //
 // The bar is `sidebarAdaptable` on an iPhone, as Apple's tab sidebar
 // guidance has it: folded, iOS 27 stands the Duo's tabs as a glass rail on
@@ -95,11 +100,15 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // the device's idiom, so nothing mounts again as the window
 // turns or resizes.
 // Each tab's root stands its own
-// list beside its detail in a regular window (`SplitView`), and Tasks keeps
-// Pinned, Following, and the member's sections as groups atop its list.
+// list beside its detail in a regular window (`SplitView`), and Home, the
+// Tasks tab turned over in round 4 (Nov 28, 2026), its route still
+// `(tasks)`, keeps Automations, Unread, Pinned, Following, and the member's
+// sections as groups atop its list (`homeGroups`).
 // Tabs stay mounted across a fold, a rotation, or a resize, so each keeps
 // the open thread or task.
-// Each tab carries an id of its own (`activity-tab`, `tasks-tab`, `automations-tab`, `search-tab`),
+// DMs, the reader's Managers and agents, carries how many of them read unread
+// (`useDmsBadge`), hidden at none, in the same fill as Activity's.
+// Each tab carries an id of its own (`home-tab`, `dms-tab`, `activity-tab`, `search-tab`),
 // since a list's title, a back button, and a split view's search field
 // share their names, and a flow taps a tab by it.
 //
@@ -154,33 +163,38 @@ function PlacesSlot() {
   const router = useRouter();
   const onInbox = iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.INBOX;
 
-  // Note that the Inbox turned off while it stands gives way to Tasks, as the iPhone's tab bar moves off a tab it hides, since the sidebar no longer offers it; it is heard once a sheet over it, such as Settings, has gone, as the route under the sheet comes back to stand.
+  // Note that the Inbox turned off while it stands gives way to Tasks, as the iPhone's tab bar moves off a tab it hides, since the sidebar no longer offers it: by the same navigation the sidebar's Tasks row makes, heard only while a place's own route is focused, so never under a sheet such as Settings, only once it has gone.
   useEffect(() => {
-    if (!inboxShown && onInbox) router.replace(SPLIT_TAB.TASKS);
+    if (!inboxShown && onInbox) router.navigate(SPLIT_TAB.TASKS);
   }, [inboxShown, onInbox, router]);
 
-  return <Slot />;
+  // Note that the page column is the notice's place for a press inside it, as the sidebar and the list are theirs (`app/_layout.tsx`), so a refusal stands within the page rather than across the list's edge.
+  return (
+    <FailureNoticeColumn>
+      <Slot />
+    </FailureNoticeColumn>
+  );
 }
 
 /** The system's tab bar, on an iPhone, the iPhone Duo's either posture included. */
 function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
-  const waiting = useInboxBadge();
+  const waiting = useInboxTabBadge();
+  const unreadDms = useDmsBadge();
   const segments = useTabsKept();
   const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();
-  const conversation = iosRouteHidesTabs(pathname);
   const inboxListStands = useInboxListStands(segments);
   // Note that the call's own agent's page holds the call's presses in its composer, so the way back stands aside there rather than repeat them.
   const shownAgent = iosRouteAgent(pathname);
   const calling = useStandingCallCard(shownAgent) !== undefined;
-  // Note that the Inbox's Select mode hides the bar only while the Inbox's own list stands, so a link that opens another place never leaves the bar hidden over it.
+  // Note that the Inbox's Select mode hides the bar only while the Inbox's own list stands, so a link that opens another place never leaves the bar hidden over it. A conversation hides it by its own screen instead, which the native stack moves with the push and the pop (`TabStack`).
   const choosing = useInboxChoosingOn() && inboxListStands;
 
   return (
     <NativeTabs
-      hidden={iconOnly && (conversation || choosing)}
+      hidden={iconOnly && choosing}
       minimizeBehavior="onScrollDown"
       sidebarAdaptable
       tintColor={colors.ACCENT}
@@ -193,6 +207,22 @@ function AppTabs() {
           <CallWayBack shown={shownAgent} />
         </NativeTabs.BottomAccessory>
       ) : null}
+      {/* Note that the tab is Home in a compact window and Tasks in a regular one, the unfolded Duo's, whose list follows the desktop's sidebar (Dean, Dec 1, 2026); its id stays one, so a flow taps it either way. */}
+      <NativeTabs.Trigger
+        name="(tasks)"
+        accessibilityLabel={iconOnly ? "Home" : "Tasks"}
+        testID="home-tab"
+      >
+        <NativeTabs.Trigger.Icon xcasset={iconOnly ? GLYPH.HOME : GLYPH.TASK} />
+        <NativeTabs.Trigger.Label>{iconOnly ? "Home" : "Tasks"}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(dms)" accessibilityLabel="DMs" testID="dms-tab">
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
+        <NativeTabs.Trigger.Label>DMs</NativeTabs.Trigger.Label>
+        {unreadDms === 0 ? null : (
+          <NativeTabs.Trigger.Badge>{String(unreadDms)}</NativeTabs.Trigger.Badge>
+        )}
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger
         name="(inbox)"
         hidden={!inboxShown}
@@ -206,12 +236,10 @@ function AppTabs() {
           <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(tasks)" accessibilityLabel="Tasks" testID="tasks-tab">
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
-        <NativeTabs.Trigger.Label>Tasks</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+      {/* Note that Automations stands no tab, Home's first row pushing its list instead (round 4, Nov 28, 2026), so the bar holds four; its stack stays, an iPad's Automations place and every link to it standing on it. */}
       <NativeTabs.Trigger
         name="(automations)"
+        hidden
         accessibilityLabel="Automations"
         testID="automations-tab"
       >
@@ -221,6 +249,8 @@ function AppTabs() {
       <NativeTabs.Trigger
         name="(search)"
         role="search"
+        disableAutomaticSearchActivation
+        prominent
         accessibilityLabel="Search"
         testID="search-tab"
       >

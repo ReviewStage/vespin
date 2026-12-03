@@ -171,7 +171,7 @@ import {
  */
 
 /** What a delivery tells an agent of. */
-export const AGENT_WAKE = {
+const AGENT_WAKE = {
   REVIEW: "review",
   COMMENT: "comment",
   CHECK_FAILED: "check-failed",
@@ -1129,7 +1129,7 @@ function renderingOfWake(
  * watching when that check failed, so a delivery that arrives after the
  * turn that watched it does not start another.
  */
-export function agentIsWoken(
+function agentIsWoken(
   wake: AgentWake,
   agent: Pick<Agent, "archivedAt" | "createdAt">,
   turn: AgentLatestTurn | undefined,

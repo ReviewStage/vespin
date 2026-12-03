@@ -12,16 +12,19 @@ import { cardTitle, plainWords } from "@repo/features/plain-words";
 import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import { TASK_STATUS_TONE, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { agoText, sinceText, workingTime } from "@repo/features/time-format";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { identityLetter } from "@repo/features/workspace-tile";
+import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
   MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
   managerFaceAsset,
   managerFaceEdge,
   managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
 } from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
@@ -310,6 +313,25 @@ const PREVIEW_NODE = {
   RULE: "rule",
 } as const;
 
+/**
+ * How a moment among a preview's words is said, by the native module as the
+ * menu opens, from the moment it opens (`SinceWords` in `RowTime.swift`, the
+ * same words as `@repo/features/time-format`'s): a row's few letters, "5m"
+ * (`sinceText`), a line's words, "5m ago" (`agoText`), or how long a run has
+ * gone, "1m 12s" (`workingTime`). Note that the tree carries the moment
+ * rather than its words, because a row hands its tree over only as it draws,
+ * and a row no longer draws again as the minute turns.
+ */
+const PREVIEW_TIME = { SINCE: "since", AGO: "ago", RUNNING: "running" } as const;
+
+/** A piece of a preview's words: words as they stand, or a moment said as `time` says it. */
+type PreviewPiece =
+  | { readonly words: string }
+  | { readonly time: (typeof PREVIEW_TIME)[keyof typeof PREVIEW_TIME]; readonly at: number };
+
+/** What a preview's text says: its words, or the pieces of a line among which a moment stands, which the native module says and joins as the menu opens. */
+type PreviewWords = string | readonly PreviewPiece[];
+
 /** A text style a preview's words and glyphs stand at, SwiftUI's own by its name. */
 type PreviewTextStyle = (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
 
@@ -324,7 +346,7 @@ type PreviewGlyph = { readonly asset?: string | undefined; readonly system?: str
  * the working mark's grid; an agent's tile; a person's face, their photo or
  * their letter on their hue; or a hairline.
  */
-type PreviewNode =
+export type PreviewNode =
   | {
       readonly kind: typeof PREVIEW_NODE.COLUMN | typeof PREVIEW_NODE.ROW;
       readonly spacing: number;
@@ -332,7 +354,7 @@ type PreviewNode =
     }
   | {
       readonly kind: typeof PREVIEW_NODE.TEXT;
-      readonly words: string;
+      readonly words: PreviewWords;
       readonly style: PreviewTextStyle;
       readonly weight?: "semibold" | "medium" | undefined;
       readonly ink: string;
@@ -347,6 +369,8 @@ type PreviewNode =
       readonly ink: string;
       readonly style?: PreviewTextStyle | undefined;
       readonly size?: number | undefined;
+      /** Whether its asset is a picture drawn in its own colors to the size, as a file's type icon, rather than a symbol in the ink. */
+      readonly original?: boolean | undefined;
     })
   | {
       readonly kind: typeof PREVIEW_NODE.WORKING;
@@ -393,7 +417,7 @@ export type PreviewTree = {
   readonly root: PreviewNode;
 };
 
-/** What a preview is drawn in: the theme's inks, a status tone's, the reader's text scale for marks drawn at a size of their own (`useScaledSize`), whether the theme is dark, the screen's pixel ratio a photo is asked for at, and the moment its times count from. */
+/** What a preview is drawn in: the theme's inks, a status tone's, the reader's text scale for marks drawn at a size of their own (`useScaledSize`), whether the theme is dark, and the screen's pixel ratio a photo is asked for at. */
 export type PreviewLook = {
   readonly colors: Pick<
     BrandColors,
@@ -403,12 +427,33 @@ export type PreviewLook = {
   readonly scale: number;
   readonly dark: boolean;
   readonly pixelRatio: number;
-  readonly now: number;
 };
 
 /** The pieces of a line that say something, joined. */
 function lineOf(parts: readonly (string | undefined)[]): string {
   return parts.filter((part) => part !== undefined && part !== "").join(LINE_PART);
+}
+
+/** Words as a line's piece; none where they say nothing. */
+function said(words: string | undefined): readonly PreviewPiece[] | undefined {
+  return words === undefined || words === "" ? undefined : [{ words }];
+}
+
+/** A moment as a line's piece, said as `time` says it; none where the moment is not known. */
+function moment(
+  time: (typeof PREVIEW_TIME)[keyof typeof PREVIEW_TIME],
+  at: number | undefined,
+): readonly PreviewPiece[] | undefined {
+  return at === undefined ? undefined : [{ time, at }];
+}
+
+/** The pieces of a line that say something, joined as `lineOf` joins its words, a moment among them kept for the native module to say. */
+function timedLineOf(
+  parts: readonly (readonly PreviewPiece[] | undefined)[],
+): readonly PreviewPiece[] {
+  return parts
+    .filter((part) => part !== undefined)
+    .flatMap((part, index) => (index === 0 ? part : [{ words: LINE_PART }, ...part]));
 }
 
 /** A glyph by its catalog's name or the system's. */
@@ -492,6 +537,19 @@ function agentTile(
   look: PreviewLook,
   face?: ManagerFace | undefined,
 ): PreviewNode {
+  const glyph = face === undefined ? undefined : managerFaceGlyph(face);
+
+  // Note that a Lucide face stands bare in its color's ink on the preview's ground, as its row draws it.
+  if (face !== undefined && glyph !== undefined)
+    return {
+      kind: PREVIEW_NODE.TILE,
+      size,
+      corner: 0,
+      well: NO_WELL,
+      ink: managerFaceInk(face, look.dark, look.colors.TEXT),
+      glyph: { ...previewGlyph(glyph), size: size * MANAGER_FACE_GLYPH_SCALE },
+    };
+
   // Note that an emoji face stands on its disc as a person's letter stands on their hue, so it is drawn as a face's letter.
   if (face?.emoji !== undefined)
     return {
@@ -586,7 +644,11 @@ function heading(words: string, look: PreviewLook): PreviewNode {
 }
 
 /** A preview's line, in the row line's style, in an ink, the muted one where none is given. */
-function line(words: string, look: PreviewLook, ink: string = look.colors.TEXT_MUTED): PreviewNode {
+function line(
+  words: PreviewWords,
+  look: PreviewLook,
+  ink: string = look.colors.TEXT_MUTED,
+): PreviewNode {
   return {
     kind: PREVIEW_NODE.TEXT,
     words,
@@ -629,7 +691,7 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
       },
       {
         kind: PREVIEW_NODE.TEXT,
-        words: sinceText(message.at, look.now),
+        words: [{ time: PREVIEW_TIME.SINCE, at: message.at }],
         style: TYPE_ROLE.TIME,
         ink: look.colors.TEXT_MUTED,
         digits: true,
@@ -740,15 +802,15 @@ function agentNodes(
  * stopped, then how long ago it last moved; and else idle, waiting on its
  * chat, since how long ago.
  */
-function managerStanding(facts: ManagerPreviewFacts, now: number): string {
-  if (facts.archived) return MANAGER_WORDS.ARCHIVED;
+function managerStanding(facts: ManagerPreviewFacts): readonly PreviewPiece[] {
+  if (facts.archived) return [{ words: MANAGER_WORDS.ARCHIVED }];
 
   const state = agentGlyphState(facts.status);
 
   if (state === GLYPH_STATE.WORKING)
-    return lineOf([
-      agentStateWords(facts.status),
-      facts.runStartedAt === undefined ? undefined : workingTime(now - facts.runStartedAt),
+    return timedLineOf([
+      said(agentStateWords(facts.status)),
+      moment(PREVIEW_TIME.RUNNING, facts.runStartedAt),
     ]);
 
   const ended =
@@ -756,7 +818,7 @@ function managerStanding(facts: ManagerPreviewFacts, now: number): string {
       ? agentStateWords(facts.status)
       : MANAGER_CARD_WORDS.IDLE;
 
-  return lineOf([ended, sinceText(facts.movedAt, now)]);
+  return timedLineOf([said(ended), moment(PREVIEW_TIME.SINCE, facts.movedAt)]);
 }
 
 /** One count of a Manager's preview: its figure, then its label, in copper where it waits on the reader, as a count of what needs you is. */
@@ -792,14 +854,14 @@ function managerNodes(
     ]),
     row(SPACE.TIGHT + 2, [
       facts.archived ? undefined : agentStateMark(facts.status, look),
-      line(lineOf([managerStanding(facts, look.now), facts.model]), look),
+      line(timedLineOf([managerStanding(facts), said(facts.model)]), look),
     ]),
     startedBy === undefined
       ? undefined
       : line(
-          lineOf([
-            MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name),
-            agoText(startedBy.at, look.now),
+          timedLineOf([
+            said(MANAGER_WORDS.STARTED_BY(startedBy.you ? MANAGER_WORDS.YOU : startedBy.name)),
+            moment(PREVIEW_TIME.AGO, startedBy.at),
           ]),
           look,
         ),
@@ -838,4 +900,51 @@ export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree
     ground: look.colors.GROUND,
     root: column(SPACE.ROW, nodes),
   };
+}
+
+/**
+ * The mark a suggestion's row leads with, as the native list draws it: the
+ * entity's own mark, as the chip a pick writes leads with it (a person's
+ * face, an agent's harness tile, a Manager's face, a status ring, an ask's
+ * or a machine's glyph in its tone, a file's type icon in its own colors), else its kind's glyph in the muted
+ * ink, each at the scaled glyph size, as `SuggestionMark` draws it.
+ */
+export function suggestionMark(
+  glyph: Glyph,
+  mark: ChipMark | undefined,
+  look: PreviewLook,
+): PreviewNode {
+  const size = MARK_SIZE.GLYPH * look.scale;
+
+  switch (mark?.kind) {
+    case CHIP_MARK.FACE:
+      return face(mark.name, mark.picture, size, look);
+    case CHIP_MARK.HARNESS:
+      return agentTile(mark.harness, size, look);
+    case CHIP_MARK.MANAGER:
+      return agentTile(undefined, size, look, mark.face);
+    case CHIP_MARK.GLYPH:
+    case CHIP_MARK.MACHINE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        ...previewGlyph(mark.glyph),
+        ink: look.tone(mark.tone),
+        size,
+      };
+    case CHIP_MARK.FILE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: mark.asset,
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    default:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        ...previewGlyph(glyph),
+        ink: look.colors.TEXT_MUTED,
+        size,
+      };
+  }
 }

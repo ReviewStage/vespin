@@ -1,94 +1,83 @@
-import assert from "node:assert/strict";
-import { FAILURE_FACT } from "@repo/features/failure-facts";
-import { LIVE_READ } from "@repo/features/live-wire";
-import {
-  FAILURE_KIND,
-  FAILURE_SURFACE,
-  type ShownFailureSentry,
-  sendShownFailure,
-} from "@repo/features/shown-failure";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { afterEach, test, vi } from "vitest";
-import { modelsQuery } from "./live-reads.js";
-import { appStateQuery } from "./use-app-state.js";
+// @vitest-environment jsdom
 
 /**
- * A live read the host could not answer stays failed for every reader until
- * the host says otherwise: a reader that mounts later never sends the read
- * back to pending. Setup gates the window on the models' read, so a failed
- * read that went pending each time the app's surfaces mounted flipped the
- * window between setup and the app forever, for an account with no task.
- * A read that failed because its call got no answer is reported as the
- * network's failure, as a phone waking with a stale connection shows one,
- * rather than opening an issue. Synthetic account.
+ * live-reads.test.ts -- what a callback reads of a live read (`readHeld`): the host's answer, a copy kept from an earlier launch read as though it were not there, since a callback reads once and keeps it, as a file tree's search indexes every path.
  */
 
-const ACCOUNT_ID = "account-live-reads-test";
+import assert from "node:assert/strict";
+import { LIVE_READ } from "@repo/features/live-wire";
+import type { TaskTreeAnswer } from "@repo/features/task-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { NO_REPOSITORY } from "@repo/host/app-state";
+import { afterEach, test, vi } from "vitest";
+import { readHeld, repositoryPathsQuery } from "./live-reads.js";
+import { fakeActPort } from "./testing/app-bridge.js";
+import { signedInAs } from "./testing/app-state.js";
+import { testQueryClientNow, writeAppState } from "./testing/copy-feedback.js";
 
-const clients: QueryClient[] = [];
+const TASK_ID = "task-invites";
+
+const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
+
+/** A listing of the repository's every path, as the host answers one. */
+function listing(...names: string[]): TaskTreeAnswer {
+  return {
+    folder: {
+      path: "",
+      repository: "acme/relay",
+      branch: "main",
+      entries: names.map((name) => ({ name, kind: "file" as const })),
+      truncated: false,
+    },
+  };
+}
+
+/** The document with the task's paths standing as `held`. */
+function withPaths(held: {
+  readonly rows: TaskTreeAnswer;
+  readonly kept?: true;
+  readonly failed?: true;
+}) {
+  return { ...document, [LIVE_READ.REPOSITORY_PATHS]: { [TASK_ID]: { [NO_REPOSITORY]: held } } };
+}
 
 afterEach(() => {
-  for (const client of clients.splice(0)) client.clear();
+  testQueryClientNow().clear();
+  vi.restoreAllMocks();
 });
 
-test("a failed live read stays failed when another reader mounts", async () => {
-  const client = new QueryClient();
-  clients.push(client);
-  // SAFETY: the models' read reads its own slice of the document alone.
-  client.setQueryData(appStateQuery.queryKey, {
-    version: 1,
-    [LIVE_READ.MODELS]: { [ACCOUNT_ID]: { failed: true } },
-  } as never);
+test("a callback's read of paths kept from an earlier launch answers the host's listing once it lands, with a file a teammate added since", async () => {
+  fakeActPort({});
+  writeAppState(withPaths({ rows: listing("README.md"), kept: true }));
 
-  const first = new QueryObserver(client, modelsQuery(ACCOUNT_ID));
-  const offFirst = first.subscribe(() => undefined);
-  await vi.waitFor(() => assert.equal(first.getCurrentResult().isError, true));
+  let read: TaskTreeAnswer | undefined;
 
-  const later = new QueryObserver(client, modelsQuery(ACCOUNT_ID));
-  const offLater = later.subscribe(() => undefined);
-
-  assert.equal(first.getCurrentResult().isError, true, "the first reader still reads it failed");
-  assert.equal(later.getCurrentResult().isError, true, "the later reader reads it failed at once");
-  offLater();
-  offFirst();
-});
-
-test("a live read whose call got no answer is reported as a warning, opening no issue", async () => {
-  const client = new QueryClient();
-  clients.push(client);
-  const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: "network" };
-  // SAFETY: the models' read reads its own slice of the document alone.
-  client.setQueryData(appStateQuery.queryKey, {
-    version: 1,
-    [LIVE_READ.MODELS]: { [ACCOUNT_ID]: { failed: true, cause } },
-  } as never);
-
-  const observer = new QueryObserver(client, modelsQuery(ACCOUNT_ID));
-  const off = observer.subscribe(() => undefined);
-  await vi.waitFor(() => assert.equal(observer.getCurrentResult().isError, true));
-  const warned: string[] = [];
-  const captured: Error[] = [];
-
-  const sentry: ShownFailureSentry = {
-    captureException: (error) => {
-      captured.push(error);
-
-      return "event-fixture";
+  const reading = readHeld(testQueryClientNow(), repositoryPathsQuery({ taskId: TASK_ID })).then(
+    (answer) => {
+      read = answer;
     },
-    logger: { warn: (said) => warned.push(said), error: () => undefined },
-    getActiveSpan: () => undefined,
-    getCurrentScope: () => ({ getPropagationContext: () => ({ traceId: "trace-fixture" }) }),
-  };
+  );
 
-  sendShownFailure(sentry, {
-    surface: FAILURE_SURFACE.AGENT_TRANSCRIPT_READ,
-    kind: FAILURE_KIND.UNEXPECTED,
-    cause: observer.getCurrentResult().error,
-    about: {},
-    state: { online: true, account: "signed-in" },
+  for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  const beforeAnswer = read;
+  writeAppState(withPaths({ rows: listing("README.md", "src/seats.ts") }));
+  await reading;
+
+  assert.equal(beforeAnswer, undefined, "the kept listing alone answers nothing");
+  assert.deepEqual(read, listing("README.md", "src/seats.ts"));
+});
+
+test("a callback's read of a kept path list whose last read failed asks it again and answers the new listing, rather than the failure a launch left", async () => {
+  fakeActPort({
+    [ACT_KIND.TASKS_PATHS_RETRY]: () => {
+      writeAppState(withPaths({ rows: listing("README.md", "src/seats.ts") }));
+
+      return Promise.resolve();
+    },
   });
+  writeAppState(withPaths({ rows: listing("README.md"), kept: true, failed: true }));
 
-  assert.deepEqual(captured, []);
-  assert.deepEqual(warned, ["A failure was shown on agent_transcript.read: network"]);
-  off();
+  const read = await readHeld(testQueryClientNow(), repositoryPathsQuery({ taskId: TASK_ID }));
+
+  assert.deepEqual(read, listing("README.md", "src/seats.ts"));
 });

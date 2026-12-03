@@ -1,20 +1,3 @@
-/**
- * use-agent-approvals.ts -- the calls an agent holds for the member's answer, as its page draws and answers them: each held call's row, how many wait and the oldest drawn one, the banner over the composer for one no row draws, and a message's denial of those waiting.
- *
- * The asks are held as the panel's tab holds them, by the shared model
- * (`@repo/features/agent-approval-model`): each the agent's row carries
- * waiting (`pendingApprovals`) is taken in as the page first sees it, an
- * answer goes to the service through the host (`ACT_KIND.AGENTS_ANSWER_APPROVAL`),
- * the row saying how it came out, "Allowed" or "Denied", in the press's own
- * frame, and waiting again with why where the answer did not go; one that stops waiting with no answer of this
- * page's says it was denied by a message sent meanwhile, answered elsewhere,
- * or expired. The page offers the panel's answers, Allow, Always allow, which
- * names the command it keeps for every agent where the harness proposed one,
- * and Deny, once: on the call's own row, or, for a call no row draws, such as a
- * subagent's, in the banner over the composer, as the panel draws such a
- * call as a row of its own.
- */
-
 import {
   answerFailedOf,
   HELD_WORDS,
@@ -42,13 +25,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 
-/** One ask as the page holds it, its failure in words. */
 type Held = HeldAsk<HeldAnswer, string>;
 
-/** No asks, held as one value so an agent that holds none reads the same each time. */
 const NO_ASKS: readonly AgentPendingApproval[] = [];
 
-/** The banner over the composer while a call no row draws waits: how many wait, what the oldest such asks, and its answer's press. */
 interface WaitingBanner {
   readonly waiting: string;
   readonly asks: string;
@@ -58,37 +38,26 @@ interface WaitingBanner {
   readonly onAnswer: HeldCall["onAnswer"];
 }
 
-/** How many calls wait on the member, and the oldest whose row the transcript draws, which the composer's denial line scrolls to. */
 interface Waiting {
-  /** As the panel's working line says it: "Waiting on you · 1 approval". */
   readonly words: string;
-  /** How many calls wait, which the composer's Approval capsule counts. */
   readonly count: number;
-  /** What the newest call waiting asks, as the agent's CLI put it, which VoiceOver hears with the words, so each call that starts waiting is told as it comes. */
   readonly asks: string;
   readonly callId: string | undefined;
 }
 
-/** The agent's held calls as its page draws them. */
 export interface AgentApprovals {
-  /** The ask the agent holds the call `callId` for, as its row draws it; none where it holds none. */
   readonly heldCall: (callId: string) => HeldCall | undefined;
-  /** How many calls wait; none while none does. */
   readonly waiting: Waiting | undefined;
-  /** The banner over the composer for a call no row draws; none while no such call waits. */
   readonly banner: WaitingBanner | undefined;
-  /** Says a message went while calls waited, which the service denies them with once it takes it; one not taken takes that back. */
   readonly messageSent: (taken: Promise<boolean>) => void;
 }
 
-/** The command Always allow keeps for every agent, as it reads; none where the harness proposed none. */
 function commandOf(ask: Held): string | undefined {
   const prefix = ask.approval.commandPrefix;
 
   return prefix === undefined ? undefined : allowedCommandWords(prefix);
 }
 
-/** An ask once its answer came back: settled as the answer says, or offered again with why it did not go. */
 function answeredAsk(ask: Held, answered: AgentApprovalAnswerView): Held {
   if ("approval" in answered) {
     return { ...ask, answering: undefined, settled: SETTLED_WORD[answered.approval.status] };
@@ -106,7 +75,6 @@ function answeredAsk(ask: Held, answered: AgentApprovalAnswerView): Held {
   };
 }
 
-/** A held ask as its row draws it, answered through `answer`. */
 function heldCallOf(ask: Held, answer: HeldCall["onAnswer"]): HeldCall {
   return {
     words: ask.settled ?? HELD_WORDS.WAITING,
@@ -119,12 +87,6 @@ function heldCallOf(ask: Held, answer: HeldCall["onAnswer"]): HeldCall {
   };
 }
 
-/**
- * The calls the agent holds for an answer, from its row as the task list
- * follows it, `drawn` naming the calls the transcript draws a row for. Note
- * that the asks are held per agent, from the first render that sees each,
- * so a page moved to another agent starts from none.
- */
 export function useAgentApprovals(
   agent: FollowedAgent | undefined,
   agentId: string,
@@ -141,10 +103,11 @@ export function useAgentApprovals(
   }>(() => ({ agentId, held: new Map() }));
 
   const fresh = state.agentId === agentId ? state : { agentId, held: new Map<string, Held>() };
-  const held = heldWith(fresh.held, pending, running);
+  const built = heldWith(fresh.held, pending, running);
+  const kept = fresh === state && sameHeld(built, state.held);
+  const held = kept ? state.held : built;
 
-  if (fresh !== state || !sameHeld(held, state.held)) setState({ agentId, held });
-  // What the agent's row says now, which a message's mark reads as it goes.
+  if (!kept) setState({ agentId, held });
   const latest = useRef({ pending, running });
   useEffect(() => {
     latest.current = { pending, running };
@@ -164,7 +127,6 @@ export function useAgentApprovals(
 
   const answer = useCallback(
     (approvalId: string, press: HeldAnswer, why?: string) => {
-      // Note that the row says how it came out as it is pressed, since the service settles an ask as its first answer says, and takes that back where the answer did not go.
       settle(agentId, approvalId, (ask) => pressedAsk(ask, press));
 
       const request: typeof agentApprovalAnswerParamsSchema.Type = {
@@ -173,9 +135,7 @@ export function useAgentApprovals(
         answer: press,
       };
 
-      // Note that a denial carries why only where the reader said, as the panel's note sends nothing when left empty.
       const said = why === undefined ? request : { ...request, message: why };
-      // Note that an answer refused says why under the call it answered, rather than in the notice, the call waiting again. One refused because another reader settled the call first still buzzes as a refusal, since this press did not land, but its row reads settled as the service says rather than failed.
       write(
         () =>
           acts[ACT_KIND.AGENTS_ANSWER_APPROVAL](said).then((answered) => {
@@ -200,7 +160,6 @@ export function useAgentApprovals(
     [acts, write, agentId, settle],
   );
 
-  // Note that the asks are marked as the message goes, since the service may take them off before it answers, and a message not taken takes the mark back.
   const messageSent = useCallback(
     (taken: Promise<boolean>) => {
       const waitingIds = latest.current.pending.map((each) => each.id);
@@ -233,7 +192,6 @@ export function useAgentApprovals(
     const asks = [...held.values()].toSorted((a, b) => a.approval.askedAt - b.approval.askedAt);
     const waiting = asks.filter((ask) => ask.settled === undefined);
 
-    // Note that a subagent's call is not among the transcript's rows, nor is one on a page not yet read, so the banner alone answers it.
     const onRow = (ask: Held) =>
       ask.approval.subagentId === undefined && drawn.has(ask.approval.toolUseId);
 

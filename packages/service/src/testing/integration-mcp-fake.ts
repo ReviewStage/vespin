@@ -78,7 +78,7 @@ const LINEAR_TOOLS = [
 ];
 
 /** The team `list_issues` refuses with a JSON-RPC error, after the session listed its tools. */
-export const REJECTED_TEAM = "REJECT";
+const REJECTED_TEAM = "REJECT";
 
 /** What Linear's fake server heard: each call's tool and arguments, and the bearers it was sent. */
 export interface Heard {

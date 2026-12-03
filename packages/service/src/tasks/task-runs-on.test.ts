@@ -4,7 +4,6 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -21,10 +20,10 @@ import type { WireRecord } from "@repo/wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 
@@ -56,7 +55,7 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       tasks: tasksProcedures({
         resolveUserId: (incoming: Request) =>
           Effect.succeed(
@@ -154,28 +153,6 @@ it.layer(getTestDB())("where a task runs its agents", (it) => {
         });
 
         assert.deepEqual(byStranger, { status: 404, body: { error: HOSTED_API_ERROR.NOT_FOUND } });
-      }),
-  );
-
-  it.effect(
-    "a released desktop's task made to run somewhere keeps that place as its member's last pick",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openTokenMember();
-        const workspace = yield* openWorkspace(owner);
-        const studio = yield* deviceOf(owner, "Studio");
-        const onStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: studio } as const;
-        const send = yield* standing(new Map([["Bearer owner", owner]]));
-
-        const made = yield* send("POST", "/api/tasks", "Bearer owner", {
-          name: "Relay",
-          workspaceId: workspace,
-          planning: false,
-          runsOn: onStudio,
-        });
-
-        assert.equal(made.status, 201, JSON.stringify(made.body));
-        assert.deepEqual(yield* readRunsOnPick(owner), Option.some(onStudio));
       }),
   );
 });

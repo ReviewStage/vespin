@@ -1,0 +1,113 @@
+# lists-new-above.yaml -- the Tasks list and Automations' runs read further down hold the reader's rows where they stood as rows land at the top, and the amber "↑ N new" stands over the list's top, whose press takes the reader up to them.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that the rows hold through the list's own hold (`holdsPlace`), which
+# iOS 27 alone has.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture with `-landRows true`, which lands a
+# task at the top of the Tasks list and a run at the top of the workspace's
+# runs every five seconds, forty of each in all, over the whole flow (`compose-mobile.ts`'s
+# `LANDED_ROWS_EVERY`, `fixture-host.ts`'s `landRows`); nothing reaches a
+# server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      landRows: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- assertVisible: "Weekly digest email"
+# Read down to Launch checklist: tasks landing above leave it where it stood,
+# and "↑ N new" stands over the list's top.
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Launch checklist"
+# Note that a phone's list is then drawn up a fifth of the window more,
+# because the fixture's Tasks list may already show Launch checklist at its
+# top (its Managers stand in DMs now), where `to-row` scrolls nothing and the
+# reader never leaves the top, over which "↑ N new" never stands; the row
+# stays in sight, which the assert below holds.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
+# Note that an iPad's list is drawn up too, by a tenth of its taller window,
+# from inside the list's column at its leading side, since the tall list
+# shows Launch checklist with no scroll at all there, and the reader never
+# left the top (#12056's run on 7585083970).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "20%, 55%"
+          end: "20%, 45%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible: "\\d+ new"
+    timeout: 20000
+- assertVisible: "Launch checklist"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: tasks-new-above
+# Its press takes the reader to the list's top, where the tasks landed.
+- tapOn: "\\d+ new"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Weekly digest email"
+- assertNotVisible: "\\d+ new"
+- takeScreenshot: tasks-new-above-top
+# The workspace's runs, which have grown long enough to read down meanwhile.
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Automations
+- tapOn: "Runs.*"
+- waitForAnimationToEnd
+# Note that an iPad's runs are read down from inside their list's column at
+# its leading side, since the window's middle there is the empty detail
+# column beside it, where the swipe moved nothing (run 46965723820, both
+# themes).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 30%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "20%, 75%"
+          end: "20%, 30%"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "\\d+ new"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: runs-new-above
+- tapOn: "\\d+ new"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertNotVisible: "\\d+ new"
+- takeScreenshot: runs-new-above-top

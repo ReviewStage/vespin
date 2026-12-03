@@ -25,3 +25,29 @@ export function windowSizeClass(width: number, height: number): WindowSizeClass 
     ? WINDOW_SIZE_CLASS.REGULAR
     : WINDOW_SIZE_CLASS.COMPACT;
 }
+
+/** The size class of a window `height` points tall, alone: compact for an iPhone on its side, whose keyboard leaves about a hundred points over it, as iOS's vertical size class reads it. */
+export function heightClass(height: number): WindowSizeClass {
+  return height >= REGULAR_MIN_POINTS ? WINDOW_SIZE_CLASS.REGULAR : WINDOW_SIZE_CLASS.COMPACT;
+}
+
+/** How much deeper, in points, one side of a window's safe area must stand than the other before that side holds the system's bars. */
+const SIDE_RAIL_POINTS = 1;
+
+/**
+ * Whether a window stands the system's bars as a rail down one side: a
+ * compact window whose safe area is deeper on one side than the other, as
+ * iOS 27 stands the folded iPhone Duo's status bar, tabs, and a pushed page's
+ * bar down the outer display's side. Note that it is read from the safe area,
+ * since the rail is what insets it, and that an iPhone on its side insets
+ * both sides alike, so it stands no rail.
+ */
+export function standsSideRail(
+  sizeClass: WindowSizeClass,
+  insets: { readonly left: number; readonly right: number },
+): boolean {
+  return (
+    sizeClass === WINDOW_SIZE_CLASS.COMPACT &&
+    Math.abs(insets.left - insets.right) > SIDE_RAIL_POINTS
+  );
+}

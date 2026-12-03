@@ -1,0 +1,46 @@
+# link-same-route.yaml -- a vespin:// link opened from outside the app while the screen it names is already open with another param lands on its exact target: the same agent's page with only its query changed lands on the message the link names, and the same route for another agent opens that agent.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+---
+# Launched on the host's Inbox fixture and opened on the rounding agent's
+# page, whose transcript is ten finished turns long and opens at its last
+# words, its first ask far above (`@repo/host/fixture-agent-transcript`'s
+# `fixtureLongTranscript`); nothing reaches a server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7
+- extendedWaitUntil:
+    visible: "Rounding is settled: every total now rounds half-cents to even.*"
+    timeout: 30000
+- assertNotVisible: "Where do totals round today\\?"
+# A link to the same agent's page with only its query changed, naming its
+# first ask, as a file screen's link changes only its `path`: the page
+# stands, and lands on the message. Note that the wait is a minute, as every
+# link's is (`subflows/open-link.yaml`), because the system hands the link
+# over long after Open on a loaded runner.
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks/agent/70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7?message=fixture-rounding-ask-0"
+- extendedWaitUntil:
+    visible: "Where do totals round today\\?"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: link-same-route-message
+# A link to the same route for another agent opens the digest agent's page.
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks/agent/6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6"
+- extendedWaitUntil:
+    visible: "Reading this week's merged pull requests before I write the digest."
+    timeout: 60000
+- assertNotVisible: "Where do totals round today\\?"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: link-same-route-agent

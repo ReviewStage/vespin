@@ -1,21 +1,3 @@
-/**
- * agents.ts -- the Tasks tab's core asks of the host about a task's coding agents: the plain ones declared, and the procedures of the holds beside them.
- *
- * A kind that carries nothing takes `undefined` alone, so a window calls it
- * with no payload and one sent anything is refused.
- * Each output is its view schema flipped, so oRPC's output check encodes the
- * row's value into what crosses the port, as every act contract's does. What an
- * agent published is read here too: its pull request, its changes, its Pull
- * request tab's overview, an image that overview names, and a change made to
- * the pull request on GitHub. A box's pairing is read, approved, and denied
- * here too, by the code its link named, as Settings › Hosts asks. Only a
- * panel draws a task's agents, so every ask is the panel's alone, and a
- * refusal or a defect of the host's is drawn as the ask's unanswered
- * failure. Every hold and its Try
- * again is a live follow, declared once (`live-follow.ts`); the notes of
- * which agent is shown and seen stay procedures of their own.
- */
-
 import {
   agentFollowerMachinesParamsSchema,
   agentFollowerParamsSchema,
@@ -39,13 +21,13 @@ import {
   agentFaceParamsSchema,
   agentGitHubImageParamsSchema,
   agentGitHubImageViewSchema,
+  agentInstructionsParamsSchema,
   agentListAnswerViewSchema,
   agentListParamsSchema,
   agentMarkReadParamsSchema,
   agentMessageParamsSchema,
   agentMessagesAnswerViewSchema,
   agentMessagesParamsSchema,
-  agentMoveParamsSchema,
   agentPageAnswerViewSchema,
   agentPageParamsSchema,
   agentPartParamsSchema,
@@ -88,7 +70,10 @@ import {
   managerChatOlderParamsSchema,
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
+  managerChatThreadOlderParamsSchema,
+  managerChatThreadParamsSchema,
   managerChatUnsendParamsSchema,
+  managerThreadsOlderParamsSchema,
   replyButtonAnswerViewSchema,
   replyButtonParamsSchema,
   replyButtonPressAnswerViewSchema,
@@ -122,32 +107,19 @@ import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { AGENT_ACT_KIND } from "./kinds.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * An identifier that has to match the one it names elsewhere, a task or a
- * workspace, so its ends are admitted as written rather than trimmed into a
- * value the host would not hold, and one that carries nothing is refused.
- */
 const exactId = EffectSchema.String.check(
   EffectSchema.makeFilter((value) => value.trim().length > 0),
   EffectSchema.isMaxLength(512),
 );
 
-/** Which agent's tab the panel shows. */
 const shownParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NullOr(exactId),
 });
 
-/** What the window draws for an agent's ask the host could not answer. */
 const AGENT_UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** A pairing's read, approve, or deny that reached no answer, as each of them answers one. */
 const PAIRING_UNANSWERED = { failure: HOST_PAIRING_CALL_FAILURE.UNANSWERED } as const;
 
-/**
- * The agents' plain acts, each answered by its composer. Those whose answer
- * the window's notices note on its way (`act-port/agents-procedures.ts`)
- * are answered by hand on their handler.
- */
 export const AGENT_ACTS = declaredActs({
   AGENTS_DEFAULT_WRITE: hostAct({
     input: agentDefaultWriteParamsSchema,
@@ -320,6 +292,22 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
+  AGENTS_MANAGER_CHAT_THREAD_OLDER: hostAct({
+    input: managerChatThreadOlderParamsSchema,
+    output: agentTranscriptOlderAnswerSchema,
+    refusal: "Could not read the thread's earlier replies on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MANAGER_THREADS_OLDER: hostAct({
+    input: managerThreadsOlderParamsSchema,
+    output: agentTranscriptOlderAnswerSchema,
+    refusal: "Could not read your earlier Manager threads on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
   AGENTS_MESSAGE: hostAct({
     input: agentMessageParamsSchema,
     output: agentAgentAnswerSchema,
@@ -393,6 +381,15 @@ export const AGENT_ACTS = declaredActs({
     input: agentFaceParamsSchema,
     output: agentAgentAnswerSchema,
     refusal: "Could not change the Manager's face on this system.",
+    panelOnly: true,
+    door: ACT.ROW_WRITE,
+    unanswered: AGENT_UNANSWERED,
+    byHand: true,
+  }),
+  AGENTS_INSTRUCTIONS: hostAct({
+    input: agentInstructionsParamsSchema,
+    output: agentAgentAnswerSchema,
+    refusal: "Could not change the Manager's instructions on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
     unanswered: AGENT_UNANSWERED,
@@ -489,15 +486,6 @@ export const AGENT_ACTS = declaredActs({
     unanswered: AGENT_UNANSWERED,
     byHand: true,
   }),
-  AGENTS_MOVE: hostAct({
-    input: agentMoveParamsSchema,
-    output: agentAgentAnswerSchema,
-    refusal: "Could not move the agent on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: AGENT_UNANSWERED,
-    byHand: true,
-  }),
   AGENTS_BOOT: hostAct({
     input: agentStopParamsSchema,
     output: agentAgentAnswerSchema,
@@ -546,7 +534,6 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
-  // Note that an agent's ports and its shared link are asked of the service on every host, forwarding nothing, so a browser tab's plug can share one (`agent-forward.tsx`).
   AGENTS_PORTS: hostAct({
     input: agentPortsParamsSchema,
     output: agentPortsAnswerViewSchema,
@@ -661,7 +648,6 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
-  // The account's preferences, which the host holds for the session, asked again at once, as Try again asks.
   AGENTS_PREFERENCES_RETRY: hostAct({
     input: EffectSchema.Undefined,
     output: EffectSchema.Void,
@@ -671,7 +657,12 @@ export const AGENT_ACTS = declaredActs({
   }),
 });
 
-/** The agents' live reads the host follows for the windows: the account's hosts and machines, the run that started an agent, the models, the devices' beats, a transcript, a Manager's chat, a pull request's parts, and an agent's own tools. */
+/** A Manager's followers as a window holds them: the Manager, and the workspace whose Instant surfaces gates keeping them. */
+const agentFollowersFollowSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  agentId: EffectSchema.NonEmptyString,
+});
+
 export const AGENT_FOLLOWS = liveFollows({
   HOSTS_FOLLOW: liveFollow({
     slice: LIVE_READ.HOSTS,
@@ -710,6 +701,24 @@ export const AGENT_FOLLOWS = liveFollows({
       name: "AGENTS_ORIGIN_RETRY",
       refusal: "Could not read the run that started the agent again on this system.",
     },
+  }),
+  AGENTS_FOLLOWERS_FOLLOW: liveFollow({
+    slice: LIVE_READ.AGENT_FOLLOWERS,
+    hold: HOLD.WINDOW,
+    key: agentFollowersFollowSchema,
+    refusal: "Could not follow the Manager's followers on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_FOLLOWERS_RETRY",
+      refusal: "Could not read the Manager's followers again on this system.",
+    },
+  }),
+  AGENTS_REPLY_BUTTON_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPLY_BUTTONS,
+    hold: HOLD.WINDOW,
+    key: replyButtonParamsSchema,
+    refusal: "Could not follow the suggestion on this system.",
+    panelOnly: true,
   }),
   AGENTS_MODELS_FOLLOW: liveFollow({
     slice: LIVE_READ.MODELS,
@@ -753,6 +762,17 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: "Could not read the Manager's chat again on this system.",
     },
   }),
+  AGENTS_MANAGER_CHAT_THREAD_FOLLOW: liveFollow({
+    slice: LIVE_READ.MANAGER_CHAT_THREAD,
+    hold: HOLD.WINDOW,
+    key: managerChatThreadParamsSchema,
+    refusal: "Could not follow the thread on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_MANAGER_CHAT_THREAD_RETRY",
+      refusal: "Could not read the thread again on this system.",
+    },
+  }),
   AGENTS_MANAGER_THREADS_FOLLOW: liveFollow({
     slice: LIVE_READ.MANAGER_THREADS,
     hold: HOLD.ACCOUNT,
@@ -783,6 +803,17 @@ export const AGENT_FOLLOWS = liveFollows({
     retry: {
       name: "AGENTS_WORKSPACE_TOOLS_RETRY",
       refusal: `Could not read the agent's ${PRODUCT_NAME} tools again on this system.`,
+    },
+  }),
+  AGENTS_SHOWN_FOLLOW: liveFollow({
+    slice: LIVE_READ.SHOWN_AGENTS,
+    hold: HOLD.WINDOW,
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the agent on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_SHOWN_RETRY",
+      refusal: "Could not read the agent again on this system.",
     },
   }),
 });

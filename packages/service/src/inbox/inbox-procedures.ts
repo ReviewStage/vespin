@@ -1,18 +1,3 @@
-/**
- * inbox-procedures.ts -- what an agent posted for the developer, read, answered, messaged, and marked read, and a thread a member starts.
- *
- * The inbox resource of the hosted oRPC router (`@repo/features/contract`'s
- * `inbox.ts`). The caller is resolved on the resource's implementer,
- * so an unsigned request is refused before its input is read; a procedure
- * that takes a body caps it at its contract's `bodyCap` before its shape is
- * checked.
- *
- * The three reads, a task's, an agent's, and the account's, are held while
- * nothing changed since the reader's cursor (`agents/coder-host/inbox-page.ts`), and answer as one JSON body when the
- * inbox moves or the hold ends. An item's attachment is bytes, not JSON, and
- * stays on the agents' group (`agents/agents-app.ts`).
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
@@ -32,7 +17,7 @@ import {
   INBOX_TAKE_BACK,
   type InboxAnswers,
   type InboxItem,
-  type InboxRemindRequest,
+  type InboxItemRemindRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -59,7 +44,6 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { readsTasklessAgents } from "../agents/taskless-reads.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -96,31 +80,20 @@ import {
 } from "./inbox-store.js";
 import { markInboxAndThreadsRead } from "./manager-threads.js";
 
-/** How a thread started with no subject finds the model its title is generated on: our own key, as every title's; none where the deployment holds none. */
 export type InboxTitleModelOf = () => Effect.Effect<
   LanguageModel | undefined,
   never,
   HostedEnvironment
 >;
 
-/** What the inbox asks of the deployment: who the caller is, how an agent's sessions are reached to hand it an answer or a message, and, for a test, the model an untitled thread's title is generated on. */
 export type InboxProcedureSeams = AccountResolving & {
   readonly titleModel?: InboxTitleModelOf | undefined;
 };
 
-/** What starting a thread asks of the deployment: the model an untitled thread's title is generated on, for a test. */
 export type InboxTitleSeams = Pick<InboxProcedureSeams, "titleModel">;
 
-/** The agent-title model on our own key (`../agents/coder-host/model.ts`), as an agent's own title is generated, whether or not the sender saved a key; none where the deployment holds no such key. */
 const productionTitleModel: InboxTitleModelOf = () => deploymentTitleModel();
 
-/**
- * A thread started with no subject titled as an agent is, by the agent-title
- * model over the member's message on our own key, past the answer, so
- * the send waits on no model: the title its first line stood for stays where
- * the deployment holds no such key, the call answers nothing, or its agent
- * retitled it first (`retitleInboxThread`).
- */
 const retitled = (seams: InboxTitleSeams, item: InboxItem, text: string) =>
   Effect.gen(function* () {
     const model = yield* (seams.titleModel ?? productionTitleModel)();
@@ -132,20 +105,12 @@ const retitled = (seams: InboxTitleSeams, item: InboxItem, text: string) =>
     yield* retitleInboxThread(item.id, item.title, title.value);
   });
 
-/** Whether a hand-off was refused because the agent's session has ended for good, so no message will ever reach it. */
 function retiredRefusal(refusal: HostedRefusal): boolean {
   return refusal.error === HOSTED_REFUSAL.AGENT_RETIRED.error;
 }
 
-/** The nod a member's Got it is, as the agent hears it where it waits on the notice. */
 const NOD: InboxReply = { reply: INBOX_REPLY.ACKNOWLEDGED };
 
-/**
- * What an item of the agent's settling asks once it is: the automation run
- * it belongs to archived where it finished well, since an item put away
- * unanswered wakes no agent and so no settle of its turn would; and the
- * phone of the member it waited on told, so its notification is removed.
- */
 function settledForAgent(agentId: string, itemId: string) {
   return Effect.andThen(
     afterResponse("a settled thread's push", pushThreadSettled(itemId)),
@@ -153,24 +118,16 @@ function settledForAgent(agentId: string, itemId: string) {
   );
 }
 
-/** Whether the item holds an ask open on its thread, which a nod never settles. */
 function holdsAsk(item: InboxItem): boolean {
   return (item.thread ?? []).some((message) => message.ask?.status === INBOX_ASK_STATUS.OPEN);
 }
 
-/**
- * The notice with the nod standing on it under the request's key: taken
- * now where it is open at the revision named, or as an earlier send under
- * the same key took it; nothing where it was not taken. Refused where the
- * item holds an ask open, which only an answer to the ask settles.
- */
 const takenNod = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   stored: StoredInboxItem,
   asked: { readonly revision: number; readonly clientKey: string },
 ) {
   const { item, answerKey } = stored;
-  // Taken by an earlier send, so this one wrote nothing to wait for.
   const standing: InboxItemWritten = item;
 
   if (answerKey === asked.clientKey) return standing;
@@ -186,7 +143,6 @@ const takenNod = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Option.getOrUndefined<InboxItemWritten>(nodded);
 });
 
-/** What the line a member's reply, answer, or close steers into the item's agent says carried it. */
 function threadLine(event: ThreadLineMetadata["event"], itemId: string): ThreadLineMetadata {
   return {
     channel: MESSAGE_CHANNEL.THREAD,
@@ -195,24 +151,10 @@ function threadLine(event: ThreadLineMetadata["event"], itemId: string): ThreadL
   };
 }
 
-/**
- * The item's agent as the member's words on its thread reach it, brought
- * back first where it stands archived (`agentTakingMessage`), as a message
- * in its Slack thread brings it back; nothing where it is gone.
- */
 function agentHearing(userId: string, agentId: string) {
   return hostedStoreOrUnavailable(agentTakingMessage(userId, agentId, readAgent));
 }
 
-/**
- * An answer taken, handed to its item's agent as the member's message under
- * the answer's key through the one steer path (`coder-host/steer.ts`), then
- * counted.
- * A hand-off that fails, is interrupted, or dies takes the answer back, so
- * an item never reads answered while the agent was not told; an agent whose
- * session has ended for good can hear nothing again, so its item keeps the
- * answer.
- */
 const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -251,26 +193,10 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       ),
     ),
   );
-  // Counted only once the hand-off stands, since a failed one withdraws the answer above.
   yield* counted;
   yield* settledForAgent(agentId, itemId);
 });
 
-/**
- * Acknowledges one notice of a task of the account's workspaces, Got it,
- * whichever member started its agent. A nod naming a revision the agent
- * has since moved on from, or an item no longer open, is answered with the
- * item as it stands and not taken. Otherwise the nod is taken first, at the
- * revision it names, and only then, where the notice asks to be heard back,
- * as one posted before threads may, handed to the agent as one of the
- * developer's messages under the nod's own key through the one steer path
- * (`coder-host/steer.ts`). A hand-off that fails, is interrupted, or dies
- * takes the nod back, so a notice never reads acknowledged while the agent
- * was not told; a nod sent again under the key it was taken by is handed
- * off again, which the steer's own key makes reach the agent once. An agent
- * whose session has ended for good can hear nothing again, so its notice
- * keeps the nod rather than waiting on the developer for ever.
- */
 export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -282,7 +208,6 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { clientKey } = asked;
 
-  // A nod sent again under the key it was taken under is the same nod, counted once.
   const counted =
     stored.value.answerKey === clientKey
       ? Effect.void
@@ -296,7 +221,6 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const written = yield* takenNod(userId, stored.value, asked);
 
   if (written === undefined) {
-    // Not taken: the item moved on, or another answer settled it; it is answered as it now stands.
     const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
     if (Option.isNone(now)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -325,30 +249,6 @@ export const acknowledgeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: taken, taken: true, ...writtenIn };
 });
 
-/**
- * A member's answer to the thread's open ask, taken first, with its words
- * and files, as the member's message that carries it (`answerInboxAsk`),
- * its agent brought back before it where it stands archived, though an
- * ask the archive withdrew stays withdrawn and answers as not open,
- * and then, by the rule every answer follows (`inboxAnswerHeard`), handed
- * to the agent under the answer's own lead, its files with it, under the
- * answer's key through the one steer path; otherwise kept for the agent to
- * read in its own time. An item put away with its task is not found. An
- * answer to an ask the thread no longer holds open, to another message, or
- * one the ask does not take is answered by what it came to and handed to
- * nobody. A hand-off that fails, is interrupted, or dies takes the answer
- * back, as a nod's does, so the thread never reads answered while the
- * agent was not told; an answer sent again under the key it was taken by is
- * handed off again, which the steer's own key makes reach the agent once.
- * An agent whose session has ended for good can hear nothing again, so its
- * item keeps the answer.
- *
- * Exported for a caller with no request of its own: our Slack route
- * (`slack/slack-events-app.ts`), which answers a press in a DM as the
- * member it maps the presser to; and the member MCP server
- * (`member-mcp/inbox.ts`), which answers as the member an outside agent
- * acts for.
- */
 export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -364,7 +264,6 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  // Note that the agent is brought back as every member's word on its thread brings it back, though an ask its archive withdrew stays withdrawn.
   yield* agentHearing(userId, stored.value.item.agentId);
 
   const answered = yield* hostedStoreOrUnavailable(
@@ -376,11 +275,9 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const writtenIn = txid === undefined ? {} : { txid };
 
   if (outcome === INBOX_ASK_ANSWER.NOT_OPEN || outcome === INBOX_ASK_ANSWER.REFUSED) {
-    // Why a refused answer does not fit its ask, in the check's own words, for a caller that tells it.
     return { item, outcome, ...(refusal === undefined ? undefined : { refusal }), ...writtenIn };
   }
 
-  // An answer sent again under the key it was taken under is the same answer, counted once.
   const counted =
     outcome === INBOX_ASK_ANSWER.TAKEN
       ? Effect.andThen(
@@ -419,13 +316,6 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item, outcome, ...writtenIn };
 });
 
-/**
- * A member's reply that answers the thread's open ask, as the window sends
- * one from version 5, taken and handed to the agent as `answerAsMember`
- * says. An answer to an ask the thread no longer holds open, to another
- * message, or one the ask does not take is refused, as a message's request
- * is. It answers as a plain reply does: the item as it then stands.
- */
 const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -446,30 +336,6 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item, ...writtenIn };
 });
 
-/**
- * Closes one open item of a task of the account's workspaces without an
- * answer, whichever member started its agent, at the revision the member
- * was shown, and answers as an answer does: the item as it then stands, and
- * whether the close was taken, which it is not where the agent changed the
- * item first or it was settled already. A close may carry the member's
- * note of why, written on the thread as their message under the close's
- * key in the close's own write. A close taken is handed to the agent,
- * brought back first where it stands archived, under
- * its own lead and the note after it, in one message, where the item asks
- * to be heard back, so an agent waiting on it is not left waiting, or where
- * it carries a note, which reaches the agent as any message on the thread
- * does; otherwise the agent reads it the next time it reads its inbox. A
- * hand-off that fails, is interrupted, or dies opens the item again and
- * takes the note back off the thread, so it never reads closed while an
- * agent waiting on it was not told; a close sent again under the key it was taken
- * by is handed off again, which the steer's own key makes reach the agent
- * once. An agent whose session has ended for good can hear nothing again,
- * so its item stays closed.
- *
- * Exported for a caller with no request of its own, the member MCP server
- * (`member-mcp/inbox.ts`), which closes as the member an outside agent
- * acts for.
- */
 export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -489,14 +355,12 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const noted = note.text !== "" || note.files.length > 0;
   const { item, answerKey } = stored.value;
 
-  // A close sent again is the one taken only while the item still stands as that close left it, never once its agent moved it on.
   const retried =
     answerKey === clientKey &&
     item.status === INBOX_STATUS.CLOSED &&
     item.closedReason === undefined &&
     item.revision === revision;
 
-  // A close sent again wrote nothing this time, so there is no transaction to wait for.
   const written: InboxItemWritten | undefined = retried
     ? item
     : item.status !== INBOX_STATUS.OPEN || item.revision !== revision
@@ -508,7 +372,6 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
         );
 
   if (written === undefined) {
-    // Not taken: the item moved on, or an answer or a close settled it; it is answered as it now stands.
     const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
     if (Option.isNone(now)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -549,7 +412,6 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     ),
   );
 
-  // Counted once the hand-off stands, as a message on the thread is, since a failed one takes the note back above.
   if (noted && !retried) {
     yield* recordServerEventIn(
       SERVER_EVENT.THREAD_POST,
@@ -564,17 +426,6 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: taken, taken: true, ...writtenIn };
 });
 
-/**
- * Takes back a member's own nod or close, Got it or Resolve, by the key it
- * went under, as their Undo asks, however long since: the item open again,
- * waiting on them as it did, and its ask open again where the close
- * withdrew one. Note that its task's status stands, since a settle moves no
- * task: its agents own it. One its agent was told of, a notice that waits to hear back
- * or a close that carried a note, is refused as told, since nothing takes a
- * message to an agent back; one the item no longer stands as it left, or a
- * key that named none of the member's, is refused as moved on. Each answers
- * the item as it then stands.
- */
 const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
@@ -591,7 +442,6 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!standing) return { item, outcome: INBOX_TAKE_BACK.MOVED_ON };
 
-  // Note that a message under the key, an answer's or a close's note, reached the agent as a notice waiting to hear back did.
   const told =
     item.needsReply || (item.thread ?? []).some((message) => message.clientKey === clientKey);
 
@@ -615,12 +465,6 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item: reopened.value, outcome: INBOX_TAKE_BACK.TAKEN };
 });
 
-/**
- * The chat message a member's plain reply on the item's thread is too,
- * where the item is a Manager's ask on a message of its chat
- * (`inboxReplyChat`): the reply as the item's read holds it, found by the
- * key it was sent under; none where the read holds no such message.
- */
 function replyChatOf(
   userId: string,
   agent: Agent,
@@ -640,39 +484,6 @@ function replyChatOf(
       });
 }
 
-/**
- * Writes a member's message on the thread of one item of the account's
- * workspaces, open or settled, whichever member started its agent, and
- * answers with the item as it then stands. The message is written first,
- * with its files, moving the item's last change and nothing else of it
- * but that it settles the notice at the revision the request names as the
- * member's nod does, and then handed
- * to the agent as one of the developer's messages, under
- * its own lead and its files with it, the agent brought back first where
- * it stands archived, through the one steer path
- * (`coder-host/steer.ts`), which opens a turn for an agent that stopped as
- * a message typed in its tab does. A hand-off that fails, is interrupted,
- * or dies takes the message back off the thread, so the thread never shows
- * a message the agent was not told, where this send wrote it, and a notice
- * it settled waits on the nod again; a message
- * sent again under its key is the one already written and handed off
- * again, which the steer's own key makes reach the agent once, and another
- * message under a key already taken, by another member or with other words
- * or files, is refused. An agent whose session has ended for good can hear
- * nothing again, so its item keeps the message. A message that carries the
- * answer to the thread's open ask is the reply that answers it, as
- * `answeredByReply` takes one; one without is a plain reply, which never
- * answers, even while an ask stands open. A plain reply on a Manager's ask
- * that stands on a message of its chat is written in that message's thread
- * too, beside its one line (`replyChatOf`), so the chat draws it in order on
- * every client, and the Manager hears it once.
- *
- * Exported for a caller with no request of its own: our Slack route
- * (`slack/slack-agent-starts.ts`), which posts a member's reply in the Slack
- * thread of a DM the bot wrote them as their reply on the DM's thread; and
- * the member MCP server (`member-mcp/inbox.ts`), which writes as the member
- * an outside agent acts for.
- */
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -707,7 +518,6 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  // Note that a repeat leaves the message standing on failure, because the write that wrote it decides whether it stays.
   const unheard =
     outcome === INBOX_MESSAGE_OUTCOME.WRITTEN
       ? withdrawInboxMessage(userId, itemId, clientKey)
@@ -735,7 +545,6 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.onError(() => unheard.pipe(Effect.tapError(logStoreFailure), Effect.ignore)),
   );
 
-  // Counted once the hand-off stands, since a failed one takes the message back above.
   if (outcome === INBOX_MESSAGE_OUTCOME.WRITTEN) {
     yield* recordServerEventIn(
       SERVER_EVENT.THREAD_POST,
@@ -745,26 +554,13 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  // A reply that settled the notice it was written on clears it from the phone, as the nod does.
   if (revision !== undefined && item.status !== INBOX_STATUS.OPEN) {
     yield* afterResponse("a settled thread's push", pushThreadSettled(item.id));
   }
 
-  // Note that the reply answers the transaction it was written in, so a window following the item holds the reply it drew until each read carries it, never letting an older read take it back.
   return txid === undefined ? { item } : { item, txid };
 });
 
-/**
- * A thread a member starts with an agent, written and handed to the agent
- * as a message on it is (`messageAsMember`), brought back first where it
- * stands archived: the agent hears the member's words
- * under the thread's key, which it answers on with its own posts. Refused
- * before anything is written where the member may not message the agent,
- * so a thread the agent could never hear never stands; a hand-off that
- * fails all the same takes the thread back whole, and one started again
- * under its key is the one already written, handed off again, which the
- * steer's own key makes reach the agent once.
- */
 export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: InboxTitleSeams,
   writer: Effect.Effect<StoreWriter>,
@@ -775,7 +571,6 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly text: string;
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
-    /** Whether the member wrote the subject, where none stands for its message's first line until it is titled. */
     readonly titled: boolean;
   },
 ) {
@@ -802,7 +597,6 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  // Note that a repeat leaves the thread standing on failure, because the write that wrote it decides whether it stays.
   const unheard =
     outcome === INBOX_MESSAGE_OUTCOME.WRITTEN
       ? withdrawInboxThread(userId, item.id, clientKey)
@@ -828,7 +622,6 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     Effect.onError(() => unheard.pipe(Effect.tapError(logStoreFailure), Effect.ignore)),
   );
 
-  // Counted once the hand-off stands, since a failed one takes the thread back above.
   if (outcome === INBOX_MESSAGE_OUTCOME.WRITTEN) {
     yield* recordServerEvent(
       SERVER_EVENT.THREAD_POST,
@@ -837,7 +630,6 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     );
   }
 
-  // Note that only the write that started the thread titles it, so a repeat asks no model again.
   if (!asked.titled && outcome === INBOX_MESSAGE_OUTCOME.WRITTEN) {
     yield* afterResponse("an inbox thread's title", retitled(seams, item, text));
   }
@@ -845,7 +637,6 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item };
 });
 
-/** The item marked read for the member, or unread until they read it again: its id and read state, or not found where they reach no such item. */
 export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
@@ -860,15 +651,21 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
-/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is: its id and read state, or not found where they reach no such item or its thread holds no such message. */
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
   until: number | null,
   messageId: string | null = null,
+  dueAt?: number,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(userId, itemId, until === null ? null : new Date(until), messageId),
+    remindInboxItem(
+      userId,
+      itemId,
+      until === null ? null : new Date(until),
+      messageId,
+      dueAt === undefined ? undefined : new Date(dueAt),
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -876,37 +673,26 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, ...marked };
 });
 
-/** The reminder a request's body names, set on the item its path names. */
 const remindOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  input: { readonly params: { readonly id: string }; readonly body: InboxRemindRequest },
+  input: { readonly params: { readonly id: string }; readonly body: InboxItemRemindRequest },
 ) {
   const itemId = yield* pathUuid(input.params.id);
 
-  return yield* remindAsMember(userId, itemId, input.body.until, input.body.messageId ?? null);
+  return yield* remindAsMember(
+    userId,
+    itemId,
+    input.body.until,
+    input.body.messageId ?? null,
+    input.body.dueAt,
+  );
 });
 
-/**
- * The inbox resource, to a signed-in caller: the three held reads, an
- * item answered or closed without an answer, the member's own nod or close
- * taken back, a message on its thread, and the member's own read state,
- * which no other member's moves. Marking an item read is what opening it
- * does and writes nothing where it stands read already; marking it unread
- * holds until they read it again; each answers the item's id and its read
- * state, and an item of a workspace the account is not in is not found.
- * Marking every item read marks every item their Inbox lists, in the
- * workspace the body names or in all of theirs, and answers how many were
- * unread. Each of the member's writes but a message or a new thread is
- * taken once under the idempotency key its request carries
- * (`writeReceiptMiddleware`), so one sent again after an answer lost lands
- * once.
- */
 export function inboxProcedures(seams: InboxProcedureSeams) {
   const writer = storeWriter({ tools: CODER_TOOL_SET });
   const signedIn = hosted.inbox.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    // Note that the query's `archived=include` and `repositoryless`, which an older build still sends, are taken and change nothing: no task is archived any more, and no agent stands on no task, the one whose repository the second asked about.
     account: signedIn.account.effect(function* ({ input, context }) {
       const after = input.after ?? INBOX_CURSOR_START;
 
@@ -944,7 +730,6 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
-      // Note that a released client may still send broadcast, which is taken and ignored, since Dean took thread broadcast out (STAG-6962).
       const { text, clientKey, attachments = [], answers, revision } = input.body;
 
       return yield* messageAsMember(writer, context.userId, itemId, {
@@ -981,17 +766,11 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
 
       return yield* takeBackAsMember(context.userId, itemId, input.body.clientKey);
     }),
-    // Note that an item the account may not read is answered as one that does not exist, so a link by its id says nothing of it.
     home: signedIn.home.effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.id);
       const home = yield* hostedStoreOrUnavailable(readInboxItemHome(context.userId, itemId));
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      // Note that a build that reads no item on no task is answered as for one that does not exist.
-      if (home.value.taskId === null && !readsTasklessAgents(context.request)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
 
       return home.value;
     }),
@@ -1017,7 +796,6 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
     }) {
       return yield* remindOf(context.userId, input);
     }),
-    // `remindItem` under the path a desktop built before the rename still calls; goes once the releases after it are out.
     snoozeItem: signedIn.snoozeItem.use(writeReceiptMiddleware).effect(function* ({
       input,
       context,

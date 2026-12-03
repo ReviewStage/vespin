@@ -15,13 +15,17 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
+import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { appStateQuery } from "../../host/app-state-query.js";
+import { launchPillField, launchSharePage } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
+import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
+import { useInputLagCount } from "../../input-lag.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
@@ -29,13 +33,17 @@ import { useNewTaskDraftsSignOut } from "../../new-task-draft.js";
 import { useInboxNotifications } from "../../notifications.js";
 import { usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
+import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { ShareSheetSnapshot, useShareSheet } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { releaseSplashForLanding } from "../../splash.js";
+import { useHoldPlacesStanding } from "../../split-columns.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
+import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
+import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 /** The routes the root stack presents as sheets over the app. */
@@ -160,6 +168,7 @@ export default function GuardedScreens() {
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
+  useInputLagCount();
   usePushRegistration(signedIn);
   useInboxNotifications(signedIn);
   useLiveActivity(signedIn);
@@ -167,18 +176,26 @@ export default function GuardedScreens() {
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  usePageDraftsSignOut(signedIn);
   useNewTaskDraftsSignOut(signedIn);
+  useCommentDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
+  useHandedAgentSignOut(signedIn);
+  useHandedTaskSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
   // Note that the account's clear runs before the offline notice is said, since effects run in order and a clear after it would take a launch's offline notice away.
   useNoticeForAccount();
   useOfflineNotice();
+  // A thread start a launch before left waiting that the service refused is kept as Not delivered whatever screen stands.
+  useRefusedStartsKept();
   useShareSheet(updateNeeded);
   useHostConnectLink(signedIn && !updateNeeded);
   const app = signedIn && !updateNeeded;
   const gate = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
+  // Note that a scratch page a launch opens on stands in the tabs' place rather than over them (`index.tsx`), so the iPad's sidebar and list stand only beside the tabs themselves.
+  useHoldPlacesStanding(tabsStand && !launchSharePage() && !launchPillField());
 
   // Note that a launch onto the Inbox holds the splash for its first read only while the tabs stand, so setup, the sign-in, or the update screen taking their place lets it go over themselves.
   useEffect(() => {
@@ -227,7 +244,7 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.SETTINGS}
             options={{ presentation: sheetPresentation, title: "Settings" }}
           />
-          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; New agent opens over the whole window in every window, as Messages, ChatGPT and Claude open a new conversation, on the page's plain ground, its composer docked on the keyboard. */}
+          {/* Note that New task opens as a sheet at its full height, as Mail's compose does, so a swipe down closes it, its draft kept for the next New task as the panel keeps it; in a regular window its form sheet stands the words and the capsules together at its top (`START_LAYOUT.FITTED`), as Mail's compose stands its fields. New agent opens over the whole window in every window, as Messages, ChatGPT and Claude open a new conversation, on the page's plain ground, its composer docked on the keyboard. */}
           <Stack.Screen
             name={SHEET_ROUTE.START_TASK}
             options={{ presentation: sheetPresentation, title: "New task" }}
@@ -294,7 +311,7 @@ export default function GuardedScreens() {
           />
           {/* Note that the pill field's scratch page is reached only by a launch that asks for it (`-pillField true`), which a flow shoots the field on. */}
           <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
-          {/* Note that the share page's scratch page is reached only by a launch that asks for it (`-sharePage true`), which a flow shoots the page on; it opens as the share sheet does, a sheet over the app, so on an iPad the app stands behind it as the app shared from does. */}
+          {/* Note that the share page's scratch page is reached only by a launch that asks for it (`-sharePage true`), which a flow shoots the page on; it stands as the launch's first screen, in the tabs' place, so on an iPad it stands across the whole window with no sidebar beside it (`useHoldPlacesStanding`). */}
           <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />
         </Stack.Protected>
         {/* Note that setup stands with no push, in the tabs' place, as the tabs do, since nothing slides it in. */}

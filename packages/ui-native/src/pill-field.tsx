@@ -1,5 +1,6 @@
 // pill-field.tsx -- the app's one field of words that draws mentions and files' markers as pills inside them, as the panel's box draws its chips, while its value stays the Markdown the wire carries.
 
+import type { ProductKeySurface } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { writtenMarkers } from "@repo/features/file-marker";
 import {
@@ -9,11 +10,21 @@ import {
   typedPillRuns,
   typedRunsMarkdown,
 } from "@repo/features/pill-words";
-import { type Ref, useCallback, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useContext,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { NativeSyntheticEvent } from "react-native";
 import { type CaretAtWord, caretAtWord, drawnPill, sameAtWord, toldWord } from "./caret-at-word.js";
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
+import { type KeyField, KeyHeardContext } from "./key-heard.js";
+import { type FieldOffer, offerPressOf } from "./offer-tree.js";
 import {
   NativePillField,
   type NativePillFieldDoors,
@@ -92,6 +103,10 @@ interface PillFieldProps {
   /** The `@` word the caret stands in as it changes, which a mention offer reads; none once the caret stands in none. */
   readonly onAtWord?: ((word: CaretAtWord | undefined) => void) | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
+  /** What an `@` offers, as the trees the field's native list draws, and where its presses go; none where the field offers nothing natively. */
+  readonly offer?: FieldOffer | undefined;
+  /** Which composer the field stands in, told with each key's time (`KeyHeardContext`); none where no composer names one. */
+  readonly keySurface?: ProductKeySurface | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -106,7 +121,10 @@ interface PillFieldProps {
  * (`typedPillRuns`, `typedRunsMarkdown`); only a file's own pill names it. The field tells the `@` word the caret stands in, so a
  * mention offer opens on it, and `pick` puts the picked pill in its place.
  * It is UIKit's text view on TextKit 2 (`pill-field-native.ts`): the system's
- * edit menu, dictation, autocorrect, and Dynamic Type are its own.
+ * edit menu, dictation, autocorrect, and Dynamic Type are its own. Note that
+ * it sizes itself: the view sets its own height in React Native's tree as
+ * its words wrap, on the main thread, so it grows at once however busy
+ * JavaScript is, and nothing here hands it a height.
  */
 export function PillField({
   ref,
@@ -122,11 +140,12 @@ export function PillField({
   autoFocus,
   onAtWord,
   onFocusChange,
+  offer,
+  keySurface,
   testID,
 }: PillFieldProps) {
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
-  const [height, setHeight] = useState<number | undefined>(undefined);
   // Whether the field has asked for the keyboard as it first stood, which `autoFocus` asks once.
   const focusedFirst = useRef(false);
   // How many changes the field has told, which the words handed it say were heard, so it never sets back words typed since.
@@ -139,6 +158,8 @@ export function PillField({
 
   // Note that a pill leads with a Manager's face where the app holds one, so the words are handed again as the marks move, as they are on each key.
   const markOf = useChipMarkOf();
+  const keyHeard = useContext(KeyHeardContext);
+  const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
 
   // The words as the view takes them, each mention and each held file's marker its pill.
   const runsOf = useCallback(
@@ -179,6 +200,9 @@ export function PillField({
     const changed = markdown !== told.current.markdown;
     told.current = { markdown };
     setSeen(words.changes);
+
+    // Note that a key's time is told before the holder hears its words, so what the holder's change costs never counts in the key's wait, and whether or not its words were new, since UIKit tells a key's caret move, with its words, before the change itself.
+    if (words.typedAt !== undefined) keyHeard?.(words.typedAt, keyField);
 
     if (changed) onChange(markdown);
     const word = caretAtWord(words);
@@ -248,7 +272,6 @@ export function PillField({
   return (
     <NativePillField
       ref={native}
-      style={height === undefined ? undefined : { height }}
       value={handed}
       look={look}
       placeholder={placeholder}
@@ -256,9 +279,7 @@ export function PillField({
       editable={editable}
       testID={testID}
       onWords={onWords}
-      onHeight={({ nativeEvent }) => {
-        setHeight(nativeEvent.height);
-
+      onHeight={() => {
         // Note that the field asks for the keyboard once it has first laid out, because UIKit grants it only to a view standing in a window, which its first measure says it is.
         if (autoFocus !== true || focusedFirst.current) return;
 
@@ -267,6 +288,13 @@ export function PillField({
       }}
       onFocusChange={({ nativeEvent }) => onFocusChange?.(nativeEvent.focused)}
       onPillPress={onPillPress}
+      offer={offer?.trees.offer}
+      offerBare={offer?.trees.bare}
+      onOffer={({ nativeEvent }) => {
+        const press = offerPressOf(nativeEvent);
+
+        if (press !== undefined) offer?.onPress(press);
+      }}
     />
   );
 }

@@ -4,6 +4,7 @@ import {
   dueText,
   momentText,
   provenanceText,
+  repliedText,
   scheduledText,
   sinceText,
   timeLeftText,
@@ -39,6 +40,8 @@ export const TIME_LOOK = {
   AGO: "ago",
   /** A provenance row's: the line's words inside a week, "3d ago", then the day, "Oct 12". */
   PROVENANCE: "provenance",
+  /** When a thread was last answered: "today at 5:05 PM", "Monday at 9:12 AM", then "Sep 21". */
+  REPLIED: "replied",
   /** A call's day and clock: "Today, 3:42 PM". */
   DAY: "day",
   /** When a moment to come is due, in a row's few words: "3:04 PM", "Mon 9:00 AM", "Nov 20". */
@@ -82,6 +85,8 @@ function wordsOf(look: TimeLook, at: number, now: number): string {
       return agoText(at, now);
     case TIME_LOOK.PROVENANCE:
       return provenanceText(at, now);
+    case TIME_LOOK.REPLIED:
+      return repliedText(at, now);
     case TIME_LOOK.DAY:
       return callHeading(at, now);
     case TIME_LOOK.DUE:

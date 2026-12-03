@@ -361,6 +361,8 @@
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
+  /* A scroll area as tall as six and a half one-line rows (`SCROLL_SIZE.ROWS`): each a line inset above and below, and a hairline. */
+  --spacing-scroll-rows: calc(6.5 * (var(--ui-type-body-leading) + 2 * var(--ui-row-inset) + 1px));
   --spacing-list-inset: var(--ui-list-inset);
   --spacing-control-gap: var(--ui-control-gap);
   /* A list row nested under another stands in by the glyph and its gap once for each
@@ -628,6 +630,8 @@
   --color-attention: var(--ui-color-attention);
   /* A post that needs the reader: the attention ink's tint and nothing else. */
   --color-attention-tint: var(--ui-color-attention-tint);
+  /* A feed card that needs the reader: a fainter wash of the attention ink over its ground. */
+  --color-attention-wash: var(--ui-color-attention-wash);
   --color-body-foreground: var(--ui-color-text-body);
   /* A strip's tint and hairline, mixed from the ink of the tone the banner
      wears (`tokens/status-tone.css`). */
@@ -1152,6 +1156,7 @@
   --container-auth-card: 430px; /* off-scale: the OAuth pages' card */
   --shadow-auth-card: 0 24px 80px var(--ui-color-shadow-soft);
   --spacing-auth-ring: 56px; /* off-scale: the artwork's ring */
+  --spacing-auth-mark: 52px; /* off-scale: the sign-in card's mark, the artwork's size */
   /* The page's block inset while a way out stands at its top: past the way out, and never less than the page's own. */
   --spacing-auth-exit-clearance: max(
     var(--ui-page-inset),

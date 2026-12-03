@@ -20,7 +20,6 @@ import {
   type ReviewThread,
 } from "./agent-wire.js";
 import { saidWords } from "./integration-health.js";
-import { MERGE_QUEUE_ENTRY_STATE, type MergeQueueEntryState } from "./merge-queue-wire.js";
 import {
   MERGE_METHOD,
   type MergeMethod,
@@ -32,7 +31,7 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
-import { andList } from "./words.js";
+import { andList, IRREVERSIBLE_WORDS } from "./words.js";
 
 /**
  * pull-request-model.ts -- an agent's pull request as every client's Pull request surface reads it: where it stands in a word, what its merge control offers and says, how its checks went, and who reviewed it.
@@ -146,38 +145,6 @@ export function stackPlaceOf(
 /** How a stack chip is heard: "Stack, 2 of 4". */
 export function stackHeard(place: StackPlace): string {
   return `${STACK_WORDS.CHIP}, ${place.at} of ${place.of}`;
-}
-
-/** Where a pull request in a merge queue stands, as the Merge queue page's badge says it. */
-export const MERGE_QUEUE_STAGE = {
-  WAITING: "waiting",
-  CHECKING: "checking",
-  MERGING: "merging",
-  FAILING: "failing",
-} as const;
-
-export type MergeQueueStage = (typeof MERGE_QUEUE_STAGE)[keyof typeof MERGE_QUEUE_STAGE];
-
-/** The stage each of GitHub's queue states reads as: a locked queue still merges what it holds, so it reads as merging. */
-const STAGE_OF_STATE = {
-  [MERGE_QUEUE_ENTRY_STATE.QUEUED]: MERGE_QUEUE_STAGE.WAITING,
-  [MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS]: MERGE_QUEUE_STAGE.CHECKING,
-  [MERGE_QUEUE_ENTRY_STATE.MERGEABLE]: MERGE_QUEUE_STAGE.MERGING,
-  [MERGE_QUEUE_ENTRY_STATE.LOCKED]: MERGE_QUEUE_STAGE.MERGING,
-  [MERGE_QUEUE_ENTRY_STATE.UNMERGEABLE]: MERGE_QUEUE_STAGE.FAILING,
-} as const satisfies Record<MergeQueueEntryState, MergeQueueStage>;
-
-/** Each stage in the word its badge says. */
-export const MERGE_QUEUE_STAGE_LABEL = {
-  [MERGE_QUEUE_STAGE.WAITING]: "Waiting",
-  [MERGE_QUEUE_STAGE.CHECKING]: "Checking",
-  [MERGE_QUEUE_STAGE.MERGING]: "Merging",
-  [MERGE_QUEUE_STAGE.FAILING]: "Failing",
-} as const satisfies Record<MergeQueueStage, string>;
-
-/** The stage a queue entry in GitHub's `state` stands at. */
-export function mergeQueueStage(state: MergeQueueEntryState): MergeQueueStage {
-  return STAGE_OF_STATE[state];
 }
 
 /** What leaving GitHub's merge queue costs the pull requests behind it, said as Remove from queue and a queued Close each ask. */
@@ -548,14 +515,18 @@ export function moreRepliesWords(count: number): string {
 /** The menu's name for giving a reaction, as GitHub's own smiley names it. */
 export const ADD_REACTION_WORDS = "Add reaction";
 
-/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: who did, as many as the read named, the rest counted ("ada, grace, and 2 more reacted with thumbs up"). */
-export function reactedWords(names: readonly string[], count: number, name: string): string {
+/** Who gave a reaction, as the panel's card names them: who did, as many as the read named, the rest counted ("ada, grace, and 2 more"), or the count alone where it named none. */
+export function reactedWho(names: readonly string[], count: number): string {
   const others = count - names.length;
 
-  if (names.length === 0) return `${count} reacted with ${name}`;
-  const who = others > 0 ? [...names, `${others} more`] : names;
+  if (names.length === 0) return String(count);
 
-  return `${andList(who)} reacted with ${name}`;
+  return andList(others > 0 ? [...names, `${others} more`] : names);
+}
+
+/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: "ada, grace, and 2 more reacted with thumbs up". */
+export function reactedWords(names: readonly string[], count: number, name: string): string {
+  return `${reactedWho(names, count)} reacted with ${name}`;
 }
 
 /* ----- The checks ----- */
@@ -633,6 +604,28 @@ export const REVIEW_SUBMIT_WORDS = {
   LEAD: "Submitted on GitHub as you.",
   /** The field's prompt where changes are asked for, which want their summary. */
   CHANGES_PLACEHOLDER: "Summarize the requested changes",
+  /** The field's prompt where its words may be left out, as a Comment's are while comments are pending. */
+  OPTIONAL_PLACEHOLDER: "Leave a summary comment (optional)",
+} as const;
+
+/** How many comments the member's pending review holds: "2 pending comments". */
+export function pendingCommentsWords(count: number): string {
+  return `${count} pending ${count === 1 ? "comment" : "comments"}`;
+}
+
+/** Where a review goes, and the pending comments submitting it publishes, where it holds any. */
+export function reviewSubmitLead(pending: number): string {
+  return pending === 0
+    ? REVIEW_SUBMIT_WORDS.LEAD
+    : `${REVIEW_SUBMIT_WORDS.LEAD} ${pendingCommentsWords(pending)} will be published.`;
+}
+
+/** What discarding the member's pending review says: its press in a menu, and the question it asks first. */
+export const DISCARD_REVIEW_WORDS = {
+  MENU: "Discard pending review…",
+  QUESTION: "Discard your pending review?",
+  MESSAGE: `This deletes every pending comment you added to it. ${IRREVERSIBLE_WORDS}`,
+  ACT: "Discard review",
 } as const;
 
 /**
@@ -752,4 +745,24 @@ export const PULL_REQUEST_READ_WORDS = {
   /** What the conversation says of the earlier entries a read left on GitHub, by how many. */
   earlierCount: (count: number) =>
     `${count} earlier ${count === 1 ? "comment" : "comments"} on GitHub`,
+  /** What the conversation says of the earlier entries it reads as the reader scrolls to them, by how many. */
+  earlierToRead: (count: number) => `${count} earlier ${count === 1 ? "comment" : "comments"}`,
+  READING_EARLIER: "Reading earlier comments",
+  EARLIER_FAILED: "The earlier comments could not be read.",
 } as const;
+
+/**
+ * The entry a conversation's older page is read below: the oldest it holds,
+ * where GitHub holds earlier ones and every entry carries its id, as a
+ * conversation read in pages under Instant surfaces does; none otherwise, so
+ * a surface links the earlier entries on GitHub instead.
+ */
+export function conversationOlderBefore(
+  conversation: Pick<AgentOverviewConversation, "conversation" | "earlier"> | undefined,
+): string | undefined {
+  if (conversation === undefined || conversation.earlier === 0) return undefined;
+
+  return conversation.conversation.every((entry) => entry.id !== undefined)
+    ? conversation.conversation[0]?.id
+    : undefined;
+}

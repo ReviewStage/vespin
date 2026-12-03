@@ -4,12 +4,13 @@
  * The Mac and the iPhone each provide a `LocalDatabaseDriver`; this is the
  * one backend (`LocalStoreBackendSeam`) both stand on. Every table is the
  * account's own file (`local-database.ts`), so the kept reads
- * (`local-rows.ts`) and the queues (`local-queues.ts`) are opened over one
- * connection.
+ * (`local-rows.ts`), the queues (`local-queues.ts`), and the held reads'
+ * last answers (`held-kept.ts`) are opened over one connection.
  */
 
 import { Context, Effect, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
+import { localHeldKept } from "./held-kept.js";
 import type { LocalStoreBackendSeam } from "./local-copy.js";
 import {
   forgetLocalDatabase,
@@ -37,6 +38,7 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
       Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
         rows: localRows(connection),
         queues: { outbox: localOutbox(connection), refused: localRefused(connection) },
+        held: localHeldKept(connection),
         collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
       })).pipe(Effect.provideContext(context)),
     forget: (accountId) =>

@@ -29,7 +29,8 @@ import {
   type InboxAnswers,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import type { AppInboxItems } from "@repo/host/app-state";
+import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
@@ -54,9 +55,11 @@ import {
   holderInboxRetryMutation,
   inboxItemsQuery,
   inboxItemsRetryMutation,
+  useHeld,
 } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { useSendQueue } from "../send-queue.js";
+import { appStateQuery, selectInboxStarts } from "../use-app-state.js";
 
 import type { InboxAcknowledger } from "./inbox-acknowledge.js";
 import { useInboxArrivals } from "./inbox-arrivals.js";
@@ -180,6 +183,59 @@ export interface PendingInboxReply {
 
 /** No replies on their way, one array so an item with none hands down the same one. */
 const NO_REPLIES: readonly PendingInboxReply[] = [];
+
+const NO_STARTS: ReadonlyMap<string, readonly PendingInboxReply[]> = new Map();
+
+/** The refused starts this window kept as Not delivered, by key, so one deleted since is never kept again. */
+const refusedStartsKept = new Set<string>();
+
+/**
+ * Keeps each start the host says the service refused as it was sent again
+ * from a launch before as Not delivered on the item it was started from,
+ * under the task it was started in, with why, once, since no box is left
+ * waiting on its answer. The window's root holds it, so it is kept whatever
+ * page stands.
+ */
+export function useRefusedStartsKept(): void {
+  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const refused = data?.refused;
+
+  useEffect(() => {
+    const fresh = (refused ?? []).filter((start) => !refusedStartsKept.has(start.key));
+
+    if (fresh.length === 0) return;
+
+    for (const start of fresh) refusedStartsKept.add(start.key);
+    undeliveredReplies.set((now) => [
+      ...now.filter((line) => !fresh.some((start) => start.key === line.key)),
+      ...fresh.map(({ key, itemId, taskId, text, attachments, at, failure }) => ({
+        key,
+        taskId,
+        itemId,
+        text,
+        attachments,
+        files: attachments.length,
+        at,
+        why: messageFailureWords(failure),
+        startsThread: true as const,
+      })),
+    ]);
+  }, [refused]);
+}
+
+/** The thread starts the host holds on their way, by the item each was started from, oldest pressed first. */
+function startsByItem(
+  starts: readonly AppInboxStartOut[] | undefined,
+): ReadonlyMap<string, readonly PendingInboxReply[]> {
+  if (starts === undefined || starts.length === 0) return NO_STARTS;
+  const byItem = new Map<string, PendingInboxReply[]>();
+
+  for (const { itemId, key, text, attachments, at } of starts) {
+    byItem.set(itemId, [...(byItem.get(itemId) ?? []), { key, text, attachments, at }]);
+  }
+
+  return byItem;
+}
 
 /**
  * Whether the item's thread holds the message sent under `key`, which the
@@ -500,7 +556,8 @@ export type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "pres
 /**
  * A held read without its cards' drafts, which the window's Inbox reads in
  * its pane alone (`useHeldTaskInbox`); and its holder's own read whole, none
- * until it answers, which alone says an item is gone (`useInboxDraftsLetGo`).
+ * until the service answers it, a copy the device kept included, which alone
+ * says an item is gone (`useInboxDraftsLetGo`).
  */
 export type HeldTaskInboxControl = Omit<TaskInboxControl, keyof InboxCardDrafts> & {
   readonly whole: readonly InboxItem[] | undefined;
@@ -555,6 +612,8 @@ export function useHeldTaskInbox(input: {
   const active = shown && taskId !== undefined && readable;
   const holderKey = active ? { kind: INBOX_SCOPE_KIND.TASK, id: taskId } : undefined;
   const holder = useQuery(holderInboxQuery(holderKey));
+  // Note that a holder's read laid from what the device kept may miss a thread that came since, so only the service's answer says an item is gone.
+  const holderKept = useHeld(holderInboxQuery(holderKey)).standing === HELD_STANDING.KEPT;
   const { mutate: retryHolder } = useMutation(holderInboxRetryMutation());
   // Note that Try again moves with the holder alone, as the read's own did, since a render builds its key anew.
   const holderId = holderKey?.id;
@@ -596,6 +655,21 @@ export function useHeldTaskInbox(input: {
   const [pendingReplies, setPendingReplies] = useState<
     ReadonlyMap<string, readonly PendingInboxReply[]>
   >(new Map());
+
+  // Each item's thread starts on their way, by the item they were started from, drawn after its replies on their way; the host holds them, so a relaunch keeps them.
+  const { data: inboxStarts } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const startsOut = useMemo(() => startsByItem(inboxStarts?.starts), [inboxStarts]);
+
+  const pendingShown = useMemo(() => {
+    if (startsOut.size === 0) return pendingReplies;
+    const shown = new Map(pendingReplies);
+
+    for (const [itemId, starts] of startsOut) {
+      shown.set(itemId, [...(shown.get(itemId) ?? NO_REPLIES), ...starts]);
+    }
+
+    return shown;
+  }, [pendingReplies, startsOut]);
 
   const [queuedOn, setQueuedOn] = useState<ReadonlySet<string>>(NOT_SENDING);
 
@@ -701,7 +775,7 @@ export function useHeldTaskInbox(input: {
 
   // Note that a reply that did not go is taken as sent once a read holds a message under its key, since
   // one no answer came back for may have landed, and lets go of its line, whichever window sent it.
-  const whole = holder.data;
+  const whole = holderKept ? undefined : holder.data;
   useEffect(() => {
     if (!held.drawn || (held.taskId ?? null) !== draftsOn) return;
 
@@ -970,9 +1044,9 @@ export function useHeldTaskInbox(input: {
     drawn: held.drawn,
     failed,
     onRetry,
-    whole: holder.data,
+    whole,
     sending,
-    pendingReplies,
+    pendingReplies: pendingShown,
     queuedOn,
     undelivered,
     onRetryUndelivered,

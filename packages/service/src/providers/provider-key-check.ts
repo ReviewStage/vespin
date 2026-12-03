@@ -4,6 +4,7 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   type ProviderKeyProvider,
+  pastedKeyHint,
 } from "@repo/features/provider-key-wire";
 import { Duration, Effect, Option, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -13,8 +14,10 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
  * provider-key-check.ts -- whether a provider accepts a key, asked before an account's own key is kept.
  *
  * One authenticated read that bills nothing: Anthropic's and OpenAI's list
- * of models, and Cursor's read of the key's own owner. A 200 is a key the provider accepts; a 401 or a 403 is one it
- * refuses; anything else, a failure to connect, or no answer inside the
+ * of models, Cursor's read of the key's own owner, and Google's list of
+ * Gemini's models. A 200 is a key the provider accepts; a 401 or a 403 is one it
+ * refuses, as is Google's 400, which is how its API answers a key it does
+ * not know; anything else, a failure to connect, or no answer inside the
  * deadline is a provider that could not be asked, which keeps nothing and
  * may be tried again. The provider's body is never read and nothing of the
  * exchange is logged, since a provider's refusal can echo part of the key.
@@ -43,6 +46,9 @@ const PROVIDER_CHECK = {
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
     URL: "https://api.cursor.com/v1/me",
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    URL: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
   },
 } as const;
 
@@ -73,10 +79,6 @@ const ANTHROPIC_KEY_PREFIX = "sk-ant-";
 const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "crsr_";
 
-/** The prefix a hint keeps: `sk-` and the one lowercase word after it that names the key's kind, as `sk-ant-` or `sk-proj-`, or Cursor's `crsr_`. */
-const HINT_PREFIX = /^(?:sk-(?:[a-z]+-)?|crsr_)/u;
-const HINT_TAIL_CHARS = 4;
-
 /** What a check answers: the key accepted, or why it is not kept. */
 export const PROVIDER_KEY_CHECK = {
   ACCEPTED: "accepted",
@@ -87,7 +89,13 @@ export const PROVIDER_KEY_CHECK = {
 
 export type ProviderKeyCheck = (typeof PROVIDER_KEY_CHECK)[keyof typeof PROVIDER_KEY_CHECK];
 
-const HTTP_STATUS = { OK: 200, UNAUTHORIZED: 401, FORBIDDEN: 403, TOO_MANY_REQUESTS: 429 } as const;
+const HTTP_STATUS = {
+  OK: 200,
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  TOO_MANY_REQUESTS: 429,
+} as const;
 
 /** Whether the key is spelled as another provider's. */
 function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
@@ -102,6 +110,8 @@ function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
       return anthropic || cursor;
     case PROVIDER_KEY_PROVIDER.CURSOR:
       return anthropic || openai;
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return anthropic || openai || cursor;
   }
 }
 
@@ -131,15 +141,18 @@ function checkRequest(
       return HttpClientRequest.get(PROVIDER_CHECK[PROVIDER_KEY_PROVIDER.CURSOR].URL).pipe(
         HttpClientRequest.bearerToken(Redacted.value(key)),
       );
+
+    // The key goes in Google's own header, never the query, so no address that may be logged carries it.
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return HttpClientRequest.get(PROVIDER_CHECK[PROVIDER_KEY_PROVIDER.GOOGLE].URL).pipe(
+        HttpClientRequest.setHeaders({ "x-goog-api-key": Redacted.value(key) }),
+      );
   }
 }
 
 /** The hint an account is shown of a key: its prefix and its last four characters, as `sk-ant-…abcd`. */
 export function providerKeyHint(key: Redacted.Redacted<string>): string {
-  const revealed = Redacted.value(key);
-  const prefix = HINT_PREFIX.exec(revealed)?.[0] ?? "";
-
-  return `${prefix}…${revealed.slice(-HINT_TAIL_CHARS)}`;
+  return pastedKeyHint(Redacted.value(key));
 }
 
 /** Asks the provider whether it accepts the key, over the ambient client; never fails, since every outcome is an answer. */
@@ -148,6 +161,7 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
 ): Effect.fn.Return<ProviderKeyCheck, never, HttpClient.HttpClient> {
   if (spelledForOther(provider, Redacted.value(key))) return PROVIDER_KEY_CHECK.WRONG_PROVIDER;
+
   const client = yield* HttpClient.HttpClient;
 
   // A request that failed or timed out is no answer, and its cause is dropped unread.
@@ -163,6 +177,11 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (answered === HTTP_STATUS.OK) return PROVIDER_KEY_CHECK.ACCEPTED;
 
   if (answered === HTTP_STATUS.UNAUTHORIZED || answered === HTTP_STATUS.FORBIDDEN) {
+    return PROVIDER_KEY_CHECK.INVALID;
+  }
+
+  // Note that Google answers a key it does not know with a 400, which no other provider's check is answered for a key.
+  if (answered === HTTP_STATUS.BAD_REQUEST && provider === PROVIDER_KEY_PROVIDER.GOOGLE) {
     return PROVIDER_KEY_CHECK.INVALID;
   }
 

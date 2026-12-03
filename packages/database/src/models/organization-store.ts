@@ -16,13 +16,16 @@
  * only the rows.
  */
 
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { and, eq } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization } from "../schemas/auth.js";
+import { memory } from "../schemas/memory.js";
 
 export type OrganizationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -138,19 +141,69 @@ export function setWorkspaceLogo(
   return updateLogo({ organizationId, logo });
 }
 
+/** The workspace's row under the lock a memory's keep takes (`memory-store.ts`), so neither runs past the other. */
+const lockOrganizationRow = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.id, organizationId))
+        .for("update"),
+    ),
+});
+
+/** One memory kept for a member's Chief of Staff in the workspace, where any is. */
+const findChiefOfStaffMemory = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ id: memory.id })
+        .from(memory)
+        .innerJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, memory.managerId),
+            eq(agentTable.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+          ),
+        )
+        .where(eq(memory.organizationId, organizationId))
+        .limit(1),
+    ),
+});
+
 /**
  * The workspace deleted as the plugin's adapter deletes one in 1.7.7: its
  * members, then its invitations, then its row, in one transaction; every
  * other row naming the workspace cascades with its row. Nothing for a
- * workspace already gone.
+ * workspace already gone. Where `keepRemembered` is asked, as setup's Just
+ * me asks, a workspace with a memory kept for a member's Chief of Staff is
+ * kept instead, read under the lock a memory's keep takes, so a keep that
+ * lands as it is read is not deleted with it; answers whether it was
+ * deleted.
  */
-export function deleteWorkspaceRows(organizationId: string): OrganizationStoreEffect<void> {
+export function deleteWorkspaceRows(
+  organizationId: string,
+  keepRemembered = false,
+): OrganizationStoreEffect<boolean> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
+        if (keepRemembered) {
+          yield* lockOrganizationRow(organizationId);
+
+          if (Option.isSome(yield* findChiefOfStaffMemory(organizationId))) return false;
+        }
+
         yield* deleteMembersOf(organizationId);
         yield* deleteInvitationsOf(organizationId);
         yield* deleteOrganizationRow(organizationId);
+
+        return true;
       }),
     ),
   );

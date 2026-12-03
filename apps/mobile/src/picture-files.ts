@@ -64,7 +64,8 @@ function downloaded(source: PictureSource): Promise<boolean> {
  * picture is its own `data:` address. Note that a download the service
  * refused is tried once more under a renewed header, as the account's own
  * calls retry a 401; and that each picture is counted as it lands
- * (`shown`), as kept or downloaded, with its size.
+ * (`shown`), as kept or downloaded, with its size and when its source was in
+ * hand.
  */
 export async function pictureFile(
   acts: ReturnType<typeof useHostActs>,
@@ -73,23 +74,30 @@ export async function pictureFile(
 ): Promise<string> {
   const askedAt = performance.now();
   const source = await sourceOf(acts, picture, false);
+  let sourcedAt = performance.now();
 
   if (source.uri.startsWith(DATA_SCHEME)) return source.uri;
   const kept = await keptFile(source.uri);
 
   if (kept !== undefined) {
-    shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, new File(kept).size);
+    shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: new File(kept).size, sourcedAt });
 
     return kept;
   }
 
-  const landed =
-    (await downloaded(source)) || (await downloaded(await sourceOf(acts, picture, true)));
+  // Note that a renewed source counts toward the source's part of the wait, since the draw waited on it too.
+  let landed = await downloaded(source);
+
+  if (!landed) {
+    const renewed = await sourceOf(acts, picture, true);
+    sourcedAt = performance.now();
+    landed = await downloaded(renewed);
+  }
 
   const file = landed ? await keptFile(source.uri) : undefined;
 
   if (file === undefined) throw new Error("The picture was not downloaded.");
-  shown(PRODUCT_PICTURE_FROM.DOWNLOADED, askedAt, new File(file).size);
+  shown(PRODUCT_PICTURE_FROM.DOWNLOADED, askedAt, { bytes: new File(file).size, sourcedAt });
 
   return file;
 }

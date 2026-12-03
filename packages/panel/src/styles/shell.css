@@ -59,6 +59,9 @@
      buttons stand at the window's edge, as in full screen; the desktop
      profile sets both by the traffic lights (desktop.css). */
   --title-bar-middle: calc(var(--ui-control-height) / 2 + var(--ui-title-bar-inset));
+  /* A control in the title bar's row: the window's own, whatever height the
+     column under it draws its rows at. */
+  --title-bar-control: var(--ui-control-height);
   --title-bar-left: var(--column-inset);
   /* Where the work column's toolbar starts its tab while the sidebar is
      folded: clear of where the title bar starts and both buttons there, by a
@@ -97,9 +100,10 @@
 /* The sidebar draws its rows at its own roles (`profiles.css`'s
    `--ui-sidebar-*`): a row's height stands for a control's, its words' size
    for the body's, its gaps for the list's and the section's, its corner for
-   a control's, its inset for a row's, and its glyph's gap for the icon gap,
-   so every row, head, and button in it follows them without a class of its
-   own. The places at its top stand a gap of their own apart. */
+   a control's, its inset for a row's, its glyph's gap for the icon gap, and
+   its open row's ground and edge for a column's, so every row, head, and
+   button in it follows them without a class of its own. The places at its
+   top stand a gap of their own apart. */
 .desktop-sidebar {
   --ui-control-height: var(--ui-sidebar-row-height);
   --ui-type-body-size: var(--ui-sidebar-text-size);
@@ -108,36 +112,50 @@
   --ui-control-radius: var(--ui-sidebar-row-radius);
   --ui-row-inset: var(--ui-sidebar-row-inset);
   --ui-icon-gap: var(--ui-sidebar-icon-gap);
+  --ui-row-current-fill: var(--ui-sidebar-row-current-fill);
+  --ui-row-current-edge: var(--ui-sidebar-row-current-edge);
 }
 
 .desktop-sidebar .sidebar-places {
   --ui-list-gap: var(--ui-sidebar-places-gap);
 }
 
+/* The title bar's own buttons over the column stand at the title bar's
+   control height, as the toggle beside them does, rather than a row's. */
+.desktop-sidebar > .title-bar-controls {
+  --ui-control-height: var(--title-bar-control);
+}
+
+/* A group's heading, and the place it is named in, stand at the heading's
+   own control height rather than a row's, its buttons with it, so it reads
+   as the label over its rows rather than one more of them. */
+.desktop-sidebar :is(.ui-group-header-head, .ui-group-header-editing) {
+  --ui-control-height: var(--ui-sidebar-head-height);
+}
+
 /* The head stands on the lines of the column under it and the buttons over
-   it. Its tile, a face a step wider than a row's glyph, is centered where
-   the rows' glyphs are: the row's start and the gap after the tile each give
-   up half of what the tile is wider by, so its name starts where theirs do.
-   It meets New task edge to edge, as Back meets Forward over it, and its
-   chevron is centered in a control's square at its end, as Back's arrow is
-   in its button, so the chevron stands under Back and New task under
-   Forward. The account's row at the column's foot (`sidebar-foot.tsx`)
-   stands on the same lines by the same rules: its face is the tile's size,
-   and Send feedback and Settings meet edge to edge (`sidebar-foot-end`)
-   under Back and Forward. */
-.sidebar-workspace,
+   it. Its name, standing alone with no tile, starts where the rows' glyphs
+   do, as Slack's does over its list. It meets New task edge to edge, as Back
+   meets Forward over it, and its chevron is centered in a control's square
+   at its end, as Back's arrow is in its button, so the chevron stands under
+   Back and New task under Forward. */
+.sidebar-workspace > .ui-nav-item {
+  padding-inline: var(--ui-row-inset) calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
+}
+
+/* The account's row at the column's foot (`sidebar-foot.tsx`) stands on the
+   same lines: its face, a step wider than a row's glyph, is centered where
+   the rows' glyphs are, the row's start and the gap after the face each
+   giving up half of what the face is wider by, so its name starts where
+   theirs do; and Send feedback and Settings meet edge to edge
+   (`sidebar-foot-end`) under Back and Forward. */
 .desktop-sidebar .sidebar-account-row {
-  --sidebar-workspace-overhang: calc((var(--spacing-avatar-row) - var(--ui-control-icon)) / 2);
+  --sidebar-account-overhang: calc((var(--spacing-avatar-row) - var(--ui-control-icon)) / 2);
 }
 
-.sidebar-workspace .workspace-ref[data-size="head"],
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
-  gap: calc(var(--ui-icon-gap) - var(--sidebar-workspace-overhang));
-}
-
-.sidebar-workspace > .ui-nav-item,
-.desktop-sidebar .sidebar-account-row > .ui-nav-item {
-  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-workspace-overhang))
+  gap: calc(var(--ui-icon-gap) - var(--sidebar-account-overhang));
+  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang))
     calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
 }
 
@@ -157,9 +175,17 @@
 
 /* Note that the strip over it keeps a top row's hairline the work's own row
    beside it leaves out (`.desktop-main`'s `--desktop-bar-height`), so the
-   head rises by it to stand level. A drawer keeps no strip. */
+   head rises by it to stand level, and by half of what a sidebar row stands
+   taller than the title bar's controls, so its middle stays level with the
+   tabs' beside it. A drawer keeps no strip. */
 :where(:root):not([data-ui-room="narrow"]) .sidebar-workspace {
-  margin-top: calc(2 * var(--title-bar-middle) - var(--desktop-bar-height));
+  margin-top: calc(
+    2 *
+    var(--title-bar-middle) -
+    var(--desktop-bar-height) -
+    (var(--ui-control-height) - var(--title-bar-control)) /
+    2
+  );
 }
 
 .desktop-shell {
@@ -267,7 +293,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.page-find, .inbox-feed-page)::before,
+  > .page-find::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -349,7 +375,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page) {
+  > :is(.desktop-task-main, .agent-page, .page-find) {
   position: relative;
   isolation: isolate;
 }
@@ -380,7 +406,7 @@
   .desktop-shell
   > .desktop-main
   .desktop-task
-  > :is(.page-find, .inbox-feed-page)::before,
+  > .page-find::before,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -391,22 +417,6 @@
   inset: var(--desktop-bar-height) 0 0 0;
   content: "";
   pointer-events: none;
-}
-
-/* Home has no row of its own, so on a phone it keeps no empty strip; a wide
-   room's frame keeps the work none at all (desktop.css). */
-.desktop-shell:not([data-room="wide"][data-sidebar-collapsed="true"])
-  > .desktop-main
-  > .desktop-drag-strip:has(+ .page-find > .home) {
-  display: none;
-}
-
-/* In the frame (desktop.css) Home stands in the panel from its top, with no
-   row heading it, so no hairline parts its page from one. */
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-sidebar-collapsed]
-  > .desktop-main:has(> .page-find > .home)::before {
-  box-shadow: none;
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -474,6 +484,19 @@
   pointer-events: none;
 }
 
+/* An agent's threads stand their list's head inside the sheet, not on the
+   frame, so the edge runs the sheet's whole height, past the heads, as the
+   window's Inbox's does under its row. */
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell
+  > .desktop-main
+  .desktop-task
+  .agent-threads
+  > .inbox-view[data-columns="both"]
+  .inbox-tasks::after {
+  top: 0;
+}
+
 /* The list's search, or the window's Inbox's head row holding it, the
    first thing in the sheet under its head on the frame, stands a row's
    inset in from the sheet's top as from its rows. */
@@ -523,7 +546,7 @@
     .desktop-shell
       > .desktop-main
       .desktop-task
-      > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
+      > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
     .desktop-shell
       > :is(.desktop-settings, .desktop-version-history)
       > :is(.settings-page, .version-page)
@@ -544,7 +567,7 @@
         .desktop-shell
           > .desktop-main
           .desktop-task
-          > :is(.desktop-task-main, .agent-page, .page-find, .inbox-feed-page, .side-panel),
+          > :is(.desktop-task-main, .agent-page, .page-find, .side-panel),
         .desktop-shell
           > :is(.desktop-settings, .desktop-version-history)
           > :is(.settings-page, .version-page)

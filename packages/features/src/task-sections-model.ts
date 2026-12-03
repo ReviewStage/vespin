@@ -197,7 +197,7 @@ export function sectionMoveWrites(
  * since a task in the section that stands elsewhere, pinned or archived, is
  * no row the pointer passed.
  */
-export function entryMoveWrites(
+function entryMoveWrites(
   order: readonly SectionEntry[],
   sectionId: string,
   from: number,
@@ -268,7 +268,7 @@ export function newSectionWrites(
   return [{ kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: title.trim() }, ...placed];
 }
 
-/** The writes that put each member, in its order, on top of a section, in an order of their own (`placeAllWrites`). */
+/** The writes that put each member, in its order, on top of a section, in an order of their own. */
 function placeAllMembers(
   state: TaskSections,
   members: readonly SectionMember[],
@@ -301,34 +301,12 @@ function placeAllMembers(
 }
 
 /**
- * The writes that put `taskIds`, in their order, on top of
- * a section, from another section or from none, as a section's Move tasks
- * to asks: the last put first, so the first stands on top. Note that each
- * is given a position, even on top, unlike `placeWrites`, because rows
- * moved together are stamped by the service's clock in the same instant,
- * which would leave their order among themselves to chance.
- */
-export function placeAllWrites(
-  state: TaskSections,
-  taskIds: readonly string[],
-  sectionId: string,
-  now: number,
-): TaskSectionWrite[] {
-  return placeAllMembers(
-    state,
-    taskIds.map((taskId) => ({ taskId })),
-    sectionId,
-    now,
-  );
-}
-
-/**
  * The writes an Undo of moving `members`, tasks or agents, into `movedTo`,
  * or out of every section under null, asks: each still standing where the
  * move put it goes back where it stood in `before`, in its section after the
  * rows that stood above it there and still do, or in none. One moved
  * anywhere since stays, since that was chosen anew. Note that each is given
- * a position, as `placeAllWrites` gives one, because one put back by its
+ * a position, as `placeAllMembers` gives one, because one put back by its
  * instant alone would stand above the rows it stood under.
  */
 export function restoreWrites(
@@ -389,7 +367,7 @@ export function restoreWrites(
  * section made again under its id, stood back at its place among its
  * workspace's, and its rows put back in it in their order. A row put in
  * another section since stays there, since that was chosen anew. Note that
- * each row is given a position, as `placeAllWrites` gives one, because rows
+ * each row is given a position, as `placeAllMembers` gives one, because rows
  * put back together are stamped in the same instant; and that `current` is
  * read as the delete leaves it, since an Undo offered as the delete is
  * pressed may be pressed before the delete is read, when every row still

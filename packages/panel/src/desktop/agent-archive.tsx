@@ -23,36 +23,9 @@ import { useToast } from "../toast.js";
 import type { MenuAction } from "./action-menu.js";
 import { useRefusalHeard } from "./use-refusal-heard.js";
 
-/**
- * agent-archive.tsx -- a coding agent's Archive, asked first while the agent still works, and its Unarchive; the tab bar's History lists archived agents as it lists a closed agent (`agent-history.tsx`), and a phone's Overview folds them under its agents (`overview-agents.tsx`).
- *
- * Archive stands in an agent's tab menu and its sidebar row's menu, whose
- * Unarchive stands in its place once archived
- * (`useAgentUnarchive`). An agent at rest is archived at once, since the
- * toast's Undo brings it back with its transcript. One still working, the
- * reader's own or a teammate's, asks first, in red, since archiving it
- * stops it and the work it is in the middle of, which Undo does not bring
- * back. Note that a teammate's agent drawn at rest is read again
- * before it is archived unasked, because nothing follows an agent whose
- * tab is not shown, and a turn begun since, by the app or another window, is
- * asked about first like any other, a button that pressed it held busy while
- * the read is out. Archived, which is drawn at once, before the service
- * answers, and put back where it refuses, unless it was asked about, whose
- * dialog stands until the answer to say a refusal, the agent leaves its tab
- * and the sidebar's card and marks for History's Archived, while its
- * transcript and its pull request are kept, ⌘K still finds it, saying it is
- * archived and opening its tab again, and a toast offers Undo
- * (`use-agents.ts`).
- */
-
-/** A summary row's glyph, at a control's glyph size in the muted ink; one wearing where its work stands takes a glyph's footprint, so every row's label starts on one edge. */
 export const SUMMARY_GLYPH =
   "task-summary-glyph flex flex-none text-muted-foreground [&_.state-glyph]:[--state-glyph-size:var(--spacing-control-icon)] [&_svg]:size-control-icon";
 
-/**
- * What asking to archive a working agent says. Unarchive brings the agent
- * back but not the work its stop cut off, so the act is red.
- */
 const ARCHIVE_QUESTION: DialogQuestion = {
   ...archiveStopWords(false),
   running: "Stopping and archiving",
@@ -60,7 +33,6 @@ const ARCHIVE_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
-/** A press that archives or unarchives without a dialog, its refusal said in a toast. */
 function useArchivePress(agents: AgentsControl) {
   const toast = useToast();
 
@@ -75,15 +47,12 @@ function useArchivePress(agents: AgentsControl) {
     });
 }
 
-/** An agent's Archive as a menu offers it, and the question it asks through. */
 export interface AgentArchive {
   action: MenuAction;
-  /** Whether a teammate's agent at rest is being read again before it is archived, which a button drawing the action shows busy. */
   reading: boolean;
   dialog: React.JSX.Element;
 }
 
-/** An archived agent's Unarchive as a menu offers it, its refusal said in a toast. */
 export function useAgentUnarchive(agentId: string, agents: AgentsControl): MenuAction {
   const press = useArchivePress(agents);
 
@@ -94,14 +63,6 @@ export function useAgentUnarchive(agentId: string, agents: AgentsControl): MenuA
   );
 }
 
-/**
- * One agent's Archive as a menu offers it, and the dialog it asks through
- * while the agent still works, which the caller draws beside the menu. An
- * agent drawn at work asks; the reader's own at rest is archived at once,
- * since the toast's Undo brings it back; a teammate's at rest is read first
- * and asked about where it works. The question goes with the surface it was
- * asked on.
- */
 export function useAgentArchive(
   agent: Pick<AgentSummary, "id" | "status" | "title" | "automationName" | "model" | "startedBy">,
   agents: AgentsControl,
@@ -109,7 +70,6 @@ export function useAgentArchive(
 ): AgentArchive {
   const press = useArchivePress(agents);
 
-  // Note that an archive asked about is drawn at once, which may take the row the dialog stands on with it.
   const heard = useRefusalHeard(shown, {
     surface: FAILURE_SURFACE.AGENT_ARCHIVE,
     about: { agentId: agent.id },
@@ -139,7 +99,6 @@ export function useAgentArchive(
     void agents.readAgent(agent.id).then((now) => {
       setReading(false);
 
-      // A read that did not land asks first rather than stop a turn it could not see.
       if (now === undefined || agentStillWriting(now.status)) confirm.ask();
       else return press(agent.id, true);
     });

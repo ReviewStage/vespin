@@ -71,6 +71,7 @@ import { type MachineLanding, useSettingsMachineLanding } from "../places/routed
 import { showToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { HostConnectDialog, useHostConnect } from "./host-connect-dialog.js";
+import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import {
   CommandMachineRow,
   DefaultMachineRow,
@@ -123,7 +124,7 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
  * account's says so where turning it on or off is refused. A browser tab has no This
  * Mac, so it draws none.
  *
- * The list opens with the member's default machine, where agents' calls go
+ * Above the list stands the member's default machine, where agents' calls go
  * that name none (`DefaultMachineRow`), and under each machine stands what
  * agents may do on it, a host or a Mac that only runs the app alike
  * (`machine-settings-section.tsx`).
@@ -596,12 +597,28 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
   // Note that Remove asks over the section rather than its row, because the host draws a removal gone on the list the moment it is asked, so the row is gone before a refusal comes back to be said.
   const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
 
-  const removingAct = useConfirmAct(hostRemoving, {
-    send: () => (asked === undefined ? Promise.resolve() : sendHostsRemove({ id: asked.host.id })),
-    answered: (answer) => ("failure" in answer ? REMOVE_REFUSED : ACCEPTED),
-    failed: () => UNREACHED,
-    refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
-  });
+  // Note that a host is the account's, in no workspace, so its removal goes at once where any of the account's workspaces has Instant surfaces on.
+  const removeAtOnce = useInstantAccountWrites();
+  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.HOST_REMOVE);
+
+  const removeAnswered = (answer: NonNullable<typeof hostRemoving.data>) =>
+    "failure" in answer ? REMOVE_REFUSED : ACCEPTED;
+
+  const removingAct = useConfirmAct(
+    hostRemoving,
+    {
+      send: () =>
+        asked === undefined ? Promise.resolve() : sendHostsRemove({ id: asked.host.id }),
+      answered: removeAnswered,
+      failed: () => UNREACHED,
+      refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
+    },
+    {
+      on: removeAtOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
+      said: removeRefusalToast,
+    },
+  );
 
   const removing = useConfirmDialog(
     { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },
@@ -787,7 +804,6 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         <SettingsLine>{WORDS.NONE}</SettingsLine>
       ) : loaded ? (
         <>
-          <DefaultMachineRow machines={machines} thisMac={thisMac} />
           {thisMac === undefined ? null : (
             <div id={thisMacId === undefined ? undefined : machineRowsId(thisMacId)}>
               <SettingsRowsFold
@@ -865,6 +881,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
             <ReadFailed
               line={readFailedWords("each machine's settings")}
               surface={FAILURE_SURFACE.MACHINES_READ}
+              error={machineSettings.error}
               onRetry={machineSettings.retry}
             />
           ) : null}
@@ -873,6 +890,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         <ReadFailed
           line={readFailedWords("your machines")}
           surface={FAILURE_SURFACE.HOSTS_READ}
+          error={read.error}
           onRetry={() => retry.mutate()}
         />
       ) : (
@@ -901,6 +919,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         </>
       ) : (
         <>
+          {loaded ? <DefaultMachineRow machines={machines} thisMac={thisMac} /> : null}
           {list}
           {add}
         </>

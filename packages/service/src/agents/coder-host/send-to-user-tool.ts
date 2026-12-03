@@ -137,7 +137,9 @@ const SEND_TO_USER_WORDS =
   "Everyone who can open you sees " +
   "the same chat, so write to all of them, and each of them sees your row marked unread until they " +
   "open it. Call it to answer someone, to report what is done, or " +
-  "to say what you are waiting on; a turn that sends nothing shows nothing. Write as a coworker " +
+  "to say what you are waiting on; a turn that sends nothing shows nothing. An acknowledgment " +
+  `with nothing new to add is a 👍 reaction with ${AGENT_TOOL.REACT_CHAT}, never a message. ` +
+  "Write as a coworker " +
   "would on Slack: several short messages rather than one long one, one point to each, concise " +
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
@@ -337,11 +339,18 @@ function chatAttachmentsOf(
   });
 }
 
-/** The Manager as its ask's thread is posted as: its account, task, id, conversation, and workspace. */
+/** The Manager as its ask's thread is posted as: its account, task, id, conversation, workspace, and the part it plays for its member. */
 function posterOf(manager: Agent): ThreadPoster {
-  const { userId, taskId, id: agentId, organizationId, conversationId } = manager;
+  const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
-  return { userId, taskId, agentId, organizationId, conversationId };
+  return {
+    userId,
+    taskId,
+    agentId,
+    organizationId,
+    conversationId,
+    ...(managerRole == null ? undefined : { managerRole }),
+  };
 }
 
 /**

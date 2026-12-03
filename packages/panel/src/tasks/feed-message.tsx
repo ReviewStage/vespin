@@ -1,74 +1,73 @@
-/**
- * feed-message.tsx -- one message of a thread in an Inbox feed card, whatever the thread: its writer's face and name, naming them as the Inbox's own thread does, when it was sent, its words, what stands under them, and the actions it offers.
- *
- * A task agent's Inbox thread and a Manager's chat thread stand side by side
- * in the feed (`inbox-feed.tsx`), so each of their messages is drawn here,
- * the two differing in what they hand it alone. The writer is named as the
- * Inbox's thread names them (`inbox-pane.tsx`): the agent by its name, which
- * hangs its card, a Manager's its Manager's card, and opens it; a member by
- * their name, which hangs their card and opens their page (`ActorRef`). The
- * agent's face is its Manager's where it is one, else its glyph; a member's,
- * their picture. Its actions are a chat message's bar and menu
- * (`useMessageActions`), each where the message takes it.
- */
-
-import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { knownAsk } from "@repo/features/inbox-list-model";
+import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import type { ChatAskResolve } from "@repo/features/manager-chat-ask";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, GlyphSlot, TIME_LOOK, Time } from "@repo/ui";
-import { ICON_SIZE } from "@repo/ui/icons";
+import { ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
+import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
-import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
+import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
-import type { ChatMessageActions } from "./chat-message-actions.js";
+import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import { ChatMessageBody } from "./chat-message-body.js";
+import { filesByName } from "./file-chips.js";
+import { AnsweredCard } from "./inbox-ask-controls.js";
+import { MessageWords, useMessageFiles } from "./inbox-message.js";
+import { InboxPictures } from "./inbox-pictures.js";
+import type { MessageRemind } from "./inbox-remind.js";
+import { ResolvedComment } from "./inbox-resolved.js";
+import { REPLY_SCOPE } from "./reply-to-selection.js";
+import type { InboxImageReads } from "./use-task-inbox.js";
 
-/** Who wrote a feed card's message. */
 export const FEED_WRITER = {
   AGENT: "agent",
   PERSON: "person",
 } as const;
 
-/** A feed card's message's writer: the thread's agent, or a member. */
 export type FeedWriter =
   | {
       readonly kind: typeof FEED_WRITER.AGENT;
-      /** The agent as the task list carries it, whose name hangs its card; none before it is listed, its name standing alone. */
       readonly subject: AgentSubject | undefined;
-      /** What it is called while it is not listed. */
       readonly name: string;
-      /** Its Manager's face, where it is one, which stands in its glyph's place. */
       readonly face: ManagerFaceValue | undefined;
       readonly models: readonly CatalogModel[] | undefined;
-      /** Opens its page. */
       readonly onOpen: () => void;
     }
   | {
       readonly kind: typeof FEED_WRITER.PERSON;
-      /** The member as the wire names them; none where it names nobody. */
       readonly who: { readonly userId: string; readonly name: string } | undefined;
     };
 
-/** A writer's face and name, each as its row draws it. */
 interface WriterParts {
   readonly avatar: ReactNode;
   readonly name: ReactNode;
 }
 
-/** The agent's face on its message: its Manager's, else its glyph. */
-function AgentFace({ face }: { face: ManagerFaceValue | undefined }): React.JSX.Element {
-  return face === undefined ? (
-    <GlyphSlot size={ICON_SIZE.LARGE}>
-      <EntityGlyph kind={ENTITY_KIND.AGENT} />
-    </GlyphSlot>
-  ) : (
-    <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />
-  );
+function AgentFace({
+  face,
+  subject,
+  name,
+}: {
+  face: ManagerFaceValue | undefined;
+  subject: AgentSubject | undefined;
+  name: string;
+}): React.JSX.Element {
+  if (face !== undefined) return <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />;
+
+  const actor: Actor = subject?.tile ?? {
+    kind: ACTOR_KIND.AGENT,
+    name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+  };
+
+  return <ActorMark actor={actor} size={ACTOR_SIZE.CARD} />;
 }
 
-/** A member's face and name, read against the workspace's members, each hanging their card and opening their page. */
 function usePersonParts(
   who: { readonly userId: string; readonly name: string } | undefined,
 ): WriterParts {
@@ -80,7 +79,6 @@ function usePersonParts(
   };
 }
 
-/** A writer's face and name, as the Inbox's thread draws them. */
 function useWriterParts(writer: FeedWriter): WriterParts {
   const person = usePersonParts(writer.kind === FEED_WRITER.PERSON ? writer.who : undefined);
 
@@ -88,7 +86,7 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   const { subject, models, onOpen } = writer;
 
   return {
-    avatar: <AgentFace face={writer.face} />,
+    avatar: <AgentFace face={writer.face} subject={subject} name={writer.name} />,
     name:
       subject === undefined ? (
         writer.name
@@ -98,26 +96,25 @@ function useWriterParts(writer: FeedWriter): WriterParts {
   };
 }
 
-/**
- * One message of a feed card's thread: `writer` named over its words
- * (`children`) with `at` beside, `under` under them, and its `actions`'
- * bar over its corner and menu beside it.
- */
 export function FeedMessage({
   messageId,
   writer,
   at,
   edited = false,
+  reminded = false,
+  remindedAt,
+  onRemoveReminder,
   actions,
   under,
   children,
 }: {
   messageId: string;
   writer: FeedWriter;
-  /** When it was sent. */
   at: number;
-  /** Whether its words were edited since it was sent. */
   edited?: boolean | undefined;
+  reminded?: boolean | undefined;
+  remindedAt?: number | undefined;
+  onRemoveReminder?: (() => void) | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -136,10 +133,202 @@ export function FeedMessage({
         held={actions.held}
         under={under}
         edited={edited}
+        reminded={reminded}
+        remindedAt={remindedAt}
+        onRemoveReminder={onRemoveReminder}
       >
         {children}
       </ChannelMessage>
       {actions.menu}
     </>
+  );
+}
+
+function AnswerHead({
+  item,
+  message,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+}): React.JSX.Element | null {
+  const { answers } = message;
+
+  if (answers === undefined) return null;
+  const asked = item.thread?.find((each) => each.id === answers.ask)?.ask;
+
+  if (asked === undefined || !knownAsk(asked)) return null;
+
+  return <AnsweredCard ask={asked} title={item.title} answers={answers} />;
+}
+
+export function AskAnswerMessage({
+  item,
+  message,
+  images,
+  onView,
+  onRemoveDue,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  images: InboxImageReads;
+  onRemoveDue?: (() => void) | undefined;
+  onView: (() => void) | undefined;
+}): React.JSX.Element {
+  const { chips } = useMessageFiles(item.id, message, images);
+
+  const actions = useMessageActions({
+    words: message.text,
+    files: filesByName(chips),
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    removeDue: onRemoveDue,
+  });
+
+  const words = <MessageWords itemId={item.id} message={message} images={images} />;
+
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      <FeedMessage
+        messageId={message.id}
+        writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
+        at={message.createdAt}
+        actions={actions}
+      >
+        <AnswerHead item={item} message={message} />
+        {words}
+      </FeedMessage>
+    </InboxPictures>
+  );
+}
+
+export function AskResolvedMessage({
+  item,
+  resolve,
+  images,
+}: {
+  item: InboxItem;
+  resolve: ChatAskResolve;
+  images: InboxImageReads;
+}): React.JSX.Element {
+  return (
+    <InboxPictures itemId={item.id} control={images}>
+      <div className="py-ui-4" data-message-id={resolve.id}>
+        <ResolvedComment closer={resolve.closer} noteId={resolve.note?.id} at={resolve.at}>
+          {resolve.note === undefined ? undefined : (
+            <MessageWords itemId={item.id} message={resolve.note} images={images} />
+          )}
+        </ResolvedComment>
+      </div>
+    </InboxPictures>
+  );
+}
+
+export interface ItemWriter {
+  readonly subject: AgentSubject | undefined;
+  readonly name: string;
+  readonly face: ManagerFaceValue | undefined;
+  readonly models: readonly CatalogModel[] | undefined;
+  readonly onOpen: () => void;
+}
+
+export function HeldItemMessage({
+  item,
+  message,
+  agent,
+  images,
+  under,
+  onView,
+  onMarkUnread,
+  remind,
+  reminded = false,
+  remindedAt,
+  onRemoveReminder,
+}: {
+  item: InboxItem;
+  message: InboxMessage;
+  agent: ItemWriter;
+  images: InboxImageReads;
+  under?: ReactNode;
+  onView: (() => void) | undefined;
+  onMarkUnread: () => void;
+  remind?: MessageRemind | undefined;
+  reminded?: boolean | undefined;
+  remindedAt?: number | undefined;
+  onRemoveReminder?: (() => void) | undefined;
+}): React.JSX.Element {
+  const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
+
+  const { chips } = useMessageFiles(item.id, message, images);
+
+  const actions = useMessageActions({
+    words: message.text,
+    files: filesByName(chips),
+    onThread: onView,
+    link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
+    onMarkUnread,
+    remind,
+  });
+
+  const writer: FeedWriter = byAgent
+    ? { kind: FEED_WRITER.AGENT, ...agent }
+    : { kind: FEED_WRITER.PERSON, who: message.member };
+
+  return (
+    <FeedMessage
+      messageId={message.id}
+      writer={writer}
+      at={message.createdAt}
+      reminded={reminded}
+      remindedAt={remindedAt}
+      onRemoveReminder={onRemoveReminder}
+      actions={actions}
+      under={under}
+    >
+      <AnswerHead item={item} message={message} />
+      <MessageWords itemId={item.id} message={message} images={images} />
+    </FeedMessage>
+  );
+}
+
+export function ChatThreadMessage({
+  message,
+  writer,
+  reminded = false,
+  remindedAt,
+  onRemoveReminder,
+  actions,
+  under,
+}: {
+  message: ManagerChatLiveMessage;
+  writer: FeedWriter;
+  reminded?: boolean | undefined;
+  remindedAt?: number | undefined;
+  onRemoveReminder?: (() => void) | undefined;
+  actions: ChatMessageActions;
+  under: ReactNode;
+}): React.JSX.Element {
+  return (
+    <ChatMessageBody message={message}>
+      {(body) => (
+        <FeedMessage
+          messageId={message.id}
+          writer={writer}
+          at={message.createdAt}
+          edited={message.editedAt !== null}
+          reminded={reminded}
+          remindedAt={remindedAt}
+          onRemoveReminder={onRemoveReminder}
+          actions={actions}
+          under={under}
+        >
+          {body.files}
+          {body.words === null ? null : (
+            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+              {body.words}
+            </div>
+          )}
+        </FeedMessage>
+      )}
+    </ChatMessageBody>
   );
 }

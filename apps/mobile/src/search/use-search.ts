@@ -32,11 +32,10 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { INBOX_FEED } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
-import { useManagersListed } from "../agents/use-managers.js";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
@@ -143,18 +142,17 @@ export function useSearchFound(typed: string): SearchFound {
   );
 
   const waiting = useWaiting(workspace?.id);
-  const managersListed = useManagersListed(workspace?.id);
   const members = useHeldMembers(workspace?.id);
   const automations = useWorkspaceAutomations(workspace?.id);
 
   const ranked = useMemo(() => {
     const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
 
-    // Note that an archived agent is left out, as a task's page leaves it out of its Agents, and so is one on no task, but a Manager while the workspace lists its Managers, as the Tasks tab does.
+    // Note that an archived agent is left out, as a task's page leaves it out of its Agents, and so is one on no task but a Manager, as the Tasks tab does.
     const agents = listedAgents.filter(
       (agent) =>
         agent.archivedAt === undefined &&
-        (agent.taskId !== null || (managersListed && isManager(agent))) &&
+        (agent.taskId !== null || isManager(agent)) &&
         (workspace === undefined || agent.workspaceId === workspace.id),
     );
 
@@ -183,7 +181,6 @@ export function useSearchFound(typed: string): SearchFound {
     inboxShown,
     listedTasks,
     listedAgents,
-    managersListed,
     pullRequests,
     members.members,
     automations.rows,
@@ -192,7 +189,7 @@ export function useSearchFound(typed: string): SearchFound {
     query,
   ]);
 
-  const inboxReading = inboxShown && inbox.feed === INBOX_FEED.READING;
+  const inboxReading = inboxShown && inbox.held === HELD_STANDING.NEVER;
   // Note that the Inbox found nothing says so only once the service's search of the words has answered too, as ⌘K waits on it, since an older item comes only with it.
   const inboxSearching = inboxShown && inbox.searching;
   const peopleReading = members.members === undefined && !members.failed;

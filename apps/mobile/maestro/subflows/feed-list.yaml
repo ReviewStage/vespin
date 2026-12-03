@@ -1,0 +1,6 @@
+# feed-list.yaml -- shows the Inbox feed's list `LIST` names (Needs you, Unread, or All) by its segment, the lists standing as the segmented control under the title on an iPhone and on an iPad alike, where the feed stands alone in its page column.
+appId: dev.vespin.ios
+---
+- tapOn: ${LIST}
+- waitForAnimationToEnd:
+    timeout: 5000

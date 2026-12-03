@@ -24,6 +24,7 @@ import {
   SETTINGS_ROW_INDENT,
   SettingsRowMark,
   SettingsRowsFold,
+  SettingsSection,
   TerminalIcon,
   useConfirmDialog,
 } from "@repo/ui";
@@ -44,6 +45,7 @@ import {
   useAppStateSlice,
 } from "../use-app-state.js";
 import { type AllowedApp, AllowedAppList } from "./allowed-app-row.js";
+import { useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { type MachineAgentFacts, MachineMark, MachineStandingLine } from "./machine-standing.js";
 import { MenuRow } from "./menu-row.js";
 import { refusalToast, rowWrite, type SettingRefusal } from "./row-write.js";
@@ -117,7 +119,10 @@ export function machineAgentFacts(
   const settings = machine.settings;
 
   if (settings === undefined) return undefined;
-  const commands = MACHINE_COMMAND_MODE_LABEL[settings.commandMode];
+
+  const commands = MACHINE_SETTINGS_WORDS.commandsFact(
+    MACHINE_COMMAND_MODE_LABEL[settings.commandMode],
+  );
 
   // Note that computer use is said only on a Mac where the reader has it on, as its rows are drawn only there.
   if (appsOnMachine(machine, apps) === undefined) return { commands };
@@ -260,7 +265,8 @@ function pickedOf(machines: readonly MachineLine[]) {
 }
 
 /**
- * The member's default machine, atop the list of machines: where an agent's
+ * The member's default machine, in its own section above the list of
+ * machines, so it never reads as one of them: where an agent's
  * terminal commands and computer use go where neither the call nor the
  * agent names a machine (`isDefaultMachine`). Offered among the machines
  * whose app joined, since no other takes a call, each named as every list
@@ -285,33 +291,35 @@ export function DefaultMachineRow({
   const listed = offered.map(machineListedOf);
 
   return (
-    <SelectRow
-      label={MACHINE_SETTINGS_WORDS.DEFAULT}
-      labelReplayUnmasked
-      detail={MACHINE_SETTINGS_WORDS.DEFAULT_DETAIL}
-      value={chosen.id}
-      options={offered.map((machine) => ({
-        value: machine.id,
-        label: machineName(machineListedOf(machine), listed, thisMac),
-        icon: (
-          <MachineGlyph
-            machine={{
-              online: machine.listening,
-              platform: machine.platform ?? DEVICE_PLATFORM.DARWIN,
-            }}
-          />
-        ),
-        // Note that a machine's name is the member's own words, kept masked in a screen recording.
-        masked: true,
-      }))}
-      parse={pickedOf(offered)}
-      write={rowWrite(picking, {
-        ask: (id: string): MachineChangeParams => ({ id, makeDefault: true }),
-        refused: (answer) =>
-          "failure" in answer ? MACHINE_SETTINGS_WORDS.DEFAULT_FAILED : undefined,
-        drawn: (asked) => asked.id,
-      })}
-    />
+    <SettingsSection>
+      <SelectRow
+        label={MACHINE_SETTINGS_WORDS.DEFAULT}
+        labelReplayUnmasked
+        detail={MACHINE_SETTINGS_WORDS.DEFAULT_DETAIL}
+        value={chosen.id}
+        options={offered.map((machine) => ({
+          value: machine.id,
+          label: machineName(machineListedOf(machine), listed, thisMac),
+          icon: (
+            <MachineGlyph
+              machine={{
+                online: machine.listening,
+                platform: machine.platform ?? DEVICE_PLATFORM.DARWIN,
+              }}
+            />
+          ),
+          // Note that a machine's name is the member's own words, kept masked in a screen recording.
+          masked: true,
+        }))}
+        parse={pickedOf(offered)}
+        write={rowWrite(picking, {
+          ask: (id: string): MachineChangeParams => ({ id, makeDefault: true }),
+          refused: (answer) =>
+            "failure" in answer ? MACHINE_SETTINGS_WORDS.DEFAULT_FAILED : undefined,
+          drawn: (asked) => asked.id,
+        })}
+      />
+    </SettingsSection>
   );
 }
 
@@ -362,6 +370,8 @@ export interface MachineSettingsRead {
   readonly appsOf: (id: string) => ReadonlyMap<string, AllowedApp> | undefined;
   /** Whether the read failed, which the list says under its rows. */
   readonly failed: boolean;
+  /** The error the read failed with, which its report reads; none while it stands. */
+  readonly error: unknown;
   /** Reads the machines again after a failure. */
   readonly retry: () => void;
 }
@@ -394,6 +404,7 @@ export function useMachineSettings(signedIn: boolean): MachineSettingsRead {
     machines: read.data,
     appsOf: (id) => (computerUse ? (looks.get(id) ?? new Map()) : undefined),
     failed: read.isError,
+    error: read.error,
     retry: () => retry.mutate(),
   };
 }
@@ -420,12 +431,27 @@ export function useMachineRemove(): MachineRemove {
 
   const [asked, setAsked] = useState<RemoveAsked | undefined>(undefined);
 
-  const removingAct = useConfirmAct(removingWrite, {
-    send: () => (asked === undefined ? Promise.resolve() : sendRemove({ id: asked.machine.id })),
-    answered: (answer) => ("failure" in answer ? REMOVE_REFUSED : ACCEPTED),
-    failed: () => UNREACHED,
-    refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
-  });
+  // Note that a machine is the account's, in no workspace, so its removal goes at once where any of the account's workspaces has Instant surfaces on.
+  const removeAtOnce = useInstantAccountWrites();
+  const removeRefusalToast = useRefusalToast(FAILURE_SURFACE.MACHINE_REMOVE);
+
+  const removeAnswered = (answer: NonNullable<typeof removingWrite.data>) =>
+    "failure" in answer ? REMOVE_REFUSED : ACCEPTED;
+
+  const removingAct = useConfirmAct(
+    removingWrite,
+    {
+      send: () => (asked === undefined ? Promise.resolve() : sendRemove({ id: asked.machine.id })),
+      answered: removeAnswered,
+      failed: () => UNREACHED,
+      refusedFirst: () => (asked === undefined ? REMOVE_REFUSED : undefined),
+    },
+    {
+      on: removeAtOnce,
+      answered: (sent) => (sent === undefined ? ACCEPTED : removeAnswered(sent)),
+      said: removeRefusalToast,
+    },
+  );
 
   const removing = useConfirmDialog(
     { subject: asked !== undefined && asked.accountId === accountId, surfaceOpen: true },

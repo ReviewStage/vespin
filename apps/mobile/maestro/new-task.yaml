@@ -1,4 +1,4 @@
-# new-task.yaml -- New task from the Inbox bar's compose: Home's composer as a page of its own, the task described, its repository picked from its capsule over the composer, and the task started with its agent, the agent's page opened; then a task related to another picked from the composer's +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the composer's + Photos opening the system's photo picker, closed unpicked.
+# new-task.yaml -- New task from the Inbox's New task (the round floating over an iPhone's tab bar, an iPad bar's compose): the system sheet with Cancel and a filled Start in its bar, the task described on the page, its repository and its section picked from their capsules docked on the keyboard, and the task started with its agent from Start, the agent's page opened; then a task related to another picked from the docked +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the docked + menu's Photos opening the system's photo picker, closed unpicked.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -16,15 +16,34 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+# Note that the list settles before New task is pressed, because a press on
+# the floating round right after launch, while the Inbox's rows still
+# landed, reached the app and opened nothing (run 46764196050, iPhone 18
+# Pro, dark).
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - assertVisible: "ada/relay"
+- assertVisible: "No section"
 - waitForAnimationToEnd
 - takeScreenshot: new-task-sheet
 - inputText: "Let a workspace owner revoke a pending invite."
-# The keyboard is lowered by a drag on the page over the composer (`StartPage`).
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+# The words on the page, and the capsules docked on the keyboard under them,
+# with the keyboard up.
+- waitForAnimationToEnd
+- takeScreenshot: new-task-typed
+# The keyboard is lowered by a drag on the page under the words
+# (`StartPage`), the capsules docked at the sheet's foot. Note that the drag
+# is made a quarter of the way down the window, as new-agent.yaml's is,
+# rather than at its middle, where `lower-keyboard.yaml` drags, because on
+# the folded iPhone Duo the capsules docked on the keyboard reach the
+# window's middle, and a drag on them left the keyboard up (run
+# 46764081866).
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
+- waitForAnimationToEnd
 # The repository's capsule, which says the one picked, opens a menu of what
 # the workspace's GitHub reaches.
 - tapOn: "ada/relay"
@@ -33,36 +52,55 @@ env:
 - takeScreenshot: new-task-repositories
 - tapOn: "ada/ledger"
 - waitForAnimationToEnd
+# The section's capsule, "No section" until one is picked, opens a menu of
+# the member's sections, the task filed in the one picked once it starts.
+- tapOn: "No section"
+- assertVisible: "Launch"
+- waitForAnimationToEnd
+- takeScreenshot: new-task-sections
+- tapOn: "Launch"
+- assertVisible: "Launch"
+- waitForAnimationToEnd
 - takeScreenshot: new-task-filled
-- tapOn: "Send"
+- tapOn: "Start"
+# Note that the sheet's close is waited on for 15 seconds, because a loaded
+# Mac's iPhone 18 Pro closed it and opened the agent's page only after the 5
+# its other closes wait (the rig's run of 1c82e80f67).
 - extendedWaitUntil:
     notVisible: "Describe the task"
-    timeout: 5000
+    timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: new-task-started
-# A task may start related to another, Blocked by it here, and File for
-# later, before Start in the bar, files it in the Backlog with no agent,
-# opening its page.
+# A task may start related to another, Blocked by it here.
 - launchApp:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Audit the invite emails for broken links."
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-# A relation is picked from the sheet's + menu: Task relation, its kind,
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
+- waitForAnimationToEnd
+# A relation is picked from the docked + menu: Task relation, its kind,
 # then the task it names; it then stands over the words as a capsule.
 - tapOn:
     id: "new-task-attach"
 - tapOn: "Task relation"
 - tapOn: "Blocked by"
-- tapOn: "Teammate invitations"
+# Note that the task picked is Invite email copy, which holds no Inbox item,
+# because on an iPad the Activity column beside the form sheet holds rows
+# named Teammate invitations, which the whole tree counts visible, and a tap
+# on "Teammate invitations" landed on one of them and closed the menu
+# unpicked (run 46435564582).
+- tapOn: "Invite email copy"
 - waitForAnimationToEnd
-- assertVisible: "Blocked by · Teammate invitations"
+- assertVisible: "Blocked by · Invite email copy"
 - takeScreenshot: new-task-relation
 # A sheet with words typed keeps them as the panel's New task does: the
 # swipe down and the ✕ (Cancel) each close it at once, with no question, and
@@ -77,6 +115,7 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Show who sent each pending invite."
@@ -111,16 +150,18 @@ env:
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000
-# The sheet's + menu's Photos opens the system's photo picker. Maestro may
-# read none of it, since XCTest's snapshot stops at its remote view, run out
-# of the app's process: always on an iPad, and now and then on an iPhone,
-# where a run has drawn the picker and read none of its words for half a
-# minute. So the picker is known by our own sheet's words going, which it
-# covers, and coming back once it closes unpicked; nothing in it is pressed
-# by name. A picture laid into the field as a pill is `pill-field.yaml`'s.
-# Note that the wait on the picker is long, because the picker's process
-# starts cold on a fresh simulator, which has taken a loaded runner thirteen
-# seconds.
+# The docked + menu's Photos opens the system's photo picker. Maestro may
+# read none of it, since it runs out of the app's process: always on an
+# iPad, and now and then on an iPhone, where a run has drawn the picker and
+# read none of its words for half a minute. And since the flows read
+# XCTest's whole tree (`config.yaml`), our sheet's words stay in it under the
+# picker, so their going says nothing either. So the picker is let settle
+# before its shot, closed unpicked by the drags below, and known gone by the
+# sheet's Cancel then closing the sheet, which a tap landing on a picker
+# still standing never does; nothing in it is pressed by name. A picture
+# laid into the field as a pill is `pill-field.yaml`'s. Note that the settle
+# is long, because the picker's process starts cold on a fresh simulator,
+# which has taken a loaded runner thirteen seconds.
 - launchApp:
     arguments:
       fixture: inbox
@@ -131,24 +172,32 @@ env:
 - extendedWaitUntil:
     visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
+- swipe:
+    start: "50%, 25%"
+    end: "50%, 15%"
+    duration: 400
 - waitForAnimationToEnd
 - takeScreenshot: new-task-add
 - tapOn:
     id: "new-task-attach"
 - tapOn: "Photos"
-- extendedWaitUntil:
-    notVisible: "Describe the task"
+- waitForAnimationToEnd:
     timeout: 30000
-- waitForAnimationToEnd
+# Note that a picker that failed to open says so on the sheet, which the
+# whole tree still reads, so its note is looked for before the shot: the
+# steps after it would pass over a sheet that never stood under a picker.
+- assertNotVisible: "Photos couldn.t be opened.*"
 - takeScreenshot: new-task-picker
 # On an iPad, whose floating tabs `FLOATING_TABS` names, the picker is drawn
 # down from its top to close it, and its close pressed where that drag left
-# it. On an iPhone it fills the window under the status bar, and is drawn
-# down by its header, over its "Select up to" line.
+# it. Note that the close is pressed whatever the drag did, since the sheet's
+# words, which stay in the tree, can no longer tell; a press where no picker
+# stands lands on the dimmed ground beside the form sheet, which does not
+# close it. On an iPhone the picker fills the window under the status bar,
+# and is drawn down by its header, over its "Select up to" line.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -158,12 +207,8 @@ env:
           end: "50%, 85%"
           duration: 600
       - waitForAnimationToEnd
-      - runFlow:
-          when:
-            notVisible: "Describe the task"
-          commands:
-            - tapOn:
-                point: "4%, 10%"
+      - tapOn:
+          point: "4%, 10%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -172,11 +217,20 @@ env:
           start: "50%, 11%"
           end: "50%, 90%"
           duration: 600
-# The sheet, holding nothing, is canceled without a question.
-- extendedWaitUntil:
-    visible: "Describe the task"
-    timeout: 10000
-- tapOn: "Cancel"
+# The sheet, holding nothing, is canceled without a question; its closing is
+# what says the picker went. Note that Cancel is pressed again while the
+# sheet stands, because on the folded iPhone Duo the drag left the picker up
+# and the first Cancel closed it rather than the sheet (run 46435564582), and
+# that a third press is never made, so a picker that never closes still
+# fails the flow.
+- waitForAnimationToEnd
+- repeat:
+    times: 2
+    while:
+      visible: "Describe the task"
+    commands:
+      - tapOn: "Cancel"
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000

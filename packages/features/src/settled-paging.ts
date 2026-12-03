@@ -22,7 +22,9 @@
  * What was read stands in the list for the session, so the paging reads a
  * workspace's first page again only as the list comes back to it. A page the
  * service did not answer reads on from nothing it heard meanwhile, so a
- * service that does not answer is asked again only at the next end. A page's
+ * service that does not answer is asked again at the next end or at `retry`,
+ * and says so (`onFailed`) until the next ask, for the view to draw a Try
+ * again. A page's
  * cursor is the read's own, which the paging only hands back. It holds
  * no React: each client's hook (the panel's and the iOS app's
  * `use-settled-pages.ts`) tells it what its list shows and hands it the host's
@@ -48,6 +50,7 @@ interface ScopePaging<Cursor> {
   next: Cursor | undefined;
   last: boolean;
   reading: boolean;
+  failed: boolean;
   endWhileReading: boolean;
 }
 
@@ -60,20 +63,33 @@ export interface SettledPages {
 /** A list's paging: the doors its view tells, and `show`, told the scope the list shows its settled in full for, such as its workspace, or none while it does not. */
 export interface SettledPaging extends SettledPages {
   readonly show: (scope: string | undefined) => void;
+  /** Asks the page again where the last ask failed. */
+  readonly retry: () => void;
 }
 
-/** A list's paging of its settled rows, each page asked through `ask`, a failure or a throw read as a page the service did not answer. */
-export function settledPaging<Cursor>(ask: SettledPageAsk<Cursor>): SettledPaging {
+/** A list's paging of its settled rows, each page asked through `ask`, a failure or a throw read as a page the service did not answer, which `onFailed` hears of, and hears no more of at the next ask. */
+export function settledPaging<Cursor>(
+  ask: SettledPageAsk<Cursor>,
+  onFailed?: (failed: boolean) => void,
+): SettledPaging {
   let paging: ScopePaging<Cursor> | undefined;
   // Note that the view tells what it draws, and whether a run stands at its end, before its list starts paging, as a child's effect runs before its parent's, so both are kept apart from any one scope's paging.
   let drawsNone = false;
   let atEnd = false;
+
+  // Note that only the scope paged now is heard of, so an answer landing after it moved on says nothing of it.
+  const setFailed = (held: ScopePaging<Cursor>, failed: boolean): void => {
+    if (held.failed === failed || paging !== held) return;
+    held.failed = failed;
+    onFailed?.(failed);
+  };
 
   // A page asked, its answer kept only while the list still pages the scope that asked.
   const read = (held: ScopePaging<Cursor>): void => {
     if (held.reading || held.last) return;
     held.reading = true;
     held.endWhileReading = false;
+    setFailed(held, false);
 
     const before = held.next;
 
@@ -83,7 +99,12 @@ export function settledPaging<Cursor>(ask: SettledPageAsk<Cursor>): SettledPagin
       .then((answer) => {
         held.reading = false;
 
-        if (answer === false) return;
+        if (answer === false) {
+          setFailed(held, true);
+
+          return;
+        }
+
         held.next = answer.next;
         held.last = answer.next === undefined;
         const wants = held.endWhileReading || drawsNone;
@@ -95,6 +116,7 @@ export function settledPaging<Cursor>(ask: SettledPageAsk<Cursor>): SettledPagin
   // Note that a scope shown anew reads from its newest page, and one let go stops paging, so an answer landing after it reads no page more.
   const show = (scope: string | undefined): void => {
     if (scope === undefined) {
+      if (paging?.failed) onFailed?.(false);
       paging = undefined;
 
       return;
@@ -102,11 +124,14 @@ export function settledPaging<Cursor>(ask: SettledPageAsk<Cursor>): SettledPagin
 
     if (paging?.scope === scope) return;
 
+    if (paging?.failed) onFailed?.(false);
+
     const held: ScopePaging<Cursor> = {
       scope,
       next: undefined,
       last: false,
       reading: false,
+      failed: false,
       endWhileReading: false,
     };
 
@@ -139,7 +164,11 @@ export function settledPaging<Cursor>(ask: SettledPageAsk<Cursor>): SettledPagin
     read(held);
   };
 
-  return { show, onRunEnd, onDrawn };
+  const retry = (): void => {
+    if (paging?.failed) read(paging);
+  };
+
+  return { show, onRunEnd, onDrawn, retry };
 }
 
 /** A page of a workspace's settled tasks asked of the host (`TASKS_SETTLED_PAGE`). */

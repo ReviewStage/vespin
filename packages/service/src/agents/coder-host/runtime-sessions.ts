@@ -17,8 +17,9 @@
  *   handed to that harness's sessions acting for the agent's starter, whose
  *   plan pays for it, and a session it opens claims the conversation's
  *   record before its launch is scheduled (`runner-sessions.ts`).
- * - `cancel` and `reset` name a session alone, so they are
- *   answered by the harness that minted it (`native-runtime.ts`); a session
+ * - `cancel` and `reset` name a session alone, so they are answered by
+ *   the runtime of the conversation that records it, or, where none is
+ *   read, by the harness that minted it (`native-runtime.ts`); a session
  *   no harness minted runs no turn and holds nothing, so it is answered so
  *   here, and a Stop or a delete of an agent whose session ended goes on.
  *
@@ -32,7 +33,10 @@
 import type { INPUT_LINE, InputLine } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAgentHeaderOfConversation, readAgentRouting } from "@repo/database/models/agent-store";
-import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import {
+  recordedRuntimeSession,
+  recordedSessionRuntime,
+} from "@repo/database/models/recorded-session";
 import {
   AGENT_MACHINE,
   type AgentMachineKind,
@@ -267,6 +271,26 @@ function routed<Turn extends SessionTurn>(
       Effect.annotateLogs(agentLogIds({ conversationId })),
     );
 
+  /**
+   * The harness a call naming a session alone goes to: the runtime of the
+   * conversation that records it, since a conversation's runtime may change
+   * while its session keeps the id it was minted with. Note that the harness
+   * that minted it answers where the store records no native runtime for it,
+   * or could not be read, because that is where its calls went before.
+   */
+  const runtimeOfSession = (sessionId: string, minted: NativeRuntime) =>
+    recordedSessionRuntime(account, sessionId).pipe(
+      Effect.map((runtime) => harnessOf(runtime) ?? minted),
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a session's runtime could not be read: ${failureKind(failure)}`),
+          minted,
+        ),
+      ),
+      Effect.annotateLogs(agentLogIds({}, sessionId)),
+      Effect.provideContext(store),
+    );
+
   const sessions: AgentSessions<Turn> = {
     boot: (conversationId) =>
       Effect.gen(function* () {
@@ -313,31 +337,33 @@ function routed<Turn extends SessionTurn>(
         return yield* (yield* reached.value).send(sessionId, message);
       }),
 
-    cancel: (sessionId, turnId) => {
-      const runtime = nativeRuntimeOfSession(sessionId);
+    cancel: (sessionId, turnId) =>
+      Effect.gen(function* () {
+        const minted = nativeRuntimeOfSession(sessionId);
 
-      if (runtime === undefined) return Effect.succeed(NO_TURN);
-      const reached = harness(runtime, account);
+        if (minted === undefined) return NO_TURN;
+        const reached = harness(yield* runtimeOfSession(sessionId, minted), account);
 
-      if (Option.isNone(reached)) {
-        return Effect.succeed({ ...NOT_HERE, outcome: SESSION_CANCEL_OUTCOME.FAILED });
-      }
+        if (Option.isNone(reached)) {
+          return { ...NOT_HERE, outcome: SESSION_CANCEL_OUTCOME.FAILED };
+        }
 
-      return Effect.flatMap(reached.value, (each) => each.cancel(sessionId, turnId));
-    },
+        return yield* (yield* reached.value).cancel(sessionId, turnId);
+      }),
 
-    reset: (sessionId) => {
-      const runtime = nativeRuntimeOfSession(sessionId);
+    reset: (sessionId) =>
+      Effect.gen(function* () {
+        const minted = nativeRuntimeOfSession(sessionId);
 
-      if (runtime === undefined) return Effect.succeed(NO_SESSION);
-      const reached = harness(runtime, account);
+        if (minted === undefined) return NO_SESSION;
+        const reached = harness(yield* runtimeOfSession(sessionId, minted), account);
 
-      if (Option.isNone(reached)) {
-        return Effect.succeed({ ...NOT_HERE, outcome: SESSION_RESET_OUTCOME.FAILED });
-      }
+        if (Option.isNone(reached)) {
+          return { ...NOT_HERE, outcome: SESSION_RESET_OUTCOME.FAILED };
+        }
 
-      return Effect.flatMap(reached.value, (each) => each.reset(sessionId));
-    },
+        return yield* (yield* reached.value).reset(sessionId);
+      }),
   };
 
   return sessions;

@@ -35,14 +35,13 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     when:
       notVisible: "Search tasks"
     commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: subflows/list-search.yaml
 - tapOn: "Search tasks"
 - eraseText
 - inputText: "digest"
@@ -67,14 +66,13 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     when:
       notVisible: "Search tasks"
     commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: subflows/list-search.yaml
 - tapOn: "Search tasks"
 - eraseText
 - inputText: "rounding"

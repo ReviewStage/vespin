@@ -1,13 +1,3 @@
-/**
- * index.ts -- every `vespin` command, in the order `--help` lists them.
- *
- * A command group is a file of its own in this folder exporting its
- * commands, built on `../output.js` (the answer, notes, `-F` input) and
- * `../session.js` (the service, the bearer, `askService`), and registered
- * by one line below. A group takes the global flags (`../flags.js`) from
- * the context rather than declaring them.
- */
-
 import { ACCOUNT_COMMANDS } from "./account.js";
 import { agentCommand } from "./agent.js";
 import { apiCommand } from "./api.js";
@@ -15,6 +5,7 @@ import { automationCommand } from "./automation.js";
 import { commentCommand } from "./comment.js";
 import { descriptionCommand } from "./description.js";
 import { envCommand } from "./env.js";
+import { feedbackCommand } from "./feedback.js";
 import { githubCommand } from "./github.js";
 import { inboxCommand } from "./inbox.js";
 import { integrationsCommand } from "./integrations.js";
@@ -61,6 +52,7 @@ export const COMMANDS = [
   preferencesCommand,
   keysCommand,
   mcpCommand,
+  feedbackCommand,
   apiCommand,
   updateCommand,
   versionCommand,

@@ -22,10 +22,11 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- scrollUntilVisible:
-    element: "Teammate invitations"
-- tapOn: "Teammate invitations"
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 # The Context's paragraph is centered, an iPhone's at its middle, an iPad's
 # detail column scrolled beside the list, as `description-edit.yaml` does.

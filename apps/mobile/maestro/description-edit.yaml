@@ -1,4 +1,4 @@
-# description-edit.yaml -- a task's description edited in place on its page, as the desktop and Notion edit one: a press on its words putting the caret there, its blocks drawn with no syntax, a table as a card, the bar over the keyboard, a person mentioned from an `@`, a list's item moved in and back out, Done, and a word selected and formatted from the edit menu's Format.
+# description-edit.yaml -- a task's description edited in place on its page, as the desktop and Notion edit one: a press on its words putting the caret there, its blocks drawn with no syntax, a table as a card, the bar over the keyboard, a person mentioned from an `@`, a list's item moved in and back out, Done, a list's second item pressed, and a word selected and formatted from the edit menu's Format.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -19,10 +19,11 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- scrollUntilVisible:
-    element: "Teammate invitations"
-- tapOn: "Teammate invitations"
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
 # A press on the description's words puts them in its field where the page
 # read them, the caret where the press landed, the sections around it
@@ -78,6 +79,10 @@ env:
 - inputText: " "
 - tapOn: "Mention"
 - inputText: "Ad"
+# The `@` word stands on the paragraph pressed, before the Goal heading under
+# it, never at the heading's end, where a press mid-paragraph once put the
+# caret a block late. The field is read as its words, each line its own.
+- assertVisible: '(?s).*Only an admin can add[^\n]*@Ad[^\n]*\nGoal.*'
 - assertVisible:
     text: "Ada Lovelace"
     below: "People"
@@ -90,7 +95,10 @@ env:
 - assertNotVisible: "People"
 - takeScreenshot: description-edit-mentioned
 # A list made on a new line stands Indent and Outdent on the bar while the
-# caret is in its items, as Notion's bar does. Text first makes the new line
+# caret is in its items, as Notion's bar does, in Strikethrough's place, so
+# Strikethrough stands off the bar there; a window too narrow for every
+# button folds them into the bar's More, from where they are pressed
+# (`keyboard-act.yaml`). Text first makes the new line
 # a paragraph whatever the mentioned line was, so Bulleted list turns it
 # into a list rather than back out of one. Indent moves Model under Plan,
 # and a Return on the empty item under it takes that item back out, so Ship
@@ -100,15 +108,24 @@ env:
 # drew the new item into the paragraph after it, which a list at the
 # document's end never shows.
 - pressKey: Enter
-- tapOn: "Turn into"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Turn into"
 - tapOn: "Text"
-- tapOn: "Turn into"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Turn into"
 - tapOn: "Bulleted list"
 - inputText: "Plan"
 - pressKey: Enter
 - inputText: "Model"
-- tapOn: "Indent"
-- assertVisible: "Outdent"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Indent"
+- assertNotVisible: "Strikethrough"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-nested
 - pressKey: Enter
@@ -200,6 +217,54 @@ env:
     notVisible:
       id: "description-words"
     timeout: 10000
+# A press on a list's second item puts the caret in that item, never in
+# the item before it, where it once went, the press's place read from the
+# item's own words rather than the list's. The Goal list's second item is
+# pressed and two letters typed there, read on that item's line. Note that
+# the list pressed is one near the description's top, since the field's
+# words reach Maestro only up to their first 512 characters.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "The teammate joins the workspace.*"
+          direction: UP
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "The teammate joins the workspace.*"
+            DIRECTION: UP
+            BESIDE: "true"
+- tapOn: "The teammate joins the workspace.*"
+- extendedWaitUntil:
+    visible:
+      id: "description-words"
+    timeout: 10000
+- waitForAnimationToEnd
+- inputText: "zq"
+- assertVisible: '(?s).*\nThe teammate[^\n]*zq[^\n]*\nA withdrawn.*'
+- waitForAnimationToEnd
+- takeScreenshot: description-edit-second-item
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "Done editing description"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: "description-words"
+    timeout: 10000
 # A word selected opens the system's edit menu, its Format after the
 # system's own acts: Bold, Italic, Strikethrough, Code and Link, then Turn
 # into, in the panel's words. Note that the menu's next page is the system's
@@ -210,7 +275,11 @@ env:
 # stands in sight above the paragraph however tall the field grows. The
 # word is selected as a person selects without a double tap: a tap stands
 # the caret at the word, a tap on the caret opens the edit menu, and its
-# Select takes the word, so no step waits on a double tap's timing.
+# Select takes the word, so no step waits on a double tap's timing. Note
+# that a phone's next page stands the rest of the menu in a list that scrolls
+# in place, Format at its foot below the list's edge, where a tap falls
+# through onto the bar over the keyboard (the iPhone 18 Pro's Link), so the
+# list is dragged up from Look Up, inside it, until Format is drawn.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -239,6 +308,9 @@ env:
     id: "description-words"
     point: "8%,2%"
 - waitForAnimationToEnd
+# The caret on a word with no `@` offers nothing, though the field's last
+# session ended on an `@` word: what that session's caret stood in goes with it.
+- assertNotVisible: "Files and folders"
 - tapOn:
     id: "description-words"
     point: "8%,2%"
@@ -249,6 +321,17 @@ env:
       notVisible: "Format"
     commands:
       - tapOn: "Next Page"
+      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            visible: "Look Up"
+          commands:
+            - swipe:
+                from:
+                  text: "Look Up"
+                direction: UP
+                duration: 800
+            - waitForAnimationToEnd
 - tapOn: "Format"
 - assertVisible: "Turn into"
 - waitForAnimationToEnd

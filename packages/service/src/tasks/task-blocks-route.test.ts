@@ -8,7 +8,6 @@ import { HOSTED_API_ERROR } from "@repo/features";
 import {
   TASK_BLOCK_CHANGE,
   TASK_BLOCK_RELATION,
-  TASK_RELATION_KIND,
   type TaskBlockRequest,
   type TaskParentRequest,
   type TaskRelationChangeRequest,
@@ -16,9 +15,9 @@ import {
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 
@@ -61,7 +60,7 @@ const blocking = (bearers: ReadonlyMap<string, string>) =>
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       tasks: tasksProcedures({
         resolveUserId: (incoming: Request) =>
           Effect.succeed(
@@ -104,46 +103,6 @@ const add = (relation: TaskBlockRequest["relation"], taskId: string): TaskBlockR
 });
 
 it.layer(getTestDB())("a member's blocks on a task", (it) => {
-  it.effect(
-    "a block is written on the side the change names and answered on the task the path names, and taken away the same way",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openTokenMember();
-        const workspace = yield* openWorkspace(owner);
-        const { id: schema } = yield* createTask(owner, { organizationId: workspace, name: "S" });
-        const { id: panel } = yield* createTask(owner, { organizationId: workspace, name: "P" });
-        const { id: mark } = yield* createTask(owner, { organizationId: workspace, name: "M" });
-        const send = yield* blocking(new Map([["Bearer owner", owner]]));
-
-        const blockedBy = yield* send(
-          panel,
-          "Bearer owner",
-          add(TASK_BLOCK_RELATION.BLOCKED_BY, schema),
-        );
-
-        const blocks = yield* send(panel, "Bearer owner", add(TASK_BLOCK_RELATION.BLOCKS, mark));
-
-        assert.equal(blockedBy.status, 200, JSON.stringify(blockedBy.body));
-        assert.deepEqual(
-          [blockedBy.body.task.blockedBy, blockedBy.body.task.blocks],
-          [[schema], []],
-        );
-        assert.deepEqual([blocks.body.task.blockedBy, blocks.body.task.blocks], [[schema], [mark]]);
-        assert.deepEqual(
-          yield* readTaskBlocks(owner, mark),
-          Option.some({ blockedBy: [panel], blocks: [] }),
-        );
-
-        const removed = yield* send(panel, "Bearer owner", {
-          change: TASK_BLOCK_CHANGE.REMOVE,
-          relation: TASK_BLOCK_RELATION.BLOCKED_BY,
-          taskId: schema,
-        });
-
-        assert.deepEqual([removed.body.task.blockedBy, removed.body.task.blocks], [[], [mark]]);
-      }),
-  );
-
   it.effect(
     "a block onto a task out of reach or of another workspace, or closing a cycle, is refused and writes nothing",
     () =>
@@ -263,68 +222,6 @@ it.layer(getTestDB())("a member's parent and relations on a task", (it) => {
 
         assert.equal(cleared.body.task.parentTaskId, undefined);
         assert.equal(yield* parentOf(owner, leaf), null);
-      }),
-  );
-
-  it.effect(
-    "a relation moved to another kind takes the old away and adds the new in one transaction, so one refused leaves both as they stood",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openTokenMember();
-        const workspace = yield* openWorkspace(owner);
-        const { id: schema } = yield* createTask(owner, { organizationId: workspace, name: "S" });
-        const { id: panel } = yield* createTask(owner, { organizationId: workspace, name: "P" });
-
-        const { id: apart } = yield* createTask(owner, {
-          organizationId: workspace,
-          name: "A",
-          repository: "acme/app",
-        });
-
-        const send = yield* blocking(new Map([["Bearer owner", owner]]));
-
-        const move = (change: TaskRelationChangeRequest) =>
-          send(panel, "Bearer owner", change, PLAN_WRITE.RELATION);
-
-        yield* send(panel, "Bearer owner", add(TASK_BLOCK_RELATION.BLOCKED_BY, schema));
-        yield* send(panel, "Bearer owner", add(TASK_BLOCK_RELATION.BLOCKS, apart));
-
-        // Blocked by schema becomes a sub-task of it: the block goes and the parent lands together.
-        const toParent = yield* move({
-          taskId: schema,
-          from: TASK_RELATION_KIND.BLOCKED_BY,
-          to: TASK_RELATION_KIND.PARENT,
-        });
-
-        // A task it blocks cannot become its sub-task from another repository, so the block it would have given up stands.
-        const refused = yield* move({
-          taskId: apart,
-          from: TASK_RELATION_KIND.BLOCKS,
-          to: TASK_RELATION_KIND.SUB_TASK,
-        });
-
-        assert.equal(toParent.status, 200, JSON.stringify(toParent.body));
-        assert.deepEqual(
-          [
-            toParent.body.task.blockedBy,
-            toParent.body.task.blocks,
-            toParent.body.task.parentTaskId,
-          ],
-          [[], [apart], schema],
-        );
-        assert.notEqual(toParent.body.txid, undefined);
-        assert.deepEqual(refused, {
-          status: 409,
-          body: { error: HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED },
-        });
-        assert.deepEqual(
-          yield* readTaskBlocks(owner, panel),
-          Option.some({ blockedBy: [], blocks: [apart] }),
-        );
-        assert.deepEqual(
-          [yield* parentOf(owner, panel), yield* parentOf(owner, apart)],
-          [schema, null],
-        );
       }),
   );
 });

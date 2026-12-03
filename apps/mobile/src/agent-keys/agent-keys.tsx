@@ -27,7 +27,7 @@ import {
   planNamesOf,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppProviderKeyList, AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
 import {
   ActionRow,
@@ -74,12 +74,18 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
+/** The sheet a credential of `provider` is pasted in, as a press on its section's Add row opens it, and Talk with no OpenAI API key saved. */
+export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
+  return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
+}
+
 /** A credential the reader asked to take away, and the question that asks first. */
 export interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
     | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-    | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH;
+    | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
+    | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
   readonly subscriptionId?: string;
   readonly title: string;
   readonly body: string;
@@ -88,7 +94,7 @@ export interface Removal {
 
 /** The account's credentials as a screen reads them: the answer once read, whether the read failed, and Try again. */
 interface AgentKeysRead {
-  readonly answer: ProviderKeysAnswer | undefined;
+  readonly answer: AppProviderKeyList | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
 }
@@ -140,7 +146,7 @@ function HarnessSection({
   onRemove,
 }: {
   readonly provider: CredentialProvider;
-  readonly answer: ProviderKeysAnswer;
+  readonly answer: AppProviderKeyList;
   readonly onRemove: (removal: Removal) => void;
 }) {
   const router = useRouter();
@@ -148,8 +154,7 @@ function HarnessSection({
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
 
-  const paste = (kind: PasteKind) =>
-    router.push({ pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } });
+  const paste = (kind: PasteKind) => router.push(agentKeyPasteRoute(provider, kind));
 
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (
@@ -158,16 +163,21 @@ function HarnessSection({
           harness={provider}
           words={names.get(plan.id) ?? HARNESS_PLAN[provider].planName}
           line={planProblemWords(provider, plan, now) ?? WORDS.CONNECTED}
-          remove={{
-            label: CREDENTIAL_WORDS.DISCONNECT,
-            onPress: () =>
-              onRemove({
-                provider,
-                kind: HARNESS_PLAN[provider].plan,
-                subscriptionId: plan.id,
-                ...PLAN_DISCONNECT_WORDS[provider],
-              }),
-          }}
+          // Note that a plan drawn at once is removed by nothing until the service has made it, since it holds no id of the service's yet.
+          remove={
+            plan.sending === true
+              ? undefined
+              : {
+                  label: CREDENTIAL_WORDS.DISCONNECT,
+                  onPress: () =>
+                    onRemove({
+                      provider,
+                      kind: HARNESS_PLAN[provider].plan,
+                      subscriptionId: plan.id,
+                      ...PLAN_DISCONNECT_WORDS[provider],
+                    }),
+                }
+          }
         />
       ))
     : [];
@@ -178,15 +188,19 @@ function HarnessSection({
       harness={provider}
       words={key.label ?? apiKeyName(key)}
       line={keyLineWords(provider, key) ?? WORDS.CONNECTED}
-      remove={{
-        label: CREDENTIAL_WORDS.DELETE_KEY,
-        onPress: () =>
-          onRemove({
-            provider,
-            ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
-            ...keyRemovalWords(provider),
-          }),
-      }}
+      remove={
+        key.sending === true
+          ? undefined
+          : {
+              label: CREDENTIAL_WORDS.DELETE_KEY,
+              onPress: () =>
+                onRemove({
+                  provider,
+                  ...(key.id === undefined ? undefined : { subscriptionId: key.id }),
+                  ...keyRemovalWords(provider),
+                }),
+            }
+      }
     />
   ));
 

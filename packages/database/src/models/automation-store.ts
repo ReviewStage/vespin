@@ -24,7 +24,7 @@ import {
   automationTriggerSchema,
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
-import type { SentryTriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
+import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import {
   and,
@@ -616,6 +616,38 @@ const findRuns = SqlSchema.findAll({
         .from(automationRun)
         .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
         .where(historyOf(userId, automationId))
+        .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
+        .limit(limit),
+    ),
+});
+
+/** The run a page of history is read below, joined as its cursor so a run is compared by its place, never its id alone. */
+const cursorRun = alias(automationRun, "cursor_run");
+
+const findRunsBefore = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    automationId: Schema.String,
+    before: Schema.String,
+    limit: Schema.Int,
+  }),
+  Result: HistoryRowSchema,
+  execute: ({ userId, automationId, before, limit }) =>
+    Database.use((db) =>
+      db
+        .select(HISTORY_COLUMNS)
+        .from(automationRun)
+        .innerJoin(
+          cursorRun,
+          and(eq(cursorRun.id, before), eq(cursorRun.automationId, automationRun.automationId)),
+        )
+        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .where(
+          and(
+            historyOf(userId, automationId),
+            sql`(${automationRun.firedAt}, ${automationRun.id}) < (${cursorRun.firedAt}, ${cursorRun.id})`,
+          ),
+        )
         .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
         .limit(limit),
     ),
@@ -1296,6 +1328,28 @@ export function listAutomationRuns(
   return findRuns({ userId, automationId, limit: Math.min(Math.max(limit, 1), MAX_RUNS_READ) });
 }
 
+/**
+ * The automation's runs fired before the run `before` names, newest first,
+ * as many as asked up to the bound: the page of its history below one a
+ * reader holds. Note that a run is placed by when it fired and then its id,
+ * as the history orders it, so a page never skips or repeats one fired at
+ * the same instant; and that a cursor naming no run of this automation
+ * answers none.
+ */
+export function listAutomationRunsBefore(
+  userId: string,
+  automationId: string,
+  before: string,
+  limit: number = MAX_RUNS_READ,
+): TaskStoreEffect<readonly AutomationRunInHistory[]> {
+  return findRunsBefore({
+    userId,
+    automationId,
+    before,
+    limit: Math.min(Math.max(limit, 1), MAX_RUNS_READ),
+  });
+}
+
 /** The account's run of the automation recorded under the key, as the history reads it; nothing where none was. */
 export function automationRunByKey(
   userId: string,
@@ -1663,7 +1717,7 @@ export function githubAutomationsOn(
 export function integrationAutomationsOn(
   organizationId: string,
   provider: TriggerProvider,
-  event: SentryTriggerEvent,
+  event: TriggerEvent,
   limit: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
   return findIntegrationAutomations({ organizationId, provider, event, limit });

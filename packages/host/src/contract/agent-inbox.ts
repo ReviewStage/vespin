@@ -1,27 +1,3 @@
-/**
- * agent-inbox.ts -- the Inbox's asks of the host, declared, and the live follow of a task's inbox beside them.
- *
- * What a task's coding agents need of the developer: a task's
- * inbox held followed, and read again, and every item the account reaches read again; one item answered,
- * closed, messaged, or marked, a thread started, every item marked read, and
- * an item's image and an agent's picture.
- *
- * Each output is its view schema's type side (`EffectSchema.toType`) rather
- * than the view flipped, as the agents' acts' are. The only difference
- * between a view's two sides here is the phantom brand on a block, a
- * response this build does not know (`UnknownInboxType` in
- * `inbox-wire.ts`), so encoding is the
- * identity; flipped, the window would read the encoded side, whose
- * unbranded `{ type: string }` swallows the union every reader narrows. The
- * output check still runs each view's checks and leaves out a key the view
- * does not name.
- *
- * Only a panel draws the Inbox, so every act is the panel's alone, and a
- * refusal or a defect of the host's is drawn as the coding-agent calls'
- * unanswered failure. A task's inbox
- * is a live follow, declared once (`live-follow.ts`), not a plain act.
- */
-
 import {
   AGENT_CALL_FAILURE,
   agentInboxAnsweredViewSchema,
@@ -44,6 +20,8 @@ import {
   agentInboxStartParamsSchema,
   agentInboxTakeBackParamsSchema,
   agentInboxTakenBackViewSchema,
+  agentInboxThreadOlderAnswerSchema,
+  agentInboxThreadOlderParamsSchema,
   agentPictureParamsSchema,
 } from "@repo/features/agent-view";
 import {
@@ -56,10 +34,8 @@ import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/** What the window draws for an act the host could not answer. */
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** The Inbox's plain acts, each answered by the agents' composer. */
 export const AGENT_INBOX_ACTS = declaredActs({
   AGENTS_INBOX_ANSWER: hostAct({
     input: agentInboxAnswerParamsSchema,
@@ -133,6 +109,14 @@ export const AGENT_INBOX_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: UNANSWERED,
   }),
+  AGENTS_INBOX_THREAD_OLDER: hostAct({
+    input: agentInboxThreadOlderParamsSchema,
+    output: EffectSchema.toType(agentInboxThreadOlderAnswerSchema),
+    refusal: "Could not read the thread's earlier messages on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: UNANSWERED,
+  }),
   AGENTS_INBOX_SEARCH: hostAct({
     input: agentInboxSearchParamsSchema,
     output: agentInboxSearchAnswerSchema,
@@ -165,7 +149,6 @@ export const AGENT_INBOX_ACTS = declaredActs({
     door: ACT.READ,
     unanswered: UNANSWERED,
   }),
-  // The account's inbox items, which the host holds for the session, asked again at once, as Try again asks.
   AGENTS_INBOX_ITEMS_RETRY: hostAct({
     input: EffectSchema.Undefined,
     output: EffectSchema.Void,
@@ -175,7 +158,6 @@ export const AGENT_INBOX_ACTS = declaredActs({
   }),
 });
 
-/** The Inbox's live read the host follows for the windows: one task's inbox. */
 export const AGENT_INBOX_FOLLOWS = liveFollows({
   AGENTS_INBOX_FOLLOW: liveFollow({
     slice: LIVE_READ.HOLDER_INBOX,

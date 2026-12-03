@@ -26,7 +26,8 @@
  * they wrote in (`chat.postMessage` with `thread_ts`), reading the thread's
  * earlier messages (`conversations.replies`), one message there and the
  * thread it stands in (`conversations.replies` bounded to its timestamp),
- * and its link (`chat.getPermalink`). Settings lists the team's channels
+ * and its link (`chat.getPermalink`), and a channel's name
+ * (`conversations.info`). Settings lists the team's channels
  * (`conversations.list`), and an owner or admin puts the bot in a public one
  * (`conversations.join`) or takes it out of one (`conversations.leave`).
  *
@@ -98,8 +99,10 @@ const SLACK_METHOD = {
   CONVERSATIONS_HISTORY: "conversations.history",
   USERS_INFO: "users.info",
   CONVERSATIONS_LIST: "conversations.list",
+  CONVERSATIONS_INFO: "conversations.info",
   CONVERSATIONS_JOIN: "conversations.join",
   CONVERSATIONS_LEAVE: "conversations.leave",
+  CONVERSATIONS_OPEN: "conversations.open",
   REACTIONS_ADD: "reactions.add",
   REACTIONS_REMOVE: "reactions.remove",
   FILES_GET_UPLOAD_URL_EXTERNAL: "files.getUploadURLExternal",
@@ -117,10 +120,17 @@ const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 /** One Block Kit block, as Slack's own docs spell it. */
 export type SlackBlock = WireRecord;
 
-/** What the bot writes: Block Kit blocks, and the plain text Slack shows in a notification and wherever blocks are not drawn. */
+/** Who a new message shows as written by, in the bot's place: a Manager's name and the address of its face's picture. */
+export interface SlackSender {
+  readonly name: string;
+  readonly iconUrl?: string;
+}
+
+/** What the bot writes: Block Kit blocks, the plain text Slack shows in a notification and wherever blocks are not drawn, and who a new message shows as written by, the bot where none is named. */
 export interface SlackMessageContent {
   readonly text: string;
   readonly blocks: readonly SlackBlock[];
+  readonly sender?: SlackSender;
 }
 
 /** A message the bot wrote, by the conversation it is in and its timestamp, which is what `update` names it by. */
@@ -212,11 +222,11 @@ export interface SlackWorkspaceBot {
   readonly connected: boolean;
   /** The team the workspace's bot token answers for, as `auth.test` says. */
   readonly team: Effect.Effect<SlackTeam, SlackBotFailure>;
-  /** Writes to the member directly, in the thread under the DM `thread` names where given, where the workspace's bot is connected and their email matches someone in its team; nothing otherwise, or where anything failed. */
+  /** Writes to the member in the bot's own DM with them, under the message `threadTs` names there where given, where the workspace's bot is connected and their email matches someone in its team; nothing otherwise, or where anything failed. */
   readonly dm: (
     userId: string,
     content: SlackMessageContent,
-    thread?: SlackMessage,
+    threadTs?: string,
   ) => Effect.Effect<Option.Option<SlackMessage>, never, DatabaseServices>;
   /** The member of the workspace a Slack user of its connected team is, by the id kept for them or through a Slack account a member connected themselves; nothing where neither finds one. */
   readonly memberOf: (
@@ -271,6 +281,8 @@ export interface SlackWorkspaceBot {
   readonly permalink: (channel: string, ts: string) => Effect.Effect<Option.Option<string>>;
   /** The email Slack holds for the user; nothing where it holds none, or the read failed. */
   readonly userEmail: (slackUserId: string) => Effect.Effect<Option.Option<string>>;
+  /** The channel's name, without its `#`; nothing where the read failed. */
+  readonly channelName: (channel: string) => Effect.Effect<Option.Option<string>>;
   /** The team's public channels and the private ones the bot is in, archived ones left out, as far as Slack's first page holds them; nothing where the read failed. */
   readonly channels: Effect.Effect<Option.Option<readonly SlackChannel[]>>;
   /** Puts the bot in a public channel; false where Slack refused. */
@@ -319,6 +331,9 @@ const LookupSchema = Schema.Struct({ user: Schema.Struct({ id: Schema.String }) 
 /** `chat.postMessage`'s answer, as far as it is read. */
 const PostedSchema = Schema.Struct({ channel: Schema.String, ts: Schema.String });
 
+/** `conversations.open`'s answer, as far as it is read. */
+const OpenedSchema = Schema.Struct({ channel: Schema.Struct({ id: Schema.String }) });
+
 /** `conversations.replies`' answer, as far as it is read. */
 const RepliesSchema = Schema.Struct({
   messages: Schema.Array(
@@ -366,6 +381,9 @@ const ChannelsSchema = Schema.Struct({
   ),
 });
 
+/** `conversations.info`'s answer, as far as it is read. */
+const ChannelInfoSchema = Schema.Struct({ channel: Schema.Struct({ name: Schema.String }) });
+
 /** `files.getUploadURLExternal`'s answer, as far as it is read. */
 const UploadUrlSchema = Schema.Struct({ upload_url: Schema.String, file_id: Schema.String });
 
@@ -386,6 +404,9 @@ const SINGLE_MESSAGE_READ = "2";
 
 /** The most pages a paged read of one thread takes before it answers what it has. */
 const THREAD_PAGES_READ = 10;
+
+/** The scope that lets a message show a sender's name and picture in the bot's place. */
+const CUSTOMIZE_SCOPE = "chat:write.customize";
 
 /** Any Web API answer: whether Slack did it, and its code where it did not. */
 const AnswerSchema = Schema.Struct({ ok: Schema.Boolean, error: Schema.optional(Schema.String) });
@@ -413,14 +434,21 @@ function contentArgs(content: SlackMessageContent) {
 
 /**
  * A new message's arguments: its content, with Slack's link and media
- * previews off. Note that we turn them off, because an agent's words name
- * many pull requests, and a preview of each buries the message itself.
+ * previews off, and its sender's name and picture where it names one and
+ * the install `customizes` (`chat:write.customize`). Note that we turn the
+ * previews off, because an agent's words name many pull requests, and a
+ * preview of each buries the message itself.
  */
-function postArgs(content: SlackMessageContent) {
-  return { ...contentArgs(content), unfurl_links: "false", unfurl_media: "false" } satisfies Record<
-    string,
-    string
-  >;
+function postArgs(content: SlackMessageContent, customizes: boolean) {
+  const sender = customizes ? content.sender : undefined;
+
+  return {
+    ...contentArgs(content),
+    unfurl_links: "false",
+    unfurl_media: "false",
+    ...(sender === undefined ? undefined : { username: sender.name }),
+    ...(sender?.iconUrl === undefined ? undefined : { icon_url: sender.iconUrl }),
+  } satisfies Record<string, string>;
 }
 
 /** Messages as `conversations.replies` and `conversations.history` answer them, as the bot reads them. */
@@ -678,11 +706,17 @@ function uploadFiles(
   });
 }
 
-/** The workspace's bot over one Web API on its token and the file transfer beside it, or over none where its token is not held; a bot handed no transfer moves no file. */
+/**
+ * The workspace's bot over one Web API on its token and the file transfer
+ * beside it, or over none where its token is not held; a bot handed no
+ * transfer moves no file, and one whose install was granted no
+ * `chat:write.customize` posts every message as itself.
+ */
 function slackWorkspaceBotOver(
   organizationId: string,
   api: SlackWebApi | undefined,
   transfer?: SlackFileTransfer,
+  customizes = true,
 ): SlackWorkspaceBot {
   if (api === undefined) {
     return {
@@ -703,6 +737,7 @@ function slackWorkspaceBotOver(
       message: () => Effect.succeedNone,
       permalink: () => Effect.succeedNone,
       userEmail: () => Effect.succeedNone,
+      channelName: () => Effect.succeedNone,
       channels: Effect.succeedNone,
       join: () => Effect.succeed(false),
       leave: () => Effect.succeed(false),
@@ -725,7 +760,7 @@ function slackWorkspaceBotOver(
         }),
       ),
     ),
-    dm: (userId, content, thread) =>
+    dm: (userId, content, threadTs) =>
       Effect.gen(function* () {
         const installation = yield* workspaceSlackInstallation(organizationId);
 
@@ -740,12 +775,16 @@ function slackWorkspaceBotOver(
 
         if (Option.isNone(slackId)) return Option.none<SlackMessage>();
 
-        // Note that a user id as the channel writes to the bot's own conversation with them.
+        // Note that we open the DM rather than posting to the user id, because Slack posts a message
+        // to a user id that carries its own name and picture in their Slackbot conversation.
+        const opened = yield* api(SLACK_METHOD.CONVERSATIONS_OPEN, { users: slackId.value }).pipe(
+          Effect.flatMap(readAnswer(SLACK_METHOD.CONVERSATIONS_OPEN, OpenedSchema)),
+        );
+
         const posted = yield* api(SLACK_METHOD.CHAT_POST_MESSAGE, {
-          ...(thread === undefined
-            ? { channel: slackId.value }
-            : { channel: thread.channel, thread_ts: thread.ts }),
-          ...postArgs(content),
+          channel: opened.channel.id,
+          ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
+          ...postArgs(content, customizes),
         });
 
         const message = yield* readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(posted);
@@ -760,7 +799,7 @@ function slackWorkspaceBotOver(
         Effect.asVoid,
       ),
     post: (channel, content) =>
-      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content) }).pipe(
+      api(SLACK_METHOD.CHAT_POST_MESSAGE, { channel, ...postArgs(content, customizes) }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
         ),
@@ -773,7 +812,7 @@ function slackWorkspaceBotOver(
       api(SLACK_METHOD.CHAT_POST_MESSAGE, {
         channel,
         thread_ts: threadTs,
-        ...postArgs(content),
+        ...postArgs(content, customizes),
       }).pipe(
         Effect.flatMap((answer) =>
           readAnswer(SLACK_METHOD.CHAT_POST_MESSAGE, PostedSchema)(answer),
@@ -863,6 +902,14 @@ function slackWorkspaceBotOver(
         Effect.flatMap((answer) => readAnswer(SLACK_METHOD.USERS_INFO, UserInfoSchema)(answer)),
         Effect.map((answer) => Option.fromNullishOr(answer.user.profile?.email)),
         Effect.catch(swallowed<string>("read a member's email")),
+      ),
+    channelName: (channel) =>
+      api(SLACK_METHOD.CONVERSATIONS_INFO, { channel }).pipe(
+        Effect.flatMap((answer) =>
+          readAnswer(SLACK_METHOD.CONVERSATIONS_INFO, ChannelInfoSchema)(answer),
+        ),
+        Effect.map((answer) => Option.some(answer.channel.name)),
+        Effect.catch(swallowed<string>("read a channel's name")),
       ),
     channels: api(SLACK_METHOD.CONVERSATIONS_LIST, {
       types: CHANNEL_TYPES,
@@ -1121,11 +1168,12 @@ export const slackBotFromEnvironment: Layer.Layer<
           Effect.map((opened) =>
             Option.match(opened, {
               onNone: () => slackWorkspaceBotOver(organizationId, undefined),
-              onSome: ({ token }) =>
+              onSome: ({ token, scopes }) =>
                 slackWorkspaceBotOver(
                   organizationId,
                   slackWebApi(token, members, client),
                   slackFileTransfer(token, client),
+                  scopes.includes(CUSTOMIZE_SCOPE),
                 ),
             }),
           ),

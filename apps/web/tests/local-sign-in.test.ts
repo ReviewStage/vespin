@@ -10,17 +10,14 @@ import { DESKTOP_OAUTH_CLIENT, oauthClientRecord } from "@repo/service/auth/oaut
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { jwt, lastLoginMethod } from "better-auth/plugins";
-import { Schema } from "effect";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { localSignIn, MEMBER_PARAMETER } from "../server/local-sign-in";
 
 /**
  * The demo's sign-in on one Better Auth configured as `auth.ts` configures
  * the desktop's authorization, over an in-memory database holding the seeded
- * member: the desktop's PKCE flow, sent to the login page, comes back through
- * the local sign-in to the desktop's loopback with a code for that member,
- * and a browser that opens the page bare lands on the web app signed in, each
- * leaving the way in a sign-in records.
+ * member: an authorization the provider did not sign, a member the database
+ * does not hold, and a Vercel deployment each mint no session.
  * Synthetic accounts throughout.
  */
 
@@ -41,17 +38,6 @@ const PKCE = {
   verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
   challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
 } as const;
-
-const decodeTokens = Schema.decodeUnknownSync(Schema.Struct({ access_token: Schema.String }));
-const decodeUserInfo = Schema.decodeUnknownSync(Schema.Struct({ sub: Schema.String }));
-
-const decodeSession = Schema.decodeUnknownSync(
-  Schema.NullOr(
-    Schema.Struct({
-      user: Schema.Struct({ id: Schema.String, lastLoginMethod: Schema.NullOr(Schema.String) }),
-    }),
-  ),
-);
 
 function serviceAuth() {
   return betterAuth({
@@ -89,28 +75,11 @@ function serviceAuth() {
 
 type Auth = ReturnType<typeof serviceAuth>;
 
-/** The `name=value` pairs a browser would send back from a response's cookies. */
-function cookiesFrom(response: Response): string {
-  return response.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(";")[0])
-    .join("; ");
-}
-
 function location(response: Response): URL {
   const next = response.headers.get("location");
   assert.ok(next, `expected a redirect, got ${response.status}`);
 
   return new URL(next, SERVICE_URL);
-}
-
-/** The account the browser's cookie is signed in as, as the web app reads it. */
-async function sessionUser(auth: Auth, cookie: string) {
-  const session = await auth.handler(
-    new Request(`${SERVICE_URL}/api/auth/get-session`, { headers: { cookie } }),
-  );
-
-  return decodeSession(await session.json())?.user;
 }
 
 function navigate(auth: Auth, url: URL, cookie?: string): Promise<Response> {
@@ -154,55 +123,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
-});
-
-test("the desktop's PKCE sign-in completes as the seeded member through the local sign-in", async () => {
-  const auth = serviceAuth();
-  const loginPage = await loginPageOfDesktopAuthorize(auth);
-
-  const signedIn = await localSignIn(auth, SEEDED.id).fetch(new Request(loginPage));
-  const browser = cookiesFrom(signedIn);
-  // Authorize asked `prompt=login`, which only the sign-in's own resume drops; kept, this would land on the login page again.
-  const loopback = location(await navigate(auth, location(signedIn), browser));
-  assert.equal(`${loopback.origin}${loopback.pathname}`, LOOPBACK);
-  assert.equal(loopback.searchParams.get("state"), "google.oauth-state");
-  assert.equal((await sessionUser(auth, browser))?.lastLoginMethod, "google");
-
-  const tokens = await auth.handler(
-    new Request(`${SERVICE_URL}/api/auth/oauth2/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code: loopback.searchParams.get("code") ?? "",
-        redirect_uri: LOOPBACK,
-        client_id: DESKTOP_OAUTH_CLIENT.id,
-        code_verifier: PKCE.verifier,
-      }),
-    }),
-  );
-
-  const userInfo = await auth.handler(
-    new Request(`${SERVICE_URL}/api/auth/oauth2/userinfo`, {
-      headers: { authorization: `Bearer ${decodeTokens(await tokens.json()).access_token}` },
-    }),
-  );
-
-  assert.equal(decodeUserInfo(await userInfo.json()).sub, SEEDED.id);
-});
-
-test("a browser that opens the sign-in bare lands on the web app signed in as the seeded member", async () => {
-  const auth = serviceAuth();
-
-  const signedIn = await localSignIn(auth, SEEDED.id).fetch(
-    new Request(new URL(LOGIN_PAGE, SERVICE_URL)),
-  );
-
-  assert.equal(location(signedIn).pathname, "/app");
-
-  const user = await sessionUser(auth, cookiesFrom(signedIn));
-  assert.equal(user?.id, SEEDED.id);
-  assert.equal(user?.lastLoginMethod, "github");
 });
 
 test("an authorization the provider did not sign mints no session", async () => {

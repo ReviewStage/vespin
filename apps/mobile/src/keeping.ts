@@ -28,6 +28,7 @@
 import type { DraftCopy } from "@repo/features/draft-text";
 import { sniffImageType } from "@repo/features/image-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ACT_KIND } from "@repo/host/acts";
 import {
   BUZZ,
   buzz,
@@ -51,6 +52,7 @@ import { Asset, requestPermissionsAsync } from "expo-media-library";
 import { useMemo } from "react";
 import { Share } from "react-native";
 import { cachedFile } from "./cached-media.js";
+import { useHostActs } from "./host/host-provider.js";
 import { pictureViewerModule } from "./picture-viewer-module.js";
 import { quickLookModule } from "./quick-look-module.js";
 import { richPasteboardModule } from "./rich-pasteboard-module.js";
@@ -327,6 +329,7 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
       ...picture.place,
       title: picture.title,
       subtitle: picture.subtitle ?? null,
+      caption: picture.caption ?? null,
     })),
     index,
   );
@@ -383,6 +386,26 @@ async function loaderKept(kept: Kept): Promise<Kept> {
   return { ...kept, source: await loaderPicture(kept.source, kept.name) };
 }
 
+/**
+ * What is held, a recording read from the service's address carrying the
+ * account's header as it stands now (`ACCOUNT_PICTURE_HEADER`) rather than
+ * the one its player was handed, which another picture's renewal may have
+ * moved past since; any other as it is, as is one whose address is not the
+ * service's or where the host answers no header.
+ */
+async function currentKept(acts: ReturnType<typeof useHostActs>, kept: Kept): Promise<Kept> {
+  const address = videoAddressOf(kept);
+
+  if (address === undefined || kept.kind !== KEPT_KIND.VIDEO) return kept;
+  const header = await acts[ACT_KIND.ACCOUNT_PICTURE_HEADER](undefined).catch(() => undefined);
+
+  if (header === undefined || "failure" in header) return kept;
+
+  if (new URL(address.uri).origin !== header.origin) return kept;
+
+  return { ...kept, source: { ...address, headers: header.headers } };
+}
+
 /** Each act's work. */
 const KEEP_WORK = {
   [KEEP_ACT.COPY]: copied,
@@ -398,6 +421,7 @@ const KEEP_WORK = {
  */
 export function useKeeping(): Keeping {
   const notices = useFailureNotices();
+  const acts = useHostActs();
 
   return useMemo(() => {
     const run = (work: () => Promise<void>, failed: string, buzzes: boolean): void => {
@@ -422,7 +446,14 @@ export function useKeeping(): Keeping {
       open: (kept) => run(() => loaderKept(kept).then(opened), OPEN_FAILED, false),
       view: (pictures, index) => run(() => viewed(pictures, index), OPEN_FAILED, false),
       keep: (kept, act) =>
-        run(() => loaderKept(kept).then(KEEP_WORK[act]), KEEP_FAILED[act], act !== KEEP_ACT.SHARE),
+        run(
+          () =>
+            loaderKept(kept)
+              .then((held) => currentKept(acts, held))
+              .then(KEEP_WORK[act]),
+          KEEP_FAILED[act],
+          act !== KEEP_ACT.SHARE,
+        ),
       copyWords: (words) =>
         run(() => setStringAsync(words).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], true),
       shareWords: (words) =>
@@ -434,5 +465,5 @@ export function useKeeping(): Keeping {
       copyRich: (copy) =>
         run(() => copiedRich(copy).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], true),
     };
-  }, [notices]);
+  }, [acts, notices]);
 }

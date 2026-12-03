@@ -46,7 +46,6 @@ import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
 import { TeamForm, useTeamForm } from "./setup-team.js";
 import { TOOLS_PURPOSE, ToolRows } from "./setup-tools.js";
-import { SetupUsageData } from "./setup-usage-data.js";
 
 /**
  * setup-steps.tsx -- a new account's setup, alone in the window after sign-in: who it is for, a few questions about the person, a team's workspace where there is one, an agent, GitHub, and the tools, one card each.
@@ -54,17 +53,15 @@ import { SetupUsageData } from "./setup-usage-data.js";
  * Each card is the sign-in's own, so setup reads as the sign-in going on,
  * and each offers a quiet Sign out, since setup stands with no sidebar.
  * An account invited into a team's workspace walks the survey and Connect
- * an agent alone. An agent is required: its step goes on only once Claude or Codex
- * is connected. A team's workspace is required too, once With my team is
+ * an agent alone. An agent is required: its step goes on only once a harness
+ * the account is offered can run one, Claude, Codex, Cursor, or Gemini where
+ * a workspace of its has Gemini on (`useCredentials`). A team's workspace is required too, once With my team is
  * chosen, since Back leads to Just me for anyone who changed their mind;
  * once made, its step coming back holds it to change rather than make again,
  * and setup finished as Just me deletes it, asking first, in red, where
  * anyone else joined it, and offering to keep it.
  * The survey and GitHub may be skipped, and the tools need nothing done.
- * Setup's first card, Welcome or an invited account's survey, says what
- * usage data the app sends, with its switch under it (`setup-usage-data.tsx`).
- * Where setup
- * stands is kept on the account (`APP_SETTING_SCHEMA.setupPlace`), so setup
+ * Where setup stands is kept on the account (`APP_SETTING_SCHEMA.setupPlace`), so setup
  * left partway resumes at the same step on another machine or on the web,
  * and a team's workspace made is not offered to be made again. Finish lets
  * the app in and keeps, on the account (`APP_SETTING_SCHEMA.setupFinished`),
@@ -140,7 +137,9 @@ export function useSetupGate(
 
   // Note that the models are the ones the host holds for the account, so nothing here asks for them.
   const { models, modelsFailed } = tasks.newTask;
-  const fresh = welcomed(tasks, useListsTask(undefined));
+  const listed = useListsTask(undefined);
+  // Note that a list still read leaves freshness unknown, so a new account waits on setup's ground rather than glimpsing the app; one whose read failed is let in.
+  const fresh = tasks.listRead ? welcomed(tasks, listed) : tasks.listFailed ? false : undefined;
 
   // Note that a read that failed is taken as an agent standing, so a hitch never stands setup before an account that has worked.
   const read =
@@ -284,8 +283,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const at = Math.min(Math.max(place.at, 0), steps.length - 1);
   const step = steps[at] ?? SETUP_STEP.TOOLS;
   const last = at === steps.length - 1;
-  // Note that the usage data note stands on the first card whichever it is, since an invited account's setup has no Welcome.
-  const usageData = at === 0 ? <SetupUsageData /> : null;
   // The team's workspace setup made and then left for Just me, which Finish deletes or asks about; none otherwise.
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
 
@@ -396,7 +393,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             if (chosen !== undefined) setAudience(chosen);
           }}
         />
-        {usageData}
       </AuthPage>
     );
   }
@@ -436,7 +432,6 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         }
       >
         <SurveyQuestions survey={survey} />
-        {usageData}
       </AuthPage>
     );
   }

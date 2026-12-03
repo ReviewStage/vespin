@@ -1,64 +1,62 @@
-/**
- * new-manager-dialog.tsx -- New Manager: the card the Managers head's + opens, which makes a Manager and opens its page.
- *
- * A Manager is an agent of kind `manager` on no task that its workspace
- * shares (`manager-wire.ts`). The card asks its name, kept as typed, since
- * no generated title ever replaces a Manager's; the repositories it works
- * in, one or more, picked from New task's own list (`RepositoriesChip`),
- * the first its checkout, which stands on New task's own default until a
- * pick (`repository-default.ts`); its Face, a well hanging the app's icon
- * picker over every face (`ManagerFaceWell`), none picked until a press, so
- * the service picks one no other Manager of the workspace wears unless the
- * member picks one, which then stands whoever else wears it; its Machine, where it runs, New task's
- * Runs on chip on the member's last pick (`runs-on.tsx`); and its model and effort, the
- * agent box's model chip on the account's default until one is picked. It
- * asks no charter: the Manager introduces itself on its first turn. Create
- * makes it in the sidebar's workspace (`AGENTS_CREATE_MANAGER`), which the
- * live task list then carries to the Managers list, and opens the new Manager's page; a refusal stands
- * in the card saying why, with what was picked kept for another try, under
- * the same key until a field changes or the place it runs on moves, when
- * the request takes a new one.
- * After that only its model and effort change, from its own box. Where the
- * member's last pick is a device, Create waits on a read of the member's
- * devices made since the card opened (`useDevicesRead`), as New task's
- * Start does, since a Create before it would name none. A Manager's
- * Settings changes it afterwards, row by row, in New Manager's order
- * (`manager-settings-dialog.tsx`).
- */
-
 import { managerCreateRefusalWords, startFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_BOUNDS, type AgentRuntime } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import {
+  MANAGER_TEMPLATE_DRAFT,
+  MANAGER_TEMPLATES,
+  type ManagerTemplate,
+} from "@repo/features/manager-templates";
+import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import type { CatalogModel, MacOffer, ModelChoice } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT } from "@repo/settings";
 import {
+  BUTTON_VARIANT,
+  Button,
   CHIP_LOOK,
   CHIP_WIDTH,
+  DIALOG_SIZE,
   DIALOG_TONE,
+  DISCLOSURE_BODY,
   Dialog,
   DialogActions,
+  Disclosure,
+  DisclosureBody,
+  DisclosureSummary,
   ErrorState,
   FormField,
+  Inline,
   Spinner,
+  STATUS_TONE,
   Stack,
+  SUGGESTION_CARD_COLUMNS,
+  SuggestionCard,
+  SuggestionCardGrid,
+  TEXT_BUTTON_TONE,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  TextArea,
+  TextButton,
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
+import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "@repo/ui/manager-face";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useAgentDefault } from "../account-choices.js";
-import { askAct } from "../act.js";
+import { askAct, unreachedAs } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
-import { CHIP_PLACE, RepositoriesChip, type RepositoryChooser } from "../tasks/repository-chip.js";
-import { useRepositoryDefault } from "../tasks/repository-default.js";
 import {
   NewTaskRunsOnChip,
   newTaskRunsOn,
@@ -67,25 +65,25 @@ import {
 } from "../tasks/runs-on.js";
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useToast } from "../toast.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
+import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
-/** The card's title, and what its + is named. */
 export const NEW_MANAGER = "New Manager";
 
-/** No device, before the member's devices are read. */
 const NO_DEVICES: readonly never[] = [];
 
-/** What the card says where Create is pressed with no name or no repository. */
 const NAME_ASKED = "Name the Manager.";
-const REPOSITORY_ASKED = "Choose a repository for the Manager.";
 
-/** What a refused Create says, by why: a Start's words, but for the refusals a Manager's Create means otherwise. */
+/** A refused create's toast action, which opens the form again as it was left. */
+const EDIT_AGAIN = "Edit";
+
 function createFailureWords(failure: AgentCallFailure): string {
   return managerCreateRefusalWords(failure) ?? startFailureWords(failure);
 }
 
-/** Whether two places are one: the cloud, or the same device. */
 function sameRunsOn(one: TaskRunsOnRequest, other: TaskRunsOnRequest): boolean {
   return (
     one.machine === other.machine &&
@@ -98,59 +96,114 @@ function refused(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-/** What the card is titled and what its act says. */
 const CARD_WORDS = {
   title: NEW_MANAGER,
   verb: "Create Manager",
   running: "Creating Manager",
 } as const;
 
-/** What the Face row says in New Manager while no face is picked, where the service picks one. */
 const FACE_PICKED_FOR_YOU =
   "One no other Manager here wears is picked for you, unless you choose one.";
 
-/** What a Manager's card draws its Model row from: the choice standing, how it changes, and the catalog it is picked from. */
+const INSTRUCTIONS_WORDS = {
+  SUMMARY: "Instructions (optional)",
+  LABEL: "Instructions",
+  PLACEHOLDER: "What it owns, how it works, who to ask…",
+} as const;
+
+const TEMPLATE_WORDS = {
+  SUBTITLE: "Start from a template, then make it yours. Everything stays editable.",
+  OWN: "Create your own",
+  CHANGE: "Change template",
+  CHOOSE: "Choose a template",
+  SCRATCH: "From scratch.",
+} as const;
+
+function fromTemplateWords(template: ManagerTemplate): string {
+  return `From the ${MANAGER_TEMPLATE_DRAFT[template].name} template.`;
+}
+
+const MANAGER_STEP = {
+  TEMPLATES: "templates",
+  FORM: "form",
+} as const;
+
+type ManagerStep = (typeof MANAGER_STEP)[keyof typeof MANAGER_STEP];
+
+interface ManagerCardStart {
+  readonly step: ManagerStep;
+  readonly template: ManagerTemplate | undefined;
+  readonly pick: (template: ManagerTemplate) => void;
+  readonly createOwn: () => void;
+  readonly changeTemplate: () => void;
+}
+
+function ManagerTemplateGrid({
+  pick,
+}: {
+  pick: (template: ManagerTemplate) => void;
+}): React.JSX.Element {
+  return (
+    <SuggestionCardGrid columns={SUGGESTION_CARD_COLUMNS.THREE}>
+      {MANAGER_TEMPLATES.map((template) => {
+        const draft = MANAGER_TEMPLATE_DRAFT[template];
+
+        return (
+          <SuggestionCard
+            key={template}
+            glyph={<ManagerFaceMark face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />}
+            name={draft.name}
+            detail={draft.charter}
+            onPress={() => pick(template)}
+          />
+        );
+      })}
+    </SuggestionCardGrid>
+  );
+}
+
+function ManagerTemplateLine({ start }: { start: ManagerCardStart }): React.JSX.Element {
+  return (
+    <Inline>
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {start.template === undefined ? TEMPLATE_WORDS.SCRATCH : fromTemplateWords(start.template)}
+      </Text>
+      <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={start.changeTemplate}>
+        {start.template === undefined ? TEMPLATE_WORDS.CHOOSE : TEMPLATE_WORDS.CHANGE}
+      </TextButton>
+    </Inline>
+  );
+}
+
 export interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
-  /** The harness the Manager runs on, which narrows the models offered; none before it is made. */
   readonly runtime: AgentRuntime | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly modelsFailed: boolean;
   readonly readModels: () => void;
-  /** The account's default model's read, which the choice stands on until one is read; none where the choice is the Manager's own. */
   readonly defaultRead?:
     | { readonly failed: boolean; readonly retry: () => Promise<void> }
     | undefined;
 }
 
-/**
- * New Manager's card: its Name, its Face, its Repositories, its Machine,
- * and its Model, in that order, the order a Manager's Settings lists them
- * in too, so a field added to a Manager slots in at the same place in both.
- */
 function ManagerCard({
   form,
+  start,
   field,
   name,
   face,
-  repositories,
   machine,
   model,
+  instructions,
 }: {
   form: FormDialog;
+  start: ManagerCardStart;
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
-  /** The face standing, none until a pick at New Manager, and how a pick changes it. */
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
-  };
-  repositories: {
-    readonly values: readonly string[];
-    readonly chooser: RepositoryChooser;
-    readonly onToggle: (repository: string) => void;
-    readonly onListed?: ((repositories: readonly string[]) => void) | undefined;
   };
   machine: {
     readonly devices: readonly MacOffer[];
@@ -158,151 +211,176 @@ function ManagerCard({
     readonly onChoose: (deviceId: string | undefined) => void;
   };
   model: ManagerCardModel;
+  instructions: { readonly value: string; readonly onChange: (next: string) => void };
 }): React.JSX.Element {
   const words = CARD_WORDS;
   const [facePicking, setFacePicking] = useState(false);
   const { choice, defaultRead } = model;
+  const picking = start.step === MANAGER_STEP.TEMPLATES;
 
   return (
     <Dialog
       open={form.open}
       title={words.title}
+      subtitle={picking ? TEMPLATE_WORDS.SUBTITLE : undefined}
+      size={picking ? DIALOG_SIZE.WIDE : DIALOG_SIZE.CONFIRM}
       replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
-      initialFocus={field}
+      initialFocus={picking ? undefined : field}
       onDismiss={form.dismiss}
+      actionsStart={
+        picking ? (
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={start.createOwn}>
+            {TEMPLATE_WORDS.OWN}
+          </Button>
+        ) : undefined
+      }
       actions={
-        <DialogActions
-          onCancel={form.dismiss}
-          act={{
-            verb: words.verb,
-            tone: DIALOG_TONE.PRIMARY,
-            running: words.running,
-            ...form.act,
-          }}
-        />
+        picking ? (
+          <DialogActions onCancel={form.dismiss} />
+        ) : (
+          <DialogActions
+            onCancel={form.dismiss}
+            act={{
+              verb: words.verb,
+              tone: DIALOG_TONE.PRIMARY,
+              running: words.running,
+              ...form.act,
+            }}
+          />
+        )
       }
     >
-      <Stack>
-        <FormField label="Name" error={form.refusal}>
-          {(control) => (
-            <TextField
-              ref={field}
-              field={control}
-              spellCheck={false}
-              placeholder="Release captain"
-              maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
-              value={name.value}
-              disabled={form.settling}
-              onEnter={form.submit}
-              onChange={name.onChange}
-            />
-          )}
-        </FormField>
-        <FormField
-          label="Face"
-          description={face.value === undefined ? FACE_PICKED_FOR_YOU : undefined}
-        >
-          {() => (
-            <RecentManagerFaceWell
-              face={face.value}
-              open={facePicking}
-              onOpenChange={setFacePicking}
-              disabled={form.settling}
-              onChange={face.onChange}
-            />
-          )}
-        </FormField>
-        <FormField label="Repositories">
-          {(control) => (
-            <RepositoriesChip
-              place={CHIP_PLACE.FIELD}
-              width={CHIP_WIDTH.FIELD}
-              describedBy={control["aria-describedby"]}
-              values={repositories.values}
-              chooser={repositories.chooser}
-              onToggle={repositories.onToggle}
-              onListed={repositories.onListed}
-            />
-          )}
-        </FormField>
-        <FormField label="Machine">
-          {() => (
-            <NewTaskRunsOnChip
-              devices={machine.devices}
-              device={machine.device}
-              disabled={form.settling}
-              narrow={false}
-              look={CHIP_LOOK.FIELD}
-              width={CHIP_WIDTH.FIELD}
-              onChoose={machine.onChoose}
-            />
-          )}
-        </FormField>
-        <FormField label="Model">
-          {() =>
-            choice !== undefined ? (
-              <AgentModelChip
-                model={{ choice, note: undefined, choose: model.choose, runtime: model.runtime }}
-                models={model.models}
-                modelsFailed={model.modelsFailed}
-                readModels={model.readModels}
-                usage={undefined}
+      {picking ? (
+        <ManagerTemplateGrid pick={start.pick} />
+      ) : (
+        <Stack>
+          <ManagerTemplateLine start={start} />
+          <FormField label="Name" error={form.refusal}>
+            {(control) => (
+              <TextField
+                ref={field}
+                field={control}
+                spellCheck={false}
+                placeholder="Release captain"
+                maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+                value={name.value}
+                disabled={form.settling}
+                onEnter={form.submit}
+                onChange={name.onChange}
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Face"
+            description={face.value === undefined ? FACE_PICKED_FOR_YOU : undefined}
+          >
+            {() => (
+              <RecentManagerFaceWell
+                face={face.value}
+                open={facePicking}
+                onOpenChange={setFacePicking}
+                disabled={form.settling}
+                onChange={face.onChange}
+              />
+            )}
+          </FormField>
+          <FormField label="Machine">
+            {() => (
+              <NewTaskRunsOnChip
+                devices={machine.devices}
+                device={machine.device}
+                disabled={form.settling}
+                narrow={false}
                 look={CHIP_LOOK.FIELD}
                 width={CHIP_WIDTH.FIELD}
-                startsNew
+                onChoose={machine.onChoose}
               />
-            ) : defaultRead?.failed === true ? (
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.AGENT_DEFAULTS_READ)}
-                onRetry={() => void defaultRead.retry()}
-              >
-                {readFailedWords("your default model")}
-              </ErrorState>
-            ) : (
-              <Spinner delay label={readingWords("your default model")} />
-            )
-          }
-        </FormField>
-      </Stack>
+            )}
+          </FormField>
+          <FormField label="Model">
+            {() =>
+              choice !== undefined ? (
+                <AgentModelChip
+                  model={{ choice, note: undefined, choose: model.choose, runtime: model.runtime }}
+                  models={model.models}
+                  modelsFailed={model.modelsFailed}
+                  readModels={model.readModels}
+                  usage={undefined}
+                  look={CHIP_LOOK.FIELD}
+                  width={CHIP_WIDTH.FIELD}
+                  startsNew
+                />
+              ) : defaultRead?.failed === true ? (
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.AGENT_DEFAULTS_READ)}
+                  onRetry={() => void defaultRead.retry()}
+                >
+                  {readFailedWords("your default model")}
+                </ErrorState>
+              ) : (
+                <Spinner delay label={readingWords("your default model")} />
+              )
+            }
+          </FormField>
+          <Disclosure key={start.template} defaultOpen={start.template !== undefined}>
+            <DisclosureSummary>{INSTRUCTIONS_WORDS.SUMMARY}</DisclosureSummary>
+            <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+              <ReplayMask>
+                <TextArea
+                  label={INSTRUCTIONS_WORDS.LABEL}
+                  placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
+                  maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                  disabled={form.settling}
+                  value={instructions.value}
+                  onChange={instructions.onChange}
+                  rows={4}
+                  grow
+                />
+              </ReplayMask>
+            </DisclosureBody>
+          </Disclosure>
+        </Stack>
+      )}
     </Dialog>
   );
 }
 
-/** New Manager: the press that opens the card, and the card. */
 export interface NewManagerAsk {
   readonly ask: () => void;
   readonly dialog: React.JSX.Element;
 }
 
-/** The New Manager card for the sidebar's workspace, opening the Manager made through `onOpen`. */
 export function useNewManagerDialog({
   tasks,
   onOpen,
 }: {
-  tasks: Pick<TasksControl, "newTask" | "workspace" | "signedIn">;
-  /** Opens a Manager's page by its agent's id. */
-  onOpen: (agentId: string) => void;
+  tasks: Pick<TasksControl, "newTask" | "workspace" | "workspaces" | "signedIn">;
+  /** Opens the Manager made, under the workspace it was made in, by its slug or id. */
+  onOpen: (agentId: string, home: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
-  const workspaceId = tasks.workspace?.id;
+
+  // A workspace's step in an address, its slug where it has one, so a Manager made opens under the workspace it was made in.
+  const homeOf = (id: string) => {
+    const made = tasks.workspaces.find((each) => each.id === id);
+
+    return made?.slug ?? id;
+  };
+
+  // The workspace a refused create went to, which its Edit reopens the form in, whatever workspace stands now; none for a form asked afresh.
+  const [sentIn, setSentIn] = useState<string | undefined>(undefined);
+  const workspaceId = sentIn ?? tasks.workspace?.id;
   const [name, setName] = useState("");
-  const chooser = newTask.repositoriesIn(workspaceId);
-  const workspace = newTask.workspaces.find((each) => each.id === workspaceId);
-  // Note that the first repository stands on New task's own default until a pick, and the rest are picked.
-  const repositoryDefault = useRepositoryDefault(chooser, workspace, undefined);
-  const [picks, setPicks] = useState<readonly string[] | undefined>(undefined);
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
-
-  const repositories =
-    picks ?? (repositoryDefault.repository === null ? [] : [repositoryDefault.repository]);
+  const [instructions, setInstructions] = useState("");
+  const [step, setStep] = useState<ManagerStep>(MANAGER_STEP.TEMPLATES);
+  const [template, setTemplate] = useState<ManagerTemplate | undefined>(undefined);
 
   const field = useRef<HTMLInputElement | null>(null);
-  // Note that one key stands for each request, so a Create sent again unchanged after no answer makes one Manager.
-  const key = useRef(crypto.randomUUID());
-  // Where the last Create under `key` ran, so a place that moved with no field changed, a device leaving the list, takes a new key too.
+  const key = useRef<string>(crypto.randomUUID());
   const sentOn = useRef<TaskRunsOnRequest | undefined>(undefined);
 
   const drawnDefault = useAgentDefault();
@@ -310,24 +388,82 @@ export function useNewManagerDialog({
   const devices = newTask.devices ?? NO_DEVICES;
   const runsOnPick = useNewTaskRunsOn(devices);
   const { device, choose: chooseDevice } = runsOnPick;
-  // Note that the card stays mounted between openings, so each waits on a devices' read made since it opened.
   const [openedOn, setOpenedOn] = useState<number | undefined>(undefined);
   const { modelsRead } = useNewTaskShown();
   const devicesRead = useDevicesRead(modelsRead, runsOnPick.onDevice, openedOn);
-  // Note that Create waits on the account's last pick too, since it may name a device.
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
-  // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
-  const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const toast = useToast();
+
+  const models = useMemo(
+    () => modelsRunOn(newTask.models, device, geminiOn),
+    [newTask.models, device, geminiOn],
+  );
+
+  /**
+   * Reopens the form as the refused create left it, whatever the dialog was
+   * asked since, under the key it went under, so the same words sent again
+   * land once where an answer was lost; a change to any field takes a key of
+   * its own (`changed`).
+   */
+  const editAgain = (sent: ManagerCreateRequest, sentChoice: ModelChoice) => {
+    key.current = sent.idempotencyKey;
+    sentOn.current = sent.runsOn;
+    setSentIn(sent.workspaceId);
+    setName(sent.name);
+    setFace(sent.face);
+    setInstructions(sent.instructions ?? "");
+    setPicked(sentChoice);
+    setStep(MANAGER_STEP.FORM);
+    confirm.ask();
+  };
+
+  const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
+
+  const createAtOnce = (request: ManagerCreateRequest, sentChoice: ModelChoice) => {
+    const { idempotencyKey } = request;
+
+    managerAsked({
+      key: idempotencyKey,
+      workspaceId: request.workspaceId,
+      name: request.name,
+      face: request.face,
+      model: request.model,
+      effort: request.effort,
+      at: Date.now(),
+    });
+    void createManager(request)
+      .catch(unreachedAs(AGENT_CALL_FAILURE.UNANSWERED))
+      .then((answer) => {
+        if ("agent" in answer) {
+          managerMade(idempotencyKey, answer.agent.id);
+          onOpen(answer.agent.id, homeOf(request.workspaceId));
+
+          return;
+        }
+
+        managerLetGo(idempotencyKey);
+        toast({
+          words: createFailureWords(answer.failure),
+          tone: STATUS_TONE.DANGER,
+          failure: { surface: FAILURE_SURFACE.MANAGER_CREATE, cause: answer },
+          action: {
+            label: EDIT_AGAIN,
+            onPress: () => editAgain(request, sentChoice),
+            replayUnmasked: true,
+          },
+          persists: true,
+        });
+      });
+  };
 
   const creating = useMutation({
     mutationKey: [ACT_KIND.AGENTS_CREATE_MANAGER, workspaceId],
     mutationFn: async (): Promise<ActionResult> => {
-      const [first, ...rest] = repositories;
       const trimmed = name.trim();
 
       if (trimmed === "") return refused(NAME_ASKED);
-
-      if (first === undefined) return refused(REPOSITORY_ASKED);
 
       if (workspaceId === undefined || choice === undefined) {
         return refused(createFailureWords(AGENT_CALL_FAILURE.UNANSWERED));
@@ -341,20 +477,28 @@ export function useNewManagerDialog({
 
       sentOn.current = runsOn;
 
-      const answer = await askAct(ACT_KIND.AGENTS_CREATE_MANAGER, {
+      const request = {
         idempotencyKey: key.current,
         workspaceId,
         name: trimmed,
-        repositories: [first, ...rest],
         runsOn,
         model: choice.model,
         effort: choice.effort,
-        // Note that a face is sent only once picked, so one left alone is the service's pick.
         ...(face === undefined ? undefined : { face }),
-      });
+        ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
+      };
+
+      // Note that with Instant surfaces on, the dialog closes at once and the Manager stands in the sidebar as Starting until the service answers (`pending-managers.tsx`).
+      if (instant) {
+        createAtOnce(request, choice);
+
+        return { status: ACTION_RESULT_STATUS.ACCEPTED };
+      }
+
+      const answer = await askAct(ACT_KIND.AGENTS_CREATE_MANAGER, request);
 
       if (!("agent" in answer)) return refused(createFailureWords(answer.failure));
-      onOpen(answer.agent.id);
+      onOpen(answer.agent.id, homeOf(workspaceId));
 
       return { status: ACTION_RESULT_STATUS.ACCEPTED };
     },
@@ -373,17 +517,10 @@ export function useNewManagerDialog({
   );
 
   const valid =
-    name.trim() !== "" &&
-    repositories.length > 0 &&
-    choice !== undefined &&
-    workspaceId !== undefined &&
-    !devicesUnread;
+    name.trim() !== "" && choice !== undefined && workspaceId !== undefined && !devicesUnread;
 
   const form = useFormDialog(confirm, valid);
 
-  // Note that a change is a new request under a key of its own, so a retry after an edit never answers
-  // the Manager an earlier, unanswered Create made; and that a refusal alone holds the card up, so a
-  // change asks the question again rather than clearing it.
   const changed = () => {
     key.current = crypto.randomUUID();
     sentOn.current = undefined;
@@ -391,20 +528,30 @@ export function useNewManagerDialog({
     if (confirm.rejection !== undefined) confirm.ask();
   };
 
-  const toggle = (repository: string) => {
-    const wanted = repository.toLowerCase();
+  const fill = (from: ManagerTemplate | undefined) => {
+    const draft = from === undefined ? undefined : MANAGER_TEMPLATE_DRAFT[from];
 
-    setPicks(
-      repositories.some((each) => each.toLowerCase() === wanted)
-        ? repositories.filter((each) => each.toLowerCase() !== wanted)
-        : [...repositories, repository],
-    );
+    setTemplate(from);
+    setName(draft?.name ?? "");
+    setFace(draft?.face);
+    setInstructions(draft?.instructions ?? "");
+    setStep(MANAGER_STEP.FORM);
     changed();
   };
 
   const dialog = (
     <ManagerCard
       form={form}
+      start={{
+        step,
+        template,
+        pick: fill,
+        createOwn: () => fill(undefined),
+        // Note that the grid holds no act, so leaving the form while Create runs would drop the button whose landing closes the dialog.
+        changeTemplate: () => {
+          if (!form.settling) setStep(MANAGER_STEP.TEMPLATES);
+        },
+      }}
       field={field}
       name={{
         value: name,
@@ -419,12 +566,6 @@ export function useNewManagerDialog({
           setFace(next);
           changed();
         },
-      }}
-      repositories={{
-        values: repositories,
-        chooser,
-        onToggle: toggle,
-        onListed: repositoryDefault.onListed,
       }}
       machine={{
         devices,
@@ -446,6 +587,13 @@ export function useNewManagerDialog({
         readModels: newTask.readModels,
         defaultRead: drawnDefault,
       }}
+      instructions={{
+        value: instructions,
+        onChange: (next) => {
+          setInstructions(next);
+          changed();
+        },
+      }}
     />
   );
 
@@ -453,12 +601,14 @@ export function useNewManagerDialog({
     ask: () => {
       key.current = crypto.randomUUID();
       sentOn.current = undefined;
+      setSentIn(undefined);
       setOpenedOn(modelsRead.generation);
       setName("");
-      setPicks(undefined);
       setPicked(undefined);
       setFace(undefined);
-      // Note that the devices and the catalog are read as the card opens, so Machine and Model list them as they stand.
+      setInstructions("");
+      setStep(MANAGER_STEP.TEMPLATES);
+      setTemplate(undefined);
       newTask.readModels();
       confirm.ask();
     },

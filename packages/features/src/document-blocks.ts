@@ -1,26 +1,7 @@
-// document-blocks.ts -- a Markdown document as the blocks a rich editor draws without syntax, each keeping its exact source, and the document written back from them with only the blocks that changed printed again.
-
 import type { Nodes, PhrasingContent, RootContent } from "mdast";
 import { keptMarkdownTree } from "./markdown-tree.js";
 import { PILL_RUN, type Pill, pillRuns } from "./pill-words.js";
 
-/**
- * A document edited as rich text is cut into its top-level blocks, read by
- * the parse every reader shares (`markdownTree`), each keeping the exact
- * source it was written as, the blank lines after it included, so the
- * sources join back into the document byte for byte. A block the editor
- * draws (a paragraph, a heading, a flat list, a quote of paragraphs, a code
- * block) is read into lines of styled runs with no syntax; a block it cannot
- * draw faithfully (a table, a Mermaid fence, HTML, a footnote, a nested
- * list) stands locked, as a card, and is written back as it came. Written
- * back, a block whose content is the content it was read as is its source,
- * and only a block that changed, or a new one, is printed again, as the
- * desktop's editor keeps an untouched block's source
- * (`@repo/panel`'s `document-source.ts`), so an agent's tables and diagrams
- * survive a one-line edit, and the description's history shows one change.
- */
-
-/** What a block is. */
 export const BLOCK_KIND = {
   PARAGRAPH: "paragraph",
   HEADING: "heading",
@@ -33,7 +14,6 @@ export const BLOCK_KIND = {
   LOCKED: "locked",
 } as const;
 
-/** What a locked block is, which its card names. */
 export const LOCKED_KIND = {
   TABLE: "table",
   DIAGRAM: "diagram",
@@ -43,7 +23,6 @@ export const LOCKED_KIND = {
 
 export type LockedKind = (typeof LOCKED_KIND)[keyof typeof LOCKED_KIND];
 
-/** A look a run of words is drawn with, the panel's Markdown storing each; underline is none, since Markdown has no way to store it. */
 export const INLINE_MARK = {
   STRONG: "strong",
   EMPHASIS: "emphasis",
@@ -53,15 +32,12 @@ export const INLINE_MARK = {
 
 export type InlineMark = (typeof INLINE_MARK)[keyof typeof INLINE_MARK];
 
-/** What a run of a line is. */
 export const INLINE_RUN = {
   WORDS: "words",
   PILL: "pill",
-  /** Something written that the line draws but the editor does not change, such as a picture, kept as its source. */
   RAW: "raw",
 } as const;
 
-/** A run of a line: words with their looks and the address they link to, a pill, or a piece kept as its source. */
 export type InlineRun =
   | {
       readonly kind: typeof INLINE_RUN.WORDS;
@@ -72,7 +48,6 @@ export type InlineRun =
   | { readonly kind: typeof INLINE_RUN.PILL; readonly pill: Pill }
   | { readonly kind: typeof INLINE_RUN.RAW; readonly source: string };
 
-/** The list a nested list's line stands in, which may differ from its parent's, as bullets under a numbered item do. */
 export const LIST_MARKER = {
   BULLET: "bullet",
   ORDERED: "ordered",
@@ -81,17 +56,13 @@ export const LIST_MARKER = {
 
 export type ListMarker = (typeof LIST_MARKER)[keyof typeof LIST_MARKER];
 
-/** A line of a block: a paragraph, a heading's words, a list's item with its box where it is a task, or a code block's text as one run. */
 export interface BlockLine {
   readonly runs: readonly InlineRun[];
   readonly checked?: boolean | undefined;
-  /** How deep a list's item stands under the block's own items, which stand at none. */
   readonly depth?: number | undefined;
-  /** The list a nested item stands in; none at the block's own depth, where its kind says. */
   readonly marker?: ListMarker | undefined;
 }
 
-/** A block's content, what the editor draws and changes. */
 export type BlockContent =
   | {
       readonly kind:
@@ -123,31 +94,22 @@ export type BlockContent =
       readonly lines: readonly BlockLine[];
     };
 
-/** A block as read: its content, and the exact source it was written as, the blank lines after it included. */
 export type DocumentBlock = BlockContent & { readonly source: string };
 
-/** A block as the editor hands it back: its content, and which block of the document as read it is, none for a block the editor made. */
 export type EditedBlock = BlockContent & { readonly from?: number | undefined };
 
-/** What separates a printed block from the next. */
 const BLOCK_GAP = "\n\n";
 
-/** The language a fenced block is drawn as a diagram in. */
 const DIAGRAM_LANGUAGE = "mermaid";
 
-/** A line ending in CR LF, which a document written on github.com keeps. */
 const CRLF = "\r\n";
 
-/** Characters a printed run's words escape so they read back as words. */
 const ESCAPED = /[\\`*[\]~<]/gu;
 
-/** An underscore at a word's edge, which would open or close emphasis; one inside a word, as in `snake_case`, stays as it is. */
 const EDGE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu;
 
-/** What at a line's start would read as a block's mark: a heading's `#`, a quote's `>`, a list's mark, or a rule. */
 const LINE_START_MARK = /^(#{1,6}\s|>|[-+]\s|\d{1,9}[.)]\s|-{3,}\s*$)/u;
 
-/** The order marks wrap a run in, outermost first, so runs sharing a mark are wrapped once. */
 const MARK_ORDER: readonly InlineMark[] = [
   INLINE_MARK.STRIKE,
   INLINE_MARK.STRONG,
@@ -155,14 +117,12 @@ const MARK_ORDER: readonly InlineMark[] = [
   INLINE_MARK.CODE,
 ];
 
-/** Each mark as it is written around its words. */
 const MARK_FENCE: Readonly<Record<Exclude<InlineMark, typeof INLINE_MARK.CODE>, string>> = {
   [INLINE_MARK.STRIKE]: "~~",
   [INLINE_MARK.STRONG]: "**",
   [INLINE_MARK.EMPHASIS]: "_",
 };
 
-/** A node's offsets in the Markdown. */
 function placeOf(node: Nodes): { readonly start: number; readonly end: number } | undefined {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
@@ -172,7 +132,6 @@ function placeOf(node: Nodes): { readonly start: number; readonly end: number } 
   return { start, end };
 }
 
-/** The runs a line's phrasing reads as, or none where it holds something the editor cannot keep, which leaves its block locked. */
 function phrasingRuns(
   markdown: string,
   nodes: readonly PhrasingContent[],
@@ -192,7 +151,6 @@ function phrasingRuns(
   return runs;
 }
 
-/** The runs one piece of phrasing reads as, or none where the editor cannot keep it. */
 function phrasingRun(
   markdown: string,
   node: PhrasingContent,
@@ -235,7 +193,6 @@ function phrasingRun(
   }
 }
 
-/** A text node holding a held file's marker, read as words and the marker's pill; none where it holds none. */
 function wordsWithPills(
   markdown: string,
   node: PhrasingContent,
@@ -257,7 +214,6 @@ function wordsWithPills(
   );
 }
 
-/** A link: a mention as its pill, any other link as its words carrying its address; a link with a title, which the editor cannot keep, none. */
 function linkRuns(
   markdown: string,
   node: PhrasingContent & { readonly type: "link" },
@@ -277,7 +233,6 @@ function linkRuns(
   return phrasingRuns(markdown, node.children, marks, node.url, files);
 }
 
-/** A block's lines read from paragraphs, or none where one holds something the editor cannot keep. */
 function paragraphLines(
   markdown: string,
   nodes: readonly RootContent[],
@@ -296,7 +251,6 @@ function paragraphLines(
   return lines;
 }
 
-/** A locked block: what its card names, and its source as one run. */
 function locked(source: string, kind: LockedKind): BlockContent {
   return {
     kind: BLOCK_KIND.LOCKED,
@@ -305,10 +259,8 @@ function locked(source: string, kind: LockedKind): BlockContent {
   };
 }
 
-/** A task item's box with no words after it, which GFM reads as the words "[ ]", as an empty task's printing writes it. */
 const EMPTY_TASK = /^\[([ xX])\]$/u;
 
-/** Whether an item is a task, and checked: GFM's reading, else an item holding only an empty task's box. */
 function itemChecked(
   markdown: string,
   item: RootContent & { readonly type: "listItem" },
@@ -330,7 +282,6 @@ function itemChecked(
   return box === null ? undefined : box[1] !== " ";
 }
 
-/** A list's items as lines at `depth`, each followed by the lines of the lists nested in it, or none where an item holds more than a paragraph and lists, such as a code block. */
 function listLines(
   markdown: string,
   node: RootContent & { readonly type: "list" },
@@ -341,7 +292,6 @@ function listLines(
   const checks = node.children.map((item) => itemChecked(markdown, item));
   const task = checks.some((checked) => checked !== undefined);
 
-  // Note that a numbered list of tasks, and a nested numbered list counting from other than one, print back as neither, so each stays a card.
   if (node.ordered === true && (task || (depth > 0 && (node.start ?? 1) !== 1))) return undefined;
 
   for (const [index, item] of node.children.entries()) {
@@ -351,7 +301,6 @@ function listLines(
 
     if (lists.length < nested.length || paragraph?.type === "list") return undefined;
 
-    // Note that an empty task's box is its item's whole paragraph, so the line holds no words.
     const empty = (item.checked === null || item.checked === undefined) && checked !== undefined;
 
     const [read] =
@@ -361,7 +310,6 @@ function listLines(
 
     if (read === undefined) return undefined;
 
-    // Note that a nested item is a task by its own box, so plain items beside tasks stay plain; the block's own items take the block's kind, as before nesting.
     const boxed = (depth === 0 ? task : checked !== undefined)
       ? { ...read, checked: checked === true }
       : read;
@@ -386,7 +334,6 @@ function listLines(
   return lines;
 }
 
-/** A list read as its items and the items nested under them, or none where an item holds more than a paragraph and lists. */
 function listContent(
   markdown: string,
   node: RootContent & { readonly type: "list" },
@@ -404,7 +351,6 @@ function listContent(
   return { kind: task ? BLOCK_KIND.TASK_LIST : BLOCK_KIND.BULLET_LIST, lines };
 }
 
-/** What a top-level node reads as: the content the editor draws, or a locked block. */
 function blockContent(
   markdown: string,
   node: RootContent,
@@ -434,7 +380,6 @@ function blockContent(
       return listContent(markdown, node, files) ?? locked(source, LOCKED_KIND.OTHER);
     case "blockquote": {
       const read = lines(node.children);
-      // Note that a GitHub alert (`> [!NOTE]`) stays locked, since its marker is no words of its own.
       const alert = /^\s*>\s*\[!\w+\]/u.test(source);
 
       return read === undefined || alert
@@ -461,13 +406,6 @@ function blockContent(
   }
 }
 
-/**
- * The document read as its blocks, each keeping its exact source: from where
- * it starts to where the next starts, so the blank lines after it are its
- * own, the first holding what stands before it and the last running to the
- * document's end. Their sources joined are the document exactly. `files`
- * names the held files whose markers stand as pills.
- */
 export function documentBlocks(
   markdown: string,
   files: ReadonlySet<string> = new Set(),
@@ -487,8 +425,6 @@ export function documentBlocks(
   });
 }
 
-/** A block's content as words to compare, its source and where it came from aside. */
-/** Each block's content key once worked out, so a document written again and again, as each key typed writes it, works out its read blocks' keys once. */
 const CONTENT_KEYS = new WeakMap<DocumentBlock | EditedBlock, string>();
 
 function contentKey(block: DocumentBlock | EditedBlock): string {
@@ -501,7 +437,6 @@ function contentKey(block: DocumentBlock | EditedBlock): string {
   return key;
 }
 
-/** Words escaped so they read back as words: a mark's character, and at a line's start what would read as a block's mark. */
 function escaped(text: string): string {
   return text
     .replace(ESCAPED, (character) => `\\${character}`)
@@ -511,7 +446,6 @@ function escaped(text: string): string {
     .join("\n");
 }
 
-/** Inline code's words between enough backticks to hold any run of them inside, padded where they start or end with one. */
 function codeSpan(text: string): string {
   const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
@@ -520,7 +454,6 @@ function codeSpan(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-/** A run's words printed with no marks, which an outer group wraps. */
 function bareRun(run: InlineRun, code: boolean): string {
   if (run.kind === INLINE_RUN.PILL) return run.pill.markdown;
 
@@ -529,7 +462,6 @@ function bareRun(run: InlineRun, code: boolean): string {
   return code ? codeSpan(run.text) : escaped(run.text);
 }
 
-/** Runs printed with the marks from `depth` in `MARK_ORDER` on, each mark wrapping the longest stretch of runs that share it, so `**a _b_**` prints as one bold. */
 function markedRuns(runs: readonly InlineRun[], depth: number): string {
   const mark = MARK_ORDER[depth];
 
@@ -558,7 +490,6 @@ function markedRuns(runs: readonly InlineRun[], depth: number): string {
       const first = group[0];
 
       if (first === undefined || !has(first) || mark === INLINE_MARK.CODE) return inner;
-      // Note that spaces at a stretch's edges stand outside its fences, since `**a **` reads back as no mark at all.
       const core = inner.trim();
 
       if (core === "") return inner;
@@ -570,7 +501,6 @@ function markedRuns(runs: readonly InlineRun[], depth: number): string {
     .join("");
 }
 
-/** A line's runs printed as Markdown: each link wrapping the runs that share its address, then the marks inside. */
 function printRuns(runs: readonly InlineRun[]): string {
   const groups: InlineRun[][] = [];
   const linkOf = (run: InlineRun) => (run.kind === INLINE_RUN.WORDS ? run.link : undefined);
@@ -594,25 +524,15 @@ function printRuns(runs: readonly InlineRun[]): string {
     .join("");
 }
 
-/** The list a list block's own items stand in. */
 function topMarker(kind: BlockContent["kind"]): ListMarker {
   if (kind === BLOCK_KIND.ORDERED_LIST) return LIST_MARKER.ORDERED;
 
   return kind === BLOCK_KIND.TASK_LIST ? LIST_MARKER.TASK : LIST_MARKER.BULLET;
 }
 
-/**
- * A list block printed as its items, each nested item indented to where its
- * parent's words start (two spaces under `- `, three under `1. `), as
- * CommonMark reads a nested list. A run of numbered items counts from the
- * block's start at its own depth and from one beneath, starting again where
- * a run of another kind or a shallower item stood between; an item is never
- * deeper than one under the item before it.
- */
 function printList(block: BlockContent, printed: readonly string[]): string {
   const top = topMarker(block.kind);
   const first = block.kind === BLOCK_KIND.ORDERED_LIST ? block.start : 1;
-  // The column each depth's words start at, the list it stands in, and the number its next item takes.
   const columns: number[] = [];
   const markers: ListMarker[] = [];
   const numbers: number[] = [];
@@ -631,7 +551,6 @@ function printList(block: BlockContent, printed: readonly string[]): string {
             ? `- [${line.checked === true ? "x" : " "}] `
             : "- ";
 
-      // Note that a task's words start after its `- `, its box being the start of its paragraph, so what nests under it stands two spaces in.
       columns.length = depth;
       markers.length = depth;
       numbers.length = depth;
@@ -644,7 +563,6 @@ function printList(block: BlockContent, printed: readonly string[]): string {
     .join("\n");
 }
 
-/** A code block printed between fences longer than any run of backticks in it. */
 function printCode(language: string, text: string): string {
   const longest = Math.max(2, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
@@ -652,8 +570,7 @@ function printCode(language: string, text: string): string {
   return `${fence}${language}\n${text}\n${fence}`;
 }
 
-/** A block's content printed as Markdown, in the panel's style, with no blank lines after it. */
-export function printBlock(block: BlockContent): string {
+function printBlock(block: BlockContent): string {
   const lines = block.lines.map((line) => printRuns(line.runs));
 
   switch (block.kind) {
@@ -690,42 +607,38 @@ export function printBlock(block: BlockContent): string {
   }
 }
 
-/**
- * The document written back from the blocks the editor hands: a block whose
- * content is still what it was read as is its exact source, and a changed or
- * new one is printed (`printBlock`) with a blank line after it, the last
- * keeping the document's own ending. A document written with CR LF line
- * endings has its printed blocks written with them too. A caller writing the
- * same document again and again, as an editor does on each key, hands the
- * blocks it already read (`read`), so the document is not parsed again.
- */
+export function writtenPieces(
+  markdown: string,
+  edited: readonly EditedBlock[],
+  files: ReadonlySet<string> = new Set(),
+  read: readonly DocumentBlock[] = documentBlocks(markdown, files),
+): readonly string[] {
+  const ending = markdown.includes(CRLF) ? CRLF : "\n";
+  const close = markdown.slice(markdown.trimEnd().length);
+
+  return edited.map((block, index) => {
+    const original = block.from === undefined ? undefined : read[block.from];
+    const last = index === edited.length - 1;
+
+    if (original !== undefined && contentKey(original) === contentKey(block)) {
+      const ended = block.from === read.length - 1;
+
+      if (ended === last) return original.source;
+
+      return original.source.trimEnd() + (last ? close : BLOCK_GAP.replaceAll("\n", ending));
+    }
+
+    const printed = printBlock(block) + (last ? close.replaceAll(CRLF, "\n") : BLOCK_GAP);
+
+    return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
+  });
+}
+
 export function writtenDocument(
   markdown: string,
   edited: readonly EditedBlock[],
   files: ReadonlySet<string> = new Set(),
   read: readonly DocumentBlock[] = documentBlocks(markdown, files),
 ): string {
-  const ending = markdown.includes(CRLF) ? CRLF : "\n";
-  // Note that the blank lines closing the document are found by trimming rather than by a pattern, which would try every run of spaces in a long document again from each of its characters.
-  const close = markdown.slice(markdown.trimEnd().length);
-
-  return edited
-    .map((block, index) => {
-      const original = block.from === undefined ? undefined : read[block.from];
-      const last = index === edited.length - 1;
-
-      // Note that an untouched block is its exact source where it stands as it stood, and else only its blank lines after it change, so a block added after the document's last, or a last one deleted, still leaves one blank line between blocks.
-      if (original !== undefined && contentKey(original) === contentKey(block)) {
-        const ended = block.from === read.length - 1;
-
-        if (ended === last) return original.source;
-
-        return original.source.trimEnd() + (last ? close : BLOCK_GAP.replaceAll("\n", ending));
-      }
-
-      const printed = printBlock(block) + (last ? close.replaceAll(CRLF, "\n") : BLOCK_GAP);
-
-      return ending === CRLF ? printed.replaceAll("\n", CRLF) : printed;
-    })
-    .join("");
+  return writtenPieces(markdown, edited, files, read).join("");
 }

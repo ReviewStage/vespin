@@ -31,11 +31,6 @@ onto the `HttpServerResponse` beside it, because the platform writes such a
 record onto the answer's own `Headers` and a redirect's are immutable; a HEAD
 is the exception, where that record is all the web handler reads, and there
 the status and headers are carried and the body dropped.
-`apps/web/fixtures/auth-route/` records what the group answers for a sign-in, a
-provider redirect, an unknown endpoint, and a refused method, and
-`apps/web/tests/auth-app.test.ts` answers each twice — through
-the group and by calling the handler the way the route called it before — and
-compares the two.
 
 The organization plugin is served in the group with `ORGANIZATION_OPTIONS`
 (`src/auth/auth-policy.ts`): no workspace is deleted, and no signed-in user
@@ -1422,8 +1417,8 @@ session over an `agent` conversation
 (`packages/database/src/models/agent-store.ts`), and every call on it, a
 Start, a message, a Stop, a retune, or a delete's retire, is answered by the
 harness the conversation runs on (`sessionsRouter` in
-`src/agents/coder-host/runtime-sessions.ts`, over the `claudeCodeSessions`
-and `codexSessions` that `native-agent-sessions.ts` builds). An agent that ran on eve has
+`src/agents/coder-host/runtime-sessions.ts`, over the sessions
+`native-agent-sessions.ts` builds from each harness's `HARNESS_ADAPTERS` entry). An agent that ran on eve has
 ended for good: every call on it is refused as `agent-retired`, and only a
 new agent goes on from its work. Every caller reaches the session for the
 account its route resolved, whether a bearer or a browser's session cookie

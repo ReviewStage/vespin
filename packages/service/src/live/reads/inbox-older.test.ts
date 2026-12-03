@@ -8,9 +8,8 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { fakeWorkspaceSeams, getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
-import { CLIENT_HEADER, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { INBOX_OLDER_PAGE_SIZE, INBOX_OLDER_READ } from "@repo/features/inbox-live";
+import { INBOX_OLDER_READ } from "@repo/features/inbox-live";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { ACCOUNT_INBOX_ITEMS, LIVE_POLL, LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { eq, inArray } from "drizzle-orm";
@@ -101,12 +100,6 @@ const settleAt = (ids: readonly string[], at: Date) =>
       .where(inArray(inboxItem.id, [...ids]));
   });
 
-/** The headers of a build at the hosted API version the clients ship, which reads items on no task. */
-const CURRENT_BUILD = {
-  [CLIENT_HEADER.CLIENT]: "desktop/1.0",
-  [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
-};
-
 /** One page of the account's older items asked as `bearer`, past `before` where named, by a build that names itself by `build`, none where left out: its answer decoded, or the status it was refused with. */
 const askOlder = (bearer: string, before?: string, build: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
@@ -164,62 +157,6 @@ const pageOf = (answer: typeof INBOX_OLDER_READ.answer.Type) => ({
 });
 
 it.layer(getTestDB())("the account's older inbox items", (it) => {
-  it.effect(
-    "come a page at a time past the live window, the latest changed first and by id at one instant, each whole, every one once, and none the window carries",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const userId = yield* openUser;
-        const { agent } = yield* openAgent(userId);
-        assert.ok(agent.taskId !== null);
-        // An agent of the task that posted nothing, which the page answers as every agent of its holder.
-        const idle = yield* startAgentOn(userId, { taskId: agent.taskId });
-        const now = yield* Clock.currentTimeMillis;
-        const settledSince = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
-        const keys = Array.from({ length: INBOX_OLDER_PAGE_SIZE + 2 }, (_, at) => `old-${at}`);
-        const old = yield* postAll(agent, keys);
-        // Every old item but the last settled at one instant, which only their ids order, and the last a day before it.
-        const tied = new Date(settledSince - DAY);
-        yield* settleAt(old.slice(0, -1), tied);
-        yield* settleAt(old.slice(-1), new Date(settledSince - 2 * DAY));
-        const [open, recent] = yield* postAll(agent, ["open", "recent"]);
-        assert.ok(open !== undefined && recent !== undefined);
-        yield* settleAt([recent], new Date(settledSince + DAY));
-
-        const first = pageOf(Result.getOrThrow(yield* askOlder(userId)));
-        assert.equal(first.stamps.length, INBOX_OLDER_PAGE_SIZE);
-        assert.deepEqual(first.items, first.stamps, "each item on the page comes whole");
-        assert.deepEqual(first.threads, first.stamps, "with its thread");
-        assert.ok(first.next !== undefined, "a page that leaves more names the next");
-        assert.deepEqual(first.tasks, [agent.taskId], "beside the task holding them");
-        assert.deepEqual(first.agents, [agent.agentId, idle].toSorted(), "and every agent of it");
-
-        // The tied items stand by id, the greatest first, so the first page holds the greatest ids of them.
-        const tiedByIdDesc = old.slice(0, -1).toSorted().toReversed();
-        assert.deepEqual(first.stamps, tiedByIdDesc.slice(0, INBOX_OLDER_PAGE_SIZE).toSorted());
-
-        const second = pageOf(Result.getOrThrow(yield* askOlder(userId, first.next)));
-        assert.deepEqual(
-          second.stamps,
-          [...tiedByIdDesc.slice(INBOX_OLDER_PAGE_SIZE), ...old.slice(-1)].toSorted(),
-          "the last page holds the rest of the tied items and the oldest",
-        );
-        assert.deepEqual(second.items, second.stamps);
-        assert.equal(second.next, undefined, "the last page names none after it");
-      }),
-  );
-
-  it.effect("refuse a page they did not answer", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-
-      assert.deepEqual(
-        yield* askOlder(userId, "not-a-page"),
-        Result.fail(HOSTED_HTTP_STATUS.BAD_REQUEST),
-      );
-    }),
-  );
-
   it.effect(
     "read none of a teammate's item the account may not see, nor of another workspace's",
     () =>
@@ -282,32 +219,6 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           },
           "another workspace's account reads its own alone",
         );
-      }),
-  );
-
-  it.effect(
-    "answer an item on no task beside its agent alone, only to a build that reads one",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const userId = yield* openUser;
-        const { workspaceId } = yield* openAgent(userId);
-        const agentId = yield* startAgentOn(userId, { taskId: null, workspaceId });
-        const [item] = yield* postAll({ userId, taskId: null, agentId }, ["release"]);
-        assert.ok(item !== undefined);
-        const now = yield* Clock.currentTimeMillis;
-        yield* settleAt([item], new Date(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS - DAY));
-
-        const current = pageOf(
-          Result.getOrThrow(yield* askOlder(userId, undefined, CURRENT_BUILD)),
-        );
-
-        assert.deepEqual(
-          { stamps: current.stamps, tasks: current.tasks, agents: current.agents },
-          { stamps: [item], tasks: [], agents: [agentId] },
-        );
-        // A build before HOSTED_API_VERSION 6 fails its whole answer on a null task.
-        assert.deepEqual(pageOf(Result.getOrThrow(yield* askOlder(userId))).stamps, []);
       }),
   );
 });

@@ -1,4 +1,4 @@
-# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, and on one that has none, generated; and one in the merge queue, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
+# pull-request.yaml -- a pull request's screen: reached from its card on the agent's page, whose Merge asks first; green and ready, its title edited from a tap on it, then merged from the press under its heading after the question; reached from its task's Overview, by its agent's row and by its chip; one whose checks failed, its Review menu asking Request changes' words in a sheet, its Stack chip opening the other of its stack, its reviewer and label pickers opened, its Checks row opening their list, its review opened whole in its conversation and reacted to from its long press, its thread replied to on its own screen and resolved and reopened from its long press, a new comment's field opened, turned to a draft and back from its state chip, its ⋯ holding only the GitHub link's acts, then closed from its state chip, with Undo reopening it; its Description and Conversation folded under their headings and opened again; its chapters opened from their row, its Chapters and Files changed rows counting what is viewed once Files changed read the files, and on one that has none, its chapters generated; and one in the merge queue, its pending review counted on Review, whose menu asks before Discard pending review… and whose Comment… publishes it with no words, its long description folded behind Show more, whose Close from its state chip asks first, taken out of it after the question, and opened on GitHub.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -18,9 +18,11 @@ env:
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
 # Note that each launch waits up to half a minute for its first words,
 # because a loaded runner has taken longer than Maestro's own wait to bring
-# the app to the front.
+# the app to the front. The page is known by its last row, the working line,
+# since it opens at its end, which on the folded iPhone Duo's short window
+# leaves the last turn's ask above the fold (run 46764403329).
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 # The card offers Merge beside Review, which asks first. Note that the
 # transcript is dragged at three quarters across the screen rather than at
@@ -40,13 +42,20 @@ env:
 - waitForAnimationToEnd
 # Note that the drag that brings the words into sight can leave the card
 # mid-list with its Merge under the dock's chips and composer, which take
-# its tap, so where Merge stands below the dock's Approval the transcript is
-# lifted once by a quarter of the screen, which stands the card above them.
+# its tap, so unless the card stands clear above the dock's Approval the
+# transcript is lifted once by a quarter of the screen, which stands the card
+# above them. Note that it is asked of the message's "Worked for" line, which
+# stands under the card's Review and Merge, rather than of Merge itself,
+# because Maestro's `above` compares top edges: a Merge whose top stood 14
+# points over Approval's, its lower half under the chips, counted as above,
+# so the lift was skipped and its tap opened the dock's Inbox (#11997's run
+# 46841104586, iPhone, dark; and run 46763338728, iPad, dark, before it).
 - runFlow:
     when:
-      visible:
-        text: "Merge"
-        below: "Approval"
+      notVisible:
+        text: "Worked for.*"
+        below: "The dialog takes an address and a role.*"
+        above: "Approval"
     commands:
       - swipe:
           start: "75%, 60%"
@@ -116,6 +125,26 @@ env:
 - extendedWaitUntil:
     visible: "Adds Invite by email.*"
     timeout: 10000
+# Once Files changed has read the files and the member's marks on them, the
+# rows count what is viewed, as the panel's tabs do: the two files GitHub
+# holds viewed (`docs/invitations.md`, `test/invites/resend.test.ts`), which
+# together make "Test and document it" whole, so Files changed reads 2/38
+# viewed and Chapters 1/3 viewed. Note that the list is known by a file
+# near its top.
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Files changed.*"
+- extendedWaitUntil:
+    visible: "invitations.md"
+    timeout: 30000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "Chapters.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-viewed-counts
 - scrollUntilVisible:
     element: "Invite a teammate by email #128"
     direction: UP
@@ -175,9 +204,13 @@ env:
 - assertVisible: "Merge this pull request?"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-merge-ask
+# Note that the ask's press is the highest below its question (`index: 0`),
+# since Maestro reads the page behind the ask too (`config.yaml`), whose own
+# Squash and merge comes first in the tree's order.
 - tapOn:
     text: "Squash and merge"
     below: "Merge this pull request?"
+    index: 0
 - extendedWaitUntil:
     visible: "Merged"
     timeout: 30000
@@ -197,7 +230,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-foot-row.yaml
     env:
@@ -207,12 +240,28 @@ env:
 # its line, opens the agent, never the pull request.
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 - assertNotVisible: "Ready to merge"
-- tapOn:
-    text: "Back"
-    optional: true
+# Note that the page is gone back from by its back button's id where it has
+# one, because the folded Duo draws it as a bare chevron in its side rail,
+# which no "Back" names, so the page stayed (run 46778043561); a window that
+# draws none, as an iPad's split view, is left as it stands.
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      notVisible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          text: "Back"
+          optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "Agents"
@@ -239,7 +288,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-foot-row.yaml
     env:
@@ -255,17 +304,19 @@ env:
 # this flow launches at the reader's default, and the AX lanes
 # (`accessibility.yaml`, `accessibility-ax3.yaml`) never tap the chip, so a
 # lane that does must find its own place for it. Note that the page
-# is swiped at its right side rather than scrolled from the screen's center,
+# is swiped at 60% across rather than scrolled from the screen's center,
 # since a landscape iPad's center falls in the list column beside the task,
-# which never holds the chip.
+# which never holds the chip; and not further right, since on the folded Duo
+# 85% across is the rail, where the first swipe began on the Activity tab
+# and left the task (run 46871980527, light and dark).
 - repeat:
     while:
       notVisible: "Pull request: pull request #128.*"
     times: 8
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - tapOn:
     text: "Pull request: pull request #128.*"
@@ -277,12 +328,16 @@ env:
 - takeScreenshot: pull-request-from-chip
 # One whose checks failed: the failure first, a check still running, and
 # changes asked for, with no merge to press.
+# Note that its notices are held until pressed (`-holdNotices true`), as
+# `undo.yaml`'s are, because Close's notice is pressed for its Undo, and a
+# loaded iPad reached it as its six seconds ran out (run 46871980527, light).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       pullRequest: "127"
+      holdNotices: "true"
 - extendedWaitUntil:
     visible: "Expire an invite after seven days.*"
     timeout: 30000
@@ -329,7 +384,9 @@ env:
 # now checked and its author left out, and its "+ Label" the repository's
 # labels, as the panel's pickers do.
 - tapOn: "Reviewer"
-- assertVisible: "web-team"
+# Note that a team's row is read as its name and the word "Team" under it,
+# so its name is found as where the row's words start.
+- assertVisible: "web-team.*"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reviewer-picker
 - runFlow:
@@ -557,6 +614,32 @@ env:
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-queued
+# The member holds a pending review of two comments on it, which Review
+# counts ("Review · 2", heard as "Review, 2 pending comments"): its menu
+# ends in Discard pending review…, which asks first, and Comment… says the
+# comments will be published and sends with no words of its own.
+- tapOn: "Review(,| ·) 2.*"
+- assertVisible: "Discard pending review…"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-pending-review-menu
+- tapOn: "Discard pending review…"
+- assertVisible: "Discard your pending review?"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-discard-review
+- runFlow:
+    file: subflows/dismiss-ask.yaml
+    env:
+      QUESTION: "Discard your pending review?"
+- tapOn: "Review(,| ·) 2.*"
+- tapOn: "Comment…"
+- extendedWaitUntil:
+    visible: ".*2 pending comments will be published.*"
+    timeout: 15000
+- assertVisible: "Leave a summary comment (optional)"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-pending-review-sheet
+- tapOn: "Cancel"
+- waitForAnimationToEnd
 # Its state chip offers Close alone, since a queued pull request cannot
 # turn back to a draft, and Close asks first, since reopening does not queue
 # it again.
@@ -575,9 +658,12 @@ env:
 - assertVisible: "Remove from the merge queue?"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-dequeue
+# Note that the ask's press is the highest below its question (`index: 0`),
+# as the merge's is.
 - tapOn:
     text: "Remove from queue"
     below: "Remove from the merge queue?"
+    index: 0
 - extendedWaitUntil:
     notVisible: "Queued #2"
     timeout: 30000
@@ -628,3 +714,9 @@ env:
     visible: "Return to Vespin"
     timeout: 30000
 - takeScreenshot: pull-request-github
+# Safari is put away once its page is shot, so the next flow's launch starts
+# from the app's own window: launched from Safari in front, with its
+# "Return to Safari" in the status bar, pull-request-files took 26 s to
+# launch and drew its page after its first wait had run out (#11997's run
+# 46841104586, iPhone, light).
+- stopApp: com.apple.mobilesafari

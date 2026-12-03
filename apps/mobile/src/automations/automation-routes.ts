@@ -19,7 +19,11 @@ export function automationRoute(automationId: string): string {
   return `${AUTOMATIONS_ROUTE}/${encodeURIComponent(automationId)}`;
 }
 
-/** Every run an automation made, newest first. */
-export function automationRunsRoute(automationId: string): string {
-  return `${automationRoute(automationId)}/runs`;
+/** Every run an automation made, newest first, naming the workspace it stands in so its older runs page under that workspace's experiment, wherever the sidebar's choice moves after. */
+export function automationRunsRoute(automationId: string, workspaceId?: string): string {
+  const runs = `${automationRoute(automationId)}/runs`;
+
+  return workspaceId === undefined
+    ? runs
+    : `${runs}?workspaceId=${encodeURIComponent(workspaceId)}`;
 }
