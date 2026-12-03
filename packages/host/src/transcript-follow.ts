@@ -607,6 +607,9 @@ const KEPT_TRANSCRIPTS = 40;
 /** How many workers' transcripts keep theirs across a launch behind Instant surfaces, the oldest opened let go first. */
 const KEPT_WORKER_TRANSCRIPTS = 20;
 
+/** The most one worker's kept transcript may come to, in characters of JSON, one past it kept not at all: half an agent's own, so the workers kept together come to no more than about 5 MB of the store's one total, and never crowd out the reads a window draws first. */
+const KEPT_WORKER_CHARACTERS = 256 * 1024;
+
 /**
  * The most one transcript's kept page may come to, in characters of JSON:
  * twice a kept answer's room, since a newest page of 50 messages, cut as a
@@ -756,20 +759,37 @@ export function keptTranscripts(
     }),
   });
 
-  const logged = (read: string, entries: number, keyOf: (key: TranscriptKey) => string) =>
+  const logged = (
+    read: string,
+    entries: number,
+    characters: number,
+    keyOf: (key: TranscriptKey) => string,
+  ) =>
     keptHeld(store, {
       read,
       version: 1,
       entries,
-      characters: KEPT_TRANSCRIPT_CHARACTERS,
+      characters,
       keyOf,
       schema: keptLogSchema,
       keptOf: keptLog,
       rowsOf: loggedTranscript,
     });
 
-  const own = logged("transcriptLog", KEPT_TRANSCRIPTS, (key) => key.agentId);
-  const worker = logged("workerTranscript", KEPT_WORKER_TRANSCRIPTS, keptWorkerKeyOf);
+  const own = logged(
+    "transcriptLog",
+    KEPT_TRANSCRIPTS,
+    KEPT_TRANSCRIPT_CHARACTERS,
+    (key) => key.agentId,
+  );
+
+  const worker = logged(
+    "workerTranscript",
+    KEPT_WORKER_TRANSCRIPTS,
+    KEPT_WORKER_CHARACTERS,
+    keptWorkerKeyOf,
+  );
+
   const loggedOf = (key: TranscriptKey) => (key.callId === undefined ? own : worker);
 
   return {
