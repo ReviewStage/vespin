@@ -9,6 +9,7 @@ import {
 import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
 import { workspaceIntegrationInstallations } from "@repo/database/models/integration-installation-store";
 import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_MACHINE,
@@ -87,6 +88,15 @@ const LISTED_PROMPT_CHARS = 300;
 
 const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
 
+const NOT_PERMITTED_REST =
+  "may read that automation but not change or delete it. " +
+  "A personal automation is its creator's alone, and a workspace's its creator's, owners', and " +
+  "admins'; only its toggle is open to more of the workspace.";
+
+const NOT_RUNNABLE_REST =
+  "may read that automation but not run it. A personal " +
+  "automation is its creator's to run, and a workspace's every member's.";
+
 export const AUTOMATION_TOOL_REFUSAL = {
   UNREADABLE_CREATE:
     `Not made: give a name of at most ${AUTOMATION_BOUNDS.MAX_NAME_CHARS} characters, a prompt ` +
@@ -124,10 +134,7 @@ export const AUTOMATION_TOOL_REFUSAL = {
   NO_AUTOMATION:
     "Not run: no automation of your workspace that the developer you work for may read has that " +
     `id; ${AGENT_TOOL.LIST_AUTOMATIONS} names them.`,
-  NOT_PERMITTED:
-    "Not run: the developer you work for may read that automation but not change or delete it. " +
-    "A personal automation is its creator's alone, and a workspace's its creator's, owners', and " +
-    "admins'; only its toggle is open to more of the workspace.",
+  NOT_PERMITTED: `Not run: the developer you work for ${NOT_PERMITTED_REST}`,
   NO_REPOSITORY:
     "Not run: a GitHub trigger fires on events of the automation's repositories, so name at " +
     "least one, as owner/name.",
@@ -170,12 +177,29 @@ export const AUTOMATION_TOOL_REFUSAL = {
   UNKNOWN_SERVERS:
     "Not run: name each MCP server in disabledServers by its server name, such as `linear` for " +
     "`mcp__linear__…`; these name none:",
-  NOT_RUNNABLE:
-    "Not run: the developer you work for may read that automation but not run it. A personal " +
-    "automation is its creator's to run, and a workspace's every member's.",
+  NOT_RUNNABLE: `Not run: the developer you work for ${NOT_RUNNABLE_REST}`,
   UNAVAILABLE:
     "Not run: the automations could not be written just now. The call may be made again.",
 } as const;
+
+// Note that a Manager's turn acts for the member whose message opened it, who may not be the
+// developer who started the Manager, so a permission refusal names both when they differ.
+const permissionRefusal = (caller: AgentCaller, actingUserId: string, rest: string) =>
+  Effect.gen(function* () {
+    const starter = callerAgent(caller)?.userId;
+
+    if (starter === undefined || starter === actingUserId) {
+      return `Not run: the developer you work for ${rest}`;
+    }
+
+    const names = yield* readAccountNames([actingUserId, starter]);
+
+    return (
+      `Not run: on this turn you act for ${names.get(actingUserId) ?? "another member"}, whose ` +
+      `message opened it, not for ${names.get(starter) ?? "the developer"} who started you, and ` +
+      `that member ${rest}`
+    );
+  });
 
 const AUTOMATION_ID = describeWire(
   wireUuidSchema,
@@ -425,7 +449,8 @@ export const LIST_AUTOMATIONS_TOOL = {
     "List the automations of your workspace that the developer you work for may read, newest " +
     "first: each with its id, name, whether it is on, its trigger, the start of its prompt, the " +
     "model and effort its runs take, its repositories, where its runs land, its scope, " +
-    "when it is next due, its newest run, and whether the developer made it. Name an " +
+    "when it is next due, its newest run, and whether the member this turn acts for made it " +
+    "(madeByYourDeveloper; the developer you work for, unless a teammate's message opened the turn). Name an " +
     "automationId to read that one whole, its prompt in full and its newest runs, each with why " +
     "it was skipped or failed and the agent it started, or an agentId to list only those whose " +
     "runs land on that agent. An automation fires on a schedule, a " +
@@ -1063,7 +1088,9 @@ export function runUpdateAutomation(
           ? true
           : Option.isSome(yield* readAutomation(userId, automationId, AUTOMATION_ACCESS.CHANGE));
 
-      if (!changeable) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED);
+      if (!changeable) {
+        return agentToolRejected(yield* permissionRefusal(call.caller, userId, NOT_PERMITTED_REST));
+      }
 
       const machine =
         runsOn === undefined
@@ -1190,7 +1217,9 @@ export function runRunAutomation(
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
       const runnable = yield* readAutomation(userId, automationId, AUTOMATION_ACCESS.RUN);
 
-      if (Option.isNone(runnable)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NOT_RUNNABLE);
+      if (Option.isNone(runnable)) {
+        return agentToolRejected(yield* permissionRefusal(call.caller, userId, NOT_RUNNABLE_REST));
+      }
 
       const ran = yield* runAutomationNowAs(
         userId,
