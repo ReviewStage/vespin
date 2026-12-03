@@ -3355,25 +3355,34 @@ export function AgentTranscript({
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
   // Note that a row the reader opened is held where they pressed it as its body lands, since the room a short list stands its rows under goes as they outgrow the window, which would carry the row up by that much, the whole of it on a short window such as the folded Duo's. The scroll view keeps the hold within its content, so a row too near the top to stay put stands as low as the content allows.
-  // Note that a held row the list draws no longer, as a gap the reader pressed once its page closes it, lets the hold go: the list follows its end again where it stands, and keeps to it where the reader stands at it, as a list too short to scroll always does.
-  const holdOpened = useCallback(() => {
+  // Note that a held row the list holds no longer, as a gap the reader pressed once its page closes it, lets the hold go: the list follows its end again where it stands, and keeps to it where the reader stands at it, as a list too short to scroll always does.
+  const releaseGone = useCallback(() => {
     const held = opened.current;
 
-    if (held === undefined) return;
-    const top = rowTop(held.key);
-
-    if (top !== undefined) {
-      list.current?.scrollToOffset({ offset: top - held.at, animated: false });
-
-      return;
-    }
-
-    if (itemsNow.current.some((item) => itemKey(item) === held.key)) return;
+    if (held === undefined || itemsNow.current.some((item) => itemKey(item) === held.key)) return;
     opened.current = undefined;
     setFollowsEnd(true);
     anchored.current =
       contentHeight.current - (scrolledTo.current + viewHeight.current) < ANCHOR_REACH;
-  }, [rowTop]);
+  }, []);
+
+  // Note that the rows are read for the held row as they change, not only as the content's size does, since a row leaving a list that still fits its view leaves the content's height as it stood, the patched bottom margin taking up its room.
+  useEffect(() => {
+    releaseGone();
+  }, [items, releaseGone]);
+
+  const holdOpened = useCallback(() => {
+    const held = opened.current;
+    const top = held === undefined ? undefined : rowTop(held.key);
+
+    if (held === undefined || top === undefined) {
+      releaseGone();
+
+      return;
+    }
+
+    list.current?.scrollToOffset({ offset: top - held.at, animated: false });
+  }, [rowTop, releaseGone]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(
