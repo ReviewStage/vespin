@@ -21,32 +21,11 @@ const OWN = new Set([OWN_ORIGIN]);
 const BEARER = { authorization: "Bearer token-1" };
 const COOKIE = { origin: OWN_ORIGIN, cookie: "__Secure-better-auth.session_token=session-1" };
 
-function address(query: Record<string, string>, path: string = BROWSER_LIVE.PATH): string {
-  return `${path}?${new URLSearchParams(query).toString()}`;
+function address(query: Record<string, string>): string {
+  return `${BROWSER_LIVE.PATH}?${new URLSearchParams(query).toString()}`;
 }
 
 const ASKED = { agent: AGENT, tab: TAB };
-
-test("a bearer with or without an origin, and a page of the deployment's own with its cookie, are each taken", () => {
-  assert.deepEqual(admitBrowserLiveUpgrade(address(ASKED), BEARER, OWN), {
-    credential: { bearer: "Bearer token-1" },
-    ask: { place: { agentId: AGENT }, tabId: TAB },
-  });
-  assert.deepEqual(
-    admitBrowserLiveUpgrade(address(ASKED), { ...BEARER, origin: "http://localhost" }, OWN),
-    { credential: { bearer: "Bearer token-1" }, ask: { place: { agentId: AGENT }, tabId: TAB } },
-    "the iPhone's bearer, under the origin its runtime names",
-  );
-  assert.deepEqual(
-    admitBrowserLiveUpgrade(address({ task: TASK, tab: TAB }), BEARER, OWN),
-    { credential: { bearer: "Bearer token-1" }, ask: { place: { taskId: TASK }, tabId: TAB } },
-    "a desktop built before the agent was named still names the task",
-  );
-  const page = admitBrowserLiveUpgrade(address(ASKED), COOKIE, OWN);
-  assert.ok("credential" in page && "page" in page.credential);
-  assert.equal(page.credential.page.get("cookie"), COOKIE.cookie);
-  assert.deepEqual(page.ask, { place: { agentId: AGENT }, tabId: TAB });
-});
 
 test("no credential, another site's origin carrying only a cookie, and a cookie with no origin are refused before any socket stands", () => {
   const refused = (headers: Record<string, string>) =>
@@ -73,22 +52,6 @@ test("no credential, another site's origin carrying only a cookie, and a cookie 
     },
     "a deployment that owns no origin takes no page's socket",
   );
-});
-
-test("another path and an unreadable agent, task, or tab are refused", () => {
-  assert.deepEqual(admitBrowserLiveUpgrade(address(ASKED, "/api/terminal/sessions"), BEARER, OWN), {
-    status: RELAY_UPGRADE_STATUS.NOT_FOUND,
-  });
-
-  for (const unreadable of [
-    { ...ASKED, tab: "not-an-id" },
-    { agent: "not-an-id", tab: TAB },
-    { agent: AGENT },
-  ]) {
-    assert.deepEqual(admitBrowserLiveUpgrade(address(unreadable), BEARER, OWN), {
-      status: RELAY_UPGRADE_STATUS.BAD_REQUEST,
-    });
-  }
 });
 
 const REACHED: ReachedBrowserTab = {

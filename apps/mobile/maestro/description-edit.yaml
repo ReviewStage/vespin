@@ -79,6 +79,10 @@ env:
 - inputText: " "
 - tapOn: "Mention"
 - inputText: "Ad"
+# The `@` word stands on the paragraph pressed, before the Goal heading under
+# it, never at the heading's end, where a press mid-paragraph once put the
+# caret a block late. The field is read as its words, each line its own.
+- assertVisible: '(?s).*Only an admin can add[^\n]*@Ad[^\n]*\nGoal.*'
 - assertVisible:
     text: "Ada Lovelace"
     below: "People"

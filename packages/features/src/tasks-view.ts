@@ -91,6 +91,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerMemberSchema,
+  workspaceAppRepositoryRequestSchema,
   workspaceCreateRequestSchema,
   workspaceDeleteRequestSchema,
   workspaceExperimentSetRequestSchema,
@@ -211,6 +212,14 @@ export const tasksViewSchema = EffectSchema.Struct({
    * ends.
    */
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
+   * Whether the device holds a kept list it is still drawing, its tasks and
+   * agents together, so a surface draws neither a reading line nor a
+   * skeleton for the moment it takes: the list stands at once with the rows
+   * the device kept. Only while the list is not yet `READY`, and only where
+   * Instant surfaces is on in one of the account's workspaces.
+   */
+  listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
@@ -1190,6 +1199,12 @@ export const tasksWorkspaceTokenRepositorySetParamsSchema = workspaceTokenReposi
 
 export type TasksWorkspaceTokenRepositorySetParams =
   typeof tasksWorkspaceTokenRepositorySetParamsSchema.Type;
+
+/** A repository the workspace's GitHub App installation reaches, checked or unchecked for the workspace, as setup's Connect GitHub asks it. */
+export const tasksWorkspaceAppRepositorySetParamsSchema = workspaceAppRepositoryRequestSchema;
+
+export type TasksWorkspaceAppRepositorySetParams =
+  typeof tasksWorkspaceAppRepositorySetParamsSchema.Type;
 
 /** A workspace's token repositories, as the window hears them after a read, an add, or a removal: as they then stand, or why there are none. */
 const tasksWorkspaceTokenRepositoriesAnswerSchema = EffectSchema.Union([

@@ -16,6 +16,7 @@
 
 import { Schema as EffectSchema } from "effect";
 import { agentGitHubImageParamsSchema, PULL_REQUEST_PART } from "./agent-view.js";
+import { OVERVIEW_BOUNDS } from "./agent-wire.js";
 import { pullRequestsContract } from "./contract/pull-requests.js";
 import {
   githubPullRequestNumberSchema,
@@ -51,6 +52,17 @@ export const repositoryPullRequestPartParamsSchema = EffectSchema.Struct({
 });
 
 export type RepositoryPullRequestPartParams = typeof repositoryPullRequestPartParamsSchema.Type;
+
+/** The page of a pull request's conversation older than the entries a window holds, as it asks for it: the pull request, and the id of the oldest entry held, which the page is read below. */
+export const repositoryConversationOlderParamsSchema = EffectSchema.Struct({
+  ...repositoryPullRequestParamsSchema.fields,
+  before: EffectSchema.String.check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS),
+  ),
+});
+
+export type RepositoryConversationOlderParams = typeof repositoryConversationOlderParamsSchema.Type;
 
 /** One change to one pull request, as the window asks it made: the pull request, and the change (`pull-request-write-wire.ts`). */
 export const repositoryPullRequestActionParamsSchema = EffectSchema.Struct({
@@ -95,6 +107,16 @@ const repositoryOverviewConversationAnswerViewSchema = answerView(
 
 export type RepositoryOverviewConversationAnswerView =
   typeof repositoryOverviewConversationAnswerViewSchema.Type;
+
+/** Whether an older page of the conversation was laid on the entries held, none where they no longer begin where it was asked, or why the service answered none. */
+export const repositoryConversationOlderAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({ landed: EffectSchema.Boolean }),
+  EffectSchema.Struct({
+    failure: EffectSchema.Literals(Object.values(REPOSITORY_PULL_REQUEST_CALL_FAILURE)),
+  }),
+]);
+
+export type RepositoryConversationOlderAnswer = typeof repositoryConversationOlderAnswerSchema.Type;
 
 /** What the reviewer and label pickers offer of the pull request's repository, as the window hears it, or why there is no answer. */
 const repositoryReviewOptionsAnswerViewSchema = answerView(pullRequestsContract.reviewOptions);

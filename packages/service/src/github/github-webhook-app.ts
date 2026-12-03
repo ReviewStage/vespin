@@ -9,6 +9,8 @@ import {
   type MovedPullRequest,
   noteHeadsMoved,
   notePullRequestsMoved,
+  PULL_REQUEST_MOVE,
+  type PullRequestMove,
 } from "@repo/database/models/github-pull-request-moves";
 import {
   noteGitHubRepository,
@@ -115,7 +117,10 @@ import { actOnGitHubMention, githubMentionOf, type MentionServices } from "./git
  * Pull request tab follows live to read it again, whoever opened it. A
  * commit status names no pull request, so it notes those whose head branch
  * an earlier delivery recorded as one of the branches it names, and so does
- * a fork's check suite, which names none either, by the branch it ran on. Of these
+ * a fork's check suite, which names none either, by the branch it ran on. A
+ * check suite or a status notes its pull requests' checks alone as moved,
+ * every other delivery their overview too, so a tab may ask the checks
+ * again rather than every part. Of these
  * deliveries only the numbers, the branches, and the commits are read for
  * it, and none of them is logged.
  * A check run's delivery notes nothing, as above: the suite covers it.
@@ -457,9 +462,9 @@ function deliveryTarget(event: string, payload: UnparsedWireValue): DeliveryTarg
   }
 }
 
-/** What a delivery says moved of its repository's pull requests: those it names, each with its head where it gives one, or those whose head branches a status names. */
+/** What a delivery says moved of its repository's pull requests: those it names, each with its head where it gives one, and whether their checks alone moved; or those whose head branches a status names, whose checks alone moved. */
 type PullRequestsMoved =
-  | { readonly named: readonly MovedPullRequest[] }
+  | { readonly named: readonly MovedPullRequest[]; readonly move: PullRequestMove }
   | { readonly branches: readonly string[] };
 
 /** The pull requests a delivery says moved, where its event names any; nothing for any other delivery, or one off its shape. */
@@ -473,7 +478,7 @@ function pullRequestsMoved(
     if (Result.isFailure(read)) return undefined;
     const { number, head } = read.success.pull_request;
 
-    return { named: [{ number, head }] };
+    return { named: [{ number, head }], move: PULL_REQUEST_MOVE.OVERVIEW };
   }
 
   switch (event) {
@@ -484,7 +489,7 @@ function pullRequestsMoved(
         return undefined;
       }
 
-      return { named: [{ number: read.success.issue.number }] };
+      return { named: [{ number: read.success.issue.number }], move: PULL_REQUEST_MOVE.OVERVIEW };
     }
 
     case WEBHOOK_EVENT.CHECK_SUITE: {
@@ -498,7 +503,10 @@ function pullRequestsMoved(
         return suite.head_branch === null ? undefined : { branches: [suite.head_branch] };
       }
 
-      return { named: suite.pull_requests.map(({ number, head }) => ({ number, head })) };
+      return {
+        named: suite.pull_requests.map(({ number, head }) => ({ number, head })),
+        move: PULL_REQUEST_MOVE.CHECKS,
+      };
     }
 
     case WEBHOOK_EVENT.STATUS: {
@@ -518,7 +526,7 @@ function pullRequestsMoved(
 function noteMoved(repositoryId: number, moved: PullRequestsMoved, at: Date) {
   return "branches" in moved
     ? noteHeadsMoved(repositoryId, moved.branches, at)
-    : notePullRequestsMoved(repositoryId, moved.named, at);
+    : notePullRequestsMoved(repositoryId, moved.named, at, moved.move);
 }
 
 /** The `owner/name` a repository delivery says the repository had before, where its action is a rename or a transfer. */

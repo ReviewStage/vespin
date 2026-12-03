@@ -1,6 +1,6 @@
 import type { SecretCipher } from "../settings-store.js";
 
-export const TEST_CIPHER_PREFIX = "sealed:";
+const TEST_CIPHER_PREFIX = "sealed:";
 
 export function testCipher(available = true): SecretCipher {
   return {

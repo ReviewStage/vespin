@@ -107,7 +107,7 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   }
 }
 
-export class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
+class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
   readonly workspaceId: string;
 }> {
   override get message(): string {
@@ -375,7 +375,7 @@ export const pruneWorkspaceDriveTo = Effect.fn("web/pruneWorkspaceDriveTo")(func
   );
 });
 
-export const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
+const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
   run: SandboxRunner,
   image: string,
   workspace: BaseDriveWorkspace,

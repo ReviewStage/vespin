@@ -1,6 +1,7 @@
 import {
   AUTOMATION_ACCESS,
   listAutomationRuns,
+  listAutomationRunsBefore,
   listAutomations,
   readAutomation,
 } from "@repo/database/models/automation-store";
@@ -143,8 +144,11 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
 
       if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
+      // Note that a client released before paging names no run to read below, and is answered the newest page as it always was.
       const runs = yield* hostedStoreOrUnavailable(
-        listAutomationRuns(userId, id, AUTOMATION_RUNS_HELD),
+        input.before === undefined
+          ? listAutomationRuns(userId, id, AUTOMATION_RUNS_HELD)
+          : listAutomationRunsBefore(userId, id, input.before, AUTOMATION_RUNS_HELD),
       );
 
       return { runs: yield* runSummaries(userId, runs) };

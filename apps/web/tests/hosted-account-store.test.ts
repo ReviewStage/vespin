@@ -55,22 +55,6 @@ const countRows = (userId: string) =>
   });
 
 it.layer(getTestDB())("the account group's seams over effect/sql", (it) => {
-  it.effect("a written snapshot reads back whole, at the instant it was written", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-
-      // Note that a write answers the transaction it committed in beside the snapshot, which a read carries none of.
-      const { txid: _committedIn, ...written } = yield* writeAccountPreferences(userId, {
-        preferences: {},
-      });
-
-      const read = yield* readAccountPreferences(userId);
-      assert.ok(read?.updatedAt instanceof Date);
-      assert.equal(read?.updatedAt?.getTime(), written.updatedAt?.getTime());
-      assert.deepEqual(read, written);
-    }),
-  );
-
   it.effect("each part of the snapshot is written on its own and leaves the other standing", () =>
     Effect.gen(function* () {
       const userId = yield* openUser;

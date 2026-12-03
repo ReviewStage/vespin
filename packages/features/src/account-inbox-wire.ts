@@ -3,10 +3,6 @@ import { Schema as EffectSchema } from "effect";
 import { AUTOMATION_RUN_REASON } from "./automation-wire.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 
-export const ACCOUNT_INBOX_ARCHIVED = {
-  INCLUDE: "include",
-} as const;
-
 export const ACCOUNT_INBOX_REPOSITORYLESS = {
   QUERY: "repositoryless",
   INCLUDE: "include",

@@ -7,6 +7,7 @@ import {
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
+  FailureNoticeColumn,
   FailureNoticeProvider,
   KeepingProvider,
   KeyHeardContext,
@@ -156,16 +157,31 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
         columnMetrics={widths}
         preferredDisplayMode={placesStand ? sidebar.preferred : "secondaryOnly"}
       >
+        {/* Note that each column is the failure notice's place for a press inside it (`FailureNoticeColumn`), the page's included (`PlacesSlot`), so a refusal stands within the column it was pressed in rather than across a column's edge. */}
         <SplitView.Column>
           {/* Note that the sidebar stands the face picker its Managers' rows open (`FaceAsking`), as the place list column beside it stands its own. */}
           {placesStand ? (
-            <FaceAsking>
-              <AppSidebarPane />
-            </FaceAsking>
+            <FailureNoticeColumn>
+              <FaceAsking>
+                <AppSidebarPane />
+              </FaceAsking>
+            </FailureNoticeColumn>
           ) : null}
         </SplitView.Column>
-        <SplitView.Column>{placesStand ? <PlaceListColumn /> : null}</SplitView.Column>
-        <SplitView.Inspector>{placesStand ? <ThreadPanel /> : null}</SplitView.Inspector>
+        <SplitView.Column>
+          {placesStand ? (
+            <FailureNoticeColumn>
+              <PlaceListColumn />
+            </FailureNoticeColumn>
+          ) : null}
+        </SplitView.Column>
+        <SplitView.Inspector>
+          {placesStand ? (
+            <FailureNoticeColumn>
+              <ThreadPanel />
+            </FailureNoticeColumn>
+          ) : null}
+        </SplitView.Inspector>
       </SplitView>
     </SplitSidebarProvider>
   );

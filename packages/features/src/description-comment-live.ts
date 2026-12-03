@@ -104,7 +104,7 @@ export const TASK_COMMENTS_READ = liveRead({
   name: "taskComments",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_COMMENTS,
   params: { id: LIVE_PARAM.ID, page: LIVE_PARAM.OPTIONAL_ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: { threads: THREADS, entries: ENTRIES, files: FILES },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

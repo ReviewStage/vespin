@@ -4,13 +4,12 @@ import {
   type AccountInboxItemsLiveRows,
   INBOX_ITEMS_READ,
   inboxInOrder,
-  inboxOfLiveRows,
 } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { liveRowsInSlices } from "@repo/features/live-read";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
-import type { EntityPool, HeldRows } from "@repo/sync";
+import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Clock, Effect, Option, Record, Schema } from "effect";
 import { followStoredItems } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
@@ -26,6 +25,7 @@ import {
   placedItem,
 } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { type KeptWords, keptWordsInMemory } from "./kept-words.js";
 import {
@@ -49,10 +49,16 @@ interface HeldItem {
 type Held = ReadonlyMap<string, HeldItem>;
 
 export interface AccountItemsDependencies {
+  /** The account's items read past `sync`, its threads paged where `paged` asks (`INBOX_THREADS`). */
   readonly seal: (
     userId: string,
     sync: string | undefined,
+    paged: boolean,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
+  /** Whether the items are read with their threads paged, as under Instant surfaces; never where left out. */
+  readonly pagesThreads?: () => boolean;
+  /** One of the account's threads read by itself (`INBOX_THREAD_READ`), for one a paged answer left short; none where left out, as every such thread then reads the items whole. */
+  readonly thread?: (userId: string) => InboxThreadRead;
   readonly pool: EntityPool;
   readonly accountWide: AccountWideReads;
   readonly tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
@@ -77,10 +83,11 @@ type HeldAfterResult = {
 function heldAfter(
   held: Held,
   rows: AccountInboxItemsLiveRows,
+  items: readonly InboxItem[],
   standing: SyncStanding | undefined,
   now: number,
 ): HeldAfterResult {
-  const carried = new Map(inboxOfLiveRows(rows).map((item) => [item.id, item]));
+  const carried = new Map(items.map((item) => [item.id, item]));
   const next = new Map<string, HeldItem>(standing?.past === undefined ? [] : held);
   const placed: string[] = [];
 
@@ -139,6 +146,9 @@ function keptHoldersOf(kept: KeptInbox | undefined): readonly TaskSummary[] {
 }
 
 const noneListed = (): readonly TaskSummary[] => [];
+
+/** A thread read never answered, where none is handed: a paged answer's short thread is laid as it came, and the items read whole next. */
+const unreadThread: InboxThreadRead = () => Effect.succeed({ failure: "no thread read" });
 
 function holderIdsOf(held: Held): readonly string[] {
   const latest = new Map<string, number>();
@@ -271,6 +281,25 @@ export function followAccountItems(
 ): Effect.Effect<void> {
   let answered = false;
   let keptHolders: readonly TaskSummary[] = [];
+  // Note that a paged answer whose short thread could not be read asks the items whole next, by the next poll and by a restart alike, and keeps no sync id until it lands.
+  let readWhole = false;
+  let askedPaged = false;
+  const threadRead = dependencies.thread?.(userId) ?? unreadThread;
+
+  const laidAt = (whole: boolean, standing: SyncStanding | undefined) => {
+    if (standing?.past === undefined) readWhole = false;
+
+    if (!whole) readWhole = true;
+
+    return !readWhole;
+  };
+
+  const sealed = (sync: string | undefined) =>
+    Effect.suspend(() => {
+      askedPaged = dependencies.pagesThreads?.() === true;
+
+      return dependencies.seal(userId, readWhole ? "" : sync, askedPaged);
+    });
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
@@ -314,13 +343,17 @@ export function followAccountItems(
         yield* dependencies.accountWide.stand(() => wait);
 
         const messages = dependencies.pool.stand(INBOX_MESSAGE, {
+          kept: ephemeral(NOT_KEPT.KIND),
           owns: true,
           redraw: () => Effect.void,
           confirmation: () => undefined,
         });
 
         const read = yield* followStoredItems({
-          seal: (sync) => dependencies.seal(userId, sync),
+          seal: sealed,
+          paged: () => askedPaged,
+          thread: threadRead,
+          laidAt,
           pool: dependencies.pool,
           items: threads,
           messages,
@@ -377,6 +410,7 @@ export function followAccountItems(
         sent: readonly PlacedInboxItem[],
         placed: readonly string[],
         standing: SyncStanding | undefined,
+        keptAt: SyncStanding | undefined,
       ) =>
         Effect.gen(function* () {
           held = after;
@@ -385,7 +419,7 @@ export function followAccountItems(
           const moved = yield* items.answer(sent, {
             held: inboxInOrder([...after.values()].map((each) => each.item)).map((item) => item.id),
             ...(at === undefined ? undefined : { at }),
-            cursor: keptOf(after, standing, dependencies.tasksListed ?? noneListed, keptHolders),
+            cursor: keptOf(after, keptAt, dependencies.tasksListed ?? noneListed, keptHolders),
           });
 
           told = inboxItemsPatched(told, [...moved, ...placed], was, after, toldRow);
@@ -408,7 +442,7 @@ export function followAccountItems(
       const every = kept !== undefined && stored.length === Object.keys(kept.plans).length;
       const from = every ? (kept.at ?? "") : "";
 
-      const first = yield* dependencies.seal(userId, from);
+      const first = yield* sealed(from);
 
       if ("failure" in first) {
         if (!answered) yield* tell({ failed: true });
@@ -420,13 +454,17 @@ export function followAccountItems(
         Effect.gen(function* () {
           drawnFromStore = false;
           const was = held ?? new Map<string, HeldItem>();
-          const after = heldAfter(was, decoded, standing, yield* Clock.currentTimeMillis);
-          yield* taken(was, after.held, after.sent, after.placed, standing);
+          const heldThread = (id: string) => was.get(id)?.item.thread;
+          const laid = yield* threadsLaid(decoded, standing, askedPaged, heldThread, threadRead);
+          const keptAt = laidAt(laid.whole, standing) ? standing : undefined;
+          const now = yield* Clock.currentTimeMillis;
+          const after = heldAfter(was, decoded, laid.items, standing, now);
+          yield* taken(was, after.held, after.sent, after.placed, standing, keptAt);
         });
 
       yield* followTakingRows(
         {
-          poll: (_after, _cursor, sync) => dependencies.seal(userId, sync),
+          poll: (_after, _cursor, sync) => sealed(sync),
           onTxWait: (handed) => {
             wait = handed;
           },

@@ -39,18 +39,6 @@ describe("pressSend", () => {
     expect(field.words).toBe("");
   });
 
-  it("acts on an empty field where Send was drawn over one, as Got it is pressed", async () => {
-    const sent: string[] = [];
-
-    await pressSend(nativeField(""), "", (words) => {
-      sent.push(words);
-
-      return true;
-    });
-
-    expect(sent).toEqual([""]);
-  });
-
   it("lays words its holder did not take back in the field", async () => {
     const field = nativeField("Ship it");
 

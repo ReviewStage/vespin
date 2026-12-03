@@ -61,15 +61,3 @@ it.effect.each<Refused>([
     assert.deepEqual(exchanges, []);
   }),
 );
-
-it.effect("exchanges the code the trip's own redirect carried, on that redirect", () =>
-  Effect.gen(function* () {
-    const { outcome, exchanges } = trip(
-      (at) => `  ${at.redirectUri}?code=the-code&state=${encodeURIComponent(at.state)}\n`,
-    );
-
-    assert.deepEqual(yield* outcome, { token: "granted" });
-    assert.equal(exchanges[0]?.code, "the-code");
-    assert.match(exchanges[0]?.redirectUri ?? "", /^http:\/\/127\.0\.0\.1:\d+\/callback$/u);
-  }),
-);

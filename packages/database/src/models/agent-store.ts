@@ -1433,8 +1433,17 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
     ),
 });
 
-/** The runtimes whose sandbox we open ourselves, with a runner in it: the native harnesses. */
-const NATIVE_RUNTIMES = [CONVERSATION_RUNTIME.CLAUDE_CODE, CONVERSATION_RUNTIME.CODEX] as const;
+/**
+ * The runtimes whose sandbox we open ourselves, with a runner in it: every
+ * native harness, every runtime but the retired one. Note that it is read
+ * off the runtime set itself, because a harness left out reads as the
+ * retired runtime, which takes any model as a plain pick, so a pick of
+ * another provider's model never switched it.
+ */
+const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
+  (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
+    runtime !== CONVERSATION_RUNTIME.RETIRED,
+);
 
 /** A sandbox's agent id as its tag spells it, before a query takes it as a `uuid`. */
 const AGENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -3301,18 +3310,6 @@ export function updateAgentChoiceCommitted(
       contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
     }),
     Option.map(({ txid, ...agent }) => ({ agent, txid })),
-  );
-}
-
-/** The MCP servers switched off for the agent, the whole list, which its next turn on is not handed; nothing for an agent of a workspace the account is not in. */
-export function updateAgentServers(
-  userId: string,
-  agentId: string,
-  disabledServers: readonly string[],
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(
-    updateAgentServersCommitted(userId, agentId, disabledServers),
-    Option.map(agentOf),
   );
 }
 

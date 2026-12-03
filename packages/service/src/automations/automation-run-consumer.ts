@@ -54,50 +54,50 @@ function spentAt(automation: Automation, dueAt: number): string | undefined {
   return instant !== undefined && instant.getTime() <= dueAt ? trigger.at : undefined;
 }
 
-export const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn(
-  "web/consumeAutomationRunMessage",
-)(function* (
-  sessionsFor: SessionsForAccount,
-  message: WireValue,
-): Effect.fn.Return<void, unknown, StartServices> {
-  const now = yield* Clock.currentTimeMillis;
-  const delivered = yield* Effect.option(decodeDelivered(message));
+const consumeAutomationRunMessage = /* @__PURE__ */ Effect.fn("web/consumeAutomationRunMessage")(
+  function* (
+    sessionsFor: SessionsForAccount,
+    message: WireValue,
+  ): Effect.fn.Return<void, unknown, StartServices> {
+    const now = yield* Clock.currentTimeMillis;
+    const delivered = yield* Effect.option(decodeDelivered(message));
 
-  if (Option.isNone(delivered)) {
-    return yield* Effect.logError("an automation-runs message did not decode; it is dropped");
-  }
+    if (Option.isNone(delivered)) {
+      return yield* Effect.logError("an automation-runs message did not decode; it is dropped");
+    }
 
-  const firing =
-    "executionId" in delivered.value ? scheduledFiring(delivered.value, now) : delivered.value;
+    const firing =
+      "executionId" in delivered.value ? scheduledFiring(delivered.value, now) : delivered.value;
 
-  const automation = yield* recordFiring(firing);
+    const automation = yield* recordFiring(firing);
 
-  if (Option.isNone(automation)) return;
-  const { trigger } = automation.value;
+    if (Option.isNone(automation)) return;
+    const { trigger } = automation.value;
 
-  if (
-    firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
-    trigger.kind === AUTOMATION_TRIGGER.SCHEDULE
-  ) {
-    yield* advanceAutomationSchedule(
-      firing.automationId,
-      nextScheduledRun(trigger, new Date(now)) ?? null,
-    );
-  }
+    if (
+      firing.firing.kind === AUTOMATION_FIRING.SCHEDULE &&
+      trigger.kind === AUTOMATION_TRIGGER.SCHEDULE
+    ) {
+      yield* advanceAutomationSchedule(
+        firing.automationId,
+        nextScheduledRun(trigger, new Date(now)) ?? null,
+      );
+    }
 
-  const run = yield* automationRunToAct(firing.automationId, firing.dedupeKey);
+    const run = yield* automationRunToAct(firing.automationId, firing.dedupeKey);
 
-  if (Option.isSome(run) && run.value.status === AUTOMATION_RUN_STATUS.QUEUED) {
-    yield* actOnAutomationRun(sessionsFor, run.value);
-  }
+    if (Option.isSome(run) && run.value.status === AUTOMATION_RUN_STATUS.QUEUED) {
+      yield* actOnAutomationRun(sessionsFor, run.value);
+    }
 
-  const spent =
-    firing.firing.kind === AUTOMATION_FIRING.SCHEDULE
-      ? spentAt(automation.value, firing.firing.dueAt)
-      : undefined;
+    const spent =
+      firing.firing.kind === AUTOMATION_FIRING.SCHEDULE
+        ? spentAt(automation.value, firing.firing.dueAt)
+        : undefined;
 
-  if (spent !== undefined) yield* pauseSpentAutomation(firing.automationId, spent);
-});
+    if (spent !== undefined) yield* pauseSpentAutomation(firing.automationId, spent);
+  },
+);
 
 export function automationRunsHandler(
   services: Context.Context<StartServices>,

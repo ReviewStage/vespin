@@ -36,7 +36,7 @@ export interface ProviderKeyRewrapOptions {
   readonly keys: Redacted.Redacted | undefined;
 }
 
-export function rewrapProviderKeys(ring: KeyRing): TaskStoreEffect<ProviderKeyRewrap> {
+function rewrapProviderKeys(ring: KeyRing): TaskStoreEffect<ProviderKeyRewrap> {
   return Effect.gen(function* () {
     const counts = { moved: 0, current: 0, changed: 0, unreadable: 0 };
 

@@ -89,7 +89,7 @@ const filledWith = (workspaceId: string, missing: readonly string[]) =>
     );
   });
 
-export const consumeWorkspaceDriveBuild = (
+const consumeWorkspaceDriveBuild = (
   workspaceId: string,
   sessionsFor: QueueSessions = routedSessions,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
@@ -150,7 +150,7 @@ export const unusedSince = Effect.map(
   (now) => new Date(now - Duration.toMillis(UNUSED_AFTER)),
 );
 
-export const consumeWorkspaceDriveCleanup = (
+const consumeWorkspaceDriveCleanup = (
   workspaceId: string,
 ): Effect.Effect<QueueAnswer, unknown, WorkspaceDriveBuildServices> =>
   Effect.gen(function* () {
@@ -233,7 +233,7 @@ const inProcessPublish = (
     yield* Effect.forkDetach(deliveredInProcess(message).pipe(Effect.provideContext(services)));
   });
 
-export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
+const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
   "@repo/service/WorkspaceDriveBuilds",
   { defaultValue: () => ({ publish: inProcessPublish }) },
 );

@@ -26,6 +26,7 @@ import {
 } from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
+import { type Chapter, chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
 import {
   CHAPTERS_SHOWN,
   CHAPTERS_WORDS,
@@ -152,12 +153,24 @@ import {
   type PullRequestKey,
   type PullRequestWrites,
   type ReviewOptions,
+  useConversationOlderPages,
   usePullRequestParts,
   usePullRequestRetry,
   usePullRequestWrites,
   useReviewOptions,
 } from "../pull-requests/use-pull-request.js";
-import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
+import {
+  type PullRequestChangesHeld,
+  usePullRequestChangesHeld,
+} from "../pull-requests/use-pull-request-changes.js";
+import {
+  type PullRequestChapters,
+  usePullRequestChapters,
+} from "../pull-requests/use-pull-request-chapters.js";
+import {
+  usePullRequestViewed,
+  usePullRequestViewedRefresh,
+} from "../pull-requests/use-pull-request-viewed.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -172,6 +185,9 @@ const MENU_WORDS = {
 } as const;
 
 const OPENS_ROW = { ON_GITHUB: "on-github" } as const;
+
+/** The row of a conversation's earlier entries, read as the reader scrolls to it, which takes no press. */
+const OLDER_ROW = "older-entries";
 
 const SENTENCE_PART = " · ";
 
@@ -344,12 +360,38 @@ function methodsOffered(pullRequest: AgentOverviewPullRequest | undefined): read
   return chooses ? (pullRequest?.merging?.methods ?? []) : [];
 }
 
-function filesRowCount(files: number): RowCount {
+const VIEWED_WORD = "viewed";
+
+const NONE_VIEWED: (path: string) => boolean = () => false;
+
+function viewedRowCount(viewed: number, total: number, heard: string): RowCount {
+  const words = formatCount(total);
+
+  if (viewed === 0) return { words, tone: STATUS_TONE.NEUTRAL, heard };
+
   return {
-    words: formatCount(files),
+    words: `${formatCount(viewed)}/${words} ${VIEWED_WORD}`,
     tone: STATUS_TONE.NEUTRAL,
-    heard: filesWords(files),
+    heard: `${formatCount(viewed)} of ${heard} ${VIEWED_WORD}`,
   };
+}
+
+function filesRowCount(
+  published: number | undefined,
+  held: PullRequestChangesHeld | undefined,
+  viewed: (path: string) => boolean,
+): RowCount | undefined {
+  const total =
+    held === undefined
+      ? published
+      : held.truncated
+        ? Math.max(published ?? 0, held.files.length)
+        : held.files.length;
+
+  if (total === undefined) return undefined;
+  const count = held?.files.filter((file) => viewed(file.path)).length ?? 0;
+
+  return viewedRowCount(count, total, filesWords(total));
 }
 
 function checksRowCount(
@@ -377,7 +419,11 @@ const CHAPTERS_ROW_HEARD = {
   STALE: "out of date",
 } as const;
 
-function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | undefined {
+function chaptersRowCount(
+  shown: ChaptersShown,
+  headKnown: boolean,
+  viewed: (chapter: Chapter) => boolean,
+): RowCount | undefined {
   switch (shown.kind) {
     case CHAPTERS_SHOWN.GENERATING:
       return {
@@ -394,7 +440,8 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
         heard: CHAPTERS_ROW_HEARD.FAILED,
       };
     case CHAPTERS_SHOWN.READY: {
-      const words = formatCount(shown.chapters.length);
+      const total = shown.chapters.length;
+      const words = formatCount(total);
 
       return shown.stale && headKnown
         ? {
@@ -403,12 +450,62 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
             glyph: GLYPH.FAILED,
             heard: `${words}, ${CHAPTERS_ROW_HEARD.STALE}`,
           }
-        : { words, tone: STATUS_TONE.NEUTRAL, heard: words };
+        : viewedRowCount(shown.chapters.filter(viewed).length, total, words);
     }
 
     default:
       return undefined;
   }
+}
+
+interface ChangesRowsProps {
+  readonly chapters: PullRequestChapters;
+  readonly headSha: string | undefined;
+  readonly published: number | undefined;
+  readonly held: PullRequestChangesHeld | undefined;
+  readonly viewed: (path: string) => boolean;
+}
+
+function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRowsProps) {
+  const filesHead = held === undefined ? headSha : held.headSha;
+
+  const chapterIsViewed = (chapter: Chapter) =>
+    held !== undefined && chapterViewed(chapterPaths(chapter, held.files), viewed);
+
+  return (
+    <>
+      <MarkRow
+        id={PAGE_ROW.CHAPTERS}
+        mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
+        title={PAGE_ROW_WORDS.CHAPTERS}
+        count={chaptersRowCount(
+          chaptersShown(chapters.answer, chapters.generating, {
+            pullRequest: headSha,
+            files: filesHead,
+          }),
+          headSha !== undefined,
+          chapterIsViewed,
+        )}
+        pushes
+      />
+      <MarkRow
+        id={PAGE_ROW.FILES}
+        mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
+        title={PAGE_ROW_WORDS.FILES_CHANGED}
+        count={filesRowCount(published, held, viewed)}
+        pushes
+      />
+    </>
+  );
+}
+
+function ViewedChangesRows({
+  pullRequestKey,
+  ...rows
+}: Omit<ChangesRowsProps, "viewed"> & { readonly pullRequestKey: PullRequestKey }) {
+  const { viewed } = usePullRequestViewed(pullRequestKey);
+
+  return <ChangesRows {...rows} viewed={viewed} />;
 }
 
 function pickerNote(options: ReviewOptions, offered: number, none: string): readonly FieldAct[] {
@@ -751,6 +848,7 @@ function PullRequestPage({
 
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);
+  const rereadMarks = usePullRequestViewedRefresh(key);
   const writes = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
@@ -761,8 +859,11 @@ function PullRequestPage({
   const [asked, setAsked] = useState<AskedPress | undefined>(undefined);
   const [writing, setWriting] = useState<ReviewWriting | undefined>(undefined);
   const pullRequest = heldValue(parts.pullRequest)?.pullRequest ?? undefined;
+  const held = usePullRequestChangesHeld(key, pullRequest?.merging?.headSha);
   const checks = heldValue(parts.checks)?.pullRequest?.checks;
   const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
+  // Note that a read of the earlier entries that failed says so on their row, a tap on which reads them again.
+  const older = useConversationOlderPages(key, conversation);
   const pendingReview = conversation?.pendingReview ?? null;
   const pendingCount = pendingReview?.comments ?? 0;
 
@@ -1079,6 +1180,8 @@ function PullRequestPage({
   return page(
     <RowList
       look={LIST_LOOK.PLAIN}
+      // Note that a conversation read in pages holds the rows on the screen still as its older page lands above them.
+      holdsRows={older !== undefined}
       onSelect={(row) => {
         const route = pushes.get(row);
 
@@ -1090,11 +1193,15 @@ function PullRequestPage({
           router.push(onOwnTab(thread));
         } else if (row === OPENS_ROW.ON_GITHUB) {
           openInSafari(url);
+        } else if (row === OLDER_ROW) {
+          older?.onRetry();
         } else {
           setOpened((was) => toggled(was, row));
         }
       }}
-      onRefresh={retry}
+      onRefresh={async () => {
+        await Promise.all([retry(), held === undefined ? undefined : rereadMarks()]);
+      }}
     >
       <ListSection>
         {title === undefined || state === undefined ? (
@@ -1235,26 +1342,23 @@ function PullRequestPage({
           reading={parts.checks.standing === HELD_STANDING.NEVER}
           pushes
         />
-        <MarkRow
-          id={PAGE_ROW.CHAPTERS}
-          mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
-          title={PAGE_ROW_WORDS.CHAPTERS}
-          count={chaptersRowCount(
-            chaptersShown(chapters.answer, chapters.generating, {
-              pullRequest: pullRequest?.merging?.headSha,
-              files: pullRequest?.merging?.headSha,
-            }),
-            pullRequest?.merging?.headSha !== undefined,
-          )}
-          pushes
-        />
-        <MarkRow
-          id={PAGE_ROW.FILES}
-          mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
-          title={PAGE_ROW_WORDS.FILES_CHANGED}
-          count={listed === undefined ? undefined : filesRowCount(listed.changedFiles)}
-          pushes
-        />
+        {held === undefined ? (
+          <ChangesRows
+            chapters={chapters}
+            headSha={pullRequest?.merging?.headSha}
+            published={listed?.changedFiles}
+            held={undefined}
+            viewed={NONE_VIEWED}
+          />
+        ) : (
+          <ViewedChangesRows
+            pullRequestKey={key}
+            chapters={chapters}
+            headSha={pullRequest?.merging?.headSha}
+            published={listed?.changedFiles}
+            held={held}
+          />
+        )}
       </ListSection>
       <ListSection
         title={CONVERSATION_WORDS}
@@ -1282,17 +1386,30 @@ function PullRequestPage({
           />
         ) : (
           <>
-            {conversation.earlier === 0 ? null : (
+            {conversation.earlier === 0 ? null : older === undefined ? (
               <MarkRow
                 id={OPENS_ROW.ON_GITHUB}
                 mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
                 title={PULL_REQUEST_READ_WORDS.earlierCount(conversation.earlier)}
                 opens={url}
               />
+            ) : (
+              <MarkRow
+                id={OLDER_ROW}
+                mark={{ symbol: GLYPH.THREAD, tone: STATUS_TONE.NEUTRAL }}
+                title={
+                  older.failed
+                    ? PULL_REQUEST_READ_WORDS.EARLIER_FAILED
+                    : older.reading
+                      ? PULL_REQUEST_READ_WORDS.READING_EARLIER
+                      : PULL_REQUEST_READ_WORDS.earlierToRead(conversation.earlier)
+                }
+                onShown={older.onRead}
+              />
             )}
             {conversation.conversation.flatMap((entry) => [
               <ConversationEntryRow
-                key={entry.url}
+                key={entry.id ?? entry.url}
                 id={entry.url}
                 by={githubFace(entry.by)}
                 standing={

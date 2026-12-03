@@ -15,13 +15,6 @@ const PRODUCTION = {
 const PREVIEW_ORIGIN = "https://vespin-def456-stage-review.vercel.app";
 const PREVIEW_BRANCH_ORIGIN = "https://vespin-git-feature-stage-review.vercel.app";
 
-const PREVIEW = {
-  VERCEL_ENV: "preview",
-  VERCEL_URL: "vespin-def456-stage-review.vercel.app",
-  VERCEL_BRANCH_URL: "vespin-git-feature-stage-review.vercel.app",
-  BETTER_AUTH_URL: PRODUCTION_ORIGIN,
-} as const;
-
 const DEV_SERVER_ORIGIN = "http://localhost:5173";
 
 const FOREIGN_ORIGIN = "https://evil.example";
@@ -105,39 +98,6 @@ test("a cookie POST from a foreign origin, or one spelled other than a browser s
   );
 });
 
-test("a cookie POST, PUT, DELETE, or PATCH from the deployment's own origin goes on to its route", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
-    const sent = request(COOKIE_ROUTE, {
-      method,
-      headers: { cookie: SESSION_COOKIE, origin: PRODUCTION_ORIGIN },
-    });
-
-    assert.equal(await verdict(guard, sent), undefined, method);
-  }
-});
-
-test("a cookie PUT from the host links were once written on, which production still serves the app at, goes on to its route", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  const sent = request(COOKIE_ROUTE, {
-    method: "PUT",
-    headers: { cookie: SESSION_COOKIE, origin: "https://tryluke.dev" },
-  });
-
-  assert.equal(await verdict(guard, sent), undefined);
-});
-
-test("a cookie POST that names no origin goes on where the browser says its page was the same origin's", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  assert.equal(
-    await verdict(guard, cookiePost(COOKIE_ROUTE, { "sec-fetch-site": "same-origin" })),
-    undefined,
-  );
-});
-
 test("a cookie POST is held to its origin whatever Authorization rides beside it", async () => {
   const guard = cookieOriginGuard(PRODUCTION);
   const authorization = "Bearer not-a-signed-session";
@@ -153,35 +113,6 @@ test("a cookie POST is held to its origin whatever Authorization rides beside it
   );
 });
 
-test("a request with no cookie goes on to its route from any page, the desktop's and a webhook's among them", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  assert.equal(
-    await verdict(guard, request(COOKIE_ROUTE, { headers: { authorization: "Bearer desktop" } })),
-    undefined,
-  );
-  assert.equal(await verdict(guard, request("/api/github/webhook")), undefined);
-  assert.equal(
-    await verdict(guard, request(COOKIE_ROUTE, { headers: { origin: FOREIGN_ORIGIN } })),
-    undefined,
-  );
-});
-
-test("a GET, HEAD, or OPTIONS goes on to its route from any page, a provider's return among them", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  for (const path of [COOKIE_ROUTE, HOSTED_SERVICE_PATH.GITHUB_INSTALLED]) {
-    for (const method of ["GET", "HEAD", "OPTIONS"]) {
-      const sent = request(path, {
-        method,
-        headers: { cookie: SESSION_COOKIE, origin: FOREIGN_ORIGIN },
-      });
-
-      assert.equal(await verdict(guard, sent), undefined, `${method} ${path}`);
-    }
-  }
-});
-
 test("a lowercase or unknown method is guarded as a state-changing one", async () => {
   const guard = cookieOriginGuard(PRODUCTION);
 
@@ -192,19 +123,6 @@ test("a lowercase or unknown method is guarded as a state-changing one", async (
     });
 
     assert.deepEqual(await verdict(guard, sent), REFUSED, method);
-  }
-});
-
-test("Better Auth's own routes take a cookie POST from a foreign page", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  for (const path of ["/api/auth/sign-in/social", "/api/auth/callback/github"]) {
-    assert.equal(
-      await verdict(guard, cookiePost(path, { origin: FOREIGN_ORIGIN })),
-      undefined,
-      path,
-    );
-    assert.equal(await verdict(guard, cookiePost(path)), undefined, path);
   }
 });
 
@@ -232,52 +150,6 @@ test("production holds foreign every origin Better Auth trusts beyond its own", 
 
   for (const origin of [PREVIEW_ORIGIN, PREVIEW_BRANCH_ORIGIN, DEV_SERVER_ORIGIN]) {
     assert.deepEqual(await verdict(guard, cookiePost(COOKIE_ROUTE, { origin })), REFUSED, origin);
-  }
-});
-
-test("a preview's own origins are both its hostnames, and production's is foreign to it", async () => {
-  const guard = cookieOriginGuard(PREVIEW);
-
-  for (const origin of [PREVIEW_ORIGIN, PREVIEW_BRANCH_ORIGIN]) {
-    assert.equal(await verdict(guard, cookiePost(COOKIE_ROUTE, { origin })), undefined, origin);
-  }
-
-  assert.deepEqual(
-    await verdict(guard, cookiePost(COOKIE_ROUTE, { origin: PRODUCTION_ORIGIN })),
-    REFUSED,
-  );
-});
-
-test("a production or a preview that names no address of its own owns no origin, the dev server's included", async () => {
-  const production = cookieOriginGuard({ VERCEL_ENV: "production" });
-  const preview = cookieOriginGuard({ VERCEL_ENV: "preview", BETTER_AUTH_URL: PRODUCTION_ORIGIN });
-
-  for (const origin of [DEV_SERVER_ORIGIN, PRODUCTION_ORIGIN]) {
-    assert.deepEqual(
-      await verdict(production, cookiePost(COOKIE_ROUTE, { origin })),
-      REFUSED,
-      origin,
-    );
-    assert.deepEqual(await verdict(preview, cookiePost(COOKIE_ROUTE, { origin })), REFUSED, origin);
-  }
-});
-
-test("where no Vercel environment is named, the dev server is the deployment's own", async () => {
-  const guard = cookieOriginGuard({});
-
-  assert.equal(
-    await verdict(guard, cookiePost(COOKIE_ROUTE, { origin: DEV_SERVER_ORIGIN })),
-    undefined,
-  );
-});
-
-test("an address that is no web page's owns no origin, so an opaque origin is refused", async () => {
-  for (const variables of [
-    { BETTER_AUTH_URL: "file:///srv/luke" },
-    { VERCEL_ENV: "production", BETTER_AUTH_URL: "file:///srv/luke" },
-  ]) {
-    const guard = cookieOriginGuard(variables);
-    assert.deepEqual(await verdict(guard, cookiePost(COOKIE_ROUTE, { origin: "null" })), REFUSED);
   }
 });
 

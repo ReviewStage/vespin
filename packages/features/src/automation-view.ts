@@ -85,6 +85,22 @@ const automationRunsViewSchema = answerView(automationsContract.runs, {
 
 export type AutomationRunsView = typeof automationRunsViewSchema.Type;
 
+/** An automation's runs older than its window holds, asked of the host as a reader scrolls past them, in the workspace the automation stands in, whose Instant surfaces gates it. */
+export const automationRunsOlderParamsSchema = EffectSchema.Struct({
+  automationId: wireUuidSchema,
+  workspaceId: EffectSchema.NonEmptyString,
+});
+
+export type AutomationRunsOlderParams = typeof automationRunsOlderParamsSchema.Type;
+
+/** What an older page of runs came to: whether older runs still stand to be read, none once the history's start is held, or why it was not read. */
+export const automationRunsOlderViewSchema = EffectSchema.Union([
+  EffectSchema.Struct({ more: EffectSchema.Boolean }),
+  automationRunsViewSchema.members[1],
+]);
+
+export type AutomationRunsOlderView = typeof automationRunsOlderViewSchema.Type;
+
 export const AUTOMATION_FOLLOW = {
   WORKSPACE: "workspace",
   RUNS: "runs",

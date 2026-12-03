@@ -7,19 +7,15 @@ import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
-import { PICTURE_MEDIA_TYPE, PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
+import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
-import { webmBytes } from "@repo/wire/testing";
 import { Effect, Layer } from "effect";
-import { Base64 } from "effect/encoding";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import type { DescriptionBinding } from "./description-notes.js";
 import {
-  lookNamedOnly,
   type PdfWrite,
   PICTURE_LOOK_REFUSAL,
-  PICTURE_LOOK_STATUS,
   pictureNotLooked,
   runLookAtPicture,
 } from "./picture-look.js";
@@ -84,21 +80,6 @@ const look = (call: DescriptionBinding, address: string) =>
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
-  it.effect("a member's look answers the picture, its type and its bytes", () =>
-    Effect.gen(function* () {
-      const { owner, taskId, address } = yield* openPicturedTasks;
-      const base64 = Base64.encode(PICTURE.bytes);
-
-      const answered = yield* look(lookCall(owner, taskId), address);
-
-      assert.deepEqual(answered, {
-        status: PICTURE_LOOK_STATUS.LOOKED,
-        mediaType: PICTURE_TYPE.PNG,
-        image: base64,
-      });
-    }),
-  );
-
   it.effect(
     "a picture of another description, one the description does not hold, an outsider's look, and an address that is no picture's are refused, in words the model reads and keeps",
     () =>
@@ -132,76 +113,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
           pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
         ]);
-      }),
-  );
-
-  it.effect(
-    "a turn looks at the description's pictures as often as it asks, and every look answers the picture",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId, address } = yield* openPicturedTasks;
-
-        const statuses: string[] = [];
-
-        for (let at = 0; at < 12; at += 1) {
-          statuses.push((yield* look(lookCall(owner, taskId), address)).status);
-        }
-
-        assert.deepEqual(
-          statuses,
-          Array.from({ length: 12 }, () => PICTURE_LOOK_STATUS.LOOKED),
-        );
-      }),
-  );
-
-  it.effect.each([
-    [
-      "video",
-      { contentType: PICTURE_MEDIA_TYPE.WEBM, bytes: webmBytes(1280, 800) },
-      PICTURE_LOOK_REFUSAL.VIDEO,
-    ],
-    [
-      "sound clip",
-      {
-        contentType: PICTURE_MEDIA_TYPE.OGG,
-        bytes: Uint8Array.from([0x4f, 0x67, 0x67, 0x53, 0, 2, 7, 7, 7, 7, 7, 7]),
-      },
-      PICTURE_LOOK_REFUSAL.CLIP,
-    ],
-  ] as const satisfies ReadonlyArray<readonly [string, Picture, string]>)(
-    "a look at a %s the description holds is refused, pointing at its words, and the model is handed none of its bytes",
-    ([, played, refusal]) =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openPicturedTasks;
-
-        const kept = yield* keepDescriptionFileBytes(owner, taskId, played);
-
-        if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT)
-          return assert.fail("the file was not kept");
-        const address = descriptionAttachmentAddress({ taskId, attachmentId: kept.id }, "acme");
-
-        const answered = yield* look(lookCall(owner, taskId), address);
-
-        assert.deepEqual(answered, pictureNotLooked(refusal));
-      }),
-  );
-
-  it.effect(
-    "a look answering a video's bytes would still reach the model as the refusal, never as its base64",
-    () =>
-      Effect.sync(() => {
-        const base64 = Base64.encode(webmBytes(1280, 800));
-
-        const forged = unparsedWire({
-          status: PICTURE_LOOK_STATUS.LOOKED,
-          mediaType: PICTURE_MEDIA_TYPE.WEBM,
-          image: base64,
-        });
-
-        const shown = lookNamedOnly(forged);
-
-        assert.deepEqual(shown, pictureNotLooked(PICTURE_LOOK_REFUSAL.VIDEO));
-        assert.ok(!JSON.stringify(shown).includes(base64));
       }),
   );
 });

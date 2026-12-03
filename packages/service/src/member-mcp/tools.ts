@@ -3,8 +3,7 @@
  *
  * A tool is declared once here and registered with the SDK by `server.ts`,
  * which runs its effect through the one promise door. Its input is a wire
- * schema: the node a model is shown is wire's own emission, recorded as a
- * golden under `fixtures/json-schema/member-mcp/`, and the SDK is handed the
+ * schema: the node a model is shown is wire's own emission, and the SDK is handed the
  * same declaration as a Standard Schema (`standardSchemaOf`), so a call's
  * arguments are checked against what the model was shown. Its annotations
  * tell the client what the tool does to the member's world, a read touching
@@ -488,7 +487,7 @@ export type MemberMcpServices =
   | AdmittedMember;
 
 /** A tool's input declaration: a wire schema the emitter can show and the reader can read. */
-export type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
+type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
 
 /** What a tool answers: a record the agent reads as JSON. */
 export type MemberMcpToolResult = object;
@@ -755,7 +754,7 @@ const WORKSPACE_WORDS =
 /** `list_workspaces` takes nothing: the member's workspaces are the member's. */
 const NoInputSchema = Schema.Struct({});
 
-export const LIST_WORKSPACES_TOOL = memberMcpTool({
+const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
   description:
     "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, and the member's role in it (owner, admin, or member). Call it first to learn which workspace to work in.",
@@ -3055,7 +3054,10 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
         const listed = yield* listWorkspaceRepositories(userId, workspaceId);
         const added = yield* workspaceTokenRepositories(userId, workspaceId);
 
-        return { ...listed, tokenRepositories: added.repositories };
+        // Note that the App repositories a member unchecked are left out, because no task of the workspace may use them.
+        const { unchecked: _unchecked, ...reachable } = listed;
+
+        return { ...reachable, tokenRepositories: added.repositories };
       }),
     ),
 });

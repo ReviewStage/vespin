@@ -29,7 +29,7 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-"],
+        "flows": ["duo-", "tasks-search-open", "sender"],
         "paths": [
           "apps/mobile/maestro/accessibility-ax3.yaml",
           "apps/mobile/maestro/agent.yaml",
@@ -45,6 +45,7 @@
           "apps/mobile/maestro/following.yaml",
           "apps/mobile/maestro/github-line.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
@@ -91,6 +92,7 @@
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/managers.yaml",
           "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
@@ -118,9 +120,11 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/host/src/fixture-stage.ts",
           "packages/ui-native/src/ask-acts-fit-model.ts",
           "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
+          "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
@@ -133,6 +137,10 @@
     ]
   },
   "areas": [
+    {
+      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
+      "flows": ["agent", "page-comment"]
+    },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
@@ -155,7 +163,15 @@
     },
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sign-in",
+        "notification",
+        "tasks-search-open",
+        "sender"
+      ]
     },
     {
       "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
@@ -544,6 +560,10 @@
         "packages/ui-native/src/kept.ts"
       ],
       "flows": ["keep"]
+    },
+    {
+      "paths": ["packages/ui-native/src/held-menu.tsx"],
+      "flows": ["message-menu", "keep"]
     },
     {
       "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],

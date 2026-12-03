@@ -20,6 +20,39 @@ import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
  * automations a member may start from a preset.
  */
 
+export const SUGGESTION_CARD_COLUMNS = {
+  FILL: "fill",
+  THREE: "three",
+} as const;
+
+export type SuggestionCardColumns =
+  (typeof SUGGESTION_CARD_COLUMNS)[keyof typeof SUGGESTION_CARD_COLUMNS];
+
+const COLUMNS_CLASS = {
+  [SUGGESTION_CARD_COLUMNS.FILL]: "grid-cols-suggestion-cards",
+  [SUGGESTION_CARD_COLUMNS.THREE]: "grid-cols-3 room-narrow:grid-cols-2",
+} as const satisfies Record<SuggestionCardColumns, string>;
+
+/**
+ * The cards alone, with no heading, where what stands around them names
+ * them, such as a dialog's title: `FILL` wraps them at a card's least
+ * width, and `THREE` stands three to a row, two on a phone, as a dialog's
+ * fixed set of choices does.
+ */
+export function SuggestionCardGrid({
+  columns = SUGGESTION_CARD_COLUMNS.FILL,
+  children,
+}: {
+  columns?: SuggestionCardColumns | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={`ui-suggestion-cards grid ${COLUMNS_CLASS[columns]} gap-block-gap`}>
+      {children}
+    </div>
+  );
+}
+
 /** The cards suggested, in a grid that wraps, under `title`, which names the region. */
 export function SuggestionCards({
   title,
@@ -31,9 +64,7 @@ export function SuggestionCards({
   return (
     <section className="ui-suggestions flex w-full flex-col" aria-label={title}>
       <GroupHeader heading={GROUP_HEADING.H2} label={title}>
-        <div className="ui-suggestion-cards grid grid-cols-suggestion-cards gap-block-gap">
-          {children}
-        </div>
+        <SuggestionCardGrid>{children}</SuggestionCardGrid>
       </GroupHeader>
     </section>
   );

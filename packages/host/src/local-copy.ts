@@ -8,9 +8,12 @@
  * and the iPhone (`local-sqlite.ts`), whose kept reads' answers go to
  * `localRows`, its waiting writes to `localOutbox`, and the agent messages
  * the service refused to `localRefused`, each move written whole; and the
- * browser's IndexedDB in a tab (`apps/web`), which keeps the kept reads
- * alone, so a tab's waiting writes and refused messages stay in memory for
- * its life, as they did before it kept any store.
+ * browser's IndexedDB in a tab (`apps/web`), whose queues only the tab that
+ * writes the store keeps, so every other tab's waiting writes and refused
+ * messages stay in memory for its life, as they did before it kept any
+ * store. A tab keeps them only behind an experiment
+ * (`queuesKeptBehindExperiment`): the host hands its open a gate, and while
+ * it is shut nothing new is kept (`queuesKeptWhen`).
  *
  * Each kept read draws from it as it first stands (`loaded`), before the
  * service answers, as Linear's local bootstrap does, and its follow reads
@@ -31,8 +34,9 @@
  *
  * The held reads' last answers (`held-kept.ts`) are kept beside them where
  * the backend keeps them, so a launch draws a Manager's chat a window opened
- * before the service answers; a browser tab's backend keeps none, and its
- * held reads stand in memory for the tab's life, as they did before.
+ * before the service answers. A browser tab's backend keeps them too, but
+ * says they are drawn only behind an experiment (`heldDrawnBehindExperiment`),
+ * which the host reads as each is loaded.
  *
  * The words the kept Inbox messages say (`kept-words.ts`) stand beside the
  * kept collections, opened with them (`LocalStoreOpened.collections`), and
@@ -49,7 +53,7 @@ import type {
   QueuedEntry,
   RowsStore,
 } from "@repo/sync";
-import { Context, Effect, Exit, Result, Scope, Stream } from "effect";
+import { Context, Effect, Exit, Option, Result, Schema, Scope, Stream } from "effect";
 import type { HeldKeptStore } from "./held-kept.js";
 import { type HeardWords, heardWords, type KeptWords, keptWordsInMemory } from "./kept-words.js";
 import type { KeptCollections, LocalDatabaseFailed } from "./local-database.js";
@@ -85,9 +89,9 @@ export interface LocalQueues {
 export interface LocalStoreOpened {
   /** The pool's kept reads. */
   readonly rows: RowsStore;
-  /** The waiting writes and refused messages; none where the backend keeps them in memory, as a browser tab does. */
+  /** The waiting writes and refused messages; none where the backend keeps them in memory, as a browser tab that does not write the store does. */
   readonly queues: LocalQueues | undefined;
-  /** The held reads' last answers; none where the backend keeps none, as a browser tab does. */
+  /** The held reads' last answers; none where the backend keeps none. */
   readonly held?: HeldKeptStore | undefined;
   /** Opens the database of collections kept on disk whole beside it, with the words their Inbox messages say, in the caller's scope; none where the platform keeps every kind in memory. */
   readonly collections: Effect.Effect<
@@ -107,6 +111,10 @@ export interface LocalStoreBackendSeam {
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
   /** Whether the platform keeps collections on disk beside the store (`LocalDatabaseDriverSeam.collections`), as the iPhone does, which keeps the Inbox kind there. */
   readonly keepsCollections: boolean;
+  /** Whether the held reads' kept answers are drawn only where Instant surfaces is on in a workspace of the account, as the browser tab's are while that experiment runs; none draws them always, as the Mac and the iPhone do. */
+  readonly heldDrawnBehindExperiment?: boolean | undefined;
+  /** Whether a new waiting write or refused message is kept only where Instant surfaces is on in a workspace of the account (`queuesKeptWhen`), as the browser tab's are while that experiment runs; none keeps them always, as the Mac and the iPhone do. */
+  readonly queuesKeptBehindExperiment?: boolean | undefined;
 }
 
 /**
@@ -164,10 +172,85 @@ function reported(
 }
 
 /**
- * The local copy on `backend`, for as long as the caller's scope stands,
- * which closes a store still open.
+ * A refused message's client key, the one it was sent under, which stays as
+ * long as it stands however its refusal moves: at its top for an agent's
+ * (`agent-queue-writes.ts`), under `managerChat` for a Manager chat's
+ * (`manager-chat-follow.ts`); none for one of another shape.
  */
-export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
+const decodeRefusedKey = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ clientKey: Schema.String }),
+    Schema.Struct({ managerChat: Schema.Struct({ clientKey: Schema.String }) }),
+  ]),
+);
+
+/** `entries` by their client keys, in order, each without one left out. */
+function refusedByKey(entries: readonly unknown[]): Map<string, unknown> {
+  return new Map(
+    entries.flatMap((entry) =>
+      Option.match(decodeRefusedKey(entry), {
+        onNone: () => [],
+        onSome: (key) => [["clientKey" in key ? key.clientKey : key.managerChat.clientKey, entry]],
+      }),
+    ),
+  );
+}
+
+/**
+ * `queues` keeping nothing new while `on` says not, as a browser tab's are
+ * while Instant surfaces runs as an experiment: a write that may wait, and a
+ * message the service refused, are then held in memory alone, as they were
+ * before the tab kept any. Note that a write standing down, and a refused
+ * message let go, leave the store whether or not it is on, so one kept
+ * while it was on is never laid back once it is gone, and that what an open
+ * lays back is read before any workspace is drawn, so it is what was kept
+ * while it was on. While it is off, a refused message the store holds
+ * already, told by its client key, is kept as it now stands, since its
+ * refusal moves under the same key as it is sent again or rewound.
+ */
+function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): LocalQueues {
+  /** The client keys of the refused messages the store holds, as they were last read or kept. */
+  let refusedStored = new Set<string>();
+
+  return {
+    outbox: {
+      added: (entry) => Effect.suspend(() => (on() ? outbox.added(entry) : Effect.void)),
+      removed: outbox.removed,
+      restored: outbox.restored,
+    },
+    refused: {
+      keep: (entries) =>
+        Effect.suspend(() => {
+          const stored = refusedStored;
+
+          const kept = on()
+            ? entries
+            : [...refusedByKey(entries)].flatMap(([key, entry]) =>
+                stored.has(key) ? [entry] : [],
+              );
+
+          refusedStored = new Set(refusedByKey(kept).keys());
+
+          return refused.keep(kept);
+        }),
+      kept: Effect.tap(refused.kept, (entries) =>
+        Effect.sync(() => {
+          refusedStored = new Set(refusedByKey(entries).keys());
+        }),
+      ),
+    },
+  };
+}
+
+/**
+ * The local copy on `backend`, for as long as the caller's scope stands,
+ * which closes a store still open; where `queuesOn` is handed, the queues it
+ * opens keep nothing new while it says not (`queuesKeptWhen`).
+ */
+export const localCopy = Effect.fn("host/localCopy")(function* (
+  backend: LocalStoreBackendSeam,
+  queuesOn?: () => boolean,
+) {
   const { keepsCollections } = backend;
   let opened: Opened | undefined;
   /** The words kept while no store is open, which a sign-out lets go. */
@@ -236,7 +319,12 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
         return [];
       }
 
-      const { rows, queues } = store.success;
+      const { rows } = store.success;
+
+      const queues =
+        store.success.queues === undefined || queuesOn === undefined
+          ? store.success.queues
+          : queuesKeptWhen(store.success.queues, queuesOn);
 
       if (queues !== undefined) yield* refusedOpened(queues.refused, scope);
 

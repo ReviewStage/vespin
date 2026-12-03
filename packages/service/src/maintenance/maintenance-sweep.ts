@@ -59,7 +59,7 @@ interface MaintenanceSweepAnswer {
   transcriptMarks: Swept<number>;
 }
 
-export const SWEEP_FAILED = { failed: true } as const;
+const SWEEP_FAILED = { failed: true } as const;
 
 type Swept<A> = A | typeof SWEEP_FAILED;
 

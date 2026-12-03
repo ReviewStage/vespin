@@ -32,6 +32,14 @@ export const CHOICE_LOOK = {
 
 export type ChoiceLook = (typeof CHOICE_LOOK)[keyof typeof CHOICE_LOOK];
 
+/** How tall a settings-row list's rows stand: a settings card's own, or one line each at a list's height, what stands under the label set after it instead. */
+export const CHOICE_DENSITY = {
+  REGULAR: "regular",
+  COMPACT: "compact",
+} as const;
+
+export type ChoiceDensity = (typeof CHOICE_DENSITY)[keyof typeof CHOICE_DENSITY];
+
 export const CHOICE_FLOW = {
   DOWN: "down",
   ACROSS: "across",
@@ -85,6 +93,9 @@ const CARD = "ui-choice-card flex flex-col gap-2 p-3 rounded-control";
 
 const ROWS_ROW = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-settings-row-block";
 
+/** A compact settings row: a list's block inset rather than a settings card's, so each option stands one line tall. */
+const ROWS_ROW_COMPACT = "ui-choice-card flex flex-col gap-2 px-settings-row-inline py-row-inset";
+
 const ROWS_BODY_INSET = "ps-[calc(var(--ui-space-16)+var(--ui-space-12))]";
 
 const CARD_RING = {
@@ -135,6 +146,8 @@ export interface ChoiceListOpen<Value extends string> extends ChoiceListBase<Val
   busy?: boolean | undefined;
   readOnly?: boolean | undefined;
   look?: ChoiceLook | undefined;
+  /** How tall a settings-row list's rows stand; a settings card's own where none is named. */
+  density?: ChoiceDensity | undefined;
   numbered?: boolean | undefined;
   flow?: ChoiceFlow | undefined;
   focusRef?: React.RefObject<HTMLButtonElement | null> | undefined;
@@ -188,12 +201,15 @@ function asWritten(written: string): ReactNode {
 function ChoiceWords({
   option,
   look,
+  compact = false,
   after,
   number,
   words = asWritten,
 }: {
   option: ChoiceOption<string>;
   look?: ChoiceLook | undefined;
+  /** Whether its state stands after the label on its line rather than under it. */
+  compact?: boolean;
   after?: ReactNode;
   number?: number | undefined;
   words?: WordsDrawer | undefined;
@@ -210,7 +226,18 @@ function ChoiceWords({
           )}
         >
           <ReplayWords masked={option.replayMasked}>{words(option.label)}</ReplayWords>
-          {hung}
+          {!compact || option.state === undefined || option.state === null ? null : (
+            <>
+              {/* Note that the margin spaces the words only visually, so a hidden space keeps the label and its state apart in the accessible name. */}
+              <span className="sr-only">{"\u00a0"}</span>
+              <span className="ui-choice-state ms-icon-gap text-caption text-muted-foreground">
+                {option.state}
+              </span>
+            </>
+          )}
+          {hung === undefined || hung === null ? null : (
+            <span className="ui-choice-after ms-icon-gap inline-flex align-baseline">{hung}</span>
+          )}
         </span>
         {option.badge === undefined && number === undefined ? null : (
           <span className="ui-choice-end inline-flex flex-none items-center gap-2">
@@ -230,7 +257,7 @@ function ChoiceWords({
           </span>
         )}
       </span>
-      {option.state === undefined || option.state === null ? null : (
+      {compact || option.state === undefined || option.state === null ? null : (
         <span className="ui-choice-state text-caption">{option.state}</span>
       )}
       {option.detail === undefined ? null : (
@@ -280,6 +307,7 @@ function RowInside({
   option,
   checked,
   look,
+  compact = false,
   number,
   words,
 }: {
@@ -287,6 +315,7 @@ function RowInside({
   option: ChoiceOption<string>;
   checked: boolean;
   look: ChoiceLook;
+  compact?: boolean;
   number: number | undefined;
   words: WordsDrawer | undefined;
 }): React.JSX.Element {
@@ -306,7 +335,7 @@ function RowInside({
           {option.mark}
         </span>
       )}
-      <ChoiceWords option={option} look={look} number={number} words={words} />
+      <ChoiceWords option={option} look={look} compact={compact} number={number} words={words} />
     </>
   );
 }
@@ -324,6 +353,7 @@ function ChoiceRow({
   readOnly,
   dims,
   look,
+  compact = false,
   across,
   number,
   focusRef,
@@ -338,6 +368,8 @@ function ChoiceRow({
   readOnly: boolean;
   dims: boolean;
   look: ChoiceLook;
+  /** Whether a settings row stands one line tall (`CHOICE_DENSITY.COMPACT`). */
+  compact?: boolean;
   across: boolean;
   number: number | undefined;
   focusRef: React.RefObject<HTMLButtonElement | null> | undefined;
@@ -387,6 +419,7 @@ function ChoiceRow({
       option={option}
       checked={checked}
       look={look}
+      compact={compact}
       number={number}
       words={words}
     />
@@ -404,7 +437,7 @@ function ChoiceRow({
   return (
     <div
       className={cn(
-        rows ? ROWS_ROW : CARD,
+        rows ? (compact ? ROWS_ROW_COMPACT : ROWS_ROW) : CARD,
         !rows && (checked ? CARD_RING.picked : CARD_RING.rest),
         option.detail !== undefined && "opacity-55",
       )}
@@ -447,6 +480,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
     words,
     select = CHOICE_SELECT.ONE,
     look = CHOICE_LOOK.PLAIN,
+    density = CHOICE_DENSITY.REGULAR,
     numbered = false,
     flow = CHOICE_FLOW.DOWN,
   } = props;
@@ -494,6 +528,7 @@ function OpenChoices<Value extends string>(props: ChoiceListOpen<Value>): React.
       readOnly={readOnly}
       dims={!readOnly && !held(look)}
       look={look}
+      compact={density === CHOICE_DENSITY.COMPACT}
       across={flow === CHOICE_FLOW.ACROSS}
       number={numbered && index < CHOICE_NUMBERED_ROWS ? index + 1 : undefined}
       focusRef={option === landing ? focusRef : undefined}

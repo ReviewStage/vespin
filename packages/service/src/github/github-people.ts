@@ -371,6 +371,8 @@ export const namedOverviewConversation = /* @__PURE__ */ Effect.fn("web/namedOve
 
     return {
       earlier: read.earlier,
+      ...(read.cursor === undefined ? undefined : { cursor: read.cursor }),
+      ...(read.after === undefined ? undefined : { after: read.after }),
       reviewers: read.reviewers.map(({ account: held, state }) => ({ by: person(held), state })),
       conversation: read.conversation.map(
         ({ account: held, state, threads, reactions, subject, ...entry }) => ({

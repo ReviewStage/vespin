@@ -3,6 +3,7 @@
 import {
   Button,
   Divider,
+  Group,
   HStack,
   Image,
   Spacer,
@@ -29,6 +30,8 @@ import {
   id,
   lineLimit,
   monospacedDigit,
+  onDisappear,
+  onGeometryChange,
   onScrollPhaseChange,
   overlay,
   padding,
@@ -95,6 +98,7 @@ import type { MediaSize } from "./media-frame.js";
 import { MESSAGE_SEAT } from "./message-row.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
+import { ProblemLine } from "./problem-line.js";
 import { PendingTag } from "./pull-request-page.js";
 import { type MessageReminded, ReminderMark } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
@@ -146,6 +150,12 @@ const THREAD_REPLIES = "thread-replies";
 
 /** The id of the line under the messages that says how many more replies stand elsewhere, a scroll target as each run is. */
 const THREAD_MORE = "thread-more";
+
+/** The id of the line under the thread's first message where its earlier messages stand, a scroll target as each run is. */
+const THREAD_OLDER = "thread-older";
+
+/** The press that asks the earlier messages again once their read failed, the panel's words. */
+const OLDER_RETRY = "Try again";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE.ROW },
@@ -269,6 +279,20 @@ export type ThreadMessage = {
   readonly reminded?: MessageReminded | undefined;
 };
 
+/** The line under a thread's first message where messages older than those it draws stand, which asks for their page as the reader scrolls to it. */
+type ThreadOlderLine = {
+  /** What it says, such as "Earlier messages", or that they are being read, or why they could not be; none once every earlier message is read, when the line goes and the first message still stands alone, so the runs under it keep their heads. */
+  readonly words?: string | undefined;
+  /** Whether the last read of them failed, so the line stands as a problem with Try again rather than asking again as it shows. */
+  readonly failed: boolean;
+  /** The oldest message drawn before any earlier page was read, by its id, which always heads a run of its own, so a page laid above it never takes the run the reader is on; none where none is known. */
+  readonly from?: string | undefined;
+  /** Told on each draw while the system shows the line, which reads the next page where one is not out. */
+  readonly onShown: () => void;
+  /** Reads the page again once its read failed. */
+  readonly onRetry: () => void;
+};
+
 /** A line of what happened to a thread: who did it, what they did in the panel's words, when, and an agent's why for a withdrawn ask. */
 export type ThreadEvent = {
   readonly key: string;
@@ -322,6 +346,8 @@ type ThreadPageProps = {
   readonly standing?: string | undefined;
   /** What the thread is on, drawn under its heading in React Native views, such as a review thread's lines (`DiffExcerpt`); none for a thread on nothing more than its title says. */
   readonly excerpt?: ReactNode | undefined;
+  /** The line under the thread's first message where its earlier messages stand, read as the reader scrolls to it; none where every message it holds is drawn. */
+  readonly older?: ThreadOlderLine | undefined;
   /** The replies the thread holds that were not read, which open where they are kept, said under its messages as the panel's card says them ("2 more replies on GitHub"); none where every one was read. */
   readonly more?: { readonly words: string; readonly onPress: () => void } | undefined;
   /** That the words a quoted title stands on were deleted since, said over it, led by the delete glyph, the title struck through under it, as the panel's thread says "Original content deleted" over its old quote; none while they stand. */
@@ -333,6 +359,67 @@ type ThreadPageProps = {
   /** What stands at the page's foot under its scroll, such as a split view's composer (`ComposerFoot`). */
   readonly foot?: ReactNode | undefined;
 };
+
+/**
+ * The line under a thread's first message where its earlier messages stand:
+ * their words muted, told to its page (`onStanding`) whether it stands in
+ * the window's view as it moves, or, once their read failed, the problem with Try again. Note
+ * that it is a scroll target of its own, as the rule counting the replies
+ * is.
+ */
+function OlderLine({
+  words,
+  failed,
+  onRetry,
+  onStanding,
+}: Pick<ThreadOlderLine, "failed" | "onRetry"> & {
+  readonly words: string;
+  readonly onStanding: (shown: boolean) => void;
+}) {
+  const colors = useColors();
+  const { height: viewport } = useWindowDimensions();
+
+  // Note that the line is told in view by its frame in the window, as a feed's card is, because the page's stack is not lazy, so SwiftUI shows every row of it at once, the line above the reader's view included.
+  const modifiers = useMemo(
+    () => [
+      padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+      id(THREAD_OLDER),
+      onGeometryChange(({ y, height }) => onStanding(y + height > 0 && y < viewport)),
+      onDisappear(() => onStanding(false)),
+    ],
+    [onStanding, viewport],
+  );
+
+  return (
+    <Group modifiers={modifiers}>
+      {failed ? (
+        <HStack spacing={SPACE.ROW}>
+          <ProblemLine text={words} />
+          <Button onPress={onRetry} modifiers={[buttonStyle("plain")]}>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+                foregroundStyle(colors.TEXT),
+              ]}
+            >
+              {OLDER_RETRY}
+            </Text>
+          </Button>
+          <Spacer />
+        </HStack>
+      ) : (
+        <HStack>
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            {words}
+          </Text>
+          <Spacer />
+        </HStack>
+      )}
+    </Group>
+  );
+}
 
 /** A thread's heading under its bar: its path where it heads the page, its title in the page heading's style, semibold, or the words it stands on quoted in the row title's style, muted and cut to two lines, and how it ended under it in the row line's style, muted, once it is settled. */
 function ThreadHead({
@@ -1031,6 +1118,7 @@ function ThreadPageBody(props: ThreadPageProps) {
     replies,
     opening,
     excerpt,
+    older,
     more,
     acts = [],
     menu,
@@ -1049,8 +1137,19 @@ function ThreadPageBody(props: ThreadPageProps) {
   const reduceMotion = useReduceMotion();
   const bound = useFirstMeasureBound();
 
-  const root = replies?.root;
-  const runs = useMemo(() => threadRuns(messages, root), [messages, root]);
+  // Note that the thread's first message stands alone where its earlier messages are read under it, as it does over the rule counting its replies.
+  const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
+  const leads = older?.from;
+  const runs = useMemo(() => threadRuns(messages, root, leads), [messages, root, leads]);
+
+  // Whether the line where the earlier messages stand is in view, which asks their next page on each draw while it is, as the panel's line asks as it nears the view.
+  const [olderSeen, showOlder] = useState(false);
+  const olderShown = olderSeen && older?.words !== undefined;
+  const onOlderShown = older?.onShown;
+
+  useEffect(() => {
+    if (olderShown) onOlderShown?.();
+  });
 
   // Whether the reader stands scrolled back from the newest message, read where each scroll settles, and the place the page scrolls to by id.
   const [away, setAway] = useState(false);
@@ -1118,7 +1217,8 @@ function ThreadPageBody(props: ThreadPageProps) {
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
-              defaultScrollAnchorForRole(away ? "top" : "bottom", "sizeChanges"),
+              // Note that while the earlier messages' line stands in view the foot holds instead, so a page laid above the messages the reader is on moves none of them, the line and the first message going up past the bar.
+              defaultScrollAnchorForRole(away && !olderShown ? "top" : "bottom", "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
               scrollPosition(position, { anchor: "bottom" }),
               settled,
@@ -1173,6 +1273,14 @@ function ThreadPageBody(props: ThreadPageProps) {
                     </VStack>
                     {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
                       <RepliesRule count={replies.count} />
+                    ) : null}
+                    {older?.words !== undefined && first.id === root ? (
+                      <OlderLine
+                        words={older.words}
+                        failed={older.failed}
+                        onRetry={older.onRetry}
+                        onStanding={showOlder}
+                      />
                     ) : null}
                   </Fragment>
                 );

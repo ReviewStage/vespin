@@ -71,6 +71,7 @@ import {
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
   managerChatUnsendParamsSchema,
+  managerThreadsOlderParamsSchema,
   replyButtonAnswerViewSchema,
   replyButtonParamsSchema,
   replyButtonPressAnswerViewSchema,
@@ -285,6 +286,14 @@ export const AGENT_ACTS = declaredActs({
     input: managerChatOlderParamsSchema,
     output: agentTranscriptOlderAnswerSchema,
     refusal: "Could not read the Manager's earlier messages on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_MANAGER_THREADS_OLDER: hostAct({
+    input: managerThreadsOlderParamsSchema,
+    output: agentTranscriptOlderAnswerSchema,
+    refusal: "Could not read your earlier Manager threads on this system.",
     panelOnly: true,
     door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
@@ -638,6 +647,12 @@ export const AGENT_ACTS = declaredActs({
   }),
 });
 
+/** A Manager's followers as a window holds them: the Manager, and the workspace whose Instant surfaces gates keeping them. */
+const agentFollowersFollowSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  agentId: EffectSchema.NonEmptyString,
+});
+
 export const AGENT_FOLLOWS = liveFollows({
   HOSTS_FOLLOW: liveFollow({
     slice: LIVE_READ.HOSTS,
@@ -675,6 +690,17 @@ export const AGENT_FOLLOWS = liveFollows({
     retry: {
       name: "AGENTS_ORIGIN_RETRY",
       refusal: "Could not read the run that started the agent again on this system.",
+    },
+  }),
+  AGENTS_FOLLOWERS_FOLLOW: liveFollow({
+    slice: LIVE_READ.AGENT_FOLLOWERS,
+    hold: HOLD.WINDOW,
+    key: agentFollowersFollowSchema,
+    refusal: "Could not follow the Manager's followers on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_FOLLOWERS_RETRY",
+      refusal: "Could not read the Manager's followers again on this system.",
     },
   }),
   AGENTS_REPLY_BUTTON_FOLLOW: liveFollow({

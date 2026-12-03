@@ -141,6 +141,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { type Ephemeral, keptOf } from "./read-keeping.js";
 import {
   type CollectionMark,
   type KeepCollection,
@@ -243,6 +244,13 @@ export interface KeptRead<Row> {
     readonly size: (row: Row) => number;
     readonly within: number;
   };
+  /**
+   * The row the store hands back must read as, the kind's row as it
+   * is now: where any does not, as one kept at another shape, the store's
+   * copy is passed over as though it kept none, cursor and all, and the
+   * read waits on the service. None takes every row as it was kept.
+   */
+  readonly row?: Schema.Top;
 }
 
 /** A synced row as the store is handed it, by its key. */
@@ -327,9 +335,10 @@ export interface PoolRead<Row, Change = unknown> {
   /**
    * That the read's answers are kept on disk, where the pool has a store:
    * only the service's rows, never a write drawn over them, and nothing as
-   * its scope closes, so quitting never empties the store.
+   * its scope closes, so quitting never empties the store; or that it keeps
+   * nothing, and why (`read-keeping.ts`), which every read declares.
    */
-  readonly kept?: KeptRead<Row>;
+  readonly kept: KeptRead<Row> | Ephemeral;
   /**
    * That the read answers every row of its kind the account reaches, so on
    * a kind kept on disk (`RowKind.stored`) its whole answer replaces what is
@@ -591,7 +600,7 @@ export interface EntityPool {
    * Lays `entries` over the rows as writes waiting for the service, behind
    * those waiting already, each by the declaration among `writes` its name
    * names; one no declaration names, or whose input no longer reads, is
-   * dropped.
+   * dropped, and removed from the store's outbox.
    */
   readonly requeue: (
     entries: readonly QueuedEntry[],
@@ -869,7 +878,7 @@ function unreported<Row extends object, Change>(
   if (keys.some((key) => standingOver(rows, key))) rows.heard();
 
   for (const holding of rows.reads) {
-    if (holding.read.kept === undefined || holding.reportsWhole) continue;
+    if (keptOf(holding.read.kept) === undefined || holding.reportsWhole) continue;
 
     for (const key of keys) holding.unreported.add(key);
   }
@@ -1158,15 +1167,17 @@ function loadedFrom<Row extends object, Change>(
   holding: Holding<Row, Change>,
   store: RowsStore,
 ): Effect.Effect<KeptLoad | undefined> {
-  const kept = holding.read.kept;
+  const kept = keptOf(holding.read.kept);
 
   if (kept === undefined) return Effect.undefined;
 
   return Effect.flatMap(
     store.loaded({ read: kept.name, kind: kept.kind, workspace: kept.workspace }),
     (load) => {
-      if (load === undefined) return Effect.undefined;
-      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names.
+      // Note that a copy holding a row of another shape is passed over whole, since a row with no key would refuse the collection and one read past its cursor would lack what moved.
+      if (load === undefined || (kept.row !== undefined && !load.rows.every(Schema.is(kept.row))))
+        return Effect.undefined;
+      // SAFETY: the store hands back only rows it was handed as this kind's (`KeptAnswer`), under the kind it names, and `row` checks them where the read names it.
       const keyed = new Map(load.rows.map((row) => [rows.kind.key(row as Row), row as Row]));
       const synced = rows.synced.held();
       holding.reported = keyed;
@@ -1337,10 +1348,12 @@ function stood<Row extends object, Change>(
       ),
     ),
     ({ holding, load }): HeldRows<Row, Change> => {
+      const keptRead = keptOf(read.kept);
+
       const marked =
-        read.kept === undefined
+        keptRead === undefined
           ? undefined
-          : keptCursors(rows.synced, read.kept)[read.kept.workspace ?? NO_WORKSPACE];
+          : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
       const stored = rows.synced.kept ? marked : load?.cursor;
 
@@ -1351,7 +1364,7 @@ function stood<Row extends object, Change>(
           // Note that each branch commits at once and answers the draws it owes, so a kept answer is read before any other read is drawn and another answer can land.
           const committed = (): Effect.Effect<readonly string[]> => {
             const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
-            const mark = cursorMark(rows.synced, read.kept, how);
+            const mark = cursorMark(rows.synced, keptRead, how);
 
             if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, mark);
 
@@ -1366,10 +1379,9 @@ function stood<Row extends object, Change>(
 
           return Effect.suspend(() => {
             const drawn = committed();
-            const { kept } = read;
 
-            if (rowsStore === undefined || kept === undefined || rows.synced.kept) return drawn;
-            const answer = reported(rows, holding, kept, how);
+            if (rowsStore === undefined || keptRead === undefined || rows.synced.kept) return drawn;
+            const answer = reported(rows, holding, keptRead, how);
 
             // Note that the store is told before any read is drawn, so it hears answers in the order they were taken, and uninterruptibly with the draws, so neither its baseline nor the reads fall behind the commit.
             return Effect.uninterruptible(Effect.andThen(rowsStore.answered(answer), drawn));
@@ -1836,10 +1848,11 @@ function written<Row extends object, Change, Input, Answer>(
   });
 }
 
-/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped. */
+/** Each of `entries` laid back over the rows by the declaration its name names among `writes`, in order; one none names, or whose input no longer reads, dropped from `outbox` too, so it is not kept to be dropped again at every launch. */
 function requeued(
   entries: readonly QueuedEntry[],
   writes: readonly AnyWrite[],
+  outbox: OutboxStore | undefined,
   rewritten: <Row extends object, Change, Input, Answer>(
     declaration: WriteDeclaration<Row, Change, Input, Answer>,
     input: Input,
@@ -1858,16 +1871,17 @@ function requeued(
     entries,
     (entry) => {
       const named = byName.get(entry.name);
+      const dropped = outbox === undefined ? Effect.void : outbox.removed(entry);
 
-      if (named === undefined) return Effect.void;
+      if (named === undefined) return dropped;
 
       return named((declaration) => {
         const plan = declaration.queue;
 
-        if (plan === undefined) return Effect.void;
+        if (plan === undefined) return dropped;
         const input = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(entry.input));
 
-        return input === undefined ? Effect.void : rewritten(declaration, input, entry.key);
+        return input === undefined ? dropped : rewritten(declaration, input, entry.key);
       });
     },
     { discard: true },
@@ -2029,7 +2043,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       queued: () => queue.waiting.map((each) => each.entry),
       queueMoves: Stream.fromPubSub(queue.moves),
       requeue: (entries, writes) =>
-        requeued(entries, writes, (declaration, input, key) =>
+        requeued(entries, writes, queue.options?.store?.outbox, (declaration, input, key) =>
           Effect.asVoid(
             Effect.flatMap(rowsOf(declaration.kind), (rows) =>
               written(rows, queue, declaration, input, key),

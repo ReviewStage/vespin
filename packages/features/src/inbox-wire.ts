@@ -734,6 +734,60 @@ export function inboxThreadOrder(
   return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
 }
 
+/** The oldest message of the newest run a thread's carried messages hold, below which older ones may stand; none where it holds no more than that run, so it holds the thread whole. */
+export function inboxThreadRunStart<Message extends { readonly id: string }>(
+  thread: readonly Message[],
+): Message | undefined {
+  return thread.length > INBOX_BOUNDS.MAX_MESSAGES_READ
+    ? thread[thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ]
+    : undefined;
+}
+
+/** `held` and `more` as one run, each message once, in the thread's order. */
+export function inboxThreadJoined<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(held: readonly Message[], more: readonly Message[]): readonly Message[] {
+  const ids = new Set(held.map((message) => message.id));
+
+  return [...held, ...more.filter((message) => !ids.has(message.id))].toSorted(inboxThreadOrder);
+}
+
+/** A thread's messages with the older ones read among them, each once, in the thread's order, so each older one lands below every message drawn after the first. */
+export function inboxThreadWithOlder<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(thread: readonly Message[], older: readonly Message[]): readonly Message[] {
+  return older.length === 0 ? thread : inboxThreadJoined(thread, older);
+}
+
+/**
+ * What a thread's earlier pages keep of `was` as its carried messages move
+ * to `thread`: the messages its newest run let go, older than the new
+ * run's start, where the run only slid on. None where the pages no longer
+ * join what is carried and are read again: the new run starts past every
+ * message `was` carried, so one may stand unseen between them, or a message
+ * carried outside the run, as an open ask pinned there, left it, so its
+ * copy held is stale. A message gone from within the run, as one deleted,
+ * is not kept.
+ */
+export function inboxThreadLetGo<
+  Message extends { readonly createdAt: number; readonly id: string },
+>(was: readonly Message[], thread: readonly Message[]): readonly Message[] | undefined {
+  const start = inboxThreadRunStart(thread);
+
+  if (start === undefined) return [];
+  const carried = new Set(thread.map((message) => message.id));
+  const wasStart = inboxThreadRunStart(was);
+  const wasRun = wasStart === undefined ? 0 : was.length - INBOX_BOUNDS.MAX_MESSAGES_READ;
+
+  const unpinned = was.slice(0, wasRun).some((message) => !carried.has(message.id));
+
+  if (unpinned || !was.some((message) => message.id === start.id)) return undefined;
+
+  return was
+    .slice(wasRun)
+    .filter((message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0);
+}
+
 export const inboxMessageSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   author: literalsReadingUnknown(Object.values(INBOX_MESSAGE_AUTHOR), INBOX_MESSAGE_AUTHOR.AGENT),
@@ -829,7 +883,7 @@ export const inboxAnsweredSchema = EffectSchema.Struct({
   ...writtenIn,
 });
 
-export const INBOX_ANSWER_LEAD = "Thread answer";
+const INBOX_ANSWER_LEAD = "Thread answer";
 
 export const inboxCloseRequestSchema = EffectSchema.Struct({
   revision: countedNumber,
@@ -980,7 +1034,7 @@ export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
 
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 
-export const INBOX_MESSAGE_LEAD = "Thread message";
+const INBOX_MESSAGE_LEAD = "Thread message";
 
 export function inboxThreadMessage(item: Pick<InboxItem, "key" | "title">, text: string): string {
   const title = item.title.replace(/\s+/gu, " ").trim();

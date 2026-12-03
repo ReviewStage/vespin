@@ -580,7 +580,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /** Who pays for the next turn of the account's agent on the provider's harness, chosen now as `nextTurnPayerOf` chooses it, and written on the agent (`recordAgentPayer`). */
-export const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,

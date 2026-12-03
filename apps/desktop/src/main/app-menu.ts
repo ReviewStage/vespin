@@ -29,7 +29,7 @@ const SEPARATOR: MenuItemConstructorOptions = { type: "separator" };
 
 const DEVELOPER_TOOLS_CHORD: ShortcutChord = { key: SHORTCUT_KEY.J, option: true };
 
-export const UPDATE_MENU_ACT = {
+const UPDATE_MENU_ACT = {
   CHECK: "check",
   CHECKING: "checking",
   DOWNLOADING: "downloading",
@@ -47,19 +47,19 @@ const UPDATE_MENU_LABELS = {
   [UPDATE_MENU_ACT.GET]: "Download Latest Version",
 } as const satisfies Record<UpdateMenuAct, string>;
 
-export interface UpdateMenu {
+interface UpdateMenu {
   act: UpdateMenuAct;
   onCheck: () => void;
   onInstall: () => void;
   onOpenLatest: () => void;
 }
 
-export interface PanelMenu {
+interface PanelMenu {
   isPanel: (window: BaseWindow) => boolean;
   onReopen: (command?: AppCommand) => void;
 }
 
-export interface ReloadMenu {
+interface ReloadMenu {
   onReload: (window: BaseWindow) => void;
 }
 
@@ -251,7 +251,7 @@ function developerItem(buildLabel: BuildLabelMenu | undefined): MenuItemConstruc
   return { label: "Developer", submenu: [tools, SEPARATOR, label] };
 }
 
-export function appMenuTemplate(
+function appMenuTemplate(
   appName: string,
   update?: UpdateMenu,
   shown: (command: KeyedCommand) => boolean = () => true,

@@ -11,7 +11,7 @@ import {
 } from "@repo/features/pull-request-chapters-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 import {
@@ -121,16 +121,21 @@ export function heldRepositoryChapters(
       tell: dependencies.tell,
       kept:
         dependencies.refusals?.store === undefined
-          ? undefined
+          ? NOT_STORED
           : keptChapters(dependencies.refusals.store),
     }),
-    (slice) => ({
-      ...slice,
-      retry: (key: RepositoryPullRequestKey) =>
-        Effect.andThen(
-          Effect.sync(() => dependencies.refusals?.asked(key)),
-          slice.retry(key),
-        ),
-    }),
+    (slice) => {
+      // Note that a refusal any part heard lets go of the chapters the service last answered, as it let go of their kept copy, so a window let go after a Try again keeps none read before it.
+      dependencies.refusals?.heard((key) => Effect.sync(() => slice.unserve(key)));
+
+      return {
+        ...slice,
+        retry: (key: RepositoryPullRequestKey) =>
+          Effect.andThen(
+            Effect.sync(() => dependencies.refusals?.asked(key)),
+            slice.retry(key),
+          ),
+      };
+    },
   );
 }

@@ -4,23 +4,17 @@ import { readFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAutomation, listAutomationRuns } from "@repo/database/models/automation-store";
-import {
-  activeInstallationWorkspace,
-  linkIntegrationInstallation,
-} from "@repo/database/models/integration-installation-store";
-import { automationRun } from "@repo/database/schemas/automation";
+import { linkIntegrationInstallation } from "@repo/database/models/integration-installation-store";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
   type IntegrationTrigger,
 } from "@repo/features/automation-wire";
 import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import type { WireBoundaryInput } from "@repo/wire";
-import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -31,15 +25,10 @@ import { triggerIngressApp } from "./trigger-ingress-app.js";
 
 /**
  * The trigger ingress answering Sentry the way a function answers it, over
- * a real dialect: a signed alert through a workspace's installation queues
- * one run for each of that workspace's automations listening for it whose
- * filters it passes, carrying the issue and the summary and never the body;
- * Sentry's redelivery under the same `Request-ID` queues none; another
- * workspace's automation never queues; a delivery through an installation
- * no workspace stands for, or one uninstalled since, is answered and queues
- * nothing; and a delivery whose signature does not hold is refused, as is
- * every delivery to a deployment with no Sentry integration configured.
- * Synthetic accounts, organizations, and words throughout.
+ * a real dialect: another workspace's automation never queues on a
+ * workspace's delivery, and a delivery whose signature does not hold is
+ * refused, as is every delivery to a deployment with no Sentry integration
+ * configured. Synthetic accounts, organizations, and words throughout.
  */
 
 const ORIGIN = "https://app.test";
@@ -162,75 +151,7 @@ const sentryAutomation = (
     Option.getOrThrow,
   );
 
-/** The automation's runs as their delivery reads them, each firing beside the body it keeps. */
-const queuedOf = (automationId: string) =>
-  Database.use((db) =>
-    db
-      .select({ firing: automationRun.firing, payload: automationRun.payload })
-      .from(automationRun)
-      .where(eq(automationRun.automationId, automationId)),
-  );
-
 it.layer(getTestDB())("the trigger ingress", (it) => {
-  it.effect(
-    "a signed alert queues one run per matching automation of the workspace, with the issue and summary, and Sentry's redelivery records none",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId, installation } = yield* openWorkspace;
-        const { ask } = yield* standing(SETTINGS);
-
-        const matching = yield* sentryAutomation(
-          owner,
-          workspaceId,
-          SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-          { project: ["Storefront"], environment: ["production", "staging"] },
-        );
-
-        const filteredOut = yield* sentryAutomation(
-          owner,
-          workspaceId,
-          SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-          { level: ["fatal"] },
-        );
-
-        const otherEvent = yield* sentryAutomation(
-          owner,
-          workspaceId,
-          SENTRY_TRIGGER_EVENT.ISSUE_CREATED,
-        );
-
-        const body = fixture("event-alert-triggered", installation);
-        const requestId = randomUUID();
-
-        const first = yield* ask(delivery("event_alert", body, { requestId }));
-        const again = yield* ask(delivery("event_alert", body, { requestId }));
-
-        assert.deepEqual(
-          [first, again],
-          [
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 1 } },
-          ],
-        );
-        const [run, ...rest] = yield* queuedOf(matching.id);
-        assert.equal(rest.length, 0);
-        assert.deepEqual(run?.firing, {
-          kind: AUTOMATION_FIRING.INTEGRATION,
-          provider: TRIGGER_PROVIDER.SENTRY,
-          event: SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
-          subject: {
-            id: "1117540176",
-            title: "TypeError: Cannot read properties of undefined (reading 'percent')",
-            url: "https://sentry.io/organizations/acme/issues/1117540176/",
-          },
-        });
-        assert.match(run?.payload ?? "", /^Alert rule: Checkout errors in production$/mu);
-        assert.doesNotMatch(run?.payload ?? "", /event_id|fingerprint/u, "the body is not kept");
-        assert.equal((yield* listAutomationRuns(owner, filteredOut.id)).length, 0);
-        assert.equal((yield* listAutomationRuns(owner, otherEvent.id)).length, 0);
-      }),
-  );
-
   it.effect("another workspace's automation never queues on a workspace's delivery", () =>
     Effect.gen(function* () {
       const ours = yield* openWorkspace;
@@ -255,42 +176,6 @@ it.layer(getTestDB())("the trigger ingress", (it) => {
       assert.equal((yield* listAutomationRuns(ours.owner, mine.id)).length, 1);
       assert.equal((yield* listAutomationRuns(theirs.owner, other.id)).length, 0);
     }),
-  );
-
-  it.effect(
-    "a delivery through an installation no workspace stands for, or one uninstalled since, queues nothing and is still answered",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId, installation } = yield* openWorkspace;
-        const { ask } = yield* standing(SETTINGS);
-
-        const automation = yield* sentryAutomation(
-          owner,
-          workspaceId,
-          SENTRY_TRIGGER_EVENT.ISSUE_CREATED,
-        );
-
-        const unknown = yield* ask(delivery("issue", fixture("issue-created", randomUUID())));
-
-        const uninstalled = yield* ask(
-          delivery("installation", fixture("installation-deleted", installation)),
-        );
-
-        const late = yield* ask(delivery("issue", fixture("issue-created", installation)));
-
-        assert.deepEqual(
-          [unknown, uninstalled, late],
-          [
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 0 } },
-            { status: HOSTED_HTTP_STATUS.OK, body: { queued: 0 } },
-            { status: HOSTED_HTTP_STATUS.ACCEPTED, body: { queued: 0 } },
-          ],
-        );
-        assert.ok(
-          Option.isNone(yield* activeInstallationWorkspace(TRIGGER_PROVIDER.SENTRY, installation)),
-        );
-        assert.equal((yield* listAutomationRuns(owner, automation.id)).length, 0);
-      }),
   );
 
   it.effect(

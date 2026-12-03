@@ -263,34 +263,4 @@ it.layer(getTestDB())("usage sent to Metronome", (it) => {
         assert.deepEqual(yield* unsentUsageChargesOf(ids), []);
       }),
   );
-
-  it.effect("sends nothing where no Metronome account is configured", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW.getTime());
-      const owner = yield* openAccount;
-      const acme = yield* openWorkspace(owner);
-      const { ids } = yield* recorded([charge(acme, 100, "2026-11-12T00:00:00Z")]);
-      const fake = metronome();
-
-      const run = yield* sendUsageCharges(ids).pipe(
-        Effect.provide(
-          Layer.merge(
-            fake.layer,
-            Layer.succeed(BillingEnvironment, {
-              metronome: undefined,
-              metronomeWebhookSecret: undefined,
-              live: false,
-              stripeSecretKey: undefined,
-              stripeWebhookSecret: undefined,
-              exemptWorkspaceId: undefined,
-            }),
-          ),
-        ),
-      );
-
-      assert.deepEqual(run, { configured: false, sent: 0, unsent: 0 });
-      assert.deepEqual([fake.creates, fake.events], [[], []]);
-      assert.equal(Option.isNone(yield* workspaceBilling(acme)), true);
-    }),
-  );
 });

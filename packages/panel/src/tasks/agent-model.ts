@@ -727,6 +727,12 @@ function unreachedFailure(
         text: `${repository} was renamed, transferred, or deleted on GitHub.`,
         taskId: taskId,
       };
+    case REPOSITORY_UNREACHED.UNCHECKED:
+      return {
+        reason: FAILURE_REASON.CHOOSE_REPOSITORY,
+        text: `${repository} is unchecked in this workspace's GitHub repositories, so ${PRODUCT_NAME} cannot reach it.`,
+        taskId: taskId,
+      };
     case REPOSITORY_UNREACHED.OTHER_WORKSPACE:
       return {
         reason: FAILURE_REASON.MOVE_TASK,

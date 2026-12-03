@@ -11,11 +11,14 @@ import type { BillingStatusAnswer } from "@repo/features/billing-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { type HeldRead, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { askAct } from "./act.js";
+import { useHeld, workspaceBillingQuery } from "./live-reads.js";
 import { QUERY_ROOT } from "./query-keys.js";
+import { useInstantWorkspaceWrites } from "./settings/instant-writes.js";
 import { useTaskWorkspaceOf } from "./tasks/use-task-relation-writes.js";
 
 /** The workspace's billing, read as a place drawing it opens and on Try again. */
@@ -27,6 +30,27 @@ export function billingStatusQuery(workspaceId: string) {
     // Note that the shared client turns focus refetches off, but a member returns from Stripe's page to this window, so it reads the status again as it regains focus.
     refetchOnWindowFocus: true,
   });
+}
+
+/** A workspace's billing as a place reads it under Instant surfaces: whether the host holds it there, and what it holds. */
+interface HeldBilling {
+  readonly instant: boolean;
+  readonly held: HeldRead<BillingStatusAnswer>;
+}
+
+/**
+ * A workspace's billing as the host holds it under Instant surfaces in that
+ * workspace (`LIVE_READ.WORKSPACE_BILLING`), kept across a launch under the
+ * account and the workspace and read again as a window comes forward, as
+ * `billingStatusQuery` is; nothing held where it is off, or where `asks`
+ * says the reader may not ask. Note that whether it is on is answered
+ * beside it, so a place falls back to `billingStatusQuery` where it is not.
+ */
+export function useHeldBilling(workspaceId: string | undefined, asks = true): HeldBilling {
+  const instant = useInstantWorkspaceWrites(workspaceId);
+  const held = useHeld(workspaceBillingQuery(instant && asks ? workspaceId : undefined));
+
+  return { instant, held };
 }
 
 /** Whether billing is on, as a status answers it; off until one is read. */
@@ -41,13 +65,14 @@ export function billingIsLive(status: BillingStatusAnswer | undefined): boolean 
  */
 export function useBillingShown(workspace: Workspace | undefined): boolean {
   const manages = workspace !== undefined && managesWorkspace(workspace);
+  const { instant, held } = useHeldBilling(workspace?.id, manages);
 
   const status = useQuery({
     ...billingStatusQuery(workspace?.id ?? ""),
-    enabled: manages,
+    enabled: manages && !instant,
   });
 
-  return manages && billingIsLive(status.data);
+  return manages && billingIsLive(instant ? heldValue(held) : status.data);
 }
 
 /**

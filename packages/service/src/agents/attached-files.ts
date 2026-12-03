@@ -1,17 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   dataUrl,
-  fileMark,
   type HandedFile,
   inlinedFile,
-  isMentionedText,
   type KeptImage,
   keptImageLine,
-  keptImageMetadata,
-  keptImageOfLine,
   textOf,
 } from "@repo/database/models/attached-file-parts";
-import { COALESCED_LINE_SEPARATOR } from "@repo/database/models/message-reads";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import {
@@ -20,13 +15,10 @@ import {
   isInlinedText,
 } from "@repo/features/agent-wire";
 import { placedFiles } from "@repo/features/file-marker";
-import { MENTION_KIND, memberMentionOf } from "@repo/features/mention-link";
-import type { FileUIPart, UserContent } from "ai";
+import type { UserContent } from "ai";
 import { Effect } from "effect";
 import { keepPictureNote } from "../storage/attachment-keeps.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
-
-const INLINED_FILE = /^Attached file: ([^\n]+)\n(`{3,})\n([\s\S]*)\n\2$/u;
 
 const WRITTEN_HEAD_LINES = 40;
 
@@ -71,13 +63,6 @@ const SENDER_LABEL_TAIL = ", a teammate]";
 
 export function senderLabel(teammate: string): string {
   return `${SENDER_LABEL_LEAD}${teammate}${SENDER_LABEL_TAIL}`;
-}
-
-function isSenderLabel(text: string): boolean {
-  if (!text.startsWith(SENDER_LABEL_LEAD) || !text.endsWith(SENDER_LABEL_TAIL)) return false;
-  const link = text.slice(SENDER_LABEL_LEAD.length, -SENDER_LABEL_TAIL.length);
-
-  return link.startsWith("[@") && memberMentionOf(link)?.kind === MENTION_KIND.PERSON;
 }
 
 function handedFileParts(file: HandedFile): ContentPart[] {
@@ -197,35 +182,6 @@ export function turnContent(
   ];
 }
 
-export interface ReceivedMessage {
-  readonly text: string;
-  readonly words: string;
-  readonly files: readonly FileUIPart[];
-}
-
-function inlinedFileOf(text: string): FileUIPart | undefined {
-  const inlined = INLINED_FILE.exec(text);
-
-  if (inlined === null) return undefined;
-  const [, name = "", , file = ""] = inlined;
-
-  return {
-    type: "file",
-    mediaType: AGENT_ATTACHMENT_TYPE.TEXT,
-    filename: name,
-    url: dataUrl(AGENT_ATTACHMENT_TYPE.TEXT, Buffer.from(file, "utf8").toString("base64")),
-  };
-}
-
-function keptOnto(image: FileUIPart, text: string): FileUIPart | undefined {
-  const kept = keptImageOfLine(image.filename ?? "", text);
-
-  if (kept === undefined) return undefined;
-  const url = "id" in kept ? "" : image.url;
-
-  return { ...image, url, providerMetadata: keptImageMetadata(kept) };
-}
-
 export type MessageReceivedPart =
   | { readonly type: "text"; readonly text: string }
   | {
@@ -234,51 +190,3 @@ export type MessageReceivedPart =
       readonly filename?: string;
       readonly url?: string;
     };
-
-export function receivedMessage(received: {
-  readonly message: string;
-  readonly parts?: readonly MessageReceivedPart[] | undefined;
-}): ReceivedMessage {
-  if (received.parts === undefined) {
-    return { text: received.message, words: received.message, files: [] };
-  }
-
-  const texts: string[] = [];
-  const words: string[] = [];
-  const files: FileUIPart[] = [];
-
-  for (const [index, part] of received.parts.entries()) {
-    if (part.type === "text") {
-      if (index === 0 && received.parts.length > 1 && isSenderLabel(part.text)) continue;
-      texts.push(part.text);
-      const image = received.parts[index - 1]?.type === "file" ? files.at(-1) : undefined;
-      const kept = image === undefined ? undefined : keptOnto(image, part.text);
-
-      if (kept !== undefined) {
-        files[files.length - 1] = kept;
-        continue;
-      }
-
-      if (index > 0 && isMentionedText(part.text)) continue;
-      const inlined = inlinedFileOf(part.text);
-
-      if (inlined === undefined) words.push(part.text);
-      else files.push(inlined);
-      continue;
-    }
-
-    texts.push(fileMark(part.filename, part.mediaType));
-    files.push({
-      type: "file",
-      mediaType: part.mediaType,
-      ...(part.filename === undefined ? undefined : { filename: part.filename }),
-      url: part.url ?? "",
-    });
-  }
-
-  return {
-    text: texts.join(COALESCED_LINE_SEPARATOR),
-    words: words.join(COALESCED_LINE_SEPARATOR),
-    files,
-  };
-}

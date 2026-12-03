@@ -2,6 +2,11 @@ import { managerCreateRefusalWords, startFailureWords } from "@repo/features/age
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_BOUNDS, type AgentRuntime } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import {
+  MANAGER_TEMPLATE_DRAFT,
+  MANAGER_TEMPLATES,
+  type ManagerTemplate,
+} from "@repo/features/manager-templates";
 import type { CatalogModel, MacOffer, ModelChoice } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
@@ -9,8 +14,11 @@ import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import {
+  BUTTON_VARIANT,
+  Button,
   CHIP_LOOK,
   CHIP_WIDTH,
+  DIALOG_SIZE,
   DIALOG_TONE,
   DISCLOSURE_BODY,
   Dialog,
@@ -20,12 +28,22 @@ import {
   DisclosureSummary,
   ErrorState,
   FormField,
+  Inline,
   Spinner,
   Stack,
+  SUGGESTION_CARD_COLUMNS,
+  SuggestionCard,
+  SuggestionCardGrid,
+  TEXT_BUTTON_TONE,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   TextArea,
+  TextButton,
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
+import { MANAGER_FACE_SIZE, ManagerFace as ManagerFaceMark } from "@repo/ui/manager-face";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
@@ -85,6 +103,70 @@ const INSTRUCTIONS_WORDS = {
   PLACEHOLDER: "What it owns, how it works, who to ask…",
 } as const;
 
+const TEMPLATE_WORDS = {
+  SUBTITLE: "Start from a template, then make it yours. Everything stays editable.",
+  OWN: "Create your own",
+  CHANGE: "Change template",
+  CHOOSE: "Choose a template",
+  SCRATCH: "From scratch.",
+} as const;
+
+function fromTemplateWords(template: ManagerTemplate): string {
+  return `From the ${MANAGER_TEMPLATE_DRAFT[template].name} template.`;
+}
+
+const MANAGER_STEP = {
+  TEMPLATES: "templates",
+  FORM: "form",
+} as const;
+
+type ManagerStep = (typeof MANAGER_STEP)[keyof typeof MANAGER_STEP];
+
+interface ManagerCardStart {
+  readonly step: ManagerStep;
+  readonly template: ManagerTemplate | undefined;
+  readonly pick: (template: ManagerTemplate) => void;
+  readonly createOwn: () => void;
+  readonly changeTemplate: () => void;
+}
+
+function ManagerTemplateGrid({
+  pick,
+}: {
+  pick: (template: ManagerTemplate) => void;
+}): React.JSX.Element {
+  return (
+    <SuggestionCardGrid columns={SUGGESTION_CARD_COLUMNS.THREE}>
+      {MANAGER_TEMPLATES.map((template) => {
+        const draft = MANAGER_TEMPLATE_DRAFT[template];
+
+        return (
+          <SuggestionCard
+            key={template}
+            glyph={<ManagerFaceMark face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />}
+            name={draft.name}
+            detail={draft.charter}
+            onPress={() => pick(template)}
+          />
+        );
+      })}
+    </SuggestionCardGrid>
+  );
+}
+
+function ManagerTemplateLine({ start }: { start: ManagerCardStart }): React.JSX.Element {
+  return (
+    <Inline>
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {start.template === undefined ? TEMPLATE_WORDS.SCRATCH : fromTemplateWords(start.template)}
+      </Text>
+      <TextButton tone={TEXT_BUTTON_TONE.ACCENT} onClick={start.changeTemplate}>
+        {start.template === undefined ? TEMPLATE_WORDS.CHOOSE : TEMPLATE_WORDS.CHANGE}
+      </TextButton>
+    </Inline>
+  );
+}
+
 export interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
@@ -99,6 +181,7 @@ export interface ManagerCardModel {
 
 function ManagerCard({
   form,
+  start,
   field,
   name,
   face,
@@ -107,6 +190,7 @@ function ManagerCard({
   instructions,
 }: {
   form: FormDialog;
+  start: ManagerCardStart;
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
   face: {
@@ -124,114 +208,133 @@ function ManagerCard({
   const words = CARD_WORDS;
   const [facePicking, setFacePicking] = useState(false);
   const { choice, defaultRead } = model;
+  const picking = start.step === MANAGER_STEP.TEMPLATES;
 
   return (
     <Dialog
       open={form.open}
       title={words.title}
+      subtitle={picking ? TEMPLATE_WORDS.SUBTITLE : undefined}
+      size={picking ? DIALOG_SIZE.WIDE : DIALOG_SIZE.CONFIRM}
       replayUnmasked
       busy={form.settling}
       refused={form.refusal !== undefined}
-      initialFocus={field}
+      initialFocus={picking ? undefined : field}
       onDismiss={form.dismiss}
+      actionsStart={
+        picking ? (
+          <Button variant={BUTTON_VARIANT.OUTLINE} onClick={start.createOwn}>
+            {TEMPLATE_WORDS.OWN}
+          </Button>
+        ) : undefined
+      }
       actions={
-        <DialogActions
-          onCancel={form.dismiss}
-          act={{
-            verb: words.verb,
-            tone: DIALOG_TONE.PRIMARY,
-            running: words.running,
-            ...form.act,
-          }}
-        />
+        picking ? (
+          <DialogActions onCancel={form.dismiss} />
+        ) : (
+          <DialogActions
+            onCancel={form.dismiss}
+            act={{
+              verb: words.verb,
+              tone: DIALOG_TONE.PRIMARY,
+              running: words.running,
+              ...form.act,
+            }}
+          />
+        )
       }
     >
-      <Stack>
-        <FormField label="Name" error={form.refusal}>
-          {(control) => (
-            <TextField
-              ref={field}
-              field={control}
-              spellCheck={false}
-              placeholder="Release captain"
-              maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
-              value={name.value}
-              disabled={form.settling}
-              onEnter={form.submit}
-              onChange={name.onChange}
-            />
-          )}
-        </FormField>
-        <FormField
-          label="Face"
-          description={face.value === undefined ? FACE_PICKED_FOR_YOU : undefined}
-        >
-          {() => (
-            <RecentManagerFaceWell
-              face={face.value}
-              open={facePicking}
-              onOpenChange={setFacePicking}
-              disabled={form.settling}
-              onChange={face.onChange}
-            />
-          )}
-        </FormField>
-        <FormField label="Machine">
-          {() => (
-            <NewTaskRunsOnChip
-              devices={machine.devices}
-              device={machine.device}
-              disabled={form.settling}
-              narrow={false}
-              look={CHIP_LOOK.FIELD}
-              width={CHIP_WIDTH.FIELD}
-              onChoose={machine.onChoose}
-            />
-          )}
-        </FormField>
-        <FormField label="Model">
-          {() =>
-            choice !== undefined ? (
-              <AgentModelChip
-                model={{ choice, note: undefined, choose: model.choose, runtime: model.runtime }}
-                models={model.models}
-                modelsFailed={model.modelsFailed}
-                readModels={model.readModels}
-                usage={undefined}
+      {picking ? (
+        <ManagerTemplateGrid pick={start.pick} />
+      ) : (
+        <Stack>
+          <ManagerTemplateLine start={start} />
+          <FormField label="Name" error={form.refusal}>
+            {(control) => (
+              <TextField
+                ref={field}
+                field={control}
+                spellCheck={false}
+                placeholder="Release captain"
+                maxLength={AGENT_BOUNDS.MAX_TITLE_CHARS}
+                value={name.value}
+                disabled={form.settling}
+                onEnter={form.submit}
+                onChange={name.onChange}
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Face"
+            description={face.value === undefined ? FACE_PICKED_FOR_YOU : undefined}
+          >
+            {() => (
+              <RecentManagerFaceWell
+                face={face.value}
+                open={facePicking}
+                onOpenChange={setFacePicking}
+                disabled={form.settling}
+                onChange={face.onChange}
+              />
+            )}
+          </FormField>
+          <FormField label="Machine">
+            {() => (
+              <NewTaskRunsOnChip
+                devices={machine.devices}
+                device={machine.device}
+                disabled={form.settling}
+                narrow={false}
                 look={CHIP_LOOK.FIELD}
                 width={CHIP_WIDTH.FIELD}
-                startsNew
+                onChoose={machine.onChoose}
               />
-            ) : defaultRead?.failed === true ? (
-              <ErrorState
-                failure={unreadShown(FAILURE_SURFACE.AGENT_DEFAULTS_READ)}
-                onRetry={() => void defaultRead.retry()}
-              >
-                {readFailedWords("your default model")}
-              </ErrorState>
-            ) : (
-              <Spinner delay label={readingWords("your default model")} />
-            )
-          }
-        </FormField>
-        <Disclosure>
-          <DisclosureSummary>{INSTRUCTIONS_WORDS.SUMMARY}</DisclosureSummary>
-          <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
-            <ReplayMask>
-              <TextArea
-                label={INSTRUCTIONS_WORDS.LABEL}
-                placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
-                maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
-                disabled={form.settling}
-                value={instructions.value}
-                onChange={instructions.onChange}
-                rows={4}
-                grow
-              />
-            </ReplayMask>
-          </DisclosureBody>
-        </Disclosure>
-      </Stack>
+            )}
+          </FormField>
+          <FormField label="Model">
+            {() =>
+              choice !== undefined ? (
+                <AgentModelChip
+                  model={{ choice, note: undefined, choose: model.choose, runtime: model.runtime }}
+                  models={model.models}
+                  modelsFailed={model.modelsFailed}
+                  readModels={model.readModels}
+                  usage={undefined}
+                  look={CHIP_LOOK.FIELD}
+                  width={CHIP_WIDTH.FIELD}
+                  startsNew
+                />
+              ) : defaultRead?.failed === true ? (
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.AGENT_DEFAULTS_READ)}
+                  onRetry={() => void defaultRead.retry()}
+                >
+                  {readFailedWords("your default model")}
+                </ErrorState>
+              ) : (
+                <Spinner delay label={readingWords("your default model")} />
+              )
+            }
+          </FormField>
+          <Disclosure key={start.template} defaultOpen={start.template !== undefined}>
+            <DisclosureSummary>{INSTRUCTIONS_WORDS.SUMMARY}</DisclosureSummary>
+            <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+              <ReplayMask>
+                <TextArea
+                  label={INSTRUCTIONS_WORDS.LABEL}
+                  placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
+                  maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                  disabled={form.settling}
+                  value={instructions.value}
+                  onChange={instructions.onChange}
+                  rows={4}
+                  grow
+                />
+              </ReplayMask>
+            </DisclosureBody>
+          </Disclosure>
+        </Stack>
+      )}
     </Dialog>
   );
 }
@@ -254,6 +357,8 @@ export function useNewManagerDialog({
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
   const [instructions, setInstructions] = useState("");
+  const [step, setStep] = useState<ManagerStep>(MANAGER_STEP.TEMPLATES);
+  const [template, setTemplate] = useState<ManagerTemplate | undefined>(undefined);
 
   const field = useRef<HTMLInputElement | null>(null);
   const key = useRef(crypto.randomUUID());
@@ -336,9 +441,30 @@ export function useNewManagerDialog({
     if (confirm.rejection !== undefined) confirm.ask();
   };
 
+  const fill = (from: ManagerTemplate | undefined) => {
+    const draft = from === undefined ? undefined : MANAGER_TEMPLATE_DRAFT[from];
+
+    setTemplate(from);
+    setName(draft?.name ?? "");
+    setFace(draft?.face);
+    setInstructions(draft?.instructions ?? "");
+    setStep(MANAGER_STEP.FORM);
+    changed();
+  };
+
   const dialog = (
     <ManagerCard
       form={form}
+      start={{
+        step,
+        template,
+        pick: fill,
+        createOwn: () => fill(undefined),
+        // Note that the grid holds no act, so leaving the form while Create runs would drop the button whose landing closes the dialog.
+        changeTemplate: () => {
+          if (!form.settling) setStep(MANAGER_STEP.TEMPLATES);
+        },
+      }}
       field={field}
       name={{
         value: name,
@@ -393,6 +519,8 @@ export function useNewManagerDialog({
       setPicked(undefined);
       setFace(undefined);
       setInstructions("");
+      setStep(MANAGER_STEP.TEMPLATES);
+      setTemplate(undefined);
       newTask.readModels();
       confirm.ask();
     },

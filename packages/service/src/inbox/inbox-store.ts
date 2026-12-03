@@ -41,6 +41,7 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  memberSync,
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
@@ -1514,7 +1515,8 @@ type LiveMessageRow = (typeof SCOPE_INBOX_PARTS.messages.row)["Encoded"];
 
 const sibling = alias(inboxMessage, "sibling");
 
-function scopeLiveStatements(scope: InboxScope) {
+/** The items a scope's inbox carries: every open one, and the latest `MAX_ITEMS_READ` settled. */
+function scopeCarried(scope: InboxScope): SQL | undefined {
   const latestSettled = queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
@@ -1522,17 +1524,26 @@ function scopeLiveStatements(scope: InboxScope) {
     .orderBy(...LATEST_FIRST)
     .limit(INBOX_BOUNDS.MAX_ITEMS_READ);
 
-  return itemsLiveStatements(
-    scope.userId,
-    and(
-      inScope(scope),
-      or(eq(inboxItem.status, INBOX_STATUS.OPEN), inArray(inboxItem.id, latestSettled)),
-    ),
+  return and(
+    inScope(scope),
+    or(eq(inboxItem.status, INBOX_STATUS.OPEN), inArray(inboxItem.id, latestSettled)),
   );
 }
 
-function itemsLiveStatements(readerId: string, read: SQL | undefined) {
-  const itemIds = queryBuilder.select({ id: inboxItem.id }).from(inboxItem).where(read);
+function scopeLiveStatements(scope: InboxScope) {
+  return itemsLiveStatements(scope.userId, scopeCarried(scope));
+}
+
+/** The messages of `read`'s items whose ids `openAsk` names, each item's open ask among them. */
+function openAskOf(read: SQL | undefined): SQL {
+  return inArray(
+    MESSAGE.id,
+    queryBuilder.select({ id: inboxItem.openAskMessageId }).from(inboxItem).where(read),
+  );
+}
+
+/** Of a thread's messages, those an item read carries of it: its newest `MAX_MESSAGES_READ`, its first, and its open ask. */
+function windowMessages(read: SQL | undefined): SQL | undefined {
   const ofItem = eq(sibling.itemId, qualified(inboxMessage, inboxMessage.itemId));
 
   const latest = queryBuilder
@@ -1549,17 +1560,18 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
     .orderBy(sibling.createdAt, sibling.id)
     .limit(1);
 
-  const latestMessage = and(
-    inArray(inboxMessage.itemId, itemIds),
-    or(
-      inArray(MESSAGE.id, latest),
-      inArray(MESSAGE.id, first),
-      inArray(
-        MESSAGE.id,
-        queryBuilder.select({ id: inboxItem.openAskMessageId }).from(inboxItem).where(read),
-      ),
-    ),
-  );
+  return or(inArray(MESSAGE.id, latest), inArray(MESSAGE.id, first), openAskOf(read));
+}
+
+/**
+ * The items `read` names, each with its thread's messages `chosen` picks of
+ * those of its items, the window a whole read carries where it names none
+ * (`windowMessages`), and their files.
+ */
+function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: SQL) {
+  const itemIds = queryBuilder.select({ id: inboxItem.id }).from(inboxItem).where(read);
+
+  const latestMessage = and(inArray(inboxMessage.itemId, itemIds), chosen ?? windowMessages(read));
 
   const items = liveRowsStatement(
     SCOPE_INBOX_PARTS.items,
@@ -1815,8 +1827,98 @@ function movedItems(moved: SyncMoved): SQL {
   );
 }
 
-export function accountItemsDeltaStatements(reader: AccountItemsReader, moved: SyncMoved) {
-  return accountItemsOf(reader, movedItems(moved), sql`true`);
+/**
+ * Of a moved item's messages, those a reader who lays them over the thread
+ * it holds (`INBOX_THREADS.PAGED`) is answered: each that moved, each whose
+ * file moved, each of a member who moved, whose name it carries, and each
+ * whose ask stands on its item, its open ask and every one still open, as
+ * the item's moves can change where such an ask stands (`standingAsk`).
+ * Note that a message gone answers the read whole (`accountItemsThreadLost`),
+ * so none held is let go here.
+ */
+function movedMessagesOf(read: SQL | undefined, moved: SyncMoved): SQL | undefined {
+  const files = moved.keys(attachmentSync, attachment.id);
+
+  const filed =
+    files.length === 0
+      ? undefined
+      : inArray(
+          MESSAGE.id,
+          queryBuilder
+            .select({ id: attachment.inboxMessageId })
+            .from(attachment)
+            .where(liveKeysIn(attachment.id, files)),
+        );
+
+  return or(
+    liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id)),
+    filed,
+    liveKeysIn(inboxMessage.userId, moved.keys(userSync, user.id)),
+    sql`${MESSAGE.ask} ->> 'status' = ${INBOX_ASK_STATUS.OPEN}`,
+    openAskOf(read),
+  );
+}
+
+/**
+ * The account's items past a sync id: the items what moved could move
+ * (`movedItems`), each with its stamp and row, and its thread whole, or,
+ * for a reader that lays each thread over the one it holds (`paged`), the
+ * messages of it that moved alone (`movedMessagesOf`).
+ */
+export function accountItemsDeltaStatements(
+  reader: AccountItemsReader,
+  moved: SyncMoved,
+  paged: boolean,
+) {
+  if (!paged) return accountItemsOf(reader, movedItems(moved), sql`true`);
+  const carried = and(accountItemsCarried(reader), movedItems(moved));
+
+  return {
+    stamps: stampsAndItemsOf(reader.userId, carried).stamps,
+    ...itemsLiveStatements(reader.userId, carried, movedMessagesOf(carried, moved)),
+  };
+}
+
+/**
+ * Of the messages what moved names, those that no longer stand, each
+ * selected as `id`, which answer the account's items whole to a reader
+ * that lays each thread over the one it holds, since a gone row names no
+ * item to let it go from: only where it may have stood in a thread the
+ * reader carries, an item on the task or of the agent its own log row
+ * names, so a message gone in a workspace the reader never reads answers
+ * nothing whole, whatever else moved beside it. Note that a file leaves
+ * only with its message, so a gone file, as a description comment's
+ * picture removed, answers nothing; none where no message moved.
+ */
+export function accountItemsThreadLost(reader: AccountItemsReader, moved: SyncMoved) {
+  const tasks = moved.named(inboxMessageSync, inboxMessage.id, TOPIC.TASK);
+
+  if (tasks.length === 0) return undefined;
+
+  const agents = new Map(
+    moved.named(inboxMessageSync, inboxMessage.id, TOPIC.AGENT).map((row) => [row.key, row.topics]),
+  );
+
+  const rows = JSON.stringify(
+    tasks.map((row) => ({ id: row.key, tasks: row.topics, agents: agents.get(row.key) ?? [] })),
+  );
+
+  const reached = sql`(${inboxItem.taskId}::text in (select jsonb_array_elements_text(moved.tasks)) or ${inboxItem.agentId}::text in (select jsonb_array_elements_text(moved.agents)))`;
+
+  const carried = queryBuilder
+    .select({ one: inboxItem.id })
+    .from(inboxItem)
+    .where(and(accountItemsCarried(reader), reached));
+
+  return queryBuilder
+    .select({ id: sql<string>`moved.id`.as("id") })
+    .from(sql`jsonb_to_recordset(${rows}::jsonb) as moved(id text, tasks jsonb, agents jsonb)`)
+    .where(
+      and(
+        sql`not exists (select 1 from ${inboxMessage} where ${inboxMessage.id} = moved.id::uuid)`,
+        exists(carried),
+      ),
+    );
 }
 
 export function accountItemsPageStatements(
@@ -1942,8 +2044,213 @@ export function taskInboxLiveStatements(userId: string, taskId: string) {
   return scopeLiveStatements({ userId, scope: INBOX_SCOPE.TASK, id: taskId });
 }
 
+/** That one of `keys`, a moved row's of `table`, names a row that no longer stands, as a message withdrawn does, which names no item. */
+function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
+  if (keys.length === 0) return undefined;
+
+  return sql`exists (select 1 from jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id) where not exists (select 1 from ${table} where ${table.id} = moved.id::uuid))`;
+}
+
+/**
+ * The items of a task's inbox what moved could move: each that moved
+ * itself, and each whose thread, files, or a reader's marks moved, by the
+ * rows that moved; each that waits on a member who joined or left its
+ * workspace, as its addressee or its task's assignee, since who it waits on
+ * reads their membership; and every one where the task moved, whose
+ * assignee its items wait on, or where a message or a file that moved
+ * stands no longer, since a gone row names no item. Note that an agent
+ * moving moves none, since an item reads nothing of its agent but whether
+ * the reader sees it, which its GitHub access decides and which stands from
+ * the agent's start; and that a name moving moves none, since a user's row
+ * names no task, so a new name shows on the read's next whole answer.
+ */
+function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
+  const messages = moved.keys(inboxMessageSync, inboxMessage.id);
+  const files = moved.keys(attachmentSync, attachment.id);
+  const marks = moved.keys(inboxItemReadSync, inboxItemRead.id);
+  const members = moved.topics(memberSync, TOPIC.ACCOUNT);
+
+  const assigned =
+    members.length === 0
+      ? undefined
+      : inArray(
+          inboxItem.taskId,
+          queryBuilder
+            .select({ id: task.id })
+            .from(task)
+            .where(liveKeysIn(task.assigneeId, members)),
+        );
+
+  const whole = or(
+    moved.keys(taskSync, task.id).includes(taskId) ? sql`true` : undefined,
+    goneAmong(inboxMessage, messages),
+    goneAmong(attachment, files),
+  );
+
+  const itemsOf = (
+    column: AnyPgColumn,
+    table: AnyPgTable,
+    key: AnyPgColumn,
+    keys: readonly string[],
+  ) =>
+    keys.length === 0
+      ? undefined
+      : inArray(
+          inboxItem.id,
+          queryBuilder.select({ id: column }).from(table).where(liveKeysIn(key, keys)),
+        );
+
+  return (
+    or(
+      liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
+      itemsOf(inboxMessage.itemId, inboxMessage, inboxMessage.id, messages),
+      itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
+      itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
+      liveKeysIn(inboxItem.addresseeId, members),
+      assigned,
+      whole,
+    ) ?? sql`false`
+  );
+}
+
+/** A task's inbox past a sync id: the items it carries that what moved could move (`movedTaskItems`), each whole, with its thread and files, as its whole read carries one. */
+export function taskInboxDeltaStatements(userId: string, taskId: string, moved: SyncMoved) {
+  return itemsLiveStatements(
+    userId,
+    and(
+      scopeCarried({ userId, scope: INBOX_SCOPE.TASK, id: taskId }),
+      movedTaskItems(taskId, moved),
+    ),
+  );
+}
+
+/**
+ * Of the items what moved names, those a task's inbox reader may never be
+ * told are gone, each selected as `id`: each that stands but that the
+ * reader does not see, as every item of a task it no longer reaches, or an
+ * item of an agent on another member's own GitHub token, so no key reaches
+ * a reader who never held it or lost it; and each that no longer stands.
+ * Note that a deleted item answers the read whole (`taskInboxLost`), but
+ * one deleted after that look, as its agent is, would otherwise be missed
+ * here and named gone, so it is held back until the window its delete
+ * stands in answers whole.
+ */
+export function taskInboxWithheld(userId: string, moved: SyncMoved) {
+  const keys = JSON.stringify(moved.keys(inboxItemSync, inboxItem.id));
+
+  return queryBuilder
+    .select({ id: sql<string>`moved.id`.as("id") })
+    .from(sql`jsonb_array_elements_text(${keys}::jsonb) as moved(id)`)
+    .leftJoin(inboxItem, sql`${inboxItem.id} = moved.id::uuid`)
+    .where(or(isNull(inboxItem.id), not(itemVisibleTo(userId))));
+}
+
+/**
+ * Of the items what moved names, those that no longer stand, each selected
+ * as `id`, which answer a task's inbox whole: a deleted row says nothing of
+ * whether its reader could see it, as an item of a deleted agent on another
+ * member's token, so its key is never answered gone; none where no item moved.
+ */
+export function taskInboxLost(moved: SyncMoved) {
+  const keys = moved.keys(inboxItemSync, inboxItem.id);
+
+  if (keys.length === 0) return undefined;
+
+  return queryBuilder
+    .select({ id: sql<string>`moved.id`.as("id") })
+    .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id)`)
+    .where(
+      notExists(
+        queryBuilder
+          .select({ one: inboxItem.id })
+          .from(inboxItem)
+          .where(sql`${inboxItem.id} = moved.id::uuid`),
+      ),
+    );
+}
+
+/** The one item an inbox thread read reads: none the account may not read. */
+function threadItemOf(userId: string, itemId: string): SQL | undefined {
+  return and(eq(inboxItem.id, itemId), itemVisibleTo(userId));
+}
+
+/**
+ * One inbox thread's item and messages as the account reads them: the
+ * window an item read carries of it where `keys` names none
+ * (`windowMessages`), or else the messages `keys` names, as an older page
+ * found them (`inboxThreadOlderPage`), each with its files.
+ */
+export function inboxThreadStatements(
+  userId: string,
+  itemId: string,
+  keys: readonly string[] | undefined,
+) {
+  const read = threadItemOf(userId, itemId);
+
+  return keys === undefined
+    ? itemsLiveStatements(userId, read)
+    : itemsLiveStatements(userId, read, liveKeysBound(inboxMessage.id, keys));
+}
+
+/** That a message stands before `before`, a message of `itemId`'s, in its thread's order. */
+function olderThan(itemId: string, before: string): SQL {
+  const cursor = sql.identifier("cursor");
+  const column = (name: string) => sql`${cursor}.${sql.identifier(name)}`;
+
+  return sql`(${inboxMessage.createdAt}, ${inboxMessage.id}) < (select ${column(inboxMessage.createdAt.name)}, ${column(inboxMessage.id.name)} from ${inboxMessage} as ${cursor} where ${column(inboxMessage.id.name)} = ${before} and ${column(inboxMessage.itemId.name)} = ${itemId})`;
+}
+
+const findOlderMessages = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, itemId: Schema.String, before: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, itemId, before }) =>
+    Database.use((db) =>
+      db
+        .select({ id: inboxMessage.id })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .where(
+          and(eq(inboxMessage.itemId, itemId), itemVisibleTo(userId), olderThan(itemId, before)),
+        )
+        .orderBy(desc(inboxMessage.createdAt), desc(inboxMessage.id))
+        .limit(INBOX_BOUNDS.MAX_MESSAGES_READ + 1),
+    ),
+});
+
+/** A page of a thread's messages older than one of it: their ids, and whether older ones stand below them. */
+export interface InboxThreadOlderPage {
+  readonly keys: readonly string[];
+  readonly older: boolean;
+}
+
+/**
+ * The page of the thread's messages older than `before`, one of its own,
+ * the latest `MAX_MESSAGES_READ` of them: none where the account may not
+ * read the item, or `before` is no message of it.
+ */
+export function inboxThreadOlderPage(
+  userId: string,
+  itemId: string,
+  before: string,
+): InboxStoreEffect<InboxThreadOlderPage> {
+  return Effect.map(findOlderMessages({ userId, itemId, before }), (rows) => ({
+    keys: rows.slice(0, INBOX_BOUNDS.MAX_MESSAGES_READ).map((row) => row.id),
+    older: rows.length > INBOX_BOUNDS.MAX_MESSAGES_READ,
+  }));
+}
+
 export function memberAgentInboxLiveStatements(userId: string, agentId: string) {
   return scopeLiveStatements({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId });
+}
+
+export function chatAskLiveStatements(userId: string, agentId: string, messageIds: SQLWrapper) {
+  return itemsLiveStatements(
+    userId,
+    and(
+      inScope({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
+      inArray(inboxItem.key, messageIds),
+    ),
+  );
 }
 
 function scopeItems(

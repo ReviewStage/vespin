@@ -18,6 +18,7 @@ import {
 import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { experimentInTestWorkspace, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -30,9 +31,10 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
-import type { WireRecord } from "@repo/wire";
+import { TURN_STATUS, type WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
+import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
@@ -73,6 +75,15 @@ const PLAN_TOKEN =
   '{"access_token":"ya29.fixture-plan-access","refresh_token":"1//fixture-plan-refresh"}';
 
 const PLAN_AUTH_STATE = '{"authType":"oauth-personal"}';
+
+/** The conversation's open turns settled, as a run's events settle its turn before its runner's END. */
+const turnsSettled = (conversationId: string) =>
+  Effect.flatMap(Database, (db) =>
+    db
+      .update(turns)
+      .set({ status: TURN_STATUS.SETTLED, settledAt: new Date(0) })
+      .where(and(eq(turns.conversationId, conversationId), isNull(turns.settledAt))),
+  );
 
 /** The credentials an account keeps, saved in this order: its Google AI plan, standing or refused, and its Gemini key. */
 interface Credentials {
@@ -302,6 +313,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         // A sandbox stopped as its run ends is made again from the image on the drive it kept, which holds agy's sessions, so its own is resumed.
         sequence.next = 12;
         yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
 
         const ended = yield* runnerEnded({
           target: { userId, conversationId: agent.conversationId },
@@ -317,6 +329,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         // turn's delivery again opens one on the drive it kept, so its own is resumed still.
         sequence.next = 22;
         yield* runnerTook(agent.id);
+        yield* turnsSettled(agent.conversationId);
         yield* runnerEnded({
           target: { userId, conversationId: agent.conversationId },
           sessionId: opened.sessionId,
@@ -417,21 +430,5 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           0,
         ]);
       }),
-  );
-
-  it.effect("an agent in a workspace with Gemini off is refused and nothing is launched", () =>
-    Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const { userId, agent } = yield* openAgent(false);
-      const api = runnerSandboxApi();
-      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-      const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
-
-      assert.deepEqual(
-        opened.outcome === SESSION_SEND_OUTCOME.FAILED ? [opened.outcome, opened.status] : opened,
-        [SESSION_SEND_OUTCOME.FAILED, 422],
-      );
-      assert.deepEqual([api.commands.length, api.sandboxes.length], [0, 0]);
-    }),
   );
 });

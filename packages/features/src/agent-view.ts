@@ -55,6 +55,7 @@ import {
   inboxAnswerSchema,
   inboxCloseRequestSchema,
   inboxMessageRequestSchema,
+  inboxMessageSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -833,6 +834,10 @@ export const managerChatOlderParamsSchema = EffectSchema.Struct({
   before: countedNumber,
 });
 
+export const managerThreadsOlderParamsSchema = EffectSchema.Struct({
+  before: countedNumber,
+});
+
 export const agentMessageParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   ...agentMessageRequestSchema.fields,
@@ -993,6 +998,7 @@ export const PULL_REQUEST_PART = {
   PUBLISHED: "published",
   REVIEW_OPTIONS: "reviewOptions",
   VIEWED: "viewed",
+  CHANGES: "changes",
 } as const;
 
 export type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];
@@ -1012,16 +1018,6 @@ export type AgentChangesAnswerView = typeof agentChangesAnswerViewSchema.Type;
 export const agentTurnChangesAnswerViewSchema = answerView(agentsContract.turnChanges);
 
 export type AgentTurnChangesAnswerView = typeof agentTurnChangesAnswerViewSchema.Type;
-
-const agentOverviewPullRequestAnswerViewSchema = answerView(
-  agentPullRequestsContract.overviewPullRequest,
-  {
-    as: AGENT_NOT_FOUND_RENAMES,
-  },
-);
-
-export type AgentOverviewPullRequestAnswerView =
-  typeof agentOverviewPullRequestAnswerViewSchema.Type;
 
 const agentWorkspaceToolsAnswerViewSchema = answerView(agentsContract.workspaceTools);
 
@@ -1226,8 +1222,29 @@ export const agentInboxOlderPageAnswerSchema = EffectSchema.Union([
 
 export type AgentInboxOlderPageAnswer = typeof agentInboxOlderPageAnswerSchema.Type;
 
+/** A thread's messages older than one of them, as a thread asks for them as the reader nears its earliest drawn (Instant surfaces). */
+export const agentInboxThreadOlderParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  before: EffectSchema.NonEmptyString,
+});
+
+/** The page of a thread's messages older than the one asked below, oldest first, and whether older ones stand below them; or that the service did not answer. */
+export const agentInboxThreadOlderAnswerSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    messages: EffectSchema.Array(inboxMessageSchema),
+    older: EffectSchema.Boolean,
+  }),
+  EffectSchema.Struct({ failure: EffectSchema.Literal(AGENT_CALL_FAILURE.UNANSWERED) }),
+]);
+
+export type AgentInboxThreadOlderAnswer = typeof agentInboxThreadOlderAnswerSchema.Type;
+
 export const agentAccountInboxAnswerViewSchema = EffectSchema.Union([
-  accountInboxAnswerSchema,
+  EffectSchema.Struct({
+    ...accountInboxAnswerSchema.fields,
+    /** Whether the answer is the last one the device kept, laid before the service answers this follow (Instant surfaces), rather than the service's own. */
+    kept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  }),
   failed,
 ]);
 

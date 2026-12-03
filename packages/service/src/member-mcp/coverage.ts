@@ -350,6 +350,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     claim: NEEDS_BROWSER,
     // Note that Better Auth's unlink asks a fresh session, which no OAuth token is, so it stays the app's.
     disconnect: SECURITY,
+    // Which of the App's repositories a workspace reaches is checked in setup's Connect GitHub; a tool for it could follow.
+    setAppRepository: NOT_YET_BUILT,
   },
   githubToken: { read: SECRET, save: SECRET, remove: SECRET },
   hosts: {
@@ -379,6 +381,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     inbox: SCREEN_ONLY,
     inboxItems: SCREEN_ONLY,
     inboxOlder: SCREEN_ONLY,
+    inboxThread: SCREEN_ONLY,
     inboxSearch: SCREEN_ONLY,
     taskRecord: SCREEN_ONLY,
     taskPages: SCREEN_ONLY,
@@ -387,6 +390,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     taskHistory: SCREEN_ONLY,
     taskComments: SCREEN_ONLY,
     managerChat: SCREEN_ONLY,
+    managerChatThread: SCREEN_ONLY,
     managerThreads: SCREEN_ONLY,
     agentFollowers: SCREEN_ONLY,
     taskBrowserTabs: SCREEN_ONLY,
@@ -415,6 +419,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
+    workspaceSandboxMoved: SCREEN_ONLY,
+    workspaceEnvironment: SCREEN_ONLY,
     pullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestMoved: SCREEN_ONLY,

@@ -3,7 +3,7 @@ import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
 
-export const LIVE_SERVER_EVENT = {
+const LIVE_SERVER_EVENT = {
   INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
   OUTPUT_TRANSCRIPT_DELTA: "session.output_transcript.delta",
   DELEGATION_CREATED: "session.delegation.created",
@@ -11,7 +11,7 @@ export const LIVE_SERVER_EVENT = {
   CLOSED: "session.closed",
 } as const;
 
-export const LIVE_CLIENT_EVENT = {
+const LIVE_CLIENT_EVENT = {
   THINKING_APPEND: "session.thinking.append",
   COMMENTARY_APPEND: "session.commentary.append",
 } as const;
