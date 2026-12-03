@@ -27,6 +27,8 @@ export interface FeedThreads {
   readonly pending: boolean;
   /** Whether the host draws a thread's mark and reminder at once as writes over the threads, which a refusal takes back: where Instant surfaces is on in any workspace, as the host holds the account's threads, every workspace's. */
   readonly marksDrawn: boolean;
+  /** Whether Instant surfaces is on where the feed is about (`workspaceId`, a Manager feed's own workspace, or any workspace for the feed of every workspace's). */
+  readonly instant: boolean;
   readonly older: (() => void) | undefined;
   /** Whether the last read of the page older than the threads failed, which `older` asks again. */
   readonly olderFailed: boolean;
@@ -113,6 +115,7 @@ export function useFeedThreads(
     threads,
     pending,
     marksDrawn: instantAnywhere,
+    instant,
     older: before === undefined ? undefined : readBefore,
     olderFailed: before !== undefined && failedAt === before,
   };

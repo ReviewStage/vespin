@@ -120,6 +120,7 @@ import { useTaskMaker } from "../tasks/use-task-origin.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useFittedColumns } from "./fitted-columns.js";
 import { groupNewTaskWords, NewTaskInButton, quickAddInto } from "./new-task-button.js";
+import { OlderTasksFailed } from "./older-tasks-failed.js";
 import { useTasksWaiting } from "./places-waiting.js";
 import { QuickAddLines, rowQuickAddLine, useQuickAdd } from "./quick-add.js";
 import { sectionGlyph } from "./section-icon-picker.js";
@@ -1236,6 +1237,9 @@ export function TasksList({
           </Fragment>
         </div>
       </SelectionRegion>
+      {frame.onRetrySettled === undefined ? null : (
+        <OlderTasksFailed onRetry={frame.onRetrySettled} />
+      )}
       {/* Note that the bar floats at the page's foot rather than over the rows, so choosing a row moves none under the pointer. */}
       <div className="tasks-list-selection pointer-events-none sticky bottom-ui-16 z-4 flex justify-center *:pointer-events-auto">
         <SelectionBar

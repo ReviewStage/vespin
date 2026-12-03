@@ -2236,6 +2236,7 @@ function OpenedFeed({
     threads,
     pending: threadsPending,
     marksDrawn,
+    instant,
     older: olderThreads,
     olderFailed,
   } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
@@ -2257,11 +2258,13 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
+  // Note that with Instant surfaces on, the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
+  const holds = landed || instant;
   const held = useRef<FeedOrder | undefined>(undefined);
 
   const ordered = useMemo(
-    () => feedOrder(landed ? held.current : undefined, entries),
-    [landed, entries],
+    () => feedOrder(holds ? held.current : undefined, entries),
+    [holds, entries],
   );
 
   const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
@@ -2280,7 +2283,7 @@ function OpenedFeed({
   }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
-    held.current = landed ? ordered.order : undefined;
+    held.current = holds ? ordered.order : undefined;
     heldListed.current = { list, keys: listed.held };
   });
 

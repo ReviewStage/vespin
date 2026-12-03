@@ -769,6 +769,7 @@ function ListInbox({
                       failed={failed}
                       reading={reading}
                       readingOlder={olderPages?.reading}
+                      onRetryOlder={olderPages?.onRetry}
                       empty={listedRows.length === 0}
                       alone={columns.shown === INBOX_COLUMNS.LIST}
                       filteredOut={filteredOut ? choices : undefined}

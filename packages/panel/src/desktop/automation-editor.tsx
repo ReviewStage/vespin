@@ -2547,6 +2547,8 @@ export function AutomationEditor({
     linkedRun,
     runs: runs.read,
     onOlder: runs.loadOlder,
+    olderFailed: runs.olderFailed,
+    onRetryOlder: runs.retryOlder,
     onRetry: runs.reload,
     onOpenAgent,
     onOpenSetup: openSetup,
