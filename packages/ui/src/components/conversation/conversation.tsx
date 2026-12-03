@@ -36,11 +36,25 @@ const NEAR_TOP_SCREENS = 1;
 /** The events only a reader gives a log: a wheel, a touch, a key, or a press on its scroller or scrollbar. */
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-/** How long after the reader's wheel, touch, or key, or a scroll of theirs, a scroll is still theirs, as the scroll they started runs on. */
+/** How long after the reader's wheel, touch, or scrolling key, or a scroll of theirs, a scroll is still theirs, as the scroll they started runs on. */
 const READER_SCROLL_MS = 500;
+
+/** The keys that scroll a log, as `VirtualRows` reads them. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
 
 /** The keys that scroll a log toward its top. */
 const KEYS_TOWARD_TOP: ReadonlySet<string> = new Set(["PageUp", "Home", "ArrowUp"]);
+
+/** The main button of a pointer, the one that drags a scrollbar. */
+const MAIN_BUTTON = 0;
 
 /** Whether `target` takes typed words, where a key moves the caret rather than the log. */
 function typesWords(target: EventTarget | null): boolean {
@@ -48,6 +62,16 @@ function typesWords(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")
   );
+}
+
+/**
+ * The reader's own moves of a log (`useReaderMoves`): whether now is still
+ * theirs, as a scroll that runs now is, and a door that hears each move as
+ * it is made, saying whether it goes toward the log's top.
+ */
+interface ReaderMoves {
+  readonly theirs: () => boolean;
+  readonly hear: (heard: (towardTop: boolean) => void) => () => void;
 }
 
 const NO_KEYS: readonly string[] = [];
@@ -71,9 +95,109 @@ interface ConversationScroll {
   readonly sayLogEnd: (room: number) => void;
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
+  readonly reader: ReaderMoves;
 }
 
 const ConversationContext = createContext<ConversationScroll | undefined>(undefined);
+
+/**
+ * The reader's own moves of the log `list` holds: a wheel, a scrolling key
+ * not typed into a field, or a touch each make the next moment theirs, as
+ * does holding the main button down on it, as on its scrollbar, until it is
+ * let go however it goes (a context menu or the window losing focus among
+ * them), and each scroll that runs while it is theirs keeps the next one
+ * theirs, as momentum runs on. Note that time is read from `performance`, the
+ * clock every check reads alike, whether an event or a page landing asks.
+ */
+function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
+  const at = useRef(Number.NEGATIVE_INFINITY);
+  const pressed = useRef(false);
+  const listeners = useRef(new Set<(towardTop: boolean) => void>());
+
+  const theirs = useCallback(() => {
+    const now = performance.now();
+
+    if (!pressed.current && now - at.current > READER_SCROLL_MS) return false;
+    at.current = now;
+
+    return true;
+  }, []);
+
+  const hear = useCallback((heard: (towardTop: boolean) => void) => {
+    listeners.current.add(heard);
+
+    return () => {
+      listeners.current.delete(heard);
+    };
+  }, []);
+
+  useEffect(() => {
+    const box = list.current;
+
+    if (box === null) return undefined;
+    const page = box.ownerDocument;
+    const view = page.defaultView;
+    let touchedAt: number | undefined;
+
+    const moved = (towardTop: boolean) => {
+      at.current = performance.now();
+
+      for (const heard of listeners.current) heard(towardTop);
+    };
+
+    const wheeled = (event: WheelEvent) => moved(event.deltaY < 0);
+
+    const keyed = (event: KeyboardEvent) => {
+      if (typesWords(event.target) || !SCROLL_KEYS.has(event.key)) return;
+      moved(KEYS_TOWARD_TOP.has(event.key));
+    };
+
+    const touched = (event: TouchEvent) => {
+      touchedAt = event.touches[0]?.clientY;
+      moved(false);
+    };
+
+    const drawn = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+
+      moved(touchedAt !== undefined && y !== undefined && y > touchedAt);
+    };
+
+    const held = (event: PointerEvent) => {
+      if (event.button === MAIN_BUTTON) pressed.current = true;
+    };
+
+    const letGo = () => {
+      pressed.current = false;
+    };
+
+    box.addEventListener("wheel", wheeled, { passive: true });
+    box.addEventListener("keydown", keyed, { passive: true });
+    box.addEventListener("touchstart", touched, { passive: true });
+    box.addEventListener("touchmove", drawn, { passive: true });
+    box.addEventListener("pointerdown", held, { passive: true });
+    box.addEventListener("lostpointercapture", letGo, { passive: true });
+    page.addEventListener("pointerup", letGo, { passive: true });
+    page.addEventListener("pointercancel", letGo, { passive: true });
+    page.addEventListener("contextmenu", letGo, { passive: true });
+    view?.addEventListener("blur", letGo, { passive: true });
+
+    return () => {
+      box.removeEventListener("wheel", wheeled);
+      box.removeEventListener("keydown", keyed);
+      box.removeEventListener("touchstart", touched);
+      box.removeEventListener("touchmove", drawn);
+      box.removeEventListener("pointerdown", held);
+      box.removeEventListener("lostpointercapture", letGo);
+      page.removeEventListener("pointerup", letGo);
+      page.removeEventListener("pointercancel", letGo);
+      page.removeEventListener("contextmenu", letGo);
+      view?.removeEventListener("blur", letGo);
+    };
+  }, [list]);
+
+  return useMemo(() => ({ theirs, hear }), [theirs, hear]);
+}
 
 function useConversation(): ConversationScroll {
   const context = useContext(ConversationContext);
@@ -173,9 +297,7 @@ export function Conversation({
   const keepsToEnd = useRef(stuck);
   keepsToEnd.current = stuck;
 
-  /** When the reader last moved the log with a wheel, a touch, or a key, or a scroll of theirs ran, by the events' clock; and whether they hold a pointer down on it, as on its scrollbar. */
-  const readerAt = useRef(Number.NEGATIVE_INFINITY);
-  const pressed = useRef(false);
+  const reader = useReaderMoves(list);
 
   const askOlder = useCallback(
     (scrolled = false) => {
@@ -194,83 +316,21 @@ export function Conversation({
   );
 
   // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a wheel turned up, a touch drawn down, or a key toward the top asks for it at once, which reaches it where the log stands too short to scroll.
-  useEffect(() => {
-    const box = list.current;
+  useEffect(
+    () => reader.hear((towardTop) => (towardTop ? askOlder() : undefined)),
+    [reader, askOlder],
+  );
 
-    if (box === null) return undefined;
-    const page = box.ownerDocument;
-    let touchedAt: number | undefined;
-
-    const moved = (event: Event) => {
-      readerAt.current = event.timeStamp;
-    };
-
-    const wheeled = (event: WheelEvent) => {
-      moved(event);
-
-      if (event.deltaY < 0) askOlder();
-    };
-
-    const keyed = (event: KeyboardEvent) => {
-      if (typesWords(event.target)) return;
-      moved(event);
-
-      if (KEYS_TOWARD_TOP.has(event.key)) askOlder();
-    };
-
-    const touched = (event: TouchEvent) => {
-      moved(event);
-      touchedAt = event.touches[0]?.clientY;
-    };
-
-    const drawn = (event: TouchEvent) => {
-      moved(event);
-      const at = event.touches[0]?.clientY;
-
-      if (touchedAt !== undefined && at !== undefined && at > touchedAt) askOlder();
-    };
-
-    const held = () => {
-      pressed.current = true;
-    };
-
-    const letGo = () => {
-      pressed.current = false;
-    };
-
-    box.addEventListener("wheel", wheeled, { passive: true });
-    box.addEventListener("keydown", keyed, { passive: true });
-    box.addEventListener("touchstart", touched, { passive: true });
-    box.addEventListener("touchmove", drawn, { passive: true });
-    box.addEventListener("pointerdown", held, { passive: true });
-    page.addEventListener("pointerup", letGo, { passive: true });
-    page.addEventListener("pointercancel", letGo, { passive: true });
-
-    return () => {
-      box.removeEventListener("wheel", wheeled);
-      box.removeEventListener("keydown", keyed);
-      box.removeEventListener("touchstart", touched);
-      box.removeEventListener("touchmove", drawn);
-      box.removeEventListener("pointerdown", held);
-      page.removeEventListener("pointerup", letGo);
-      page.removeEventListener("pointercancel", letGo);
-    };
-  }, [list, askOlder]);
-
-  // Note that a scroll is the reader's only while they hold a pointer on the log or just moved it, each scroll of theirs keeping the next one theirs as it runs on, so a row measured, a link brought in, or the log widening never reads the page above.
+  // Note that a scroll asks only while it is the reader's (`useReaderMoves`), so a row measured, a link brought in, or the log widening never reads the page above.
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
       const element = event.currentTarget;
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
-      const theirs = pressed.current || event.timeStamp - readerAt.current <= READER_SCROLL_MS;
 
-      if (!theirs) return;
-      readerAt.current = event.timeStamp;
-
-      if (up) askOlder(true);
+      if (reader.theirs() && up) askOlder(true);
     },
-    [askOlder],
+    [reader, askOlder],
   );
 
   const scroll = useMemo<ConversationScroll>(
@@ -288,6 +348,7 @@ export function Conversation({
       sayLogEnd,
       hold,
       onScroll,
+      reader,
     }),
     [
       stuck,
@@ -302,6 +363,7 @@ export function Conversation({
       sayLogEnd,
       hold,
       onScroll,
+      reader,
     ],
   );
 
@@ -526,12 +588,12 @@ export function ConversationGap({
   onReach: () => void;
   children: ReactNode;
 }): ReactNode {
-  const { list } = useConversation();
+  const { list, reader } = useConversation();
   const gap = useRef<HTMLDivElement>(null);
   const reach = useRef(onReach);
   reach.current = onReach;
-  const reader = useRef(false);
 
+  // Note that a gap is read once where it stands (`at`), and only while the reader moves the log (`useReaderMoves`), so a page landing inside it, which moves it, reads the next one only on the reader's next move, never as a chain from one.
   useEffect(() => {
     const box = list.current;
     const element = gap.current;
@@ -540,7 +602,7 @@ export function ConversationGap({
     let asked = false;
 
     const near = () => {
-      if (!reader.current || asked) return;
+      if (asked || !reader.theirs()) return;
       const view = box.getBoundingClientRect();
       const stands = element.getBoundingClientRect();
 
@@ -549,20 +611,15 @@ export function ConversationGap({
       reach.current();
     };
 
-    const moved = () => {
-      reader.current = true;
-      near();
-    };
-
-    for (const kind of READER_SCROLLS) box.addEventListener(kind, moved, { passive: true });
+    const unhear = reader.hear(near);
     box.addEventListener("scroll", near, { passive: true });
     near();
 
     return () => {
-      for (const kind of READER_SCROLLS) box.removeEventListener(kind, moved);
+      unhear();
       box.removeEventListener("scroll", near);
     };
-  }, [list, at]);
+  }, [list, reader, at]);
 
   return (
     <div ref={gap} className="ui-conversation-gap flex justify-center py-tight-gap">
