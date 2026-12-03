@@ -802,7 +802,9 @@ export function keptTranscripts(
         loggedOf(key).forget(key),
         key.callId === undefined ? kept.forget(key.agentId) : Effect.void,
       ),
+    // Note that the log and a worker's transcript kept behind Instant surfaces are drawn only while it is on, so a hold taken while it read as off lays them as it turns on.
     ...turningOf(kept),
+    behindExperiment: true,
   };
 }
 
