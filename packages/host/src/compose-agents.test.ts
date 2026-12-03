@@ -14,6 +14,7 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
 import type { TranscriptNowAnswer } from "@repo/features/live-wire";
+import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
@@ -44,6 +45,7 @@ import {
   WORKSPACE_ID,
 } from "./testing/agents-subject.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
+import { planListRow } from "./testing/task-list-rows.js";
 
 /** The transcript's statements as they stand: `seq` its newest message, `turns` how many it has opened. */
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
@@ -347,6 +349,159 @@ function heldOf(
 
   return isRecord(ofKind) ? ofKind[scope.id] : undefined;
 }
+
+/** A transcript's newest page of the agent's lines `newest` back to `oldest`, oldest first, read below `before` where older ones stand. */
+function stepsPage(newest: number, oldest: number, before?: string): AgentNewestAnswer {
+  return {
+    ...newestPage(`${newest}:0`, "", before),
+    messages: Array.from({ length: newest - oldest + 1 }, (_, at) => ({
+      id: `m-${oldest + at}:0`,
+      role: "assistant" as const,
+      parts: [{ type: "text" as const, text: `Step ${oldest + at}.` }],
+    })),
+  };
+}
+
+/** The steps `from` up to `to`, oldest first. */
+function steps(from: number, to: number): readonly number[] {
+  return Array.from({ length: to - from + 1 }, (_, at) => from + at);
+}
+
+/** The agent and its task as the task list holds them, the task in `planListRow`'s workspace, which an agent's transcript keeps more behind Instant surfaces in. */
+const LISTED = {
+  agentListed: () => AGENT,
+  tasksListed: (taskIds: readonly string[]) =>
+    taskIds.map((taskId) => taskSummaryOf(planListRow(taskId, "Invites"), undefined)),
+};
+
+it.effect.each([
+  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT },
+  { name: "a worker's", transcript: { ...FOLLOWED, callId: "call-7" }, path: "call-7" },
+])(
+  "behind Instant surfaces in its workspace, $name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, and the newest page read then joins on with every kept message where it stood",
+  ({ transcript, path }) =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[path];
+
+      const stepsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        opened(harness)?.rows?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest({ ...stepsPage(100, 51, "50"), queue: queueOf("Run the tests", 1) });
+      before.pageNow(pageNow("100:0", { holds: false }));
+      // The reader scrolls back a page, whose one message the fake service numbers 0 here.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* before.acts.AGENTS_TRANSCRIPT.hold(transcript);
+          yield* settled;
+          yield* before.acts.AGENTS_TRANSCRIPT_OLDER({ ...transcript, before: "50" });
+          yield* settled;
+        }),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(stepsPage(101, 52, "51"));
+      after.pageNow(pageNow("101:0", { holds: false }));
+      const answered = yield* Deferred.make<void>();
+      after.holdNewest(Deferred.await(answered));
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(transcript);
+      yield* settled;
+      assert.equal(opened(after)?.kept, true);
+      assert.deepEqual(stepsOf(after), [0, ...steps(51, 100)]);
+      assert.equal(opened(after)?.rows?.word?.status, AGENT_STATUS.RUNNING);
+      assert.deepEqual(
+        opened(after)?.rows?.word?.queue?.messages.map((message) => message.text),
+        ["Run the tests"],
+      );
+
+      // Note that every kept message stands where it was drawn, and only the newer one after them.
+      yield* Deferred.succeed(answered, undefined);
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      assert.deepEqual(stepsOf(after), [0, ...steps(51, 101)]);
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "behind Instant surfaces, an agent's transcript kept before a relaunch stays marked kept through a read that fails and a Try again, so its word is never taken for the service's",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(stepsPage(50, 1));
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      // The live read gets no answer past its bound, so the follow ends on a failure laid beside the kept window.
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      yield* second.local.open("user-dana", after.refused);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* TestClock.adjust("1 minute");
+      yield* settled;
+      assert.notEqual(opened(after)?.rows?.failure, undefined);
+      assert.equal(opened(after)?.kept, true);
+
+      // Note that the newest page still gets no answer, so nothing the service says has replaced the kept window yet.
+      after.sealTranscript(LIVE_ANSWERED);
+      yield* after.acts.AGENTS_TRANSCRIPT.retry(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.kept, true, "the kept word is still the kept one");
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript keeps across a relaunch only what it kept before Instant surfaces where the experiment is on in another workspace alone",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const elsewhere = (workspaceId: string) => workspaceId === "workspace-team";
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ ...LISTED, held: first.local.held, instantIn: elsewhere });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(stepsPage(50, 1));
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ ...LISTED, held: second.local.held, instantIn: elsewhere });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.kept, true);
+      assert.equal(opened(after)?.rows?.word, undefined, "no word on the agent is kept");
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
 
 it.effect(
   "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
