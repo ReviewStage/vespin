@@ -752,8 +752,8 @@ function followThread(
 /** How many threads keep their newest page across a launch, the oldest opened let go first. */
 const KEPT_THREADS = 40;
 
-/** How many Managers keep their threads' runs behind Instant surfaces, and how many threads each keeps, the oldest opened let go first. */
-const KEPT_THREAD_RUNS = { MANAGERS: 8, EACH: 5 } as const;
+/** How many Managers keep their threads' runs behind Instant surfaces, and how many threads each keeps, the oldest opened let go first: 40 in all, as kept with it off, ten of them in a Manager a reader works in alone. */
+const KEPT_THREAD_RUNS = { MANAGERS: 4, EACH: 10 } as const;
 
 /** A thread's newest page as a launch keeps it, and the older replies under it `room` allows, with the message it stands on and the asks on them. */
 function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThreadView {

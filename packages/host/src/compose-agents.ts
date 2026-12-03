@@ -1223,11 +1223,12 @@ class TurnChangesKey extends Data.Class<{
  * How many agents keep their turns' changed files on the device, how many
  * turns each keeps, and the most one turn may come to in characters of JSON;
  * a turn past it is read as before. Note that a turn's files carry their
- * patches, so the bound is a file's (`repository-file-reads.ts`), and 40 at
- * their fullest come to under a third of the store's whole room
- * (`held-kept.ts`).
+ * patches, so the bound is a file's (`repository-file-reads.ts`), and the
+ * 40 turns of four agents at their fullest come to under a third of the
+ * store's whole room (`held-kept.ts`), while a reader working in one agent
+ * keeps its ten latest.
  */
-const KEPT_TURN_CHANGES = { AGENTS: 10, EACH: 4, CHARACTERS: 128 * 1024 } as const;
+const KEPT_TURN_CHANGES = { AGENTS: 4, EACH: 10, CHARACTERS: 128 * 1024 } as const;
 
 /** Whether a turn's changes were refused for good: the agent or the checkout the turn started from is gone. */
 function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
