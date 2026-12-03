@@ -46,6 +46,7 @@
  * nothing back; the rewind itself stays the agent tab's (`rewind-action.tsx`).
  */
 
+import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
@@ -1540,8 +1541,10 @@ export function ManagerChatTab({
     [chatBox.doors, view.threads, opener, markUnread, live],
   );
 
+  // Note that a first launch under way or failed is said by its boot line alone, as an agent's log says it, so no end line
+  // reads a failed boot as an agent that never started.
   const ended =
-    transcript.pages === 0 || standing.working
+    transcript.pages === 0 || standing.working || bootHolds(transcript.boot?.phase)
       ? undefined
       : endLineParts(standing.status, standing.failure, starter, continuable, transcript.hostLost);
 
