@@ -39,6 +39,7 @@
           "apps/mobile/maestro/description-comment.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/markdown.yaml",
           "apps/mobile/maestro/page-comment.yaml",
@@ -75,6 +76,7 @@
           "apps/mobile/maestro/description-blank.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/message-menu.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
@@ -528,6 +530,10 @@
         "packages/ui-native/src/kept.ts"
       ],
       "flows": ["keep"]
+    },
+    {
+      "paths": ["packages/ui-native/src/held-menu.tsx"],
+      "flows": ["message-menu", "keep"]
     },
     {
       "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],
