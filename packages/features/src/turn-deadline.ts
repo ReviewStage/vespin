@@ -28,8 +28,8 @@
 export const TURN_DEADLINE = {
   /** How long a queued turn awaits a runner to take its line: twice the longest pickup production has seen, and well past a sandbox's start. */
   PICKUP_MS: 10 * 60 * 1000,
-  /** How long past its last progress a running turn is held to be at work: past Gemini's 15-minute silence watchdog (`GEMINI_UNANSWERED`) by its renewal interval and a margin, so the sweep never fails a turn agy is still recovering. */
-  PROGRESS_MS: 20 * 60 * 1000,
+  /** How long past its last progress a running turn is held to be at work: three of its runner's heartbeats. */
+  PROGRESS_MS: 15 * 60 * 1000,
   /** How far a progress deadline may run down before progress pushes it on, so a runner posting many batches a minute writes the row a few times an hour, never at each. */
   RENEW_AFTER_MS: 2 * 60 * 1000,
   /** How long a turn may stand open once a Stop was asked of it: a runner ends a turn within seconds of its Stop, and the Stop's own force ends it ten seconds on. */
