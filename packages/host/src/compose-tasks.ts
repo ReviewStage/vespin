@@ -463,6 +463,8 @@ export interface TasksDependencies {
   keptPageVersions?: HeldKeptStore | undefined;
   /** Whether Instant surfaces is on in the workspace named, or in any of the account's where none is, as the list is account-wide; off where none is named. */
   instant?: ExperimentOn;
+  /** Runs once the tasks and agents the local database kept are drawn, so a read that finds its workspace through the list lays what it kept; none runs nothing. */
+  keptListDrawn?: Effect.Effect<void>;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -672,7 +674,9 @@ function keptHistories(
   const keptFor = (taskId: string) => (paged(taskId) ? pages : newest);
 
   return {
+    // Note that the older pages kept behind Instant surfaces are drawn only while it is on, so a hold taken while it read as off lays them as it turns on.
     ...turningOf(newest),
+    behindExperiment: true,
     loaded: (taskId) => Effect.suspend(() => keptFor(taskId).loaded(taskId)),
     keep: (taskId, answer) => Effect.suspend(() => keptFor(taskId).keep(taskId, answer)),
     forget: (taskId) => Effect.andThen(newest.forget(taskId), pages.forget(taskId)),
@@ -2007,7 +2011,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
               // Note that a person's page held before the list stood read nothing, so it is read now.
               return personPages.wake(() => true);
-            }),
+            }).pipe(Effect.andThen(dependencies.keptListDrawn ?? Effect.void)),
           ),
           scope,
         );
