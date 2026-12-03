@@ -300,7 +300,6 @@ function AuthPages(): React.JSX.Element {
             <AuthPage
               mark={<Mark />}
               title="Connect GitHub"
-              description="Agents work in your repositories and open pull requests."
               foot={<AuthStepFoot at={3} total={4} onBack={IGNORE} onSkip={IGNORE} />}
               exit={{ label: "Sign out", onPress: IGNORE }}
             >
