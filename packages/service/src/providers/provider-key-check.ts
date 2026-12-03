@@ -1,3 +1,4 @@
+import { AGENT_FALLBACK_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   FAST_ACCESS,
   type FastAccess,
@@ -9,6 +10,7 @@ import {
 import { Duration, Effect, Option, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { providerModelOf } from "./model-catalog.js";
 
 /**
  * provider-key-check.ts -- whether a provider accepts a key, asked before an account's own key is kept.
@@ -34,7 +36,26 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
  * fast mode, and Anthropic's 429 against a fast limit of 0 is one never
  * granted it; anything else says neither, and the key is kept without an
  * answer. That 429's body is read for its words and for nothing else.
+ *
+ * A Gemini key is also asked whether it may run the model a Google key
+ * starts agents on (`AGENT_FALLBACK_CHOICE`, Gemini 4 Neon), because Google
+ * answers its list of models for any key it knows, and "A `200 OK` response
+ * from `models.list` doesn't guarantee that inference calls … are enabled
+ * for your project" (https://aistudio.google.com/docs/troubleshooting.md),
+ * while "Gemini 4 Neon is not available on the Free tier"
+ * (https://aistudio.google.com/docs/models/gemini-4-neon.md). Google's docs
+ * name no free call that checks this (`countTokens` only "Runs a model's
+ * tokenizer"), so it is one `generateContent` for one output token at the
+ * least thinking Gemini 4 takes, a fraction of a cent on a billed key and
+ * nothing on a key Google refuses, sent once per save beside the check
+ * above. Only a refusal's status and Google's documented words for it are
+ * read (`MODEL_REFUSALS`): a free tier or billing to set up, a key Google
+ * refuses unrestricted, one blocked as leaked, and a project needing
+ * verification or payment. A 200, any other answer, a failure to connect,
+ * or no answer in time leaves the check above's answer standing.
  */
+
+const GEMINI_ORIGIN = "https://generativelanguage.googleapis.com";
 
 const PROVIDER_CHECK = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
@@ -48,7 +69,7 @@ const PROVIDER_CHECK = {
     URL: "https://api.cursor.com/v1/me",
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
-    URL: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+    URL: `${GEMINI_ORIGIN}/v1beta/models?pageSize=1`,
   },
 } as const;
 
@@ -64,6 +85,18 @@ const FAST_CHECK = {
     messages: [{ role: "user", content: "Hi" }],
   },
 } as const;
+
+/** The one Gemini request a model check sends: the model a Google key starts agents on, at its least thinking, for one token. */
+const MODEL_CHECK = {
+  MODEL: providerModelOf(AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.GOOGLE].model)?.modelId,
+  BODY: {
+    contents: [{ role: "user", parts: [{ text: "Hi" }] }],
+    generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingLevel: "LOW" } },
+  },
+} as const;
+
+/** How long a model check is given: less than the check's own, as the fast check is. */
+const MODEL_CHECK_TIMEOUT = Duration.seconds(8);
 
 /** Anthropic's words, in a 429's body, for an organization fast mode was never enabled for: a fast limit of 0. */
 const FAST_LIMIT_ZERO = /rate limit of 0 fast mode/iu;
@@ -85,6 +118,10 @@ export const PROVIDER_KEY_CHECK = {
   INVALID: PROVIDER_KEY_REJECTION.INVALID,
   WRONG_PROVIDER: PROVIDER_KEY_REJECTION.WRONG_PROVIDER,
   UNREACHABLE: PROVIDER_KEY_REJECTION.UNREACHABLE,
+  NEEDS_BILLING: PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+  UNRESTRICTED_KEY: PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
+  LEAKED_KEY: PROVIDER_KEY_REJECTION.LEAKED_KEY,
+  NEEDS_VERIFICATION: PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
 } as const;
 
 export type ProviderKeyCheck = (typeof PROVIDER_KEY_CHECK)[keyof typeof PROVIDER_KEY_CHECK];
@@ -93,9 +130,82 @@ const HTTP_STATUS = {
   OK: 200,
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
+  PAYMENT_REQUIRED: 402,
   FORBIDDEN: 403,
   TOO_MANY_REQUESTS: 429,
 } as const;
+
+/** What a Gemini refusal says of the key, by its status and words. */
+type ModelRefusal = (typeof PROVIDER_KEY_CHECK)[
+  | "INVALID"
+  | "NEEDS_BILLING"
+  | "UNRESTRICTED_KEY"
+  | "LEAKED_KEY"
+  | "NEEDS_VERIFICATION"];
+
+/**
+ * Google's refusals of a model check, first match wins, each from its own
+ * page: https://aistudio.google.com/docs/api-errors.md (402
+ * `payment_required`, 400 `failed_precondition` "for example, disabled
+ * billing", 403 `permission_denied`),
+ * https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
+ * ("reported as leaked", `FREE_TIER_VERIFICATION_REQUIRED`,
+ * "citing an outstanding balance", **Free tier unavailable**), and
+ * https://aistudio.google.com/docs/api-key.md ("rejects requests from
+ * **unrestricted standard keys**"). A free-tier project asking a paid-only
+ * model is refused with a 429 against a limit of 0. The words are matched
+ * whatever shape Google wraps them in, and a 400 none of these words name
+ * is no answer, since it may be our request Google refused rather than the
+ * key. Note that "blocked" alone is not read as leaked, because Google also
+ * blocks a key its own restrictions keep from the caller.
+ */
+const MODEL_REFUSALS: ReadonlyArray<{
+  readonly statuses: ReadonlyArray<number>;
+  /** The words that name it; any answer at its status where none are given. */
+  readonly words?: RegExp;
+  readonly refusal: ModelRefusal;
+}> = [
+  {
+    statuses: [HTTP_STATUS.PAYMENT_REQUIRED],
+    refusal: PROVIDER_KEY_CHECK.NEEDS_BILLING,
+  },
+  {
+    statuses: [HTTP_STATUS.BAD_REQUEST, HTTP_STATUS.FORBIDDEN],
+    words: /\bleaked\b/iu,
+    refusal: PROVIDER_KEY_CHECK.LEAKED_KEY,
+  },
+  {
+    statuses: [HTTP_STATUS.BAD_REQUEST, HTTP_STATUS.UNAUTHORIZED, HTTP_STATUS.FORBIDDEN],
+    words: /\bunrestricted\b/iu,
+    refusal: PROVIDER_KEY_CHECK.UNRESTRICTED_KEY,
+  },
+  {
+    statuses: [HTTP_STATUS.FORBIDDEN],
+    words: /FREE_TIER_VERIFICATION_REQUIRED|\bverification\b|outstanding balance/iu,
+    refusal: PROVIDER_KEY_CHECK.NEEDS_VERIFICATION,
+  },
+  {
+    statuses: [HTTP_STATUS.TOO_MANY_REQUESTS],
+    words: /\blimit\b\W{0,3}0\b/iu,
+    refusal: PROVIDER_KEY_CHECK.NEEDS_BILLING,
+  },
+  {
+    statuses: [HTTP_STATUS.BAD_REQUEST, HTTP_STATUS.FORBIDDEN],
+    words: /failed_precondition|free.tier|billing/iu,
+    refusal: PROVIDER_KEY_CHECK.NEEDS_BILLING,
+  },
+  {
+    statuses: [HTTP_STATUS.UNAUTHORIZED, HTTP_STATUS.FORBIDDEN],
+    refusal: PROVIDER_KEY_CHECK.INVALID,
+  },
+];
+
+/** The refusal Google's answer to a model check names, by its status and words; nothing where it names none. */
+function modelRefusalOf(status: number, text: string): ModelRefusal | undefined {
+  return MODEL_REFUSALS.find(
+    (each) => each.statuses.includes(status) && (each.words?.test(text) ?? true),
+  )?.refusal;
+}
 
 /** Whether the key is spelled as another provider's. */
 function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
@@ -155,6 +265,39 @@ export function providerKeyHint(key: Redacted.Redacted<string>): string {
   return pastedKeyHint(Redacted.value(key));
 }
 
+/**
+ * Asks Gemini to run the model a Google key starts agents on, for one
+ * token: the refusal its answer names, or nothing where it ran, named none,
+ * or never answered. The key is revealed here alone, into Google's own header.
+ */
+const checkGeminiModel = /* @__PURE__ */ Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  key: Redacted.Redacted<string>,
+): Effect.fn.Return<ModelRefusal | undefined> {
+  if (MODEL_CHECK.MODEL === undefined) return undefined;
+
+  const request = HttpClientRequest.post(
+    `${GEMINI_ORIGIN}/v1beta/models/${MODEL_CHECK.MODEL}:generateContent`,
+  ).pipe(
+    HttpClientRequest.setHeaders({ "x-goog-api-key": Redacted.value(key) }),
+    HttpClientRequest.bodyJsonUnsafe(MODEL_CHECK.BODY),
+  );
+
+  // Note that a 200's body is never read, and a refusal's only for its words, because a refusal can echo part of the key.
+  const answered = yield* client.execute(request).pipe(
+    Effect.flatMap((response) =>
+      response.status === HTTP_STATUS.OK
+        ? Effect.succeed(undefined)
+        : Effect.map(response.text, (text) => modelRefusalOf(response.status, text)),
+    ),
+    Effect.scoped,
+    Effect.timeout(MODEL_CHECK_TIMEOUT),
+    Effect.option,
+  );
+
+  return Option.getOrUndefined(answered);
+});
+
 /** Asks the provider whether it accepts the key, over the ambient client; never fails, since every outcome is an answer. */
 export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ProviderKeyProvider,
@@ -165,14 +308,24 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   const client = yield* HttpClient.HttpClient;
 
   // A request that failed or timed out is no answer, and its cause is dropped unread.
-  const answered = Option.getOrUndefined(
-    yield* client.execute(checkRequest(provider, key)).pipe(
-      Effect.map((response) => response.status),
-      Effect.scoped,
-      Effect.timeout(CHECK_TIMEOUT),
-      Effect.option,
-    ),
+  const [answered, modelRefused] = yield* Effect.all(
+    [
+      client.execute(checkRequest(provider, key)).pipe(
+        Effect.map((response) => response.status),
+        Effect.scoped,
+        Effect.timeout(CHECK_TIMEOUT),
+        Effect.option,
+        Effect.map(Option.getOrUndefined),
+      ),
+      provider === PROVIDER_KEY_PROVIDER.GOOGLE
+        ? checkGeminiModel(client, key)
+        : Effect.succeed(undefined),
+    ],
+    { concurrency: "unbounded" },
   );
+
+  // Note that Gemini's refusal to run the model wins, since it says more of the key than its list of models can.
+  if (modelRefused !== undefined) return modelRefused;
 
   if (answered === HTTP_STATUS.OK) return PROVIDER_KEY_CHECK.ACCEPTED;
 

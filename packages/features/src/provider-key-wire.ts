@@ -168,6 +168,14 @@ export const PROVIDER_KEY_REJECTION = {
   UNREACHABLE: "unreachable",
   /** The account saved too many keys in too short a time; nothing was sent to the provider. */
   TOO_MANY_TRIES: "too_many_tries",
+  /** Google refused to run a paid model on the key: its project is on the free tier, or wants billing set up or credit added. */
+  NEEDS_BILLING: "needs_billing",
+  /** Google refuses the key as an unrestricted standard key, which it runs once it is restricted to the Gemini API. */
+  UNRESTRICTED_KEY: "unrestricted_key",
+  /** Google blocked the key as leaked; only a new key runs. */
+  LEAKED_KEY: "leaked_key",
+  /** Google wants the key's project verified, or its billing account's balance paid. */
+  NEEDS_VERIFICATION: "needs_verification",
 } as const;
 
 export type ProviderKeyRejection =

@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { experimentInTestWorkspace, getTestDB } from "@repo/database/testing";
 import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -103,6 +103,12 @@ const openAiAuth =
 
 const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
+const GEMINI_MODEL_CHECK_URL =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
+
+/** The first hosted API version whose client reads Google as a provider. */
+const GEMINI_API_VERSION = 12;
+
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -148,6 +154,7 @@ const openAccounts = (
     ring?: string;
     provider?: ProviderAnswers;
     fast?: FastAnswers;
+    gemini?: FastAnswers;
     auth?: (request: RecordedRequest) => Response;
     usage?: (request: RecordedRequest) => Response;
   } = {},
@@ -174,7 +181,9 @@ const openAccounts = (
           ? (options.usage?.(request) ?? jsonResponse({}, HTTP_STATUS.UNAUTHORIZED))
           : request.url === FAST_CHECK_URL
             ? (options.fast?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
-            : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
+            : request.url === GEMINI_MODEL_CHECK_URL
+              ? (options.gemini?.get(keyOf(request.headers))?.clone() ?? jsonResponse({}))
+              : jsonResponse({}, answers.get(keyOf(request.headers)) ?? HTTP_STATUS.UNAUTHORIZED),
     );
 
     const logged: string[] = [];
@@ -545,6 +554,92 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           for (const answered of [invalid, unreachable, misplaced]) {
             assert.ok(!answered.text.includes(key));
           }
+        }
+      }),
+  );
+
+  it.effect(
+    "a Gemini key Google lists models for but will not run Gemini 4 Neon on keeps nothing, and says why in the words Google's docs give each refusal",
+    () =>
+      Effect.gen(function* () {
+        const googleKey = (tail: string) => `${"AIza"}${"0".repeat(31)}${tail}`;
+
+        // Each answer as https://aistudio.google.com/docs/api-errors.md shapes it, its words from Google's pages.
+        const documented = (tail: string, status: number, code: string, message: string) => ({
+          key: googleKey(tail),
+          answer: jsonResponse({ error: { code, message } }, status),
+        });
+
+        const refusals = [
+          // https://aistudio.google.com/docs/models/gemini-4-neon.md: "not available on the Free tier", refused against a limit of 0.
+          [
+            documented(
+              "free",
+              429,
+              "quota_exceeded",
+              "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+          ],
+          [
+            documented(
+              "pcnd",
+              400,
+              "failed_precondition",
+              "The request cannot be processed because a prerequisite is not met (for example, disabled billing).",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+          ],
+          [
+            documented("paid", 402, "payment_required", "Your Prepay credit balance is depleted."),
+            PROVIDER_KEY_REJECTION.NEEDS_BILLING,
+          ],
+          // https://aistudio.google.com/docs/api-key.md
+          [
+            documented(
+              "unrs",
+              403,
+              "permission_denied",
+              "The Gemini API rejects requests from unrestricted standard keys.",
+            ),
+            PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY,
+          ],
+          // https://aistudio.google.com/docs/troubleshooting.md#project-unavailable
+          [
+            documented(
+              "leak",
+              403,
+              "permission_denied",
+              "Your API key was reported as leaked. Please use another API key.",
+            ),
+            PROVIDER_KEY_REJECTION.LEAKED_KEY,
+          ],
+          [
+            documented(
+              "vrfy",
+              403,
+              "permission_denied",
+              "Your project has been denied access. FREE_TIER_VERIFICATION_REQUIRED",
+            ),
+            PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
+          ],
+        ] as const;
+
+        const { owner, ask, logged } = yield* openAccounts({
+          ring: KEK.ONE,
+          provider: new Map(refusals.map(([{ key }]) => [key, HTTP_STATUS.OK])),
+          gemini: new Map(refusals.map(([{ key, answer }]) => [key, answer])),
+        });
+
+        yield* experimentInTestWorkspace(owner, EXPERIMENT.GEMINI);
+
+        for (const [{ key }, rejected] of refusals) {
+          const saved = yield* ask(
+            save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key, GEMINI_API_VERSION),
+          );
+
+          assert.deepEqual(keysOf(saved), { keys: [], rejected }, key);
+          assert.ok(logged.every((line) => !line.includes(key)));
         }
       }),
   );

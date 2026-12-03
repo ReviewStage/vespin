@@ -355,6 +355,14 @@ export function keyRejectionWords(
       return `Couldn't reach ${name} to check this key. Try again.`;
     case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
       return "Too many tries in the last hour. Try again later.";
+    case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
+      return "This key's Google Cloud project is on the free tier, which can't run Gemini 4 Neon. Set up billing for it in AI Studio, then try again.";
+    case PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY:
+      return "Google refuses unrestricted keys. In AI Studio's API Keys page, restrict this key to the Gemini API, then try again.";
+    case PROVIDER_KEY_REJECTION.LEAKED_KEY:
+      return "Google blocked this key as leaked. Create a new key in AI Studio and paste that.";
+    case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
+      return "Google needs this key's project verified, or its billing paid. Fix it in AI Studio, then try again.";
   }
 }
 
