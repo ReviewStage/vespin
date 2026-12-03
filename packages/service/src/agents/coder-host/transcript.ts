@@ -224,16 +224,11 @@ const PLAN_PAYERS_NAMED: ReadonlySet<AgentPayer> = new Set([
 type AgentStart = Pick<AgentStanding, "createdAt" | "blank">;
 
 /** The agent's first launch as its own transcript carries it, while its boot record stands. */
-const bootOnPage = (row: AgentBootRow): AgentBoot => {
-  const { phase, building } = wireBootOf(row.phase);
-
-  return {
-    phase,
-    since: row.phaseAt.getTime(),
-    ...(building ? { building: true } : undefined),
-    ...(row.failure === undefined ? undefined : { failure: row.failure }),
-  };
-};
+const bootOnPage = (row: AgentBootRow): AgentBoot => ({
+  phase: wireBootOf(row.phase),
+  since: row.phaseAt.getTime(),
+  ...(row.failure === undefined ? undefined : { failure: row.failure }),
+});
 
 /**
  * The agent's status now, read from its newest turn and, on its own

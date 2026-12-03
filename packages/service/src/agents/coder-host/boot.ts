@@ -12,33 +12,24 @@
  * machine that could not come up fails the boot with why and pauses its
  * queue, the messages kept for Retry (`retryBoot`). A boot that never says
  * either way is failed by the minute sweep past its deadline
- * (`reconcile.ts`). A cloud Start whose repository its workspace's drive
- * does not hold yet is held BUILDING instead, its machine not opened, and
- * its workspace's build published (`workspace-drive-builds.ts`); the boot
- * is booted once the build is done (`builtBootResumed`), as Retry boots one.
- * A Manager in no repository of its own never waits for the drive: each
- * launch opens at once, on what the drive holds, and publishes its
- * workspace's fill of every repository it connects that the drive misses,
- * past the answer (`managerDriveFilled`, which its machine asks for through
- * `manager-drive-fill.ts`), so a later launch forks them on disk.
+ * (`reconcile.ts`). No boot waits on its workspace's drive: a cloud
+ * machine opens at once, on the drive where it is ready and on its own
+ * otherwise, and asks for the drive's fill past the answer
+ * (`workspace-drive-builds.ts`'s `launchDriveFilled`).
  */
 
 import {
-  agentBootBuilding,
-  agentBootBuilt,
   agentBootRunnerUp,
   beginAgentBoot,
   failAgentBoot,
   rebootAgent,
 } from "@repo/database/models/agent-boot-store";
 import type { QueuedLine } from "@repo/database/models/agent-queue-store";
-import { type Agent, hasRepository } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
-import { AGENT_KIND, AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
-import { DateTime, Effect, Layer, Option } from "effect";
-import { GitHubApp } from "../../github/github-app.js";
+import type { AgentAttachment } from "@repo/features/agent-wire";
+import { DateTime, Effect, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { controlsAgent } from "../agent-reach.js";
@@ -50,16 +41,8 @@ import {
   type MachineUp,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
-import {
-  WorkspaceDriveFills,
-  workspaceDriveWanted,
-  workspaceFolderOf,
-} from "../workspace-drive.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { workspaceDriveBuildPublished } from "../workspace-drive-builds.js";
 import { agentFailureSaid, agentLogIds } from "./agent-log.js";
 import { queueAtTouch } from "./agent-queue.js";
-import { ManagerDriveFill } from "./manager-drive-fill.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 
 /** The attempt a Start's boot runs under, which `beginAgentBoot` writes; each Retry begins the next. */
@@ -174,57 +157,11 @@ const machineBootedUnder = (agent: Agent, attempt: number, sessionsFor: QueueSes
   });
 
 /**
- * Whether a Manager's workspace's drive misses a repository the workspace
- * connects, read as GitHub lists them now; never where they could not be
- * read.
- */
-const managerMissesAny = (agent: Agent, held: readonly string[]) =>
-  workspaceDriveWanted(agent.organizationId).pipe(
-    Effect.map((wanted) => wanted.some((folder) => !held.includes(folder))),
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(`a Manager's workspace repositories were not read: ${failure._tag}`),
-        false,
-      ),
-    ),
-  );
-
-/**
- * Whether the agent's launch can fork its workspace's drive: a cloud agent,
- * not forked from another's own drive, in a function that fills drives.
- */
-const forksDriveFor = (agent: Agent) =>
-  Effect.gen(function* () {
-    if ((agent.machine ?? AGENT_MACHINE.VERCEL) !== AGENT_MACHINE.VERCEL) return false;
-
-    if (agent.startedFrom?.sandbox !== undefined) return false;
-
-    return Option.isSome(yield* Effect.serviceOption(WorkspaceDriveFills));
-  });
-
-/**
- * Whether a Start's machine waits for its workspace's drive: a cloud agent
- * in a repository whose launch forks the drive (`forksDriveFor`), whose
- * workspace's drive does not hold its repository yet. Note that only the
- * agent's own repository counts: its extra repositories are cloned at its
- * open as they always were.
- */
-const waitsForDrive = (agent: Agent) =>
-  Effect.gen(function* () {
-    if (!hasRepository(agent) || !(yield* forksDriveFor(agent))) return false;
-    const held = yield* hostedStoreOrUnavailable(workspaceDriveRepositories(agent.organizationId));
-
-    return !held.includes(workspaceFolderOf(agent.repository));
-  });
-
-/**
  * The agent's first launch begun: its boot written with its first message
  * queued, then its machine booted through the Start's sessions. Answers how
  * the boot's start went, as an open answers, none where its runtime could
  * not be reached, so a Start refused for its plan, its key, or its Mac is
- * refused at once; the machine itself comes up past the answer, or, where
- * its workspace's drive does not hold its repository yet, once the drive's
- * build is done (`builtBootResumed`).
+ * refused at once; the machine itself comes up past the answer.
  */
 export const startBoot = Effect.fn("web/startBoot")(function* (
   sessions: AgentSessions,
@@ -239,56 +176,10 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
 
   if (boot === undefined || boot.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return boot;
   yield* claimedFor(agent, boot.sessionId);
-
-  if (yield* waitsForDrive(agent)) {
-    const building = yield* hostedStoreOrUnavailable(
-      agentBootBuilding(agent.id, yield* DateTime.nowAsDate, FIRST_ATTEMPT),
-    );
-
-    if (Option.isSome(building)) yield* workspaceDriveBuildPublished(agent.organizationId);
-
-    return { outcome: boot.outcome, sessionId: boot.sessionId } as const;
-  }
-
   // Note that the first message goes through the very sessions that booted its machine.
   yield* machineCameUp(agent, boot.up, FIRST_ATTEMPT, () => Effect.succeed(sessions));
 
   return { outcome: boot.outcome, sessionId: boot.sessionId } as const;
-});
-
-/**
- * A Manager in no repository of its own whose launch opens a sandbox: its
- * workspace's drive filled, past the answer, with every repository the
- * workspace connects that the drive does not hold yet (`managerMissesAny`),
- * so a later launch forks them on disk. Note that every launch asks, not
- * only the first, so a workspace whose fill failed or was never published
- * is filled at its next Manager's launch; and that the launch never waits
- * for the fill, since a fill clones every repository and may run for
- * minutes: it opens at once on the drive where it is whole, and on the
- * image while it fills.
- */
-const managerDriveFilled = Effect.fn("web/managerDriveFilled")(function* (agent: Agent) {
-  if (agent.kind !== AGENT_KIND.MANAGER || hasRepository(agent)) return;
-  // Note that GitHub is asked through the runtime's App where it offers one, since a send needs none of its own.
-  const app = yield* Effect.serviceOption(GitHubApp);
-
-  if (Option.isNone(app)) return;
-  yield* afterResponse(
-    "a Manager's workspace drive fill",
-    Effect.gen(function* () {
-      if (!(yield* forksDriveFor(agent))) return;
-      const held = yield* workspaceDriveRepositories(agent.organizationId);
-
-      if (yield* managerMissesAny(agent, held)) {
-        yield* workspaceDriveBuildPublished(agent.organizationId, { everyRepository: true });
-      }
-    }).pipe(Effect.provideService(GitHubApp, app.value)),
-  );
-});
-
-/** The fill a launch asks for (`manager-drive-fill.ts`), as the web runtime provides it. */
-export const managerDriveFillLayer = Layer.succeed(ManagerDriveFill, {
-  filled: managerDriveFilled,
 });
 
 /**
@@ -308,26 +199,4 @@ export const retryBoot = Effect.fn("web/retryBoot")(function* (userId: string, a
 
   if (Option.isNone(rebooted)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   yield* machineBootedUnder(agent, rebooted.value.attempt, routedSessions);
-});
-
-/**
- * A boot that waited on its workspace's drive moved on once the build is
- * done (`agentBootBuilt`), and its machine booted as Retry boots one, under
- * the attempt the boot was building under. Nothing where the boot no longer
- * stands building under it: the sweep failed it meanwhile, or another
- * delivery already moved it. The machine opens from a fork of the drive
- * where the drive now holds its repository, and from the image with a clone
- * where it does not, as any open does.
- */
-export const builtBootResumed = Effect.fn("web/builtBootResumed")(function* (
-  agent: Agent,
-  attempt: number,
-  sessionsFor: QueueSessions = routedSessions,
-) {
-  const moved = yield* hostedStoreOrUnavailable(
-    agentBootBuilt(agent.id, yield* DateTime.nowAsDate, attempt),
-  );
-
-  if (Option.isNone(moved)) return;
-  yield* machineBootedUnder(agent, attempt, sessionsFor);
 });

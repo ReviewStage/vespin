@@ -440,11 +440,8 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         permissionMode: agentTable.permissionMode,
         pendingApprovals: PENDING_APPROVALS_OF_AGENT,
         sandboxState: SANDBOX_STATE_OF_AGENT,
-        // Note that a boot waiting on its workspace's drive is said as starting with building beside it, since released apps decode the phase strictly.
+        // Note that a boot an earlier build held for its workspace's drive is said as starting (`wireBootOf`), since released apps decode the phase strictly.
         bootPhase: sql<WireBootPhase | null>`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then ${BOOT_PHASE.STARTING} else ${agentBootTable.phase} end`,
-        building: sql<
-          true | null
-        >`case when ${agentBootTable.phase} = ${BOOT_PHASE.BUILDING} then true else null end`,
         sandboxRunsUntil: SANDBOX_RUNS_UNTIL_OF_AGENT,
         // Note that only Mark as unread on a Manager's chat marks an agent unread by hand (`agent-chat-reads.ts`).
         markedUnread: sql<boolean>`coalesce(${agentRead.markedUnread}, false)`,

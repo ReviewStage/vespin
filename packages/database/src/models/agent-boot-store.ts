@@ -12,18 +12,15 @@
  * The phases (`@repo/features/agent-boot`'s `BOOT_PHASE`), and nothing else:
  *
  *   (none)      -> STARTING     beginAgentBoot, its first line queued
- *   STARTING    -> BUILDING     agentBootBuilding, its workspace's drive
- *                               to be built first, under the longer
- *                               building deadline
- *   BUILDING    -> STARTING     agentBootBuilt, the drive built, under a
- *                               fresh deadline
  *   STARTING    -> HANDING_OFF  agentBootRunnerUp, its queue holding a
  *                               message it may hand on, keeping the
  *                               instant its attempt began; READY where
  *                               none, or where a Stop paused the queue
  *   HANDING_OFF -> READY        agentBootHandedOff, or pauseQueueForStop
  *   STARTING | BUILDING | HANDING_OFF -> FAILED  failAgentBoot, its
- *                               queue paused
+ *                               queue paused; BUILDING only as an earlier
+ *                               build left a boot it held for its
+ *                               workspace's drive, which nothing moves on
  *   FAILED      -> STARTING     rebootAgent, the pause lifted
  *   READY       -> (none)       endAgentBoot, once the first turn settles
  *
@@ -47,7 +44,6 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import {
@@ -67,11 +63,11 @@ const PHASES: readonly BootPhase[] = Object.values(BOOT_PHASE);
 const FAILURES: readonly BootFailure[] = Object.values(BOOT_FAILURE);
 
 /**
- * The phases a boot can fail from and lapse in: under way, waiting on its
- * workspace's drive, or handing its first message off, so a hand-off whose
- * queue read failed, or a build whose function died, and which nothing
- * would move on again, is failed by the minute sweep past its deadline and
- * booted again by Retry rather than standing for good. A hand-off stopped at
+ * The phases a boot can fail from and lapse in: under way, left waiting on
+ * its workspace's drive by an earlier build, or handing its first message
+ * off, so a hand-off whose queue read failed, or a boot nothing would move
+ * on again, is failed by the minute sweep past its deadline and booted
+ * again by Retry rather than standing for good. A hand-off stopped at
  * a first message a member is editing never lapses, since it waits on them,
  * and one whose first message moved within a deadline, as their save or
  * cancel moves it and the claim that sends it does, lapses only a deadline
@@ -121,9 +117,8 @@ function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
   };
 }
 
-/** When a boot that entered its phase at `at` is failed by the minute sweep, `bound` later: under way's deadline where none is named. */
-const deadlineFrom = (at: Date, bound: number = BOOT_BOUNDS.DEADLINE_MS) =>
-  new Date(at.getTime() + bound);
+/** When a boot that entered its phase at `at` is failed by the minute sweep: a deadline later. */
+const deadlineFrom = (at: Date) => new Date(at.getTime() + BOOT_BOUNDS.DEADLINE_MS);
 
 /** The earliest a hand-off's first message may have moved and still keep it from lapsing at `now`: a deadline back. */
 const movedSince = (now: Date) => new Date(now.getTime() - BOOT_BOUNDS.DEADLINE_MS);
@@ -165,17 +160,16 @@ const updatePhase = SqlSchema.findAll({
     failure: Schema.NullOr(Schema.Literals(FAILURES)),
     nextAttempt: Schema.Boolean,
     keepsPhaseAt: Schema.Boolean,
-    deadlineMs: Schema.Number,
   }),
   Result: BootRowSchema,
-  execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt, deadlineMs }) =>
+  execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt }) =>
     Database.use((db) =>
       db
         .update(agentBootTable)
         .set({
           phase: to,
           ...(keepsPhaseAt ? undefined : { phaseAt: at }),
-          deadlineAt: deadlineFrom(at, deadlineMs),
+          deadlineAt: deadlineFrom(at),
           ...(failure === null ? undefined : { failure }),
           // Note that a next attempt keeps nothing of the last, its failure among it.
           ...(nextAttempt
@@ -226,45 +220,6 @@ const findLapsed = SqlSchema.findAll({
     ),
 });
 
-/** A boot waiting on its workspace's drive, with what resuming it reads: its agent's account, its attempt, and the repository its agent starts in. */
-export interface BuildingAgentBoot {
-  readonly agentId: string;
-  readonly userId: string;
-  readonly attempt: number;
-  readonly repository: string | null;
-}
-
-const BuildingBootSchema = Schema.Struct({
-  agentId: Schema.String,
-  userId: Schema.String,
-  attempt: Schema.Number,
-  repository: Schema.NullOr(Schema.String),
-});
-
-const findBuilding = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: BuildingBootSchema,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
-          agentId: agentBootTable.agentId,
-          userId: agentTable.userId,
-          attempt: agentBootTable.attempt,
-          repository: agentTable.repository,
-        })
-        .from(agentBootTable)
-        .innerJoin(agentTable, eq(agentTable.id, agentBootTable.agentId))
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            eq(agentBootTable.phase, BOOT_PHASE.BUILDING),
-          ),
-        )
-        .orderBy(asc(agentBootTable.phaseAt)),
-    ),
-});
-
 /** One phase move, answered as the boot it moved, none where the boot stood elsewhere. */
 function moved(
   agentId: string,
@@ -277,8 +232,6 @@ function moved(
     readonly nextAttempt?: boolean | undefined;
     /** Whether the move keeps the instant the boot entered the phase it leaves, as a hand-off still says the boot is starting. */
     readonly keepsPhaseAt?: boolean | undefined;
-    /** How long past `at` the sweep fails the boot: under way's deadline where none is named. */
-    readonly deadlineMs?: number | undefined;
   },
 ): AgentBootEffect<Option.Option<AgentBootRow>> {
   return Effect.map(
@@ -291,7 +244,6 @@ function moved(
       failure: move.failure ?? null,
       nextAttempt: move.nextAttempt === true,
       keepsPhaseAt: move.keepsPhaseAt === true,
-      deadlineMs: move.deadlineMs ?? BOOT_BOUNDS.DEADLINE_MS,
     }),
     ([row]) => Option.map(Option.fromNullishOr(row), bootOf),
   );
@@ -383,63 +335,6 @@ export function agentBootRunnerUp(
     }),
     () => false,
   );
-}
-
-/**
- * The agent's first launch held for its workspace's drive to be built
- * (STARTING -> BUILDING) under `attempt` where one is named, failed by the
- * sweep only past the building deadline, since that lapses only where the
- * build's function died. It keeps the instant it began starting, since the
- * wire still says it is starting. Answers the boot where it moved.
- */
-export function agentBootBuilding(
-  agentId: string,
-  at: Date,
-  attempt?: number,
-): AgentBootEffect<Option.Option<AgentBootRow>> {
-  return underAgentQueueLock(
-    agentId,
-    moved(agentId, {
-      attempt,
-      from: [BOOT_PHASE.STARTING],
-      to: BOOT_PHASE.BUILDING,
-      at,
-      keepsPhaseAt: true,
-      deadlineMs: BOOT_BOUNDS.BUILDING_DEADLINE_MS,
-    }),
-    () => false,
-  );
-}
-
-/**
- * The agent's workspace drive built (BUILDING -> STARTING) under `attempt`
- * where one is named, so its machine boots under a fresh deadline, still
- * counted from when it began starting. Answers the boot where it moved,
- * none where it stood elsewhere: the sweep failed it meanwhile.
- */
-export function agentBootBuilt(
-  agentId: string,
-  at: Date,
-  attempt?: number,
-): AgentBootEffect<Option.Option<AgentBootRow>> {
-  return underAgentQueueLock(
-    agentId,
-    moved(agentId, {
-      attempt,
-      from: [BOOT_PHASE.BUILDING],
-      to: BOOT_PHASE.STARTING,
-      at,
-      keepsPhaseAt: true,
-    }),
-    () => false,
-  );
-}
-
-/** The workspace's boots waiting on its drive (BUILDING), the longest waiting first. */
-export function buildingAgentBootsOf(
-  organizationId: string,
-): AgentBootEffect<readonly BuildingAgentBoot[]> {
-  return findBuilding(organizationId);
 }
 
 /** The queue's head handed off to the agent's runner (HANDING_OFF -> READY). */

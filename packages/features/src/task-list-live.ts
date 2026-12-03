@@ -287,8 +287,6 @@ const agentLiveRowSchema = EffectSchema.Struct({
   bootPhase: EffectSchema.optionalKey(
     EffectSchema.NullOr(literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING)),
   ),
-  /** Whether that first launch waits on its workspace's drive being built, its phase said as starting meanwhile; null for every other agent, and absent from a statement before it was carried. */
-  building: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literal(true))),
 });
 
 /**
