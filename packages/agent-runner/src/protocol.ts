@@ -536,6 +536,22 @@ export const GEMINI_EFFORT = {
 
 export type GeminiEffort = (typeof GEMINI_EFFORT)[keyof typeof GEMINI_EFFORT];
 
+/**
+ * The tools of ours a Gemini agent's harness (agy) declares upfront: the ways
+ * an agent answers, whichever of them it holds. agy spends one budget, of
+ * about 56,000 characters as agy 1.5.21 was seen to, on the name of every
+ * lazy tool it lists and on each tool it declares upfront, and deletes the
+ * upfront tools past it whole, so the upfront set is kept this small.
+ */
+export const AGY_EAGER_TOOL = {
+  CHAT_SEND: "chat_send",
+  INBOX_POST: "inbox_post",
+  MESSAGE_AGENT: "message_agent",
+} as const;
+
+/** The characters of integration tool names agy is handed, shared fairly across integrations, which keeps the upfront set well within agy's budget. */
+export const AGY_INTEGRATION_NAME_CHARS = 24_000;
+
 const GeminiEffortSchema = Schema.Literals(Object.values(GEMINI_EFFORT));
 
 export const GeminiConfigSchema = Schema.Struct({
@@ -770,6 +786,10 @@ export const CURSOR_SILENT_DETAIL = `Cursor stopped answering for ${RUNNER_UNANS
 export const GEMINI_UNANSWERED = {
   SILENCE_MS: 12 * 60 * 1_000,
 } as const;
+
+/** Why a Gemini turn fails as it starts where our MCP server's tools could not be loaded, since the agent then could not answer. */
+export const GEMINI_TOOLS_MISSING_DETAIL =
+  "Gemini could not load the workspace's tools as it started, so it could not reply. Send a message to try again, or switch this agent to a Claude or GPT model.";
 
 export const GEMINI_SILENT_DETAIL = `Gemini stopped answering for ${GEMINI_UNANSWERED.SILENCE_MS / 60_000} minutes, so the turn was ended. Send a message to try again.`;
 

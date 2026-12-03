@@ -42,11 +42,12 @@ import {
   type RequestId,
   SdkHttpError,
   StreamableHTTPClientTransport,
+  type Tool,
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
 import { MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
-import { MCP_SERVER } from "./protocol.js";
+import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS, MCP_SERVER } from "./protocol.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -57,11 +58,8 @@ export const AGY_RELAY_BEARER = "VESPIN_AGY_MCP_BEARER";
 /** agy's global MCP config, under the home agy runs in, as Google's docs name it. */
 const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
 
-/** How long the eager tools' listing may take before agy starts with every tool lazy. */
-const EAGER_LIST_TIMEOUT = Duration.seconds(10);
-
-/** The `_meta` key the service marks a tool to load always with. */
-const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
+/** How long each server's listing may take as agy's launch starts. */
+const LIST_TIMEOUT = Duration.seconds(10);
 
 const JSON_RPC_INTERNAL_ERROR = -32603;
 
@@ -112,18 +110,14 @@ function remoteOf(url: string, bearer: Redacted.Redacted, fetch: FetchLike) {
   });
 }
 
-/**
- * The names of the server's tools it marks to load always, read off its own
- * `tools/list`; none where it lists none or cannot be read, so every tool is
- * lazy and still reachable.
- */
-export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(function* (
+/** A server's tools as its own `tools/list` reads them; none where it cannot be read within the bound. */
+const toolsOf = Effect.fn("agent-runner/agyMcp/toolsOf")(function* (
   url: string,
   bearer: Redacted.Redacted,
   fetch?: FetchLike,
 ) {
-  // Note that the listing is bounded whole, so a server that stalls holds agy's launch back no longer than this, every tool then lazy.
-  const listed = yield* Effect.tryPromise(async (signal) => {
+  // Note that each listing is bounded whole, so a server that stalls holds agy's launch back no longer than this.
+  return yield* Effect.tryPromise(async (signal) => {
     const client = new Client(CLIENT_INFO);
     // Note that a listing cut off by its bound lets go of its request at once.
     signal.addEventListener("abort", () => void client.close());
@@ -136,17 +130,9 @@ export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(functi
       await client.close();
     }
   }).pipe(
-    Effect.timeoutOrElse({ duration: EAGER_LIST_TIMEOUT, orElse: () => Effect.succeed(undefined) }),
+    Effect.timeoutOrElse({ duration: LIST_TIMEOUT, orElse: () => Effect.succeed(undefined) }),
     Effect.orElseSucceed(() => undefined),
   );
-
-  if (listed === undefined) {
-    yield* Effect.logWarning("agent-runner: agy's eager tools could not be listed");
-
-    return [];
-  }
-
-  return listed.filter((tool) => tool._meta?.[ALWAYS_LOAD_META] === true).map((tool) => tool.name);
 });
 
 /** The name agy is shown for a server's tool: its own, each refused character an underscore, cut to the room agy's rule leaves. */
@@ -192,26 +178,183 @@ function namedForAgy(
   return { shown, dropped };
 }
 
-/** One server's entry in agy's `mcp_config.json`: the relay agy runs, its timeout, and the tools it loads eagerly. */
-function entryOf(server: McpServer, relay: RelayCommand, eager: readonly string[]) {
+/** What agy is handed of one server: the tools it declares upfront, and the only tools it lists where the server's are cut. */
+export interface AgyServerPlan {
+  readonly server: McpServer;
+  readonly eager: readonly string[];
+  readonly enabled: readonly string[] | undefined;
+}
+
+/** What agy is handed of our servers, and what of the integrations it is not, for the agent's instructions and the log. */
+export interface AgyToolPlan {
+  readonly servers: readonly AgyServerPlan[];
+  readonly trimmed: readonly {
+    readonly server: string;
+    readonly kept: number;
+    readonly of: number;
+  }[];
+  readonly unlisted: readonly string[];
+}
+
+/** The characters a listed name spends of agy's budget: itself and its line's end. */
+function nameCharsOf(name: string): number {
+  return name.length + 1;
+}
+
+/** A server's tools by agy's names, those that only read first, each group in the server's own order. */
+function agyNamesInKeepOrder(server: string, tools: readonly Tool[]): readonly string[] {
+  const { shown } = namedForAgy(server, tools, new Map());
+  const reads = (tool: Tool) => tool.annotations?.readOnlyHint === true;
+  const ordered = [...tools.filter(reads), ...tools.filter((tool) => !reads(tool))];
+
+  return ordered.flatMap((tool) =>
+    shown.has(tool.name) ? [agyToolNameOf(server, tool.name)] : [],
+  );
+}
+
+/** The longest run of names, in order, whose characters fit the share. */
+function keptWithin(names: readonly string[], share: number): readonly string[] {
+  const kept: string[] = [];
+  let spent = 0;
+
+  for (const name of names) {
+    spent += nameCharsOf(name);
+
+    if (spent > share) break;
+    kept.push(name);
+  }
+
+  return kept;
+}
+
+/**
+ * What agy is handed of each server listed, read off each server's own
+ * `tools/list`: ours whole, with the answering tools it holds declared upfront
+ * (`AGY_EAGER_TOOL`), and the integrations' tool names within one allowance
+ * (`AGY_INTEGRATION_NAME_CHARS`), shared fairly: the smallest keep every tool,
+ * and each larger keeps an equal part of what is left, its read-only tools
+ * first, through agy's documented `enabledTools`. An integration that could
+ * not be listed is left out. None where our server could not be listed or
+ * holds none of the answering tools, since the agent then could not answer.
+ */
+export function agyToolPlanOf(
+  listed: readonly (readonly [McpServer, readonly Tool[] | undefined])[],
+): AgyToolPlan | undefined {
+  const ours = listed.find(([server]) => server.name === MCP_SERVER);
+  const answering: readonly string[] = Object.values(AGY_EAGER_TOOL);
+
+  const eager = (ours?.[1] ?? []).flatMap((tool) =>
+    answering.includes(tool.name) ? [agyToolNameOf(MCP_SERVER, tool.name)] : [],
+  );
+
+  if (ours === undefined || eager.length === 0) return undefined;
+
+  const integrations = listed
+    .filter(([server]) => server.name !== MCP_SERVER)
+    .flatMap(([server, tools]) =>
+      tools === undefined ? [] : [{ server, names: agyNamesInKeepOrder(server.name, tools) }],
+    )
+    .sort((one, other) => sumChars(one.names) - sumChars(other.names));
+
+  let left = AGY_INTEGRATION_NAME_CHARS;
+
+  const cut = integrations.map(({ server, names }, index) => {
+    const kept = keptWithin(names, left / (integrations.length - index));
+    left -= sumChars(kept);
+
+    return { server, names, kept };
+  });
+
   return {
+    servers: [
+      { server: ours[0], eager, enabled: undefined },
+      ...cut.map(({ server, names, kept }) => ({
+        server,
+        eager: [],
+        enabled: kept.length === names.length ? undefined : kept,
+      })),
+    ],
+    trimmed: cut.flatMap(({ server, names, kept }) =>
+      kept.length === names.length
+        ? []
+        : [{ server: server.name, kept: kept.length, of: names.length }],
+    ),
+    unlisted: listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : [])),
+  };
+}
+
+function sumChars(names: readonly string[]): number {
+  return names.reduce((sum, name) => sum + nameCharsOf(name), 0);
+}
+
+/** What agy is handed of each of the servers given, each read off its own listing at once, bounded each. */
+export const agyToolPlanFor = Effect.fn("agent-runner/agyMcp/agyToolPlanFor")(function* (
+  servers: readonly McpServer[],
+  bearer: Redacted.Redacted,
+  fetch?: FetchLike,
+) {
+  const listed = yield* Effect.forEach(
+    servers,
+    (server) => Effect.map(toolsOf(server.url, bearer, fetch), (tools) => [server, tools] as const),
+    { concurrency: "unbounded" },
+  );
+
+  const plan = agyToolPlanOf(listed);
+
+  for (const { server, kept, of } of plan?.trimmed ?? []) {
+    yield* Effect.logWarning(`agent-runner: agy is handed ${kept} of ${server}'s ${of} tools`);
+  }
+
+  for (const server of plan?.unlisted ?? []) {
+    yield* Effect.logWarning(
+      `agent-runner: ${server}'s tools could not be listed, so agy is not handed them`,
+    );
+  }
+
+  return plan;
+});
+
+/** What the agent is told of the integrations agy holds only part of, or none of; nothing where it holds them all. */
+export function agyTrimNoteOf(plan: AgyToolPlan): string | undefined {
+  const lines = [
+    ...plan.trimmed.map(({ server, kept, of }) => `- ${server}: ${kept} of its ${of} tools`),
+    ...plan.unlisted.map(
+      (server) => `- ${server}: none of its tools, since it could not be reached as you started`,
+    ),
+  ];
+
+  if (lines.length === 0) return undefined;
+
+  return [
+    "On Gemini, your harness holds only part of these integrations' tools, to keep within its tool budget:",
+    ...lines,
+    "Their other tools are not available to you here. Where the work needs one, say so: the member can switch you to a Claude or GPT model, which holds them all.",
+  ].join("\n");
+}
+
+/** One server's entry in agy's `mcp_config.json`: the relay agy runs, its timeout, the tools it declares upfront, and the only tools it lists where they are cut. */
+function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand) {
+  const entry = {
     command: relay.command,
     args: [relay.script, AGY_MCP_RELAY_ARG, server.url, server.name],
     timeoutSeconds: server.toolTimeoutSeconds,
     tools: Object.fromEntries(eager.map((name) => [name, { eager: true }])),
   };
+
+  if (enabled === undefined) return entry;
+
+  return { ...entry, enabledTools: enabled };
 }
 
 /**
- * agy's `mcp_config.json` under the home given, our servers written over
- * whatever stood under their names and every other entry kept, eager tools
- * marked on ours (`MCP_SERVER`) alone. Holds no credential.
+ * agy's `mcp_config.json` under the home given, our servers written as the
+ * plan hands them over whatever stood under their names, and every other
+ * entry kept. Holds no credential.
  */
 export function writeAgyMcpConfig(
   home: string,
-  servers: readonly McpServer[],
+  servers: readonly AgyServerPlan[],
   relay: RelayCommand,
-  eager: readonly string[],
 ): void {
   const path = join(home, AGY_MCP_CONFIG);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -224,12 +367,7 @@ export function writeAgyMcpConfig(
     }
   })();
 
-  const ours = Object.fromEntries(
-    servers.map((server) => [
-      server.name,
-      entryOf(server, relay, server.name === MCP_SERVER ? eager : []),
-    ]),
-  );
+  const ours = Object.fromEntries(servers.map((plan) => [plan.server.name, entryOf(plan, relay)]));
 
   writeFileSync(path, `${JSON.stringify({ mcpServers: { ...standing, ...ours } }, null, 2)}\n`, {
     mode: 0o600,
@@ -295,6 +433,8 @@ export function runAgyMcpRelay(
 
       const sent = remote.send(toServer(message, names)).catch((cause: unknown) => {
         if (!isJSONRPCRequest(message)) return;
+
+        listings.delete(message.id);
 
         const words =
           cause instanceof SdkHttpError ? `${UNANSWERED} (${cause.status})` : UNREACHABLE;

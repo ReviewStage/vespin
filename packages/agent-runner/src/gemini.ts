@@ -18,7 +18,7 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { agyInstallScript } from "./agy-install.js";
-import { AGY_RELAY_BEARER, eagerToolsOf, writeAgyMcpConfig } from "./agy-mcp.js";
+import { AGY_RELAY_BEARER, agyToolPlanFor, agyTrimNoteOf, writeAgyMcpConfig } from "./agy-mcp.js";
 import {
   type Approvals,
   cutInput,
@@ -60,6 +60,7 @@ import {
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
+  GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UNANSWERED,
   type GeminiConfig,
   type GeminiEffort,
@@ -377,6 +378,8 @@ interface GeminiLaunch {
   modelId: string;
   /** agy's session pickers as it last answered them; none where it offers none. */
   configOptions: readonly ConfigOption[] | undefined;
+  /** The agent's instructions, with what of its integrations agy does not hold (`agyTrimNoteOf`). */
+  readonly instructions: string;
   instructionsDue: boolean;
   conversed: boolean;
   readonly accepted: Set<string>;
@@ -849,7 +852,7 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   const text = compact
     ? COMPACT_COMMAND
     : launch.instructionsDue
-      ? withInstructions(launch.context.config.instructions, outgoing.text)
+      ? withInstructions(launch.instructions, outgoing.text)
       : outgoing.text;
 
   if (!launch.images && outgoing.images.length > 0) {
@@ -1287,8 +1290,9 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   };
 
   // Note that our servers reach agy through its own config, never ACP's `session/new`, which loads every tool eagerly and drops what overflows (`agy-mcp.ts`).
-  const ours = servers.find((server) => server.name === MCP_SERVER);
-  const eager = ours === undefined ? [] : yield* eagerToolsOf(ours.url, bearer);
+  const plan = yield* agyToolPlanFor(servers, bearer);
+
+  if (plan === undefined) return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
 
   const opened = yield* context.trace.step(
     RUNNER_SPAN.CLI,
@@ -1302,7 +1306,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       });
 
       yield* Effect.try({
-        try: () => writeAgyMcpConfig(home, servers, AGY_RELAY, eager),
+        try: () => writeAgyMcpConfig(home, plan.servers, AGY_RELAY),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
       });
@@ -1381,6 +1385,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     effort: config.effort,
     modelId: "",
     configOptions: opened.session.configOptions,
+    instructions: [config.instructions, agyTrimNoteOf(plan)].filter(Boolean).join("\n\n"),
     instructionsDue: opened.session.made || !seen.replayedMember,
     conversed: !opened.session.made && seen.replayedMember,
     accepted: new Set(),

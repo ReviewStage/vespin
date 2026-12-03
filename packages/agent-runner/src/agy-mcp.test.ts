@@ -3,7 +3,8 @@ import { PassThrough } from "node:stream";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { eagerToolsOf, runAgyMcpRelay } from "./agy-mcp.js";
+import { agyToolPlanFor, agyToolPlanOf, agyTrimNoteOf, runAgyMcpRelay } from "./agy-mcp.js";
+import { mcpServersOf } from "./mcp-servers.js";
 
 /**
  * The stdio relay agy runs for each of our MCP servers: what agy writes goes
@@ -149,17 +150,71 @@ it.effect(
     }),
 );
 
-it.effect("starts agy with every tool lazy where the server stalls on its tools/list", () =>
-  Effect.gen(function* () {
-    const stalled = () => new Promise<Response>(() => undefined);
+it.effect(
+  "gives up on a server's listing that stalls at ten seconds, so agy's launch is held no longer",
+  () =>
+    Effect.gen(function* () {
+      const stalled = () => new Promise<Response>(() => undefined);
 
-    const listing = yield* eagerToolsOf(SERVER, Redacted.make(BEARER), stalled).pipe(
-      Effect.forkChild,
-    );
+      const planning = yield* agyToolPlanFor(
+        SERVERS.slice(0, 1),
+        Redacted.make(BEARER),
+        stalled,
+      ).pipe(Effect.forkChild);
 
-    // Note that the listing is bounded at ten seconds, past which agy's launch goes on.
-    yield* TestClock.adjust("10 seconds");
+      yield* TestClock.adjust("10 seconds");
 
-    assert.deepEqual(yield* Fiber.join(listing), []);
-  }),
+      // Note that our own server unlisted leaves the agent no way to answer, so there is no plan to launch on.
+      assert.equal(yield* Fiber.join(planning), undefined);
+    }),
 );
+
+/** Our server, then the integrations "big", "small", and "down", as the runner reads them. */
+const SERVERS = mcpServersOf({
+  mcpUrl: SERVER,
+  integrations: ["big", "small", "down"].map((name) => ({
+    name,
+    url: `${SERVER}/integrations/${name}`,
+  })),
+});
+
+function tool(name: string, readOnly = false) {
+  return {
+    name,
+    inputSchema: { type: "object" as const },
+    annotations: { readOnlyHint: readOnly },
+  };
+}
+
+it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
+  // Note that 2,500 names of 10 characters spend 11 each with their line's end, past the 24,000 left once "small" keeps its 6.
+  const bigTools = Array.from({ length: 2_500 }, (_, index) =>
+    tool(`tool_${String(index).padStart(5, "0")}`, index === 2_499),
+  );
+
+  const listings = [
+    [tool("chat_send"), tool("read_task"), tool("message_agent")],
+    bigTools,
+    [tool("a"), tool("b"), tool("c")],
+    undefined,
+  ];
+
+  const plan = agyToolPlanOf(SERVERS.map((server, index) => [server, listings[index]] as const));
+
+  const handed = plan?.servers.map(({ server, eager, enabled }) => ({
+    server: server.name,
+    eager,
+    enabled: enabled === undefined ? "all" : [enabled.length, enabled[0], enabled[1]],
+  }));
+
+  // Note that 23,994 characters keep 2,181 of big's names, its one read-only tool first.
+  assert.deepEqual(handed, [
+    { server: "team", eager: ["chat_send", "message_agent"], enabled: "all" },
+    { server: "small", eager: [], enabled: "all" },
+    { server: "big", eager: [], enabled: [2_181, "tool_02499", "tool_00000"] },
+  ]);
+  assert.deepEqual(plan === undefined ? undefined : agyTrimNoteOf(plan)?.split("\n").slice(1, 3), [
+    "- big: 2181 of its 2500 tools",
+    "- down: none of its tools, since it could not be reached as you started",
+  ]);
+});
