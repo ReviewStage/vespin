@@ -196,22 +196,26 @@ test("a press after a failed refresh opens Stripe for the workspace pressed, tho
   ]);
 });
 
-test("a member reads their own row alone, though the read holds every member's, and never asks for the status", async () => {
+test("a member reads their own rows alone, though the read holds every member's, and never asks for the status", async () => {
   const sent: string[] = [];
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       sent.push(request.kind);
 
       return Promise.resolve(
-        request.kind === ACT_KIND.WORKSPACE_BILLING_MEMBERS
+        request.kind === ACT_KIND.WORKSPACE_BILLING_DAILY
           ? {
               status: FAKE_ANSWER.DONE,
               // Every member's rows, as a read made while the reader still managed the workspace holds them.
               value: {
                 live: true,
-                members: [
-                  { userId: "user-maya", amountMicroUsd: 6_100_000 },
-                  { userId: "user-theo", amountMicroUsd: 1_800_000 },
+                month: "2026-11",
+                months: ["2026-11"],
+                generatedAt: Date.parse("2026-11-20T12:00:00Z"),
+                days: [
+                  { day: "2026-11-02", userId: "user-maya", amountMicroUsd: 6_100_000 },
+                  { day: "2026-11-02", userId: "user-theo", amountMicroUsd: 1_000_000 },
+                  { day: "2026-11-09", userId: "user-theo", amountMicroUsd: 800_000 },
                 ],
               },
             }
@@ -230,6 +234,9 @@ test("a member reads their own row alone, though the read holds every member's, 
   );
   await vi.waitFor(() => assert.match(container.textContent ?? "", /Your usage.*\$1\.80/));
 
-  assert.doesNotMatch(container.textContent ?? "", /Set up billing|Manage billing|Included/);
+  assert.doesNotMatch(
+    container.textContent ?? "",
+    /Set up billing|Manage billing|Included|\$6\.10/,
+  );
   assert.equal(sent.includes(ACT_KIND.WORKSPACE_BILLING_STATUS), false);
 });

@@ -11,12 +11,14 @@ import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import { USAGE_KIND } from "../../usage-vocabulary.js";
 import {
+  earliestWorkspaceUsage,
   markUsageChargesSent,
   recordUsageCharges,
   type UsageCharge,
   unsentChargeIdsOf,
   unsentSandboxChargeIds,
   unsentUsageChargesOf,
+  workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
   workspaceMonthTotals,
 } from "../usage-charges.js";
@@ -127,6 +129,48 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         ]),
       );
     }),
+  );
+
+  it.effect(
+    "totals a month of the workspace's charges by UTC day and member, or one member's alone, and reads when each began",
+    () =>
+      Effect.gen(function* () {
+        const [ada, grace] = [yield* openAccount, yield* openAccount];
+        const [acme, globex] = [yield* openWorkspace(ada), yield* openWorkspace(ada)];
+
+        yield* recordUsageCharges([
+          sessionCharge(acme, ada, 1_000, "2026-11-02T00:00:00Z"),
+          sessionCharge(acme, ada, 500, "2026-11-02T23:59:59Z"),
+          sessionCharge(acme, grace, 300, "2026-11-02T12:00:00Z"),
+          sessionCharge(acme, ada, 40, "2026-11-03T00:00:00Z"),
+          sessionCharge(acme, null, 70, "2026-11-03T08:00:00Z"),
+          sessionCharge(acme, grace, 9_000, "2026-09-30T23:59:59Z"),
+          sessionCharge(acme, ada, 8_000, "2026-12-01T00:00:00Z"),
+          sessionCharge(globex, grace, 900_000, "2026-11-02T00:00:00Z"),
+        ]);
+
+        assert.deepEqual(
+          new Set(yield* workspaceMonthDayTotals(acme, NOVEMBER, null)),
+          new Set([
+            { day: "2026-11-02", userId: ada, amountMicroUsd: 1_500 },
+            { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
+            { day: "2026-11-03", userId: ada, amountMicroUsd: 40 },
+            { day: "2026-11-03", userId: null, amountMicroUsd: 70 },
+          ]),
+        );
+        assert.deepEqual(yield* workspaceMonthDayTotals(acme, NOVEMBER, grace), [
+          { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
+        ]);
+        assert.deepEqual(
+          yield* earliestWorkspaceUsage(acme, null),
+          new Date("2026-09-30T23:59:59Z"),
+        );
+        assert.deepEqual(
+          yield* earliestWorkspaceUsage(acme, ada),
+          new Date("2026-11-02T00:00:00Z"),
+        );
+        assert.equal(yield* earliestWorkspaceUsage(globex, ada), undefined);
+      }),
   );
 
   it.effect(

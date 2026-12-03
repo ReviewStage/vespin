@@ -1,5 +1,5 @@
 /**
- * usage-charges.ts -- the usage ledger's writes and reads: charges recorded once per item, and one workspace's month totalled by kind or by member.
+ * usage-charges.ts -- the usage ledger's writes and reads: charges recorded once per item, and one workspace's month totalled by kind, by member, or by day and member.
  *
  * A charge is recorded by its kind and the id its source gives the item
  * (`../schemas/usage-charge.ts`); one already recorded is left as it stood,
@@ -64,6 +64,21 @@ const MemberTotalSchema = Schema.Struct({
 
 /** What a member's usage cost a workspace in a month, in micro-dollars; the usage that was no member's under a null id. */
 export type UsageMemberTotal = typeof MemberTotalSchema.Type;
+
+/** A month of one workspace, every member's charges or one member's own alone (`member`, null for every member's). */
+const MemberMonthSchema = Schema.Struct({
+  ...MonthSchema.fields,
+  member: Schema.NullOr(Schema.String),
+});
+
+const DayTotalSchema = Schema.Struct({
+  day: Schema.String,
+  userId: Schema.NullOr(Schema.String),
+  amountMicroUsd: Schema.Number,
+});
+
+/** What a member's usage cost a workspace on one UTC day (`YYYY-MM-DD`), in micro-dollars; the usage that was no member's under a null id. */
+export type UsageDayTotal = typeof DayTotalSchema.Type;
 
 const insertCharges = SqlSchema.findAll({
   Request: Schema.Array(ChargeSchema),
@@ -192,6 +207,16 @@ function inMonth(month: typeof MonthSchema.Type) {
   );
 }
 
+/** The workspace's charges that fall in the month, the member's own alone where one is named. */
+function inMemberMonth(month: typeof MemberMonthSchema.Type) {
+  return month.member === null
+    ? inMonth(month)
+    : and(inMonth(month), eq(usageChargeTable.userId, month.member));
+}
+
+/** The UTC day a charge happened on, as `YYYY-MM-DD`. */
+const UTC_DAY = sql<string>`to_char(${usageChargeTable.occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+
 /** The month's charges summed, as a number: a bigint's sum is Postgres's numeric, read as text. */
 const SUMMED = sql<string>`coalesce(${sum(usageChargeTable.amountMicroUsd)}, 0)`.mapWith(Number);
 
@@ -220,6 +245,42 @@ const findMemberTotals = SqlSchema.findAll({
         .where(inMonth(month))
         .groupBy(usageChargeTable.userId)
         .orderBy(usageChargeTable.userId),
+    ),
+});
+
+const findDayTotals = SqlSchema.findAll({
+  Request: MemberMonthSchema,
+  Result: DayTotalSchema,
+  execute: (month) =>
+    Database.use((db) =>
+      db
+        .select({ day: UTC_DAY, userId: usageChargeTable.userId, amountMicroUsd: SUMMED })
+        .from(usageChargeTable)
+        .where(inMemberMonth(month))
+        .groupBy(UTC_DAY, usageChargeTable.userId)
+        .orderBy(UTC_DAY, usageChargeTable.userId),
+    ),
+});
+
+const findEarliest = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, member: Schema.NullOr(Schema.String) }),
+  Result: Schema.Struct({ occurredAt: Schema.Date }),
+  execute: ({ organizationId, member }) =>
+    Database.use((db) =>
+      db
+        .select({ occurredAt: usageChargeTable.occurredAt })
+        .from(usageChargeTable)
+        .where(
+          member === null
+            ? eq(usageChargeTable.organizationId, organizationId)
+            : and(
+                eq(usageChargeTable.organizationId, organizationId),
+                eq(usageChargeTable.userId, member),
+              ),
+        )
+        // Note that the earliest row is read along the workspace's index by instant, never by scanning its history.
+        .orderBy(asc(usageChargeTable.occurredAt))
+        .limit(1),
     ),
 });
 
@@ -252,6 +313,28 @@ export function workspaceMonthMemberTotals(
   instant: Date,
 ): AgentStoreEffect<readonly UsageMemberTotal[]> {
   return findMemberTotals({ organizationId, ...utcMonthOf(instant) });
+}
+
+/**
+ * What each member's usage cost the workspace on each UTC day of the month
+ * the instant falls in, the usage that was no member's under a null id, or
+ * the named member's own alone; a day or member with no charges is left out.
+ * The days of a month sum to its member totals, being the same rows.
+ */
+export function workspaceMonthDayTotals(
+  organizationId: string,
+  instant: Date,
+  member: string | null,
+): AgentStoreEffect<readonly UsageDayTotal[]> {
+  return findDayTotals({ organizationId, member, ...utcMonthOf(instant) });
+}
+
+/** When the workspace's earliest charge happened, or the named member's earliest; none where there is none. */
+export function earliestWorkspaceUsage(
+  organizationId: string,
+  member: string | null,
+): AgentStoreEffect<Date | undefined> {
+  return Effect.map(findEarliest({ organizationId, member }), (rows) => rows[0]?.occurredAt);
 }
 
 /** The charges among the row ids named that are not yet sent on, in the order of their ids; one sent or no charge's is left out. */

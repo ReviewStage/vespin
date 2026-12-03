@@ -148,6 +148,7 @@ export const SECTION = {
   SLACK_CHANNELS: "workspace-slack-channels",
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
   BILLING_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_MEMBERS,
+  BILLING_DAILY: SETTINGS_SEARCH_ROW.BILLING_DAILY,
   BILLING_OWN: SETTINGS_SEARCH_ROW.BILLING_OWN,
   BILLING_STATUS: SETTINGS_SEARCH_ROW.BILLING_STATUS,
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
@@ -241,6 +242,13 @@ const SETTINGS_SECTIONS = {
     head: "Usage",
     words: "billing usage this month sandbox included free allowance owed cost spend",
     drawn: billingShown,
+  },
+  [SECTION.BILLING_DAILY]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Usage by day",
+    words: "billing usage by day daily chart month history past months spend cost graph",
+    drawn: billingOn,
   },
   [SECTION.BILLING_MEMBERS]: {
     found: SECTION_FOUND.HEAD,
