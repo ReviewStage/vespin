@@ -24,6 +24,7 @@ import {
   unparsedWire,
   type WireRecord,
 } from "../../core.js";
+import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { fakeAgentSessions } from "../../testing/agents-app-support.js";
 import { openGithubUser } from "../../testing/github-app-fake.js";
 import { AGENT_CALLER, type AgentCall } from "../agent-tools.js";
@@ -68,6 +69,9 @@ const TURN_STARTS_AT = 10 * 60_000;
 
 /** A sandbox door no call of notes alone opens: one that fails if it is. */
 const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
+
+/** A Slack no call reaches, since no Slack thread mirrors a thread of these chats. */
+const NO_SLACK = slackBotOver(() => Effect.die("Slack was called"));
 
 /**
  * Task descriptions as a workspace turned it on while it was an experiment,
@@ -225,7 +229,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
             callOf(caller),
             unparsedWire({ text: "All green, nightly too.", ...input }),
             noSandbox,
-          );
+          ).pipe(Effect.provideService(SlackBot, NO_SLACK));
 
         // Note that a session from before STAG-6962 may still send reply_broadcast, which is taken and ignored.
         const reply = yield* sent(agent, { thread_ts: "p1", reply_broadcast: true });

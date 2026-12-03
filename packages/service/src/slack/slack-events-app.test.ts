@@ -12,6 +12,7 @@ import {
   writeSlackChannelRepository,
 } from "@repo/database/models/slack-installation-store";
 import { readTask } from "@repo/database/models/task-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
@@ -32,12 +33,16 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
+import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
+import { fakeAgentSessions } from "../testing/agents-app-support.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -48,6 +53,7 @@ import {
 import { recordingHarness } from "../testing/native-harness-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
+import { postChatReplyToSlack } from "./slack-chat-mirror.js";
 import { slackEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 import { SlackChoiceSchema } from "./thread-dms.js";
@@ -545,7 +551,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in a thread a Manager posted reaches it as the member's, as a reply to its post in the one thread of its chat, and its failed turn is said only in the thread whose message opened it",
+    "a reply in a thread a Manager posted reaches it as the member's, as a reply to its post in the one thread of its chat, whose replies are posted back in Slack, and its failed turn is said only in the thread whose message opened it",
     () => {
       const calls: SlackCall[] = [];
 
@@ -630,6 +636,47 @@ it.layer(SUITE)("our Slack route", (it) => {
           ],
         );
 
+        // The Manager answers in that chat thread, and a member replies there in the app: both are posted in the Slack thread, under their names.
+        const root = chat[0]?.id ?? "";
+        const agentSessions = fakeAgentSessions().agentSessions("deployment");
+        const named = { ...manager, title: "Pricing" };
+
+        const chatAnswer = () =>
+          runSendToUser(
+            {
+              caller: { kind: AGENT_CALLER.AGENT, agent: named },
+              agentSessions,
+              agentSessionsAs: () => agentSessions,
+              writer: storeWriter({ tools: CODER_TOOL_SET }),
+              clientKey: "call-2",
+            },
+            unparsedWire({ text: "Friday, as planned.", thread_ts: root }),
+            () => Promise.reject(new Error("no sandbox")),
+          ).pipe(Effect.provide(bot));
+
+        assert.equal((yield* chatAnswer()).thread_ts, root);
+        // Its harness running the call again posts nothing more.
+        yield* chatAnswer();
+        // A member's words never ping the channel, however they spell it.
+        yield* postChatReplyToSlack(named, root, "Thanks <!channel>!", {
+          member: "Ada Lovelace",
+        }).pipe(Effect.provide(bot));
+
+        assert.deepEqual(
+          calls
+            .slice(postedCalls)
+            .flatMap(({ method, args }) =>
+              method === "chat.postMessage"
+                ? [[args.channel, args.thread_ts, args.username, args.text]]
+                : [],
+            ),
+          [
+            ["C0001", "1700000003.000100", "Pricing", "Friday, as planned."],
+            ["C0001", "1700000003.000100", "Ada Lovelace (Vespin)", "Thanks !channel!"],
+          ],
+        );
+        const mirrored = calls.length;
+
         // The turn the member's Slack line opened, as the relay takes it, fails after a member wrote to the Manager in another thread, now its current one.
         const target = { userId: owner, conversationId: manager.conversationId };
 
@@ -645,7 +692,7 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const notices = () =>
           calls
-            .slice(postedCalls)
+            .slice(mirrored)
             .flatMap((call) =>
               call.method === "chat.postMessage" ? [[call.args.channel, call.args.thread_ts]] : [],
             );
