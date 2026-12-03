@@ -703,4 +703,37 @@ for client_prefix in v host-v cli-v ios-v; do
     fi
 done
 
+# An agent's model and its conversation's harness must agree, since a harness
+# runs its own provider's models alone and every launch of a row that
+# disagrees is refused. So both are written by one way alone: a pick through
+# `agentChoiceWritten` (`packages/service/src/agents/agent-change.ts`), and a
+# switch through `switch.ts`, which writes them in one transaction. No other
+# module imports the store's writes of either, but the store's own test.
+node --input-type=module -e '
+  import { execFileSync } from "node:child_process";
+  import { readFileSync } from "node:fs";
+  const writes = ["updateAgentChoice", "updateAgentChoiceCommitted", "recordConversationRuntime"];
+  const allowed = new Set([
+    "packages/service/src/agents/agent-change.ts",
+    "packages/service/src/agents/coder-host/switch.ts",
+    "apps/web/tests/agent-store.test.ts",
+  ]);
+  const imports = /import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["\x27]@repo\/database\/models\/agent-store["\x27]/g;
+  const repository = process.argv[1];
+  const files = execFileSync("git", ["-C", repository, "ls-files", "*.ts", "*.tsx"], { encoding: "utf8" }).split("\n");
+  const offenders = [];
+  for (const file of files) {
+    if (file === "" || allowed.has(file) || file.startsWith("packages/database/")) continue;
+    const text = readFileSync(`${repository}/${file}`, "utf8");
+    for (const found of text.matchAll(imports)) {
+      const names = found[1].split(",").map((name) => name.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]);
+      for (const name of names) if (writes.includes(name)) offenders.push(`${file}: ${name}`);
+    }
+  }
+  if (offenders.length > 0) {
+    console.error(`error: write an agent\x27s model through agentChoiceWritten (agent-change.ts) or a switch (switch.ts), never the store\x27s write itself:\n${offenders.join("\n")}`);
+    process.exit(1);
+  }
+' "$APP_REPO_ROOT"
+
 printf 'Repository contract checks passed.\n'
