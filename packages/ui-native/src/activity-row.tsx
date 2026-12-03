@@ -17,7 +17,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
-import { useContext, useState } from "react";
+import { useContext, useState, useEffect } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-card.js";
 import { CHIP_LOOK, Chip } from "./button.js";
@@ -224,6 +224,13 @@ function OptionChips({ options }: { readonly options: readonly ActivityOption[] 
  * so each press is reached.
  */
 export function ActivityRow(props: ActivityRowProps) {
+  // Rig-only probe, never merged: counts each commit of this row (`apps/mobile/src/row-probe.ts`).
+  useEffect(() =>
+    (globalThis as { __vespinRowProbe?: (kind: string, id: string) => void }).__vespinRowProbe?.(
+      "ActivityRow",
+      props.id,
+    ),
+  );
   const { id, who, did, face, kind, needsYou, task, title, aside, unread, done } = props;
   const { waitsOn, at, due, note } = props;
   // Note that in Select mode a press only ticks the row, so its options step aside, as its swipes and its menu do.

@@ -56,7 +56,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, useContext, useState, useEffect } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
@@ -1292,6 +1292,13 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
  * between its lines.
  */
 export function ListRow(props: ListRowProps) {
+  // Rig-only probe, never merged: counts each commit of this row (`apps/mobile/src/row-probe.ts`).
+  useEffect(() =>
+    (globalThis as { __vespinRowProbe?: (kind: string, id: string) => void }).__vespinRowProbe?.(
+      "ListRow",
+      props.id,
+    ),
+  );
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const lines = useRowLines();
@@ -1809,6 +1816,13 @@ export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
  * it, as the panel's sidebar draws its Managers in a task row's anatomy.
  */
 export function TaskRow(props: TaskRowProps) {
+  // Rig-only probe, never merged: counts each commit of this row (`apps/mobile/src/row-probe.ts`).
+  useEffect(() =>
+    (globalThis as { __vespinRowProbe?: (kind: string, id: string) => void }).__vespinRowProbe?.(
+      "TaskRow",
+      props.id,
+    ),
+  );
   const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
 
   const colors = useColors();
