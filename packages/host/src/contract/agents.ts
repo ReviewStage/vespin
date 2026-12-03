@@ -702,6 +702,17 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: "Could not read the run that started the agent again on this system.",
     },
   }),
+  AGENTS_TURN_CHANGES_FOLLOW: liveFollow({
+    slice: LIVE_READ.AGENT_TURN_CHANGES,
+    hold: HOLD.WINDOW,
+    key: agentTurnChangesParamsSchema,
+    refusal: "Could not follow the turn's changes on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_TURN_CHANGES_RETRY",
+      refusal: "Could not read the turn's changes again on this system.",
+    },
+  }),
   AGENTS_FOLLOWERS_FOLLOW: liveFollow({
     slice: LIVE_READ.AGENT_FOLLOWERS,
     hold: HOLD.WINDOW,

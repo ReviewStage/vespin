@@ -268,6 +268,11 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.AGENT_TURN_CHANGES]: ([agentId = "", messageId = ""]) =>
+    askAct(ACT_KIND.AGENTS_TURN_CHANGES_FOLLOW, {
+      agentId: String(agentId),
+      messageId: String(messageId),
+    }),
   [LIVE_READ.PERSON_MACHINES]: ([workspaceId = "", userId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -462,6 +467,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.VIEW_CHOICES,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
+  LIVE_READ.AGENT_TURN_CHANGES,
   LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.PERSON_MACHINES,
   LIVE_READ.PERSON_PAGE,
@@ -798,6 +804,66 @@ export async function readHeld<Read extends LiveReadName>(
   }
 }
 
+/** The rows the document holds of the read `query` names now, a copy kept from an earlier launch among them; none where it holds none. */
+function rowsNow<Read extends LiveReadName>(
+  client: QueryClient,
+  query: LiveReadQuery<Read>,
+): AppHostReads[Read] | undefined {
+  const live = liveReadOf(query.queryKey);
+
+  if (live === undefined) return undefined;
+
+  // SAFETY: the read the query's key names is the query's own read.
+  return heldAt(client.getQueryData(appStateQuery.queryKey), live.read as Read, live.ids)?.rows;
+}
+
+/**
+ * What a callback reads of a live read to draw it as a surface holding it
+ * draws it (`useHeld`): the rows the document holds now, a copy kept from
+ * an earlier launch among them, at once; else as `readHeld` answers. Note
+ * that a kept copy answered here is replaced in place by whoever follows
+ * the read (`followHeld`), since the callback keeps what it read.
+ */
+export function readDrawn<Read extends LiveReadName>(
+  client: QueryClient,
+  query: LiveReadQuery<Read>,
+): Promise<AppHostReads[Read]> {
+  const rows = rowsNow(client, query);
+
+  return rows === undefined ? readHeld(client, query) : Promise.resolve(rows);
+}
+
+/**
+ * Holds the read `query` names as a surface drawing it does (`useHeld`),
+ * its follow open, until the answer is called, and tells `onRows` each
+ * time the rows the document holds of it change from those it held as it
+ * was held or last told, as the service's answer takes a kept copy's place
+ * or a later answer moves. Note that rows the document drops tell nothing,
+ * so whoever draws them keeps what it drew.
+ */
+export function followHeld<Read extends LiveReadName>(
+  client: QueryClient,
+  query: LiveReadQuery<Read>,
+  onRows: (rows: AppHostReads[Read]) => void,
+): () => void {
+  const observer = new QueryObserver(client, { ...query, notifyOnChangeProps: [] });
+  const release = observer.subscribe(() => undefined);
+  let told = rowsNow(client, query);
+
+  const stop = onDocumentWritten(client, () => {
+    const rows = rowsNow(client, query);
+
+    if (rows === undefined || rows === told) return;
+    told = rows;
+    onRows(rows);
+  });
+
+  return () => {
+    stop();
+    release();
+  };
+}
+
 /** The ids of a read keyed by the account signed in: the account, or none while nobody is. */
 function accountIds(accountId: string | undefined): readonly string[] | undefined {
   return accountId === undefined ? undefined : [accountId];
@@ -846,6 +912,13 @@ export const thisMacHostQuery = (accountId: string | undefined) =>
 /** The run that started one agent, by the agent, which its tab holds. */
 export const agentOriginQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.AGENT_ORIGINS, agentId === undefined ? undefined : [agentId]);
+
+/** The files one of an agent's turns changed, by the agent and the line that opened the turn, which its Turn changes tab holds under Instant surfaces; disabled where either is none. */
+export const agentTurnChangesQuery = (agentId: string | undefined, messageId: string | undefined) =>
+  liveReadQuery(
+    LIVE_READ.AGENT_TURN_CHANGES,
+    agentId === undefined || messageId === undefined ? undefined : [agentId, messageId],
+  );
 
 /** One Manager's followers, by its workspace and the Manager, which its Settings holds under Instant surfaces; disabled where either is none. */
 export const agentFollowersQuery = (workspaceId: string | undefined, agentId: string | undefined) =>
@@ -1168,6 +1241,9 @@ export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
 
 /** Try again on a Manager's followers. */
 export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOLLOWERS_RETRY);
+
+/** Try again on a turn's changed files. */
+export const agentTurnChangesRetryMutation = () => actMutation(ACT_KIND.AGENTS_TURN_CHANGES_RETRY);
 
 /** Ask a person's page again, as what the list holds of theirs moves. */
 export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);

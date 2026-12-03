@@ -166,6 +166,14 @@ export interface FileTreeHandle {
    * row drawing too whatever else its mark carries; none marks nothing.
    */
   readonly mark: (marks: readonly FileMark[]) => void;
+  /**
+   * A folder the tree listed, listed again as a live answer lands: each
+   * entry it gained added and each it lost taken away, in place by path, so
+   * every folder open stays open and the tree stays where it is scrolled. A
+   * folder not yet listed, or a listing that says why it is none, changes
+   * nothing.
+   */
+  readonly listed: (path: string, listing: FolderListing) => void;
   /** Lists the root again, where it could not be listed; anywhere else, does nothing. */
   readonly relist: () => void;
   readonly unmount: () => void;

@@ -743,6 +743,34 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+it.effect.each([
+  { name: "on", on: true, kept: true },
+  { name: "off", on: false, kept: undefined },
+])(
+  "with Instant surfaces $name in its task's workspace, a turn's changed files read before a relaunch draw at once after it while the service has not answered",
+  ({ on, kept }) =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const turn = { agentId: AGENT_ID, messageId: "line-7" };
+      const taskWorkspace = planListRow(TASK_ID, "Invites").workspaceId;
+      const instantIn = (workspaceId: string) => on && workspaceId === taskWorkspace;
+
+      const before = yield* subject({ ...LISTED, held: store, instantIn });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_TURN_CHANGES_FOLLOW.hold(turn), settled),
+      );
+
+      const after = yield* subject({ ...LISTED, held: store, instantIn });
+      vi.spyOn(after.client, "turnChanges").mockReturnValue(Effect.never);
+      yield* after.acts.AGENTS_TURN_CHANGES_FOLLOW.hold(turn);
+      yield* settled;
+      const held = after.turnChanges().at(-1)?.[AGENT_ID]?.["line-7"];
+
+      assert.equal(held?.kept, kept);
+      assert.equal(held?.rows !== undefined && "files" in held.rows, on);
+    }),
+);
+
 it.effect(
   "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
   () =>

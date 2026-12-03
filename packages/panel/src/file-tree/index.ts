@@ -31,7 +31,9 @@ import { dress, pressedToggle, rowDecoration } from "./row-marks.js";
  * An entry of the renderer's build (`scripts/build.mjs`), imported by the
  * first File tab that shows its tree (`../bundle-loader.ts`), so the bundle every window parses
  * never carries Pierre, nor anything of the tree's own drawing. The root is
- * listed first. The bundle draws rows and no words: where the tree stands,
+ * listed first, and a folder listed is listed again in place as its tab hands a
+ * live answer (`listed`), the rows it gained added and those it lost taken
+ * away by path, so the folders open stay open. The bundle draws rows and no words: where the tree stands,
  * its root being read, not listed and why, drawn, a folder in it cut short,
  * or a search matching nothing, is told to the tab (`onStanding`), which
  * says it with `@repo/ui`'s lines, and its Retry lists the root again
@@ -401,6 +403,13 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
         view.tree.setComposition(view.tree.getComposition());
         dress(view.tree);
       }
+    },
+    listed: (path, listed) => {
+      if (browser === undefined || !("entries" in listed)) return;
+
+      if (listed.truncated) cut = true;
+      browser.relisted(path, listed.entries);
+      present();
     },
     relist: () => {
       if (browse !== undefined || listing || taken) return;

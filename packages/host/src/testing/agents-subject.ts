@@ -87,6 +87,7 @@ import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import {
+  type AppAgentTurnChanges,
   type AppManagerChats,
   type AppManagerThreads,
   type AppState,
@@ -1753,6 +1754,9 @@ export function subject(
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
+      turnChanges: (): readonly AppAgentTurnChanges[] =>
+        // SAFETY: the held turn changes are the host's own, told as built.
+        toldLive(LIVE_READ.AGENT_TURN_CHANGES).map((held) => held as AppAgentTurnChanges),
       followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.

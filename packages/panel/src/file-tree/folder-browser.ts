@@ -8,7 +8,10 @@ import type { FolderEntry, RevealOptions } from "./contract.js";
  * outside it: each folder enters the tree empty, and the tree's own change
  * notice, which an open raises, is when a folder open but not yet listed
  * is read. A folder is read once; one that could not be read closes again,
- * so opening it once more reads it again. A folder listed that holds one
+ * so opening it once more reads it again. A folder read may be listed again
+ * as a live answer lands (`relisted`): what it gained is added and what it
+ * lost taken away by path, never the tree drawn anew, so the folders open
+ * stay open. A folder listed that holds one
  * folder and nothing else opens that one too, because the tree draws such
  * a chain as one row (`flattenEmptyDirectories`), the row stands for the
  * folder at its end, and that one must open for the row to read as opened. Pierre names a folder by its path
@@ -29,6 +32,11 @@ export function repositoryPath(treeId: string): string {
 /** An entry's path from the root, by the folder it stands in. */
 function joined(folder: string, name: string): string {
   return folder === "" ? name : `${folder}/${name}`;
+}
+
+/** A folder's entries by name, each with whether it is a folder itself. */
+function entriesByName(entries: readonly FolderEntry[]): ReadonlyMap<string, boolean> {
+  return new Map(entries.map((entry) => [entry.name, entry.folder]));
 }
 
 /** The folder's entry in the tree, where it stands there. */
@@ -68,10 +76,12 @@ function foldersAbove(path: string): readonly string[] {
   return ["", ...segments.slice(0, -1).map((_, at) => segments.slice(0, at + 1).join("/"))];
 }
 
-/** The tree listed as it opens: reveal a path in it, and stop listing. */
+/** The tree listed as it opens: reveal a path in it, list a folder again, and stop listing. */
 export interface FolderBrowser {
   /** Lists and opens each folder above a file, then marks it and scrolls to it; answers once it has. */
   readonly reveal: (path: string, options: RevealOptions) => Promise<void>;
+  /** A folder listed already, listed again: what it gained added and what it lost taken away, by path; a folder not yet listed is left to its first listing. */
+  readonly relisted: (folder: string, entries: readonly FolderEntry[]) => void;
   readonly dispose: () => void;
 }
 
@@ -80,9 +90,10 @@ export type ListEntries = (path: string) => Promise<readonly FolderEntry[] | und
 
 /** Lists the repository into the tree given, the root first, each folder as it opens. */
 export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBrowser {
-  // Each folder's listing, read or in flight, and the folders in the tree not yet read.
+  // Each folder's listing, read or in flight, the folders in the tree not yet read, and each listed folder's entries by name, whether each is a folder.
   const listings = new Map<string, Promise<boolean>>();
   const unlisted = new Set<string>();
+  const children = new Map<string, ReadonlyMap<string, boolean>>();
   let revealing = 0;
 
   const opened = (folder: string): boolean => folderItem(tree, folder)?.isExpanded() === true;
@@ -113,6 +124,8 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
           path: joined(folder, entry.name),
           folder: entry.folder,
         }));
+
+        children.set(folder, entriesByName(entries));
 
         for (const entry of added) if (entry.folder) unlisted.add(entry.path);
         tree.batch(
@@ -158,5 +171,43 @@ export function browseFolders(tree: FileTree, readFolder: ListEntries): FolderBr
     markAlone(tree, path, options.focus);
   };
 
-  return { reveal, dispose: unsubscribe };
+  // Note that a folder taken away takes what was listed under it too, so a folder of that path listed again later is read anew.
+  const forgetUnder = (folder: string): void => {
+    const under = (path: string) => path === folder || path.startsWith(`${folder}/`);
+
+    for (const known of [listings, children]) {
+      for (const path of [...known.keys()]) if (under(path)) known.delete(path);
+    }
+
+    for (const path of [...unlisted]) if (under(path)) unlisted.delete(path);
+  };
+
+  const relisted = (folder: string, entries: readonly FolderEntry[]): void => {
+    const before = children.get(folder);
+
+    if (before === undefined) return;
+    const after = entriesByName(entries);
+    const gone = [...before].filter(([name, isFolder]) => after.get(name) !== isFolder);
+    const gained = [...after].filter(([name, isFolder]) => before.get(name) !== isFolder);
+
+    if (gone.length === 0 && gained.length === 0) return;
+    children.set(folder, after);
+
+    for (const [name, isFolder] of gone) if (isFolder) forgetUnder(joined(folder, name));
+
+    for (const [name, isFolder] of gained) if (isFolder) unlisted.add(joined(folder, name));
+    tree.batch([
+      ...gone.map(([name, isFolder]) => ({
+        type: "remove" as const,
+        path: treePath(joined(folder, name), isFolder),
+        recursive: isFolder,
+      })),
+      ...gained.map(([name, isFolder]) => ({
+        type: "add" as const,
+        path: treePath(joined(folder, name), isFolder),
+      })),
+    ]);
+  };
+
+  return { reveal, relisted, dispose: unsubscribe };
 }
