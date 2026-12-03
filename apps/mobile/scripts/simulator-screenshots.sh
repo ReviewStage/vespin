@@ -346,7 +346,7 @@ run_watched() {
     fresh_log "$2"
     run_maestro "$1" "$2" "$3" >&2 &
     maestro=$!
-    watch_suite "$maestro" "$2" "$1" &
+    watch_suite "$maestro" "$2" "$1" "$(basename "$3" .yaml)" &
     watcher=$!
     wait "$maestro" || status=$?
     kill "$watcher" 2>/dev/null || true
@@ -446,7 +446,7 @@ stop_suite() {
 }
 
 watch_suite() {
-    local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
+    local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet hung
     while kill -0 "$1" 2>/dev/null; do
         sleep 10
         [[ -f "$log" ]] || continue
@@ -458,8 +458,10 @@ watch_suite() {
         quiet=$(($(date +%s) - $(stat -f %m "$log")))
         if grep -q 'Device became unreachable' "$log" ||
             ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
-            printf '%s\n' "${flow#Running flow }" >"$2/hung"
-            echo "==> Maestro hung in ${flow#Running flow } on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
+            hung=${flow#Running flow }
+            hung=${hung:-${4:-its first flow}}
+            printf '%s\n' "$hung" >"$2/hung"
+            echo "==> Maestro hung in $hung on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
             stop_suite "$1" "$3" "$2"
             return 0
         fi
