@@ -105,6 +105,7 @@
     "./models/agent-runner-lease": "./src/models/agent-runner-lease.js",
     "./models/agent-runner-record": "./src/models/agent-runner-record.js",
     "./models/agent-wakeups": "./src/models/agent-wakeups.js",
+    "./models/due-checks": "./src/models/due-checks.js",
     "./models/agent-chat-reads": "./src/models/agent-chat-reads.js",
     "./models/thread-reads": "./src/models/thread-reads.js",
     "./models/manager-chat-messages": "./src/models/manager-chat-messages.js",

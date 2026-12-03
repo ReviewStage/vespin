@@ -113,6 +113,8 @@
     "./demo/demo-database": "./src/demo/demo-database.js",
     "./demo/demo-seed": "./src/demo/demo-seed.js",
     "./dictation/transcription": "./src/dictation/transcription.js",
+    "./due-checks/due-check-bounds": "./src/due-checks/due-check-bounds.js",
+    "./due-checks/due-checks": "./src/due-checks/due-checks.js",
     "./environment": "./src/environment.js",
     "./events/events": "./src/events/events.js",
     "./events/server-events": "./src/events/server-events.js",
