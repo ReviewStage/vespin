@@ -1,10 +1,7 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { agentVisibleTo, taskReachedByJoin } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
-import { member } from "@repo/database/schemas/auth";
-import { task } from "@repo/database/schemas/task";
+import { pageReadableBy } from "@repo/database/models/workspace-store";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -33,9 +30,7 @@ function taskPagesNewest(userId: string, taskId: string) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-    .innerJoin(member, taskReachedByJoin(userId))
-    .where(eq(taskPageVersion.taskId, taskId))
+    .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId)))
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
     .as("newest");
 }
@@ -44,12 +39,11 @@ function agentPagesNewest(userId: string, agentId: string) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .innerJoin(agentTable, eq(agentTable.id, taskPageVersion.agentId))
     .where(
       and(
         isNull(taskPageVersion.taskId),
         eq(taskPageVersion.agentId, agentId),
-        agentVisibleTo(userId),
+        pageReadableBy(userId),
       ),
     )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))

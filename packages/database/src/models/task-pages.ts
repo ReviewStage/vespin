@@ -10,7 +10,7 @@ import {
   pageShowerSchema,
   pageWriteSchema,
 } from "@repo/features/page-wire";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
@@ -18,7 +18,7 @@ import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { pageReadableBy, reachableTask } from "./workspace-store.js";
 
 const OwnerKeySchema = Schema.Struct({
   userId: Schema.String,
@@ -47,22 +47,36 @@ function ownedBy(owner: PageOwner): SQL {
 
 const lockTask = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, workspaceId: Schema.String }),
   execute: ({ userId, taskId }) =>
     Database.use((db) =>
-      db.select({ id: task.id }).from(task).where(reachableTask(userId, taskId)).for("update"),
+      db
+        .select({ id: task.id, workspaceId: task.organizationId })
+        .from(task)
+        .where(reachableTask(userId, taskId))
+        .for("update"),
     ),
 });
 
 const findNewestVersion = SqlSchema.findOneOption({
-  Request: Schema.Struct({ owner: OwnerKeySchema.fields.owner, pageId: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    owner: Schema.NullOr(OwnerKeySchema.fields.owner),
+    pageId: Schema.String,
+  }),
   Result: Schema.Struct({ version: Schema.Number }),
-  execute: ({ owner, pageId }) =>
+  execute: ({ userId, owner, pageId }) =>
     Database.use((db) =>
       db
         .select({ version: taskPageVersion.version })
         .from(taskPageVersion)
-        .where(and(ownedBy(owner), eq(taskPageVersion.pageId, pageId)))
+        .where(
+          and(
+            owner === null ? undefined : ownedBy(owner),
+            eq(taskPageVersion.pageId, pageId),
+            pageReadableBy(userId),
+          ),
+        )
         .orderBy(desc(taskPageVersion.version))
         .limit(1),
     ),
@@ -70,6 +84,7 @@ const findNewestVersion = SqlSchema.findOneOption({
 
 const insertVersion = SqlSchema.findOne({
   Request: Schema.Struct({
+    workspaceId: Schema.String,
     taskId: Schema.String,
     agentId: Schema.NullOr(Schema.String),
     pageId: Schema.String,
@@ -91,8 +106,7 @@ const findPageLines = SqlSchema.findAll({
     const newest = queryBuilder
       .selectDistinctOn([taskPageVersion.pageId], PAGE_LINE_COLUMNS)
       .from(taskPageVersion)
-      .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-      .where(and(ownedBy(owner), taskReachableBy(userId)))
+      .where(and(ownedBy(owner), pageReadableBy(userId)))
       .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
       .as("newest");
 
@@ -112,11 +126,10 @@ const findVersion = SqlSchema.findOneOption({
       db
         .select({ ...PAGE_LINE_COLUMNS, html: taskPageVersion.html })
         .from(taskPageVersion)
-        .innerJoin(task, eq(task.id, taskPageVersion.taskId))
         .where(
           and(
             ownedBy(owner),
-            taskReachableBy(userId),
+            pageReadableBy(userId),
             eq(taskPageVersion.pageId, pageId),
             eq(taskPageVersion.version, version),
           ),
@@ -134,7 +147,8 @@ const findPageById = SqlSchema.findOneOption({
   Result: Schema.Struct({
     ...PageLineRowSchema.fields,
     html: Schema.String,
-    taskId: Schema.String,
+    workspaceId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, pageId, version }) =>
     Database.use((db) =>
@@ -142,14 +156,15 @@ const findPageById = SqlSchema.findOneOption({
         .select({
           ...PAGE_LINE_COLUMNS,
           html: taskPageVersion.html,
+          workspaceId: sql<string>`coalesce(${taskPageVersion.workspaceId}, ${task.organizationId})`,
           taskId: taskPageVersion.taskId,
         })
         .from(taskPageVersion)
-        .innerJoin(task, eq(task.id, taskPageVersion.taskId))
+        .leftJoin(task, eq(task.id, taskPageVersion.taskId))
         .where(
           and(
             eq(taskPageVersion.pageId, pageId),
-            taskReachableBy(userId),
+            pageReadableBy(userId),
             version === null ? undefined : eq(taskPageVersion.version, version),
           ),
         )
@@ -189,12 +204,13 @@ export function writePage(
         const newest =
           admitted.pageId === undefined
             ? Option.some({ version: 0 })
-            : yield* findNewestVersion({ owner, pageId: admitted.pageId });
+            : yield* findNewestVersion({ userId, owner, pageId: admitted.pageId });
 
         if (Option.isNone(newest)) return Option.none<PageLine>();
         const at = yield* DateTime.nowAsDate;
 
         const row = yield* insertVersion({
+          workspaceId: locked.value.workspaceId,
           taskId: owner.taskId,
           agentId: agentOf(shownBy),
           pageId: admitted.pageId ?? randomUUID(),
@@ -228,7 +244,8 @@ export function readPageVersion(
 }
 
 export interface FoundPage {
-  readonly taskId: string;
+  readonly workspaceId: string;
+  readonly taskId: string | null;
   readonly page: PageVersion;
   readonly newestVersion: number;
 }
@@ -242,10 +259,11 @@ export function readPageById(
     const found = yield* findPageById({ userId, pageId, version: version ?? null });
 
     if (Option.isNone(found)) return Option.none();
-    const { taskId, html, ...line } = found.value;
-    const newest = yield* findNewestVersion({ owner: { kind: PAGE_OWNER.TASK, taskId }, pageId });
+    const { workspaceId, taskId, html, ...line } = found.value;
+    const newest = yield* findNewestVersion({ userId, owner: null, pageId });
 
     return Option.some({
+      workspaceId,
       taskId,
       page: { ...lineOf(line), html },
       newestVersion: Option.match(newest, {

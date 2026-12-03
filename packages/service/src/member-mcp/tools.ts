@@ -549,10 +549,9 @@ const readAsMember = <R, RRead>(
   });
 
 const pageWorkspace = (userId: string, pageId: string) =>
-  Effect.flatMap(readPageById(userId, pageId, undefined), (found) =>
-    Option.isNone(found)
-      ? Effect.succeed(Option.none<string>())
-      : readTaskWorkspace(userId, found.value.taskId),
+  Effect.map(
+    readPageById(userId, pageId, undefined),
+    Option.map((found) => found.workspaceId),
   );
 
 function keyWithoutWorkspaceRefusal(opening: string): string {
