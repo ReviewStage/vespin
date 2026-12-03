@@ -11,7 +11,9 @@
  * reader pinned stand under Pinned instead (`pinnedManagersOf`), each where
  * its pin stands. A member's Chief of Staff is their own Manager, never
  * one the workspace shares, so it is left out of the list and found apart
- * (`chiefOfStaffOf`).
+ * (`chiefOfStaffOf`); it is still a Manager a task may stand under
+ * (`managerEligible`), offered to its own member beside the shared ones
+ * (`managerChoicesOf`).
  */
 
 import { AGENT_KIND, type AgentSummary, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
@@ -90,20 +92,40 @@ export function isManager(agent: Pick<AgentSummary, "kind" | "taskId">): boolean
   return agent.kind === AGENT_KIND.MANAGER && agent.taskId === null;
 }
 
+/**
+ * Whether a task of `workspaceId` may stand under `agent`, as the service
+ * admits one (`managerAdmitted` in `@repo/database`'s `task-store.ts`): an
+ * unarchived Manager of the workspace, a member's Chief of Staff included.
+ * Note that a reader's list carries no Chief of Staff but their own, so
+ * one is offered only to the member it serves.
+ */
+export function managerEligible(
+  agent: Pick<ListedAgent, "kind" | "taskId" | "workspaceId" | "archivedAt">,
+  workspaceId: string,
+): boolean {
+  return isManager(agent) && agent.workspaceId === workspaceId && agent.archivedAt === undefined;
+}
+
 /** The unarchived Managers `workspaceId` shares among `listed`, newest started first: every one but a member's Chief of Staff. */
 export function workspaceManagersOf<Agent extends ListedManager>(
   listed: readonly Agent[],
   workspaceId: string,
 ): readonly Agent[] {
   return listed
-    .filter(
-      (agent) =>
-        isManager(agent) &&
-        agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF &&
-        agent.workspaceId === workspaceId &&
-        agent.archivedAt === undefined,
-    )
+    .filter((agent) => managerEligible(agent, workspaceId) && !isChiefOfStaff(agent))
     .toSorted(newestFirst);
+}
+
+/** The Managers a task of `workspaceId` may be put under among `listed`: the reader's own Chief of Staff first, then the Managers the workspace shares (`workspaceManagersOf`). */
+export function managerChoicesOf<Agent extends ListedManager>(
+  listed: readonly Agent[],
+  workspaceId: string,
+): readonly Agent[] {
+  const chiefs = listed.filter(
+    (agent) => managerEligible(agent, workspaceId) && isChiefOfStaff(agent),
+  );
+
+  return [...chiefs, ...workspaceManagersOf(listed, workspaceId)];
 }
 
 /** Whether the agent is a member's Chief of Staff (`MANAGER_ROLE`), whose name is fixed and which is never archived or deleted but with its member's account. */

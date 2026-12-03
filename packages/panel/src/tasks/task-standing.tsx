@@ -56,7 +56,7 @@ import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
 import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
 import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.js";
-import { useWorkspaceManagers } from "./workspace-managers.js";
+import { useManagerChoices } from "./workspace-managers.js";
 
 /**
  * task-standing.tsx -- a task's head over its description: the path to it, then the chips that say and change where it stands, how much it matters, and who is on it.
@@ -243,17 +243,6 @@ export function managerRefOf(
   return agent.face === undefined
     ? undefined
     : { agentId: agent.id, name: agent.title ?? MANAGER_WORDS, face: agent.face };
-}
-
-/**
- * The Managers a task of `workspaceId` may be put under: the workspace's
- * unarchived Managers, as the sidebar's Managers lists them
- * (`useWorkspaceManagers`), which leaves out a member's Chief of Staff
- * (`workspaceManagersOf`). Note that it reads the live list's agents
- * whatever the window's gates, so it lists none until they land.
- */
-export function useManagerChoices(workspaceId: string | undefined): readonly ListedAgent[] {
-  return useWorkspaceManagers(workspaceId, true, true).managers ?? [];
 }
 
 /**
