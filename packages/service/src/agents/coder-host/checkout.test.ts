@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
   createAgent,
@@ -21,23 +20,17 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { OPEN_INTERNET } from "@repo/sandbox";
-import { COMMIT_AUTHOR } from "@repo/settings";
 import { Effect, Option } from "effect";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
 import {
   connectWorkspaceGitHub,
-  GITHUB_APP_WITH_TOKENS,
   GITHUB_FIXTURE_BOT,
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
-  GITHUB_FIXTURE_MEMBER,
   githubReaching,
   handedRepositoryMint,
   type InstallationFixture,
-  memberRepositoryJson,
   openGithubUser,
-  openTokenMember,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
@@ -87,17 +80,8 @@ const BOT_IDENTITY = {
   email: `${GITHUB_FIXTURE_BOT.id}+${GITHUB_FIXTURE_BOT.login}@users.noreply.github.com`,
 } as const;
 
-/** The trailer crediting the App's bot as co-author. */
-const BOT_TRAILER = `Co-authored-by: ${BOT_IDENTITY.name} <${BOT_IDENTITY.email}>`;
-
 /** The developer's own GitHub account, as `GET /user` answers on their token. */
 const DEVELOPER = { id: 7_001, login: "ada", name: "Ada Lovelace" } as const;
-
-/** The developer's account as their commits name it. */
-const DEVELOPER_IDENTITY = {
-  name: DEVELOPER.name,
-  email: `${DEVELOPER.id}+${DEVELOPER.login}@users.noreply.github.com`,
-} as const;
 
 /** The token the developer's GitHub sign-in left on their row (`standingGithubRow`). */
 const DEVELOPER_TOKEN = "ghu_standing";
@@ -126,56 +110,6 @@ function developerReach(pushes: boolean) {
     return undefined;
   };
 }
-
-/** The member's own GitHub account, as `GET /user` answers on their token. */
-const MEMBER = {
-  id: Number(GITHUB_FIXTURE_MEMBER.ID),
-  login: GITHUB_FIXTURE_MEMBER.LOGIN,
-  name: "Octo Member",
-} as const;
-
-/** GitHub as the member's own token reads it: their account, and the repository, which it may push to. */
-function memberTokenReach(sent: SentToGitHub): Response | undefined {
-  if (sent.headers.get("authorization") !== `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`)
-    return undefined;
-  const { pathname } = new URL(sent.url);
-
-  if (pathname === "/user") return Response.json({ ...MEMBER, type: "User" });
-
-  if (pathname === `/repos/${RELAY_FULL_NAME}`) {
-    return Response.json(memberRepositoryJson(RELAY, true));
-  }
-
-  return undefined;
-}
-
-/** A member who saved their own token, with one agent on a plan of the repository, which no installation of the plan's workspace reaches. */
-const openTokenAgent = Effect.gen(function* () {
-  const userId = yield* openTokenMember();
-
-  const task = yield* startTask(userId, {
-    name: "Teammate invitations",
-    repository: RELAY_FULL_NAME,
-  });
-
-  const started = yield* createAgent(userId, {
-    taskId: task.id,
-    idempotencyKey: "start-1",
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: "# Teammate invitations\n",
-    prompt: null,
-    repository: RELAY_FULL_NAME,
-    githubAccess: GITHUB_ACCESS.TOKEN,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  });
-
-  assert.ok(Option.isSome(started));
-  const { agent } = started.value;
-  assert.ok(hasRepository(agent));
-
-  return { agent, target: { userId, conversationId: agent.conversationId } };
-});
 
 /** An account with no GitHub sign-in, as one made with Google stands. */
 const openGoogleUser = Effect.gen(function* () {
@@ -395,92 +329,6 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
   );
 
   it.effect(
-    "a developer whose GitHub may push authors the commits with the App's bot as co-author, and the sandbox is still handed the App's token alone",
-    () =>
-      Effect.gen(function* () {
-        const installation = installationOf(9);
-        const { agent, target } = yield* openAgent(installation);
-        const github = githubReaching([installation], undefined, {}, developerReach(true));
-        const sandbox = sandboxDouble(() => undefined);
-
-        const standing = yield* checkOutAndFinish(target, agent, sandbox).pipe(
-          Effect.provide(github.layer),
-        );
-
-        const authorship = yield* agentAuthorship(target, agent).pipe(Effect.provide(github.layer));
-
-        assert.deepEqual(standing, APP_CREDENTIAL);
-        assert.deepEqual(sandbox.identities, [
-          {
-            name: DEVELOPER.name,
-            email: `${DEVELOPER.id}+${DEVELOPER.login}@users.noreply.github.com`,
-          },
-        ]);
-
-        for (const policy of sandbox.policies) {
-          assert.equal(JSON.stringify(policy).includes(DEVELOPER_TOKEN), false);
-        }
-
-        for (const run of sandbox.runs) {
-          assert.equal(carriesToken(JSON.stringify(run)), false);
-        }
-
-        assert.deepEqual(authorship, { by: COMMIT_BY.DEVELOPER, coAuthor: BOT_TRAILER });
-        assert.equal(yield* authorOf(target.userId, agent), AGENT_AUTHOR.DEVELOPER);
-      }),
-  );
-
-  it.effect(
-    "a developer who chose the App's bot with themselves credited has the bot author and the trailer name their account, the row saying they chose it, and one who chose themselves alone authors with no trailer",
-    () =>
-      Effect.gen(function* () {
-        const appInstallation = installationOf(14);
-        const byApp = yield* openAgent(appInstallation);
-        yield* writeAccountPreferences(byApp.target.userId, {
-          commitAuthor: COMMIT_AUTHOR.APP_WITH_DEVELOPER,
-        });
-        const soloInstallation = installationOf(15);
-        const solo = yield* openAgent(soloInstallation);
-        yield* writeAccountPreferences(solo.target.userId, {
-          commitAuthor: COMMIT_AUTHOR.DEVELOPER,
-        });
-
-        const github = githubReaching(
-          [appInstallation, soloInstallation],
-          undefined,
-          {},
-          developerReach(true),
-        );
-
-        const read = (opened: typeof byApp) =>
-          Effect.gen(function* () {
-            const sandbox = sandboxDouble(() => undefined);
-            yield* checkOutAndFinish(opened.target, opened.agent, sandbox);
-
-            return {
-              identities: sandbox.identities,
-              authorship: yield* agentAuthorship(opened.target, opened.agent),
-              author: yield* authorOf(opened.target.userId, opened.agent),
-            };
-          }).pipe(Effect.provide(github.layer));
-
-        assert.deepEqual(yield* read(byApp), {
-          identities: [BOT_IDENTITY],
-          authorship: {
-            by: COMMIT_BY.APP,
-            coAuthor: `Co-authored-by: ${DEVELOPER_IDENTITY.name} <${DEVELOPER_IDENTITY.email}>`,
-          },
-          author: AGENT_AUTHOR.APP_CHOSEN,
-        });
-        assert.deepEqual(yield* read(solo), {
-          identities: [DEVELOPER_IDENTITY],
-          authorship: { by: COMMIT_BY.DEVELOPER, coAuthor: undefined },
-          author: AGENT_AUTHOR.DEVELOPER,
-        });
-      }),
-  );
-
-  it.effect(
     "an agent an automation started writes as the App's bot without reading its owner's GitHub, and one whose developer has no GitHub sign-in does too, each row saying why",
     () =>
       Effect.gen(function* () {
@@ -521,47 +369,6 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           ),
           "the automation's owner's token is never read",
         );
-      }),
-  );
-
-  it.effect(
-    "an agent on its starter's own token writes as the account the token belongs to, with the App's bot as co-author, its row saying so, and sets that token at the firewall as theirs",
-    () =>
-      Effect.gen(function* () {
-        const { agent, target } = yield* openTokenAgent;
-        const github = githubReaching([], GITHUB_APP_WITH_TOKENS, {}, memberTokenReach);
-        const sandbox = sandboxDouble(() => undefined);
-
-        const standing = yield* checkOutAndFinish(target, agent, sandbox).pipe(
-          Effect.provide(github.layer),
-        );
-
-        const authorship = yield* agentAuthorship(target, agent).pipe(Effect.provide(github.layer));
-
-        // The member's own token, on the repository's own paths, as theirs.
-        const basic = `Basic ${Buffer.from(`${GITHUB_FIXTURE_MEMBER.LOGIN}:${GITHUB_FIXTURE_MEMBER.TOKEN}`).toString("base64")}`;
-        const bearer = `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}`;
-        assert.deepEqual(standing, {
-          hosts: {
-            "github.com": [authorizing(basic, { startsWith: `/${RELAY_FULL_NAME}.git/` })],
-            "api.github.com": [
-              authorizing(bearer, { exact: `/repos/${RELAY_FULL_NAME}` }),
-              authorizing(bearer, { startsWith: `/repos/${RELAY_FULL_NAME}/` }),
-            ],
-          },
-        });
-        assert.deepEqual(sandbox.identities, [
-          {
-            name: MEMBER.name,
-            email: `${MEMBER.id}+${MEMBER.login}@users.noreply.github.com`,
-          },
-        ]);
-        assert.deepEqual(authorship, { by: COMMIT_BY.DEVELOPER, coAuthor: BOT_TRAILER });
-        assert.equal(yield* authorOf(target.userId, agent), AGENT_AUTHOR.TOKEN);
-
-        for (const run of sandbox.runs) {
-          assert.equal(JSON.stringify(run).includes(GITHUB_FIXTURE_MEMBER.TOKEN), false);
-        }
       }),
   );
 

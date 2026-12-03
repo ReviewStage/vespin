@@ -4,16 +4,23 @@ import {
   type AutomationFollow,
   type AutomationRunView,
 } from "@repo/features/automation-view";
-import type { AutomationRunSummary, AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import {
+  AUTOMATION_FIRING,
+  AUTOMATION_RUN_STATUS,
+  type AutomationRunSummary,
+  type AutomationWorkspaceRun,
+} from "@repo/features/automation-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT } from "@repo/settings";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import {
   automationRunsQuery,
   automationsRetryMutation,
   automationWorkspaceRunsQuery,
 } from "../live-reads.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 
 /**
  * use-automation-runs.ts -- one automation's runs as its page's panel draws them, held while the page stands, and its Run now; and a workspace's runs as the Runs tab draws them.
@@ -27,13 +34,32 @@ import {
 
 /** The runs as the panel draws them: read, failed, or not yet read. */
 export type RunsRead =
-  | { readonly runs: readonly AutomationRunSummary[] }
+  | {
+      readonly runs: readonly AutomationRunSummary[];
+      /** The runs a Run now still out is drawn as, by the press's key, which name no run the service holds, so nothing links to them. */
+      readonly starting?: ReadonlySet<string>;
+    }
   | { readonly failed: true }
   | undefined;
 
 const RUNS_FAILED = { failed: true } as const;
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
+
+const NO_RUNS: readonly AutomationRunSummary[] = [];
+
+/** The run a Run now still out is drawn as, queued, under the press's own key until the service answers. */
+function startingRun(key: string, firedAt: number): AutomationRunSummary {
+  return {
+    id: key,
+    firing: { kind: AUTOMATION_FIRING.MANUAL },
+    status: AUTOMATION_RUN_STATUS.QUEUED,
+    reason: null,
+    agent: null,
+    firedAt,
+    settledAt: null,
+  };
+}
 
 /** A held read of runs as the panel draws them, none while it names nothing, with its Try again on the history `kind` names. */
 function useRunsRead<Run>(
@@ -68,27 +94,47 @@ function useRunsRead<Run>(
   return { read, reload };
 }
 
-/** One automation's runs, none held before it exists, with its Run now. */
-export function useAutomationRuns(automationId: string | undefined) {
+/**
+ * One automation's runs, none held before it exists, with its Run now.
+ * With Instant surfaces on in `workspaceId`, a Run now is drawn at once as a
+ * queued run atop the runs, until the service answers: the run it made then
+ * stands in the read, and a refusal takes it back, its caller saying why.
+ */
+export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const [starting, setStarting] = useState<readonly AutomationRunSummary[]>(NO_RUNS);
 
-  const { read, reload } = useRunsRead(
+  const held = useRunsRead(
     AUTOMATION_FOLLOW.RUNS,
     automationId,
     useQuery(automationRunsQuery(automationId)),
   );
 
+  const read = useMemo((): RunsRead => {
+    if (starting.length === 0) return held.read;
+    const keys = new Set(starting.map((run) => run.id));
+
+    return held.read !== undefined && "runs" in held.read
+      ? { runs: [...starting, ...held.read.runs], starting: keys }
+      : { runs: starting, starting: keys };
+  }, [held.read, starting]);
+
   /** Runs it now under a key of the press's own; the run it made is laid on the held runs as it lands. */
   const runNow = useCallback((): Promise<AutomationRunView> => {
     if (automationId === undefined) return Promise.resolve(UNANSWERED);
+    const idempotencyKey = crypto.randomUUID();
 
-    return runAutomation({
-      automationId,
-      idempotencyKey: crypto.randomUUID(),
-    }).catch((): AutomationRunView => UNANSWERED);
-  }, [runAutomation, automationId]);
+    if (instant) setStarting((was) => [startingRun(idempotencyKey, Date.now()), ...was]);
 
-  return { read: read satisfies RunsRead, reload, runNow };
+    return runAutomation({ automationId, idempotencyKey })
+      .catch((): AutomationRunView => UNANSWERED)
+      .finally(() => {
+        if (instant) setStarting((was) => was.filter((run) => run.id !== idempotencyKey));
+      });
+  }, [runAutomation, automationId, instant]);
+
+  return { read, reload: held.reload, runNow };
 }
 
 /** A workspace's runs as the Runs tab draws them: read, failed, or not yet read. */

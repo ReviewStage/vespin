@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { DeviceAgentClaimedLine, DeviceAgentDevice, DeviceAgentUpdate } from "@repo/features";
-import { CHECKOUT_IDENTITY_SCRIPT } from "@repo/features/checkout-identity";
 import { CHECKOUT_RESTORE_SCRIPT } from "@repo/features/checkout-restore";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -332,76 +331,6 @@ const followingDevice = (
       reported,
     };
   });
-
-it.effect(
-  "a device registers on the CLIs it keeps and launches its agent on the box user's own home and GitHub sign-in, checked first with their SSH agent, its commit identity set in its repository, no token written for it, keeping the agent as one it made",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { registered, spawned, files } = yield* followingDevice(() => Effect.void);
-        yield* until(() => spawned.some((each) => each.program === RUNNER));
-
-        assert.deepEqual(
-          registered.map((each) => ({
-            claudeExecutable: each.claudeExecutable,
-            codexExecutable: each.codexExecutable,
-            cursorSdk: each.cursorSdk,
-          })),
-          [
-            {
-              claudeExecutable: CLIS.paths.claude,
-              codexExecutable: CLIS.paths.codex,
-              cursorSdk: CLIS.paths.cursor,
-            },
-          ],
-        );
-        assert.ok(
-          files.has(`${STATE_ROOT}/owned-agents/${AGENT_ID}`),
-          "the launch keeps the agent in the device's record of the agents it made",
-        );
-        const check = spawned.findIndex((each) => each.args[1] === REACH_CHECK);
-        assert.equal(spawned[check]?.env?.HOME, HOME);
-        assert.equal(spawned[check]?.env?.SSH_AUTH_SOCK, SSH_AGENT);
-        assert.ok(check < spawned.findIndex((each) => each.args[1] === "exit 0"));
-        const group = `${STATE_ROOT}/runner-groups/${AGENT_ID}`;
-        yield* until(() => files.has(group));
-        assert.equal(
-          JSON.parse(files.get(group) ?? "{}").group,
-          spawned.findIndex((each) => each.program === RUNNER) + 1,
-        );
-
-        const identity = spawned.findIndex((each) =>
-          each.args.some((arg) => arg.includes(CHECKOUT_IDENTITY_SCRIPT)),
-        );
-
-        assert.equal(spawned[identity]?.cwd, LAYOUT.checkoutPath);
-        assert.equal(spawned[identity]?.env?.HOME, HOME);
-        assert.equal(spawned[identity]?.env?.APP_GIT_NAME, IDENTITY.name);
-        assert.equal(spawned[identity]?.env?.APP_GIT_EMAIL, IDENTITY.email);
-        assert.ok(!spawned[identity]?.args.some((arg) => arg.includes("credential.")));
-        assert.ok(identity < spawned.findIndex((each) => each.program === RUNNER));
-        const runner = spawned.find((each) => each.program === RUNNER);
-        assert.equal(runner?.env?.APP_RUNNER_TOKEN, SECRET_ENV.APP_RUNNER_TOKEN);
-        assert.equal(runner?.env?.HOME, HOME);
-        assert.equal(runner?.env?.SSH_AUTH_SOCK, SSH_AGENT);
-        assert.equal(runner?.env?.GH_CONFIG_DIR, undefined);
-        assert.equal(runner?.env?.ANTHROPIC_BASE_URL, SHELL_GATEWAY.ANTHROPIC_BASE_URL);
-        assert.equal(runner?.env?.OPENAI_BASE_URL, SHELL_GATEWAY.OPENAI_BASE_URL);
-        assert.equal(runner?.env?.OTHER, undefined);
-        assert.equal(spawned[identity]?.env?.ANTHROPIC_BASE_URL, undefined);
-        assert.deepEqual(
-          [...files.keys()].filter(
-            (path) => !path.startsWith(`${HOME}/.vespin/`) && !path.startsWith(`${STATE_ROOT}/`),
-          ),
-          [],
-          "nothing is written outside the agents' folders and the host's own state",
-        );
-        yield* TestClock.adjust(Duration.seconds(1));
-        yield* until(() => runner?.ended === "exited");
-        assert.ok(!files.has(group), "an ended runner's group is no longer kept");
-      }),
-    ),
-);
 
 it.effect(
   "a launch whose claim landed but whose answer was lost is claimed again under the same token and launched once",

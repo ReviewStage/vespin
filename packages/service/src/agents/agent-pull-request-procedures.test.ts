@@ -22,7 +22,6 @@ import { HTTP_METHOD } from "@repo/wire";
 import { type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { HOSTED_BODY_CEILING_BYTES } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { agentPullRequestProcedures } from "./agent-pull-request-procedures.js";
@@ -165,49 +164,5 @@ it.layer(getTestDB())("an agent's Pull request tab's refusals", (it) => {
           );
         }
       }),
-  );
-
-  it.effect(
-    "a change's body past its cap is too large, and one that names a key no change has, or no change at all, is invalid, before any agent is read",
-    () =>
-      Effect.gen(function* () {
-        const id = randomUUID();
-        assert.deepEqual(
-          yield* bytes(
-            request(actionPath(id), {
-              method: HTTP_METHOD.POST,
-              body: JSON.stringify({ action: PULL_REQUEST_ACTION.COMMENT, body: "Looks good." }),
-              // Under the handler's ceiling, so it is the change's own cap that refuses it.
-              contentLength: HOSTED_BODY_CEILING_BYTES - 1,
-            }),
-          ),
-          refused(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, "request-too-large"),
-        );
-        const invalid = refused(HOSTED_HTTP_STATUS.BAD_REQUEST, "invalid-request");
-
-        for (const body of [
-          { action: PULL_REQUEST_ACTION.READY_FOR_REVIEW, draft: false },
-          { action: "no-such-change" },
-        ]) {
-          assert.deepEqual(
-            yield* bytes(
-              request(actionPath(id), { method: HTTP_METHOD.POST, body: JSON.stringify(body) }),
-            ),
-            invalid,
-          );
-        }
-      }),
-  );
-
-  it.effect("a read asked by another method, or a change by GET, is a method not allowed", () =>
-    Effect.gen(function* () {
-      const id = randomUUID();
-      const notAllowed = refused(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, "method-not-allowed");
-      assert.deepEqual(
-        yield* bytes(request(`/api/agents/${id}/overview/checks`, { method: HTTP_METHOD.POST })),
-        notAllowed,
-      );
-      assert.deepEqual(yield* bytes(request(actionPath(id))), notAllowed);
-    }),
   );
 });

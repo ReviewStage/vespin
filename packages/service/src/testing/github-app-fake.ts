@@ -390,7 +390,7 @@ function sliceOf<A>(items: readonly A[], url: string): readonly A[] {
 }
 
 /** The answer's init for a page of a listing that has a next one, as GitHub links it from the page asked at `url`. */
-export function nextPageOf(url: string): ResponseInit {
+function nextPageOf(url: string): ResponseInit {
   const next = new URL(url);
   next.searchParams.set("page", String(pageOf(url).page + 1));
 

@@ -829,7 +829,7 @@ export const inboxAnsweredSchema = EffectSchema.Struct({
   ...writtenIn,
 });
 
-export const INBOX_ANSWER_LEAD = "Thread answer";
+const INBOX_ANSWER_LEAD = "Thread answer";
 
 export const inboxCloseRequestSchema = EffectSchema.Struct({
   revision: countedNumber,
@@ -980,7 +980,7 @@ export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
 
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 
-export const INBOX_MESSAGE_LEAD = "Thread message";
+const INBOX_MESSAGE_LEAD = "Thread message";
 
 export function inboxThreadMessage(item: Pick<InboxItem, "key" | "title">, text: string): string {
   const title = item.title.replace(/\s+/gu, " ").trim();

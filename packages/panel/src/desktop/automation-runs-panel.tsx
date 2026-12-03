@@ -267,7 +267,7 @@ function RunsBody({
                 key={run.id}
                 run={run}
                 keyHolder={mine ? undefined : CREATOR}
-                automationId={automationId}
+                automationId={runs.starting?.has(run.id) === true ? undefined : automationId}
                 linked={run.id === linkedRun}
                 now={now}
                 onOpenAgent={onOpenAgent}

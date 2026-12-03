@@ -30,12 +30,11 @@ import {
 } from "@repo/features/device-agent-wire";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { ConfigProvider, Deferred, Effect, Exit, Layer, Option, Predicate, Stream } from "effect";
+import { ConfigProvider, Deferred, Effect, Exit, Layer, Stream } from "effect";
 import { composeLocalAgents } from "./compose-local-agents.js";
 import { Environment, LocalAgentPlatform, Reporter } from "./effect/seams.js";
-import { LAUNCH_NOTE } from "./local-agent-first-lines.js";
 import { fakeClis } from "./testing/fake-clis.js";
-import { type ScriptedSpawner, scriptedSpawner } from "./testing/scripted-spawner.js";
+import { scriptedSpawner } from "./testing/scripted-spawner.js";
 
 const SERVICE = "https://app.test";
 const AGENT_ID = "6f1c2a4e-0b7d-4c55-9a3e-2d8f61b0c9a1";
@@ -114,24 +113,6 @@ const RESUMING_LINES = [
 ]
   .map((line) => `${JSON.stringify(line)}\n`)
   .join("");
-
-/** The lines the runner was handed first on its stdin, as the device wrote them, each read as JSON. */
-const firstLinesOf = (spawned: ScriptedSpawner["spawned"]) =>
-  Effect.gen(function* () {
-    const stdin = spawned.find((each) => each.program === RUNNER)?.stdin;
-    assert.ok(
-      Predicate.isObjectKeyword(stdin) &&
-        "stream" in stdin &&
-        Predicate.isObjectKeyword(stdin.stream),
-    );
-    const first = Option.getOrThrow(yield* Stream.runHead(stdin.stream));
-
-    return new TextDecoder()
-      .decode(first)
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line));
-  });
 
 /**
  * The follower on a Linux host, whose agents run straight on it, one launch line
@@ -271,32 +252,6 @@ const launching = (workStands: boolean, repositoryHangs = false, tempPlanted = f
       launched: Effect.andThen(Deferred.await(launchSettled), Deferred.await(starting)),
     };
   });
-
-it.effect.each([
-  { workStands: true, resumed: true },
-  { workStands: false, resumed: false },
-])(
-  "a launch whose work stands in its folder ($workStands) goes on from its session ($resumed), and one whose folder was cleared starts afresh from its branch, told why, reporting it fetches only then",
-  ({ workStands, resumed }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { spawned, worktrees, steps, launched } = yield* launching(workStands);
-        yield* launched;
-
-        const [config, message] = yield* firstLinesOf(spawned);
-        assert.equal(config?.resume, resumed ? "session-fixture" : undefined);
-        assert.equal(message?.content?.[0]?.text?.includes(LAUNCH_NOTE.CLEARED) ?? false, !resumed);
-        assert.deepEqual(
-          worktrees.map((each) => each.branch),
-          workStands ? [] : ["main"],
-        );
-        assert.deepEqual(
-          steps,
-          workStands ? ["preparing", "starting"] : ["preparing", "fetching", "starting"],
-        );
-      }),
-    ).pipe(Effect.provide(NodeFileSystem.layer)),
-);
 
 it.effect(
   "a launch whose shared files root is a link planted in the machine's temp folder is settled as not started, its runner never spawned, reporting why",

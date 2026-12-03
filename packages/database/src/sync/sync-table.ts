@@ -31,7 +31,7 @@ export const LOG = {
   ROWS: "rows",
 } as const;
 
-export type SyncLogWrites = (typeof LOG)[keyof typeof LOG];
+type SyncLogWrites = (typeof LOG)[keyof typeof LOG];
 
 type ColumnOf<T extends PgTable> = T["_"]["columns"][keyof T["_"]["columns"]];
 

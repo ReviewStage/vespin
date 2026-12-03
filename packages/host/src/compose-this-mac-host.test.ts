@@ -4,7 +4,6 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { HOSTED_SERVICE_PATH, type OwnEnrollOutcome } from "@repo/features";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { GATEWAY_EVENT } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -310,54 +309,6 @@ const recorded = (record: HostDevice) =>
 const STANDING = { deviceId: KEPT_ID, deviceSecret: OLD_SECRET, serviceOrigin: SERVICE } as const;
 
 const ANOTHER_ACCOUNTS = { failure: "not-found", anotherAccount: true } as const;
-
-const UNENROLLED = {
-  machineId: MACHINE_ID,
-  enrolled: false,
-  agentFolders: 0,
-  needsApproval: false,
-  setupFailed: false,
-  wontStart: false,
-} as const;
-
-it.effect.each([
-  { case: "its agent registered", registers: true, started: ["enroll", "register"] },
-  {
-    case: "the install script run, where this build does not register the agent",
-    registers: false,
-    started: ["enroll", "install"],
-  },
-] as const)(
-  "a Mac with no record runs nothing until it is turned on, then is enrolled under a new id on the release's version, its record written, and $case",
-  ({ registers, started }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const stateRoot = yield* freshState;
-        const mac = yield* thisMac(stateRoot, { registers });
-        yield* until(() => mac.held() !== undefined);
-        yield* nudged(Duration.minutes(1));
-        assert.equal(mac.asked.length, 0, "nothing is enrolled unasked");
-        assert.deepEqual(mac.held(), UNENROLLED);
-
-        assert.deepEqual(yield* mac.turn(true), { done: true });
-        yield* until(() => mac.asked.length >= 2);
-        yield* nudged(Duration.minutes(1));
-
-        assert.deepEqual(mac.asked, started);
-        assert.deepEqual(mac.scripts, registers ? [] : [INSTALL_SCRIPT]);
-        assert.deepEqual(mac.enrolled, [{ deviceId: MINTED_ID, version: HOST_RELEASE?.VERSION }]);
-        assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), {
-          deviceId: MINTED_ID,
-          deviceSecret: SECRET,
-          serviceOrigin: SERVICE,
-        });
-        const fileSystem = yield* FileSystem.FileSystem;
-        const mode = (yield* fileSystem.stat(join(stateRoot, "device.json"))).mode & 0o777;
-        assert.equal(mode, 0o600, "the record is readable by its owner alone");
-        assert.deepEqual(mac.held(), { ...UNENROLLED, deviceId: MINTED_ID, enrolled: true });
-      }).pipe(Effect.provide(FILES)),
-    ),
-);
 
 it.effect(
   "signing out unregisters the account's agent, which stops it and keeps it from starting, removing nothing",

@@ -30,7 +30,7 @@ import { HELD_STANDING, heldAnswer, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
@@ -63,8 +63,13 @@ function landedOf(answer: RepositoryChangesAnswerView) {
   const { pullRequest } = answer;
 
   return pullRequest === null
-    ? { files: [], truncated: false, url: undefined }
-    : { files: pullRequest.files, truncated: pullRequest.truncated, url: pullRequest.url };
+    ? { files: [], truncated: false, url: undefined, headSha: undefined }
+    : {
+        files: pullRequest.files,
+        truncated: pullRequest.truncated,
+        url: pullRequest.url,
+        headSha: pullRequest.headSha,
+      };
 }
 
 /** The changed files of the pull request `key` names as the host holds them, followed while the screen is in focus where `on`. */
@@ -154,4 +159,107 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
       await read.refetch();
     },
   };
+}
+
+/** A pull request's changed files as an earlier read holds them, which the page's rows count. */
+export interface PullRequestChangesHeld {
+  /** The files GitHub lists, in its order, as the Files screen last read them. */
+  readonly files: readonly AgentChangedFile[];
+  /** Whether GitHub listed more files than the read carries. */
+  readonly truncated: boolean;
+  /** The head commit the files were read at; none where the read gave none. */
+  readonly headSha: string | undefined;
+}
+
+/**
+ * The changed files of the pull request `key` names as the Files screen's
+ * read holds them, as the panel's tabs count the files only once Files
+ * changed has read them: none until that screen read them, and from then
+ * on its read, held while the calling screen is. It starts no read of its
+ * own as the page opens. Under Instant surfaces it is the host's held part
+ * the Files screen follows, which this follows too while the calling screen
+ * is in focus once the host holds it, so the host reads it again as the head
+ * moves; otherwise the Files screen's own query, which it reads
+ * again as the pull request's `head` moves, as the panel's tab reads Files
+ * changed again, since a read the cache keeps would otherwise go on
+ * counting the push before.
+ */
+export function usePullRequestChangesHeld(
+  key: PullRequestKey,
+  head: string | undefined,
+): PullRequestChangesHeld | undefined {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  const { workspaceId, repository, number } = key;
+
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
+  const experimentSelect = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    [workspaceId],
+  );
+
+  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
+
+  const part = useHeld(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        instant
+          ? partIn(state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES], {
+              workspaceId,
+              repository,
+              number,
+            })
+          : undefined,
+      [instant, workspaceId, repository, number],
+    ),
+  );
+
+  const partAnswer = heldValue(heldAnswer(part));
+  const partHeld = instant && partAnswer !== undefined;
+
+  // Note that once the host holds the files the page follows them while in focus, so a push that moves the head reads them again here too, and holds none before, so its first open reads no files.
+  useFocusEffect(
+    useCallback(() => {
+      if (!partHeld) return undefined;
+
+      return follow(
+        () =>
+          acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({
+            part: PULL_REQUEST_PART.CHANGES,
+            workspaceId,
+            repository,
+            number,
+          }),
+        () => undefined,
+      );
+    }, [partHeld, acts, follow, workspaceId, repository, number]),
+  );
+
+  // Note that the key and the read are `usePullRequestChanges`'s own, so this sees its read and reads it again alike, and `enabled: false` starts none as the page opens.
+  const read = useQuery({
+    queryKey: [QUERY_ROOT, accountId, repository.toLowerCase(), number],
+    queryFn: () => acts[ACT_KIND.PULL_REQUESTS_CHANGES](key).then(landedOf),
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+
+  const headSeen = useRef(head);
+  const queried = !instant && read.data !== undefined;
+  const refetch = read.refetch;
+  useEffect(() => {
+    const was = headSeen.current;
+    headSeen.current = head;
+
+    if (was === undefined || head === undefined || was === head || !queried) return;
+    void refetch();
+  }, [head, queried, refetch]);
+
+  if (!instant) return read.data;
+
+  return partAnswer === undefined || "failure" in partAnswer ? undefined : landedOf(partAnswer);
 }

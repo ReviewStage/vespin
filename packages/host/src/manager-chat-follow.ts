@@ -13,6 +13,7 @@ import {
   type ManagerChatUnsendParams,
 } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGE,
@@ -30,7 +31,7 @@ import {
   type ManagerChatGap,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -89,8 +90,8 @@ interface ChatUnanswered {
   readonly cause?: FailureFacts;
 }
 
-/** The parts of a chat's read: its messages. */
-type ChatPart = keyof typeof MANAGER_CHAT_READ.parts;
+/** The part every chat's read answers: its messages. Note that the asks standing on them ride on parts of their own (`askItems`, `askMessages`, `askFiles`), which a service before them leaves out, so each delivery's rows carry whichever parts its answer named. */
+type ChatPart = "messages";
 
 /** A chat's read sealed, its rows inline where it was polled. */
 type ChatSealed = SealedRead<ChatPart>;
@@ -221,7 +222,14 @@ function sealedOrGone(
 const KEPT_CHATS = 40;
 
 /** What a chat keeps across a launch: its newest page alone, of the messages newer than its newest gap, and where the next older page stands before it, never its messages on their way, which the local database keeps apart. */
-function keptPage({ messages, before, gaps }: AppManagerChat): ManagerChatPageView {
+function keptPage(chat: AppManagerChat): ManagerChatPageView {
+  const { asks, ...kept } = withAsks(keptRun(chat), undefined, chat.asks);
+
+  return asks === undefined ? kept : { ...kept, asks };
+}
+
+/** The messages a chat keeps across a launch and where the next older page stands before them (`keptPage`). */
+function keptRun({ messages, before, gaps }: AppManagerChat): AppManagerChat {
   const gap = gaps?.[0];
   const run = gap === undefined ? messages : messages.filter((message) => message.seq >= gap.above);
   const page = run.slice(0, MANAGER_CHAT_PAGE);
@@ -261,6 +269,20 @@ function keptChats(
   };
 }
 
+/** Every part's rows an older page's answer carries inline, its asks' among them where the service answers them; none where its messages carry none. */
+function rowsAnswered(sealed: ChatSealed): ChatRows | undefined {
+  const queries: Readonly<Record<string, { readonly rows?: readonly unknown[] }>> = sealed.queries;
+
+  const rows = Object.entries(queries).flatMap(([part, query]) =>
+    query.rows === undefined ? [] : [[part, query.rows] as const],
+  );
+
+  // SAFETY: the messages' rows are among them, as checked here, and every other part is one the read declares.
+  return sealed.queries.messages.rows === undefined
+    ? undefined
+    : (Object.fromEntries(rows) as ChatRows);
+}
+
 /** The page a delivery's rows stand for; none where a row does not decode. */
 function pageOfRows(rows: ChatRows): Option.Option<ManagerChatPageView> {
   return Option.map(decodePage(rows), managerChatPageOf);
@@ -272,12 +294,40 @@ function newestSeq(chat: AppManagerChat): number | undefined {
 }
 
 /** The chat held without its messages on their way, as a page laid over it is answered. */
-function heldPart({ messages, before, gaps }: AppManagerChat): AppManagerChat {
+function heldPart({ messages, before, gaps, asks }: AppManagerChat): AppManagerChat {
   return {
     messages,
     ...(before === undefined ? undefined : { before }),
     ...(gaps === undefined || gaps.length === 0 ? undefined : { gaps }),
+    ...(asks === undefined ? undefined : { asks }),
   };
+}
+
+/**
+ * `chat` with the asks standing on its messages, each read with the
+ * message it stands on: from `fresh` first, the page just read, then from
+ * `held`, each item once, and none standing on a message the chat no longer
+ * holds; none where neither says any, as a service before them answers.
+ */
+function withAsks(
+  chat: AppManagerChat,
+  fresh: readonly InboxItem[] | undefined,
+  held: readonly InboxItem[] | undefined,
+): AppManagerChat {
+  const { asks: _asks, ...rest } = chat;
+
+  if (fresh === undefined && held === undefined) return rest;
+  const on = new Set(chat.messages.map((message) => message.id));
+  const seen = new Set<string>();
+
+  const asks = [...(fresh ?? []), ...(held ?? [])].filter((item) => {
+    if (seen.has(item.id) || !on.has(item.key)) return false;
+    seen.add(item.id);
+
+    return true;
+  });
+
+  return { ...rest, asks };
 }
 
 /**
@@ -292,6 +342,15 @@ function heldPart({ messages, before, gaps }: AppManagerChat): AppManagerChat {
  * the chat's start holds every message, so it alone is drawn.
  */
 function withNewestPage(
+  held: AppManagerChat | undefined,
+  page: ManagerChatPageView,
+  drawsGaps: boolean,
+): AppManagerChat {
+  return withAsks(newestOver(held, page, drawsGaps), page.asks, held?.asks);
+}
+
+/** The messages, gaps, and older cursor of a newest page laid over the chat held (`withNewestPage`). */
+function newestOver(
   held: AppManagerChat | undefined,
   page: ManagerChatPageView,
   drawsGaps: boolean,
@@ -374,11 +433,15 @@ function withGapPage(
     return closes || oldest === undefined ? [] : [{ above: oldest, below: gap.below }];
   });
 
-  return {
-    messages,
-    ...(kept.before === undefined ? undefined : { before: kept.before }),
-    ...(gaps.length === 0 ? undefined : { gaps }),
-  };
+  return withAsks(
+    {
+      messages,
+      ...(kept.before === undefined ? undefined : { before: kept.before }),
+      ...(gaps.length === 0 ? undefined : { gaps }),
+    },
+    page.asks,
+    held.asks,
+  );
 }
 
 /**
@@ -396,11 +459,15 @@ function withOlderPage(
   const kept = heldPart(held);
   const messages = [...held.messages, ...page.messages];
 
-  return {
-    messages,
-    ...(page.before === undefined ? undefined : { before: page.before }),
-    ...(kept.gaps === undefined ? undefined : { gaps: kept.gaps }),
-  };
+  return withAsks(
+    {
+      messages,
+      ...(page.before === undefined ? undefined : { before: page.before }),
+      ...(kept.gaps === undefined ? undefined : { gaps: kept.gaps }),
+    },
+    page.asks,
+    held.asks,
+  );
 }
 
 /** Follows `agentId`'s newest page live until let go, each page laid over the older ones held, drawn with the messages on their way (`drawn`), and told through `answers`, and unanswered where a page could not be read. */
@@ -495,12 +562,13 @@ export function heldManagerChats(
       const sending = was.filter((message) => !landed.has(message.clientKey));
 
       sendingsAre(agentId, sending.length === was.length ? was : sending);
-      const { messages, before, gaps } = chat;
+      const { messages, before, gaps, asks } = chat;
 
       const page = {
         messages,
         ...(before === undefined ? undefined : { before }),
         ...(gaps === undefined || gaps.length === 0 ? undefined : { gaps }),
+        ...(asks === undefined ? undefined : { asks }),
       };
 
       return sending.length === 0 ? page : { ...page, sending };
@@ -513,7 +581,7 @@ export function heldManagerChats(
       follow: (agentId, answers) => followChat(dependencies, agentId, answers, drawn),
       tell: dependencies.tell,
       pause: true,
-      kept: dependencies.held === undefined ? undefined : keptChats(dependencies.held, drawn),
+      kept: dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn),
     });
 
     // Note that a chat not read yet draws its messages on their way with its first page, so nothing is laid over a chat that holds none.
@@ -548,8 +616,8 @@ export function heldManagerChats(
           };
         }
 
-        const rows = sealed.queries.messages.rows;
-        const page = rows === undefined ? Option.none() : pageOfRows({ messages: rows });
+        const rows = rowsAnswered(sealed);
+        const page = rows === undefined ? Option.none() : pageOfRows(rows);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
         const held = slice.rowsOf(agentId);

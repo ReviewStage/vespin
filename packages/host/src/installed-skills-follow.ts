@@ -23,7 +23,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppInstalledSkills, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -144,7 +144,7 @@ export function heldInstalledSkills(
       );
     },
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? undefined : keptSkills(dependencies.held),
+    kept: dependencies.held === undefined ? NOT_STORED : keptSkills(dependencies.held),
   });
 }
 

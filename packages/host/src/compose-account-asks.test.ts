@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import {
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_REJECTION,
-  PROVIDER_KEY_STATUS,
-} from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, vi } from "vitest";
+import type { HeldKeptStore } from "./held-kept.js";
 
 import {
   GITHUB_TOKEN,
   KEPT,
-  NOW,
   PROVIDER_KEY,
   SAVED_TOKEN,
   settled,
@@ -55,60 +51,6 @@ it.effect(
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-it.effect(
-  "under Instant surfaces a key saved is drawn at once by its hint alone, and one the provider refused is taken back, the key in nothing told or answered",
-  () =>
-    Effect.gen(function* () {
-      const { acts, client, providerKeys } = yield* subject({ instant: true });
-      const refused = { keys: [KEPT], rejected: PROVIDER_KEY_REJECTION.INVALID };
-      const answered = yield* Deferred.make<void>();
-
-      vi.spyOn(client, "saveProviderKey").mockReturnValue(
-        Effect.as(Deferred.await(answered), refused),
-      );
-
-      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
-      yield* settled;
-
-      const saving = yield* Effect.forkChild(
-        acts.PROVIDER_KEYS_SAVE({ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, key: PROVIDER_KEY }),
-      );
-
-      yield* settled;
-      const drawn = providerKeys().at(-1);
-      yield* Deferred.succeed(answered, undefined);
-      const heard = yield* Fiber.join(saving);
-      yield* settled;
-
-      assert.deepEqual(
-        drawn,
-        {
-          "user-dana": {
-            rows: {
-              keys: [
-                KEPT,
-                {
-                  provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
-                  hint: "sk-ant-…wxyz",
-                  addedAt: NOW,
-                  status: PROVIDER_KEY_STATUS.UNVERIFIED,
-                  statusAt: NOW,
-                  sending: true,
-                  id: "made-1",
-                  position: 0,
-                },
-              ],
-            },
-          },
-        },
-        "the key added is drawn unchecked and sending by its hint before the service answers",
-      );
-      assert.deepEqual(heard, refused);
-      assert.deepEqual(providerKeys().at(-1), { "user-dana": { rows: { keys: [KEPT] } } });
-      assert.ok(!JSON.stringify([providerKeys(), heard]).includes(PROVIDER_KEY));
-    }),
-);
 
 it.effect(
   "under Instant surfaces a key save waiting its turn is never sent once another account has signed in",
@@ -177,6 +119,62 @@ it.effect(
       assert.ok(!JSON.stringify([githubToken(), saved, removed]).includes(GITHUB_TOKEN));
       assert.deepEqual(asked, ["token", "save-token:the token", "remove-token"]);
       assert.deepEqual(movedUnder, [read, afterSave], "each write's lists move before its token");
+    }),
+);
+
+/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
+function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
+it.effect(
+  "the provider keys and the GitHub token are kept across a launch only behind Instant surfaces, and only as their summaries, never the key or the token",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      const launch = (instant: boolean) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const at = yield* subject({ held, instant });
+            yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+            yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+            yield* settled;
+            yield* at.acts.PROVIDER_KEYS_SAVE({
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: PROVIDER_KEY,
+            });
+            yield* at.acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN });
+            yield* settled;
+
+            return at;
+          }),
+        );
+
+      yield* launch(false);
+      assert.equal(held.json("providerKeys", "user-dana"), undefined, "nothing kept while off");
+      assert.equal(held.json("githubToken", "user-dana"), undefined);
+
+      yield* launch(true);
+      const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
+      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
+      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
+      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
+      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
     }),
 );
 

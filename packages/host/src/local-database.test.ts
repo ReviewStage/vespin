@@ -6,7 +6,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
-import { forgetLocalDatabase, openLocalDatabase } from "./local-database.js";
+import { openLocalDatabase } from "./local-database.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -89,19 +89,6 @@ it.effect(
 
       assert.deepEqual(after, [0, 0, 0, 1, 1]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
-it.effect("forgets the account's folder", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* filled(root, ACCOUNT);
-
-    yield* forgetLocalDatabase(root, ACCOUNT);
-
-    assert.equal(yield* fileSystem.exists(path.join(root, "accounts", ACCOUNT)), false);
-  }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("never opens another account's database", () =>

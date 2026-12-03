@@ -374,6 +374,8 @@ export interface TasksControl {
   listRead: boolean;
   /** Where the list stands as a surface draws it (`taskListStanding`): the rows the device kept, the service's, or never read on this device, failed where its read failed. */
   listStanding: HeldStanding;
+  /** Whether the host is drawing a list the device kept (`TasksView.listKept`), so a surface draws no reading line or skeleton for the moment it takes. */
+  listKept: boolean;
   region: TaskRegion;
   /** Copies the description drawn as Markdown, answered with a toast, since its press stands in a menu. */
   copy: { onPress: () => void };
@@ -3497,6 +3499,7 @@ export function useTasksTab(input: {
       : undefined),
     listRead: viewed.listStatus === TASKS_READ.READY,
     listStanding: taskListStanding(viewed),
+    listKept: viewed.listKept === true && viewed.listStatus !== TASKS_READ.READY,
     region,
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },

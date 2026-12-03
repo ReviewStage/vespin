@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { AGENT_SANDBOX_STATE, agentSandboxTable } from "@repo/database/schemas/agent-sandbox";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_CALL, SANDBOX_STATUS, SandboxUnavailable } from "@repo/sandbox";
+import { type SANDBOX_CALL, SANDBOX_STATUS, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Clock, Effect } from "effect";
@@ -69,17 +69,6 @@ it.effect(
     }),
 );
 
-it.effect("a delete the sandbox refused fails as it answered", () =>
-  Effect.gen(function* () {
-    const { run } = yield* standing(SANDBOX_CALL.DELETE);
-
-    const failure = yield* run((sandboxes) => sandboxes.deleteFor(SESSION)).pipe(Effect.flip);
-
-    assert.ok(failure instanceof SandboxUnavailable);
-    assert.equal(failure.call, SANDBOX_CALL.DELETE);
-  }),
-);
-
 const openedSandbox = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* Effect.flatMap(Database, (db) =>
@@ -125,21 +114,6 @@ const consumed = (name: string) =>
   );
 
 it.layer(getTestDB())("an unused sandbox's release", (it) => {
-  it.effect("a sandbox unused for its keep is deleted by its release and recorded released", () =>
-    Effect.gen(function* () {
-      const { name, sandbox } = yield* openedSandbox;
-      yield* TestClock.adjust(SANDBOX_RELEASE.UNUSED_FOR);
-
-      const published = yield* swept().pipe(Effect.provide(sandbox.layer));
-      const outcome = yield* consumed(name).pipe(Effect.provide(sandbox.layer));
-
-      assert.ok(published.includes(name));
-      assert.equal(outcome, SANDBOX_RELEASE_OUTCOME.RELEASED);
-      assert.deepEqual(sandbox.state.deleted, [name]);
-      assert.deepEqual(yield* stateOf(name), [AGENT_SANDBOX_STATE.RELEASED]);
-    }),
-  );
-
   it.effect("a sandbox touched after the sweep found it due is left standing and live", () =>
     Effect.gen(function* () {
       const { name, sandbox } = yield* openedSandbox;

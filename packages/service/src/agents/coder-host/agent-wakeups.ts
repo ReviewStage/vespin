@@ -57,13 +57,13 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 export type AgentWakeupServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox;
 
 /** One booked wakeup as it is published: its row, and how long from now it comes due. */
-export interface PublishedAgentWakeup {
+interface PublishedAgentWakeup {
   readonly wakeupId: string;
   readonly delay: Duration.Duration;
 }
 
 /** A booking's message the queue did not take, so its booking is refused. */
-export class AgentWakeupNotPublished extends Data.TaggedError("AgentWakeupNotPublished")<{
+class AgentWakeupNotPublished extends Data.TaggedError("AgentWakeupNotPublished")<{
   readonly reason: string;
 }> {}
 
@@ -93,7 +93,7 @@ function retentionOf(delay: Duration.Duration): Duration.Duration {
  * a line of the agent's own and the row deleted; a failure is the caller's,
  * which leaves the message to come again.
  */
-export const consumeAgentWakeup = (sessionsFor: SessionsForAccount, wakeupId: string) =>
+const consumeAgentWakeup = (sessionsFor: SessionsForAccount, wakeupId: string) =>
   Effect.gen(function* () {
     const standing = yield* standingAgentWakeup(wakeupId);
 

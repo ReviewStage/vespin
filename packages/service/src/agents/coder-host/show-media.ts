@@ -55,7 +55,7 @@ import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
  */
 
 /** Why a call showed nothing, in the words the model reads; a sentence ending in a colon is followed by the path. */
-export const SHOW_MEDIA_REFUSAL = {
+const SHOW_MEDIA_REFUSAL = {
   UNREADABLE: `Not shown: give images as a list of 1 to ${CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL} items, each a path in your sandbox and a caption of one line of at most ${INBOX_BOUNDS.MAX_ALT_CHARS} characters.`,
   NO_FILE: "Not shown: no such file in your sandbox:",
   NOT_IMAGE:

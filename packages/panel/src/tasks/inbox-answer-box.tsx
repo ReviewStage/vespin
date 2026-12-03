@@ -117,6 +117,8 @@ export interface NewThreadStart {
 
 export interface AnswerNewThread {
   readonly agent: ReactNode;
+  /** Whether the start stands at once as Sending on the thread, so the box takes the next words while it goes (`EXPERIMENT.INSTANT_SURFACES`). */
+  readonly instant: boolean;
   readonly onStart: (start: NewThreadStart) => Promise<string | undefined>;
 }
 
@@ -226,11 +228,15 @@ function AnswerCard({
     const text = draft.note.trim();
     const { attachments } = draft;
     setRefusal(undefined);
-    setStarting(true);
     control.onDraft(item, { ...draft, note: "", attachments: [] });
+
+    if (offer.instant) setAsNew(false);
+    else setStarting(true);
     void offer.onStart({ text, attachments, clientKey: crypto.randomUUID() }).then((refused) => {
       setStarting(false);
-      setAsNew(false);
+
+      // Note that an instant start let go of Send as new as it went, so a choice made since stands.
+      if (!offer.instant) setAsNew(false);
 
       if (refused !== undefined) setRefusal(refused);
     });

@@ -1532,23 +1532,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
-export const nextPoll = (settled: Effect.Effect<void>) =>
+const nextPoll = (settled: Effect.Effect<void>) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(500)), settled));
-
-const settledTurns = Effect.repeat(Effect.yieldNow, { times: 200 });
-
-export const listAnswers = (
-  service: FakeService,
-  parts: {
-    readonly tasks?: readonly unknown[];
-    readonly agents?: readonly unknown[];
-    readonly issues?: readonly unknown[];
-  },
-) =>
-  Effect.andThen(
-    Effect.sync(() => service.live.list.set(parts)),
-    nextPoll(settledTurns),
-  );
 
 export function subject(
   service: FakeService,
@@ -1559,6 +1544,7 @@ export function subject(
     pool?: EntityPool;
     modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
+    instant?: () => boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1623,6 +1609,7 @@ export function subject(
       pool,
       offlineRefused: { clear: () => undefined },
       held: options.held,
+      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({
@@ -1831,7 +1818,7 @@ export const answered = (set: () => void) =>
     ),
   );
 
-export function planRow(id: string, name: string) {
+function planRow(id: string, name: string) {
   return {
     id,
     workspaceId: "workspace-personal",
@@ -1852,7 +1839,7 @@ export function planRow(id: string, name: string) {
   };
 }
 
-export function rowOfTask(each: Task) {
+function rowOfTask(each: Task) {
   return {
     ...planRow(each.id, each.name),
     workspaceId: each.workspaceId,

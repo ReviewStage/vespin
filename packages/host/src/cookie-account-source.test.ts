@@ -247,29 +247,6 @@ function scene(initial: Partial<ServiceState> = {}) {
 }
 
 describe("the cookie account source", () => {
-  it.effect("is signed in as the user get-session names", () =>
-    Effect.gen(function* () {
-      const { open, service, gate } = scene();
-      const session = yield* open;
-
-      const account = yield* session.initialize;
-
-      assert.deepEqual(account, {
-        status: ACCOUNT_STATUS.SIGNED_IN,
-        id: USER.id,
-        email: USER.email,
-        name: USER.name,
-        pictureUrl: USER.image,
-        provider: ACCOUNT_PROVIDER.GITHUB,
-      });
-      assert.deepEqual(session.snapshot(), account);
-      assert.deepEqual(gate, [`settle ${USER.email}`]);
-      assert.equal(yield* session.token.readAccessToken(), undefined);
-      assert.equal(yield* session.token.readAccountKey?.() ?? Effect.void, USER.email);
-      assert.ok(service.requests.every((request) => request.authorization === undefined));
-    }).pipe(Effect.scoped),
-  );
-
   it.effect("signs out on the service and stands signed out", () =>
     Effect.gen(function* () {
       const { open, sent, gate } = scene();

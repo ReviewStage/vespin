@@ -24,6 +24,7 @@ import { noObjectKeysCastRule } from "./rules/no-object-keys-cast.ts";
 import { noOpenPageFromButtonRule } from "./rules/no-open-page-from-button.ts";
 import { noPlaceholderEllipsisRule } from "./rules/no-placeholder-ellipsis.ts";
 import { noProductNameRule } from "./rules/no-product-name.ts";
+import { noQueryStatusGateRule } from "./rules/no-query-status-gate.ts";
 import { noRawHeadingOutsideUiRule } from "./rules/no-raw-heading-outside-ui.ts";
 import { noRawPressOutsideUiRule } from "./rules/no-raw-press-outside-ui.ts";
 import { noRawPressOutsideUiNativeRule } from "./rules/no-raw-press-outside-ui-native.ts";
@@ -81,6 +82,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "one-message-body": oneMessageBodyRule,
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,
+    "no-query-status-gate": noQueryStatusGateRule,
     "row-behavior-in-row": rowBehaviorInRowRule,
     "sandbox-delete-in-one-place": sandboxDeleteInOnePlaceRule,
     "scroll-names-bar": scrollNamesBarRule,

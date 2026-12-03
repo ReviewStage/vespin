@@ -43,18 +43,6 @@ function gitEnvironment(home: string): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
 }
 
-/** An unsigned token naming a fixture project and team, a year from expiring, as the deployment's OIDC token. */
-export function fixtureOidcToken(): string {
-  const exp = Math.floor(Date.UTC(2027, 9, 14) / 1000);
-  const header = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url");
-
-  const payload = Buffer.from(
-    JSON.stringify({ project_id: "prj_fixture", owner_id: "team_fixture", exp }),
-  ).toString("base64url");
-
-  return `${header}.${payload}.`;
-}
-
 /** A source agent's checkout and the remote it pushes to, with a command run in either. */
 export interface SourceCheckout {
   readonly root: string;

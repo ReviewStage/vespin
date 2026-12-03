@@ -31,6 +31,8 @@ import {
   ActivityIndicator,
   Animated,
   Linking,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   StyleSheet,
   useColorScheme,
   useWindowDimensions,
@@ -176,6 +178,22 @@ true;`;
 }
 
 /**
+ * The script that stands a later version of a page at the place its reader
+ * had scrolled the one before it to, run before the page's own: once its
+ * words stand and again once it has loaded, since its pictures and charts
+ * may push the page longer as they draw. Note that WebKit stops a scroll
+ * past the page's end at its end, so a shorter version stands at its foot.
+ */
+function placeKeptScript(top: number): string {
+  return `(function () {
+  var place = function () { window.scrollTo(0, ${String(top)}); };
+  document.addEventListener("DOMContentLoaded", place);
+  window.addEventListener("load", place);
+})();
+true;`;
+}
+
+/**
  * Whether the web view may stand at an address: the page handed in alone.
  * Note that a link the reader presses out of the page opens in Safari
  * instead, as the panel opens a page's links outside its frame, and every
@@ -209,6 +227,8 @@ type SealedPageProps = {
   readonly onComment?: ((picked: PagePicked) => void) | undefined;
   /** Told the path of the element marked that a press landed in, so its threads open. */
   readonly onOpenMark?: ((path: string) => void) | undefined;
+  /** Whether a later version handed in stands at the place the reader had scrolled the one before it to, rather than at its top. */
+  readonly keepsPlace?: boolean | undefined;
 };
 
 /**
@@ -317,12 +337,19 @@ function usePageComments(
   };
 }
 
+/** The HTML a page's web view stands, and the scroll it is stood at as it loads: none for its top. */
+interface PageDrawn {
+  readonly html: string | undefined;
+  readonly placed: number;
+}
+
 /** The page at one text size, with its loading ground until it first loads. */
 function SealedPageAt({
   html,
   title,
   onLoaded,
   fontScale,
+  keepsPlace = false,
   ...comments
 }: SealedPageProps & { readonly fontScale: number }) {
   const colors = useColors();
@@ -335,9 +362,25 @@ function SealedPageAt({
   const reveal = useCallback(() => setRevealed(true), []);
   const starting = `vespin-starting-${useId()}`;
   // Note that the last HTML handed in stands while a later version is read, so a page followed to its newest never gives way to the empty page it started on.
-  const [drawn, setDrawn] = useState(html);
+  const [{ html: drawn, placed }, setDrawn] = useState<PageDrawn>({ html, placed: 0 });
+  // Where the reader stands in the page drawn, in the page's own scroll, which a later version is stood at where it keeps its place.
+  const scrolled = useRef(0);
 
-  if (html !== undefined && html !== drawn) setDrawn(html);
+  if (!keepsPlace && html !== undefined && html !== drawn) setDrawn({ html, placed: 0 });
+
+  // Note that a version that keeps its place is taken in after the render that handed it in, so the place it is stood at is read where the reader last scrolled.
+  useEffect(() => {
+    if (!keepsPlace || html === undefined) return;
+    setDrawn((was) =>
+      was.html === html ? was : { html, placed: was.html === undefined ? 0 : scrolled.current },
+    );
+  }, [html, keepsPlace]);
+
+  // Note that the web view's offset stands under the bar's inset at the page's top, so the page's own scroll is the offset past that inset.
+  const scrollMoved = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentInset } = event.nativeEvent;
+    scrolled.current = Math.max(0, contentOffset.y + contentInset.top);
+  };
 
   const document = useMemo(
     () => sealedPageDocument(drawn ?? startingDocument(starting), themeOf(colors, dark), { picks }),
@@ -360,7 +403,12 @@ function SealedPageAt({
         ref={view}
         {...webView}
         source={{ html: document }}
-        injectedJavaScriptBeforeContentLoaded={textScaleScript(fontScale)}
+        injectedJavaScriptBeforeContentLoaded={
+          placed === 0
+            ? textScaleScript(fontScale)
+            : `${textScaleScript(fontScale)}\n${placeKeptScript(placed)}`
+        }
+        {...(keepsPlace ? { onScroll: scrollMoved } : undefined)}
         originWhitelist={EVERY_ADDRESS}
         onShouldStartLoadWithRequest={staysSealed}
         onLoadEnd={loadEnded}
@@ -397,7 +445,7 @@ function SealedPageAt({
  * still read rather than after it, and the page draws the sooner once it
  * lands.
  */
-export function SealedPage({ html, title, onLoaded, ...comments }: SealedPageProps) {
+export function SealedPage({ html, title, onLoaded, keepsPlace, ...comments }: SealedPageProps) {
   const { fontScale } = useWindowDimensions();
 
   // Note that the page is drawn anew at a new text size, since its script runs once, before the page, and so waits on its load again; and once Comment is offered or taken away, since react-native-webview sets up the menu over selected words only as the view first stands.
@@ -409,6 +457,7 @@ export function SealedPage({ html, title, onLoaded, ...comments }: SealedPagePro
         title={title}
         onLoaded={onLoaded}
         fontScale={fontScale}
+        keepsPlace={keepsPlace}
         {...comments}
       />
     </Fragment>

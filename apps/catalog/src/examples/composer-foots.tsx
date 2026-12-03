@@ -10,13 +10,10 @@ import {
   ComposerBody,
   ComposerFoot,
   ComposerFootNote,
-  ComposerFootSkeleton,
   ComposerFrame,
   type ComposerLook,
   GAP,
   IconButton,
-  SKELETON_KIND,
-  Skeleton,
   Stack,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -103,18 +100,6 @@ function InCall(): React.JSX.Element {
       speaker={{ muted: false, onPress: ignore }}
       onEnd={ignore}
     />
-  );
-}
-
-/** A box still loading: its foot's placeholders, a tool's and a press's, and the send's disc. */
-function BoxSkeleton(): React.JSX.Element {
-  return (
-    <ComposerFrame look={COMPOSER_LOOK.CARD}>
-      <ComposerFootSkeleton
-        tools={<Skeleton kind={SKELETON_KIND.CIRCLE} />}
-        actions={<Skeleton kind={SKELETON_KIND.CONTROL} />}
-      />
-    </ComposerFrame>
   );
 }
 
@@ -298,7 +283,6 @@ function ComposerFoots(): React.JSX.Element {
               words="Comment"
               send={{ label: "Comment", empty: false }}
             />
-            <BoxSkeleton />
           </Stack>
         </div>
       </CatalogSection>

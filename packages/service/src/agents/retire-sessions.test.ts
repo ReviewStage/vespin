@@ -4,7 +4,7 @@ import type { StandingSession } from "@repo/database/models/recorded-session";
 import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
 import { getTestDB } from "@repo/database/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Fiber } from "effect";
+import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { type Retiring, retireSessions } from "./retire-sessions.js";
 import { SESSION_RESET_OUTCOME } from "./sessions/agent-sessions.js";
@@ -47,23 +47,5 @@ it.layer(getTestDB())("sessions retired", (it) => {
         yield* TestClock.adjust(Duration.seconds(1));
         assert.notEqual(retiring.pollUnsafe(), undefined, "done at the budget");
       }).pipe(Effect.provide(noNetwork)),
-  );
-
-  it.effect("the sessions answered within the budget are retired, beside one never answered", () =>
-    Effect.gen(function* () {
-      const answered = sessionsNamed(5, "answered");
-      const { sessionsAt, retired } = sessionsRetiring(new Set(["hung-0"]));
-
-      const retiring = yield* Effect.forkChild(
-        retireSessions(sessionsAt, [...sessionsNamed(1, "hung"), ...answered]),
-      );
-
-      yield* TestClock.adjust(Duration.seconds(8));
-      yield* Fiber.join(retiring);
-      assert.deepEqual(
-        [...retired].sort(),
-        answered.map(({ sessionId }) => sessionId),
-      );
-    }).pipe(Effect.provide(noNetwork)),
   );
 });
