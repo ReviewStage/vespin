@@ -45,6 +45,7 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { replayMaskedError } from "../settings/marks.js";
 import {
+  TOKEN_REPOSITORIES_READ,
   type TokenRepositories,
   useTokenRepositories,
 } from "../settings/workspace-token-repositories.js";
@@ -200,32 +201,61 @@ function useManages(workspaceId: string): boolean {
   return workspace === undefined || managesWorkspace(workspace);
 }
 
-/** A list's refusal, the press that may clear it, and the way it is said. */
-interface LatestRefusal {
+/** A tab's checks as the service answers them: the refusal of its rows' latest presses, and the repositories checked that it has not taken yet. */
+interface Checks {
   readonly refusal: string | undefined;
-  readonly press: (fullName: string) => () => boolean;
-  readonly refused: (words: string | undefined) => void;
+  /** Keyed as no case spells the name. */
+  readonly unconfirmed: ReadonlySet<string>;
+  /** Sends a press's check as `send` asks, which answers the service's refusal, or nothing where it took it. */
+  readonly run: (
+    fullName: string,
+    checked: boolean,
+    send: () => Promise<string | undefined>,
+  ) => void;
+}
+
+/** `keys` with `key` in it or out of it. */
+function withKey(keys: ReadonlySet<string>, key: string, kept: boolean): ReadonlySet<string> {
+  const next = new Set(keys);
+
+  if (kept) next.add(key);
+  else next.delete(key);
+
+  return next;
 }
 
 /**
- * A refusal said under a list, held only for each row's latest press, so a
- * late answer to an earlier press neither clears a later refusal nor says
- * its own. `press` answers whether the press is still its row's latest.
+ * A tab's checks, held by the step rather than the tab, so a refusal still
+ * stands where the tab was drawn again meanwhile. Only a row's latest press
+ * settles it, so a late answer to an earlier press neither clears a later
+ * refusal nor says its own. Note that a check stands unconfirmed until the
+ * service takes it, though the host draws it at once, because Continue must
+ * not let setup on over a repository the service may yet refuse.
  */
-function useLatestRefusal(): LatestRefusal {
+function useChecks(): Checks {
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(new Set());
   const presses = useRef(new Map<string, number>());
 
-  const press = (fullName: string) => {
+  const run = (fullName: string, checked: boolean, send: () => Promise<string | undefined>) => {
     const key = fullName.toLowerCase();
     const at = (presses.current.get(key) ?? 0) + 1;
     presses.current.set(key, at);
     setRefusal(undefined);
-
-    return () => presses.current.get(key) === at;
+    setUnconfirmed((was) => withKey(was, key, checked));
+    void send().then((words) => {
+      if (presses.current.get(key) !== at) return;
+      setUnconfirmed((was) => withKey(was, key, false));
+      setRefusal(words);
+    });
   };
 
-  return { refusal, press, refused: setRefusal };
+  return { refusal, unconfirmed, run };
+}
+
+/** The repositories of `checked` the service has taken. */
+function confirmedOf(checked: readonly string[], checks: Checks): number {
+  return checked.filter((one) => !checks.unconfirmed.has(one.toLowerCase())).length;
 }
 
 /** The owner's name of `owner/name`, and the name past it. */
@@ -374,26 +404,33 @@ function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element
 function AppRepositories({
   workspaceId,
   list,
+  checks,
 }: {
   workspaceId: string;
   list: Checklist;
+  checks: Checks;
 }): React.JSX.Element {
   const { mutateAsync: setAppRepository } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET),
   );
 
   const manages = useManages(workspaceId);
-  const { refusal, press, refused } = useLatestRefusal();
 
-  const toggle = (repository: string, checked: boolean) => {
-    const latest = press(repository);
-    setAppRepository({ workspaceId, repository, checked }).catch((failed: Error) => {
-      if (latest()) refused(failed.message);
-    });
-  };
+  const toggle = (repository: string, checked: boolean) =>
+    checks.run(repository, checked, () =>
+      setAppRepository({ workspaceId, repository, checked }).then(
+        () => undefined,
+        (failed: Error) => failed.message,
+      ),
+    );
 
   return (
-    <RepositoryChecklist list={list} readOnly={!manages} refusal={refusal} onToggle={toggle} />
+    <RepositoryChecklist
+      list={list}
+      readOnly={!manages}
+      refusal={checks.refusal}
+      onToggle={toggle}
+    />
   );
 }
 
@@ -401,34 +438,32 @@ function AppRepositories({
 function TokenRepositoriesTab({
   tokens,
   list,
+  checks,
 }: {
   tokens: TokenRepositories;
   list: Checklist;
+  checks: Checks;
 }): React.JSX.Element {
   const save = useGitHubTokenSave();
   const held = useHeldToken();
-  const { refusal, press, refused } = useLatestRefusal();
 
   if (!held) return <GitHubTokenPaste onSave={save} />;
 
-  const toggle = (repository: string, checked: boolean) => {
-    const latest = press(repository);
-    void tokens.change(repository, checked).then((words) => {
-      if (latest()) refused(words);
-    });
-  };
+  const toggle = (repository: string, checked: boolean) =>
+    checks.run(repository, checked, () => tokens.change(repository, checked));
 
-  return <RepositoryChecklist list={list} refusal={refusal} onToggle={toggle} />;
+  return <RepositoryChecklist list={list} refusal={checks.refusal} onToggle={toggle} />;
 }
 
 /**
  * Setup's GitHub step for `workspaceId`; `onReached` hears whether a
- * repository is checked on either tab. Note that the host holds the
- * workspace's repositories and its token repositories while the step
- * stands, and asks again as the window comes back from the install in the
- * browser, so the step reads none of its own. The App's tab opens first,
- * but where the workspace reaches repositories on a token alone, as after
- * Back, the token's does.
+ * repository the service has taken is checked on either tab. Note that the
+ * host holds the workspace's repositories and its token repositories while
+ * the step stands, and asks again as the window comes back from the install
+ * in the browser, so the step reads none of its own. The App's tab opens
+ * first, but where the workspace reaches repositories on a token alone, as
+ * after Back, the token's does; the tab opened stands once both are read,
+ * so unchecking the token's last repository never moves it.
  */
 export function GitHubSetup({
   workspaceId,
@@ -443,12 +478,25 @@ export function GitHubSetup({
   const app = appChecklist(listing);
   const onApp = new Set(app.rows.map((one) => one.fullName.toLowerCase()));
   const token = tokenChecklist(listing, tokens, onApp);
-  const reached = app.checked.length + token.checked.length > 0;
-  useEffect(() => onReached(reached), [reached, onReached]);
+  const appChecks = useChecks();
+  const tokenChecks = useChecks();
+  const reached = confirmedOf(app.checked, appChecks) + confirmedOf(token.checked, tokenChecks) > 0;
+  useEffect(() => {
+    onReached(reached);
+  }, [reached, onReached]);
   // Note that an App installed on no repositories offers its install again, since GitHub's page is where the App is given one.
   const installed = listing.data?.installed === true && app.rows.length > 0;
   const onTokenAlone = !installed && token.checked.length > 0;
-  const tab = chosen ?? (onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP);
+  const opening = onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP;
+
+  const read =
+    (listing.data !== undefined || listing.isError) &&
+    tokens.read !== TOKEN_REPOSITORIES_READ.READING;
+
+  useEffect(() => {
+    if (read) setChosen((was) => was ?? opening);
+  }, [read, opening]);
+  const tab = chosen ?? opening;
 
   return (
     <Stack gap={GAP.FIELD}>
@@ -464,9 +512,9 @@ export function GitHubSetup({
         stretch
       />
       {tab === GITHUB_ACCESS.TOKEN ? (
-        <TokenRepositoriesTab tokens={tokens} list={token} />
+        <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} />
       ) : installed ? (
-        <AppRepositories workspaceId={workspaceId} list={app} />
+        <AppRepositories workspaceId={workspaceId} list={app} checks={appChecks} />
       ) : (
         <AppInstall workspaceId={workspaceId} />
       )}

@@ -80,17 +80,13 @@ function reached(
   };
 }
 
-/** The step drawn in a fresh container. */
-function drawStep(): HTMLElement {
+/** The step drawn in a fresh container, `onReached` hearing whether it is done. */
+function drawStep(onReached: (reached: boolean) => void = () => undefined): HTMLElement {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(() => root.unmount());
   act(() =>
-    root.render(
-      withQueryClient(
-        createElement(GitHubSetup, { workspaceId: WORKSPACE, onReached: () => undefined }),
-      ),
-    ),
+    root.render(withQueryClient(createElement(GitHubSetup, { workspaceId: WORKSPACE, onReached }))),
   );
 
   return container;
@@ -157,14 +153,17 @@ test("the App's tab lists the repositories the App reaches, the token's left off
   const container = drawStep();
 
   await vi.waitFor(() =>
-    assert.deepEqual(rows(container), ["toolsoctoPrivate checked", "notesocto unchecked"]),
+    assert.deepEqual(rows(container), [
+      "tools\u00a0octoPrivate checked",
+      "notes\u00a0octo unchecked",
+    ]),
   );
   assert.equal(tab(container, "GitHub App").textContent, "GitHub App1");
   act(() => row(container, "notes").click());
   await settle();
 
   assert.deepEqual(sets, [{ workspaceId: WORKSPACE, repository: "octo/notes", checked: true }]);
-  assert.deepEqual(rows(container), ["toolsoctoPrivate checked", "notesocto checked"]);
+  assert.deepEqual(rows(container), ["tools\u00a0octoPrivate checked", "notes\u00a0octo checked"]);
   assert.equal(tab(container, "GitHub App").textContent, "GitHub App2");
 
   act(() => row(container, "tools").click());
@@ -266,9 +265,9 @@ test("the token's tab checks a repository and counts it as the host's token list
   // A workspace reached on a token alone opens on the token's tab.
   await vi.waitFor(() =>
     assert.deepEqual(rows(container), [
-      "toolsoctoPrivate unchecked",
-      "notesocto unchecked",
-      "sharedoctoAdded by a teammate checked disabled",
+      "tools\u00a0octoPrivate unchecked",
+      "notes\u00a0octo unchecked",
+      "shared\u00a0octoAdded by a teammate checked disabled",
     ]),
   );
 
@@ -276,9 +275,9 @@ test("the token's tab checks a repository and counts it as the host's token list
   await settle();
 
   assert.deepEqual(rows(container), [
-    "toolsoctoPrivate checked",
-    "notesocto unchecked",
-    "sharedoctoAdded by a teammate checked disabled",
+    "tools\u00a0octoPrivate checked",
+    "notes\u00a0octo unchecked",
+    "shared\u00a0octoAdded by a teammate checked disabled",
   ]);
   assert.equal(tab(container, "Token").textContent, "Token2");
 
@@ -290,4 +289,109 @@ test("the token's tab checks a repository and counts it as the host's token list
     ["octo/shared"],
   );
   assert.equal(row(container, "tools").getAttribute("aria-checked"), "false");
+});
+
+/** The member's own token, saved and verified. */
+function holdVerifiedToken(): void {
+  holdGitHubToken(() => ({
+    rows: {
+      token: {
+        login: "octo",
+        hint: "ghp_…wxyz",
+        status: GITHUB_TOKEN_STATUS.VERIFIED,
+        statusAt: 1,
+        addedAt: 1,
+        expiresAt: null,
+      },
+    },
+  }));
+}
+
+/** A token repository the member added. */
+function mine(fullName: string): WorkspaceTokenRepository {
+  return { fullName, addedBy: "user-octo", addedAt: 2, removable: true };
+}
+
+test("a first repository checked lets setup go on only once the service takes it, though the host draws its check at once", async () => {
+  const reads = handHostReads({ tokenRepositories: { [WORKSPACE]: { rows: [] } } });
+  holdRepositoryLists(reads.deliverRepositoryLists, () => ({
+    repositories: {
+      installed: false,
+      repositories: [],
+      addable: [reached("octo/tools", 1, GITHUB_ACCESS.TOKEN)],
+      installationUrl: INSTALL_URL,
+    },
+  }));
+  holdVerifiedToken();
+  let take: () => void = () => undefined;
+  fakeActPort({
+    ...fakeActPortCalls(),
+    // The host draws the check at once and answers once the service takes it.
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET]: ({ repository }) => {
+      reads.deliverTokenRepositories({ [WORKSPACE]: { rows: [mine(repository)] } });
+
+      return new Promise((answer) => {
+        take = () => answer([mine(repository)]);
+      });
+    },
+  });
+  const heard: boolean[] = [];
+  const container = drawStep((reachedNow) => heard.push(reachedNow));
+  act(() => tab(container, "Token").click());
+  await vi.waitFor(() => assert.deepEqual(rows(container), ["tools\u00a0octo unchecked"]));
+
+  act(() => row(container, "tools").click());
+  await settle();
+
+  assert.deepEqual(rows(container), ["tools\u00a0octo checked"]);
+  assert.equal(heard.at(-1), false, "Continue waits on the service");
+
+  act(() => take());
+  await settle();
+
+  assert.equal(heard.at(-1), true);
+});
+
+test("unchecking the token's last repository after Back keeps the token's tab, which says the refusal as the host puts the check back", async () => {
+  const reads = handHostReads({
+    tokenRepositories: { [WORKSPACE]: { rows: [mine("octo/tools")] } },
+  });
+
+  holdRepositoryLists(reads.deliverRepositoryLists, () => ({
+    repositories: {
+      installed: false,
+      repositories: [reached("octo/tools", 1, GITHUB_ACCESS.TOKEN)],
+      installationUrl: INSTALL_URL,
+    },
+  }));
+  holdVerifiedToken();
+  let refuse: () => void = () => undefined;
+  fakeActPort({
+    ...fakeActPortCalls(),
+    // The host draws the removal at once, and puts the repository back as the service refuses it.
+    [ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET]: () => {
+      reads.deliverTokenRepositories({ [WORKSPACE]: { rows: [] } });
+
+      return new Promise((_, refused) => {
+        refuse = () => {
+          reads.deliverTokenRepositories({ [WORKSPACE]: { rows: [mine("octo/tools")] } });
+          refused(refusedOnPort("GitHub could not be reached."));
+        };
+      });
+    },
+  });
+  const container = drawStep();
+  await vi.waitFor(() => assert.deepEqual(rows(container), ["tools\u00a0octo checked"]));
+
+  act(() => row(container, "tools").click());
+  await settle();
+
+  assert.equal(tab(container, "Token").getAttribute("aria-checked"), "true");
+  assert.deepEqual(rows(container), ["tools\u00a0octo unchecked"]);
+
+  act(() => refuse());
+  await settle();
+
+  assert.deepEqual(rows(container), ["tools\u00a0octo checked"]);
+  assert.match(container.textContent ?? "", /GitHub could not be reached\./u);
 });
