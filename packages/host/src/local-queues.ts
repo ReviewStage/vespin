@@ -31,6 +31,15 @@ export const LOCAL_QUEUE = {
 
 export type LocalQueue = (typeof LOCAL_QUEUE)[keyof typeof LOCAL_QUEUE];
 
+/**
+ * How long a kept waiting write is laid back for, where its store bounds it
+ * (the browser tab's, `apps/web`): well inside the 30 days the service
+ * remembers a key it took (`WRITE_RECEIPT_KEPT_MS`), so a write it took
+ * before its page closed is answered as written already and never written
+ * again once its key is forgotten. One kept longer is let go unsent.
+ */
+export const OUTBOX_LAID_BACK_FOR_MS = 7 * 24 * 60 * 60_000;
+
 /** A queue in the local database would not read back: its SQL failed, or an entry is no JSON. */
 export class LocalQueueReadFailed extends Data.TaggedError("LocalQueueReadFailed")<{
   readonly queue: LocalQueue;

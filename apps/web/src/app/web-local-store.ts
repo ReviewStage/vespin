@@ -84,7 +84,12 @@ import {
   type LocalStoreBackendSeam,
 } from "@repo/host/effect";
 import { keptRowsHash, LocalDatabaseFailed, META_KEY } from "@repo/host/local-database";
-import { LOCAL_QUEUE, type LocalQueue, LocalQueueReadFailed } from "@repo/host/local-queues";
+import {
+  LOCAL_QUEUE,
+  type LocalQueue,
+  LocalQueueReadFailed,
+  OUTBOX_LAID_BACK_FOR_MS,
+} from "@repo/host/local-queues";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
 
@@ -116,14 +121,6 @@ const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.REFUSED, QUEUE_STORE.META]
  * its writes were kept beside.
  */
 const GENERATION_KEY = "generation";
-
-/**
- * How long a kept waiting write is laid back for: well inside the 30 days
- * the service remembers a key it took (`WRITE_RECEIPT_KEPT_MS`), so a write
- * it took before its page closed is answered as written already and never
- * written again once its key is forgotten. One kept longer is let go unsent.
- */
-const OUTBOX_LAID_BACK_FOR_MS = 7 * 24 * 60 * 60_000;
 
 /** The index on `outbox` by each write's idempotency key, unique as SQLite's `idempotency_key` is. */
 const OUTBOX_KEY_INDEX = "key";
