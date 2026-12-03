@@ -25,7 +25,6 @@ import {
   inboxKeptSearchWordsOf,
   inboxList,
   inboxPinnedRuns,
-  inboxRunOf,
   inboxSearchWordsOf,
   inboxShownItems,
   isUnread,
@@ -324,15 +323,13 @@ export function useInboxListing(view: {
   });
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
 
-  const keptOlder = useMemo(
-    () =>
-      instantHere &&
-      holdsDrawn(
-        olderHeld,
-        list.items.filter((listed) => !folded.has(inboxRunOf(listed))),
-      ),
-    [instantHere, olderHeld, list, folded],
-  );
+  const keptOlder = useMemo(() => {
+    // Note that sections draw only their unfolded runs, and the flat list draws every item where no section stands.
+    const runs = inboxPinnedRuns(list);
+    const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
+
+    return instantHere && holdsDrawn(olderHeld, displayed);
+  }, [instantHere, olderHeld, list]);
 
   const olderPaging = useInboxOlderPages(readerId, listsOlder && read, keptOlder);
   const olderPages = listsOlder ? olderPaging : undefined;
