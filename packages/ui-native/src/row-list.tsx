@@ -657,7 +657,7 @@ export function RowForEach<Item>({ data, keyOf, children, onAtEnd }: RowForEachP
  * the system shows a row once, and a page of older rows that drew none where
  * the reader stands moves nothing that would show it again.
  */
-function RunEnd({
+export function RunEnd({
   onAtEnd,
   children,
 }: {

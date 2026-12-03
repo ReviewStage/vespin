@@ -30,6 +30,7 @@ import {
   type ManagerChatLiveMessage,
   type ManagerChatPageView,
   type ManagerChatThreadSummary,
+  type ManagerChatThreadView,
 } from "./manager-chat-live.js";
 
 const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
@@ -471,5 +472,59 @@ export function askSeededChat<Page extends ManagerChatPageView>(
   return {
     page: { ...page, messages: [seeded, ...page.messages] },
     root: threadRoot ?? ask.id,
+  };
+}
+
+/**
+ * `page` with a thread read on its own laid among its messages: the thread's
+ * root and its replies, each once, newest first as a page holds them, so a
+ * chat whose pages hold its replies among its messages draws a thread whose
+ * root stands below its newest page without reading the pages above it. A
+ * message the page holds keeps the page's copy, the newer read of it.
+ */
+export function threadSeededChat<Page extends ManagerChatPageView>(
+  page: Page,
+  thread: {
+    readonly messages: ManagerChatThreadView["messages"];
+    readonly root?: ManagerChatLiveMessage | undefined;
+  },
+): Page {
+  const held = new Set(page.messages.map((message) => message.id));
+
+  const laid = [...(thread.root === undefined ? [] : [thread.root]), ...thread.messages].filter(
+    (message) => !held.has(message.id),
+  );
+
+  if (laid.length === 0) return page;
+
+  return { ...page, messages: [...page.messages, ...laid].toSorted((a, b) => b.seq - a.seq) };
+}
+
+/** A thread's replies a reader draws and the cursor its next older page is read before. */
+export interface ThreadReplies {
+  readonly messages: readonly ManagerChatLiveMessage[];
+  readonly before?: number | undefined;
+}
+
+/**
+ * A thread's replies as a reader without gaps draws them: those held over
+ * its newest gap, a run with no reply missing, and the cursor its next older
+ * page is read before, that gap's `above`, whose page the host lays into
+ * the gap; the replies held under it stand once the gap closes. Where none
+ * stands, the replies and their cursor as held.
+ */
+export function threadAboveGaps(thread: {
+  readonly messages: readonly ManagerChatLiveMessage[];
+  readonly before?: number | undefined;
+  readonly gaps?: readonly { readonly above: number }[] | undefined;
+}): ThreadReplies {
+  const gaps = thread.gaps ?? [];
+
+  if (gaps.length === 0) return { messages: thread.messages, before: thread.before };
+  const above = Math.max(...gaps.map((gap) => gap.above));
+
+  return {
+    messages: thread.messages.filter((message) => message.seq >= above),
+    before: above,
   };
 }

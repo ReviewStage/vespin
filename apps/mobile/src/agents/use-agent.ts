@@ -40,12 +40,14 @@ import { ACT_KIND } from "@repo/host/acts";
 import type {
   AppHostRead,
   AppManagerChat,
+  AppManagerChatThread,
   AppStateSnapshot,
   AppTranscript,
 } from "@repo/host/app-state";
 import {
   type FollowedAgent,
   selectManagerChat,
+  selectManagerChatThread,
   selectTranscript,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
@@ -481,6 +483,50 @@ export function useManagerChatRetry(agentId: string): () => void {
       refused("Reading the Manager's chat again"),
     );
   }, [acts, agentId]);
+}
+
+/**
+ * One thread of a Manager's chat read on its own (`MANAGER_CHAT_THREAD_READ`),
+ * held while the screen is in front and `root` names one: its root and
+ * replies as the host kept them across a launch (`managerChatThread`, v1),
+ * then as the service answers. `root` may name any message of the thread,
+ * whose thread the service finds by it. None holds nothing.
+ */
+export function useManagerChatThread(
+  agentId: string,
+  root: string | undefined,
+): HeldRead<AppManagerChatThread> {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+  useFocusEffect(
+    useCallback(
+      () =>
+        root === undefined
+          ? undefined
+          : follow(
+              () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW]({ agentId, root }),
+              () => undefined,
+            ),
+      [acts, follow, agentId, root],
+    ),
+  );
+
+  const select = useMemo(
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
+  );
+
+  return useHeld(select);
+}
+
+export function useManagerChatThreadRetry(agentId: string, root: string): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_RETRY]({ agentId, root }).catch(
+      refused("Reading the thread again"),
+    );
+  }, [acts, agentId, root]);
 }
 
 function paused(ms: number): Promise<void> {
@@ -923,6 +969,22 @@ export function useOlderChatPages(
   );
 
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
+}
+
+/** The older replies of the thread `root` names, read on its own, before `before`; none where the thread holds them all. */
+export function useOlderThreadPages(
+  agentId: string,
+  root: string,
+  before: number | undefined,
+): OlderPages | undefined {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (at: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: at }),
+    [acts, agentId, root],
+  );
+
+  return useOlderReads(agentId, before, ask, "An older page of the thread");
 }
 
 function useOlderReads<Before extends string | number>(
