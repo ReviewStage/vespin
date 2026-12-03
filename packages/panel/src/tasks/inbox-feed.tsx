@@ -6,17 +6,21 @@ import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   earlierRepliesWords,
   FEED_ENTRY,
-  FEED_LIST,
   FEED_NEED_WORDS,
+  FEED_NOTHING_LAID,
+  FEED_SECTION,
+  FEED_VIEW,
   type FeedAgentFailed,
   type FeedEntry,
-  type FeedList,
+  type FeedLaid,
   type FeedManagerThread,
   type FeedOrder,
   type FeedTaskThread,
+  type FeedView,
   feedEntryRead,
-  feedListed,
-  feedNeedsYouCount,
+  feedInboxCount,
+  feedLaidRead,
+  feedLay,
   feedOrder,
   feedReminderMark,
   feedUnreadCount,
@@ -85,6 +89,8 @@ import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChannelMessage,
@@ -94,12 +100,15 @@ import {
   ErrorState,
   FeedCard,
   FeedCardSkeleton,
+  GROUP_LOOK,
+  GroupHeader,
   IconButton,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
   QuietWords,
+  RetryIcon,
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
@@ -190,6 +199,7 @@ import {
 import { answerKeywords } from "./inbox-answer-box.js";
 import { HeldControls, OptionKeysContext } from "./inbox-ask-controls.js";
 import { useInboxResolver } from "./inbox-close.js";
+import { useInboxFeedAsked } from "./inbox-feed-asked.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
@@ -229,7 +239,8 @@ import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 export const FEED_WORDS = {
   LIST: "Show",
   NEEDS_YOU: "Needs you",
-  UNREAD: "Unread",
+  NEW: "New",
+  INBOX: "Inbox",
   ALL: "All",
   AGENT_FAILED: "Agent failed",
   SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
@@ -242,13 +253,18 @@ export const FEED_WORDS = {
   EARLIER_NOT_READ: INBOX_EARLIER_WORDS.EARLIER_NOT_READ,
 } as const;
 
-function showUnreadWords(count: number): string {
-  return `Show unread (${count})`;
+function updatesWords(count: number): string {
+  return count === 1 ? "1 update" : `${count} updates`;
 }
 
-const KEPT_LIST = keptKey(
+function bringUpToDateLabel(count: number): string {
+  return `Bring the list up to date: ${updatesWords(count)}`;
+}
+
+// Note that the key is the one the three lists were kept under, so a reader who kept All keeps it, and one who kept Needs you or Unread, which no longer decode, opens on the Inbox.
+const KEPT_VIEW = keptKey(
   "app.inboxList",
-  Schema.fromJsonString(Schema.Literals(Object.values(FEED_LIST))),
+  Schema.fromJsonString(Schema.Literals(Object.values(FEED_VIEW))),
 );
 
 const LATEST_REPLIES = MANAGER_THREAD_REPLIES_SHOWN;
@@ -1156,6 +1172,7 @@ function TaskThreadCard({
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
+  const faded = useKeptCard(entry.key);
 
   const drafted: ItemDrafted =
     inboxes === undefined
@@ -1193,6 +1210,7 @@ function TaskThreadCard({
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDue)}
+      faded={faded}
     >
       <CardOptionKeys current={current}>
         <TaskThread
@@ -1492,6 +1510,7 @@ function ManagerThreadCard({
   const readerId = tasks.me;
   const now = useMinute();
   const current = useCurrentCard(entry.key);
+  const faded = useKeptCard(entry.key);
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
 
   const read = useMemo(
@@ -1682,6 +1701,7 @@ function ManagerThreadCard({
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, onRemoveDue)}
+      faded={faded}
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -1704,6 +1724,7 @@ function AgentFailedCard({
   const { tasks, agents, acts } = doors;
   const { agent } = entry;
   const current = useCurrentCard(entry.key);
+  const faded = useKeptCard(entry.key);
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
   const label = agentName(agent, agents.models);
 
@@ -1739,6 +1760,7 @@ function AgentFailedCard({
       onOpenPlace={open}
       unread={entry.unread}
       current={current}
+      faded={faded}
     >
       <FeedMessage
         messageId={agent.id}
@@ -1857,6 +1879,61 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
+/**
+ * The Inbox's two sections: Needs you over New, each drawing the cards of
+ * `drawn` it holds, in the feed's order. Needs you stands even while empty,
+ * saying nothing waits on the reader, so New never reads as all there is;
+ * New stands only while it holds a card.
+ */
+function InboxSections({
+  drawn,
+  needsYou,
+  fresh,
+  slot,
+}: {
+  drawn: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  needsYou: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  fresh: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
+  slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
+}): React.JSX.Element {
+  const needing = new Set(needsYou.map((entry) => entry.key));
+  const drawnNeeds = drawn.filter((entry) => needing.has(entry.key));
+  const drawnFresh = drawn.filter((entry) => !needing.has(entry.key));
+  const waiting = needsYou.filter((entry) => entry.need !== undefined).length;
+  const unread = fresh.filter((entry) => entry.unread).length;
+
+  return (
+    <div className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap">
+      <ReplayUnmask>
+        <GroupHeader
+          look={GROUP_LOOK.SECTION}
+          label={FEED_WORDS.NEEDS_YOU}
+          count={waiting === 0 ? undefined : { value: waiting }}
+        />
+      </ReplayUnmask>
+      {needsYou.length === 0 ? (
+        <ReplayUnmask>
+          <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+        </ReplayUnmask>
+      ) : (
+        <FeedCards>{drawnNeeds.map(slot)}</FeedCards>
+      )}
+      {fresh.length === 0 ? null : (
+        <>
+          <ReplayUnmask>
+            <GroupHeader
+              look={GROUP_LOOK.SECTION}
+              label={FEED_WORDS.NEW}
+              count={unread === 0 ? undefined : { value: unread }}
+            />
+          </ReplayUnmask>
+          <FeedCards>{drawnFresh.map(slot)}</FeedCards>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function InboxFeedSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={FEED_WORDS.READING}>
@@ -1884,21 +1961,9 @@ export function InboxFeedSkeleton(): React.JSX.Element {
   );
 }
 
-function CaughtUp({
-  unread,
-  onShow,
-}: {
-  unread: number;
-  onShow: (list: FeedList) => void;
-}): React.JSX.Element {
+function CaughtUp({ onShow }: { onShow: (view: FeedView) => void }): React.JSX.Element {
   return (
-    <InboxEmpty
-      action={
-        unread === 0
-          ? { label: FEED_WORDS.SHOW_ALL, onClick: () => onShow(FEED_LIST.ALL) }
-          : { label: showUnreadWords(unread), onClick: () => onShow(FEED_LIST.UNREAD) }
-      }
-    />
+    <InboxEmpty action={{ label: FEED_WORDS.SHOW_ALL, onClick: () => onShow(FEED_VIEW.ALL) }} />
   );
 }
 
@@ -1928,6 +1993,14 @@ const TRIAGE_KEYS: readonly SheetGroup[] = [
 
 const STOOD_ON_INSET = 12;
 
+/** The keys a feed laid as `order` and `laid` hold them drew in `view`: in the Inbox, Needs you's over New's; in All, every one. */
+function laidKeysOf(order: readonly string[], laid: FeedLaid, view: FeedView): readonly string[] {
+  if (view === FEED_VIEW.ALL) return order;
+  const inSection = (section: string) => order.filter((key) => laid.sections.get(key) === section);
+
+  return [...inSection(FEED_SECTION.NEEDS_YOU), ...inSection(FEED_SECTION.NEW)];
+}
+
 interface CurrentCard {
   readonly key: () => string | undefined;
   readonly subscribe: (heard: () => void) => () => void;
@@ -1943,6 +2016,15 @@ const NO_CURRENT_CARD: CurrentCard = {
 const CurrentCardContext = createContext<CurrentCard>(NO_CURRENT_CARD);
 
 const KeysAsideContext = createContext(false);
+
+const NO_KEPT_CARDS: ReadonlySet<string> = new Set();
+
+// Note that the cards the Inbox keeps only because it laid them so, read or answered since, are told apart here rather than on each card's entry, so a card the reader reads redraws itself alone.
+const KeptCardsContext = createContext<ReadonlySet<string>>(NO_KEPT_CARDS);
+
+function useKeptCard(key: string): boolean {
+  return useContext(KeptCardsContext).has(key);
+}
 
 function useCurrentCard(key: string): boolean {
   const current = useContext(CurrentCardContext);
@@ -2200,30 +2282,71 @@ export interface InboxFeedProps {
   onFeedKeys?: (() => void) | undefined;
 }
 
-type FeedPlaces = Map<FeedList, KeptPlace>;
+type FeedPlaces = Map<FeedView, KeptPlace>;
 
-// Note that the reader's places are the window's for as long as it stands, so the Inbox stands them where they left it however often it is drawn anew.
-const placesByHolder = new Map<string | undefined, FeedPlaces>();
+/**
+ * What a holder's feed keeps for as long as the window stands, however
+ * often it is drawn anew: where the reader stood in each list, the order its
+ * cards were laid in, and the section each card was laid in. So the Inbox
+ * stands as the reader left it, a card read meanwhile kept where it was,
+ * until they bring it up to date, which lays it afresh at its top.
+ */
+interface FeedSession {
+  readonly places: FeedPlaces;
+  order: FeedOrder | undefined;
+  laid: FeedLaid;
+}
 
-function holderPlaces(holderId: string | undefined): FeedPlaces {
-  const known = placesByHolder.get(holderId);
+// Note that a session is the reader's own as well as the holder's, so an account signed in after another in the same window never stands in the first one's list.
+const sessionsByReader = new Map<string | undefined, Map<string | undefined, FeedSession>>();
+
+function holderSession(readerId: string | undefined, holderId: string | undefined): FeedSession {
+  const byHolder = sessionsByReader.get(readerId) ?? new Map<string | undefined, FeedSession>();
+  sessionsByReader.set(readerId, byHolder);
+  const known = byHolder.get(holderId);
 
   if (known !== undefined) return known;
-  const places: FeedPlaces = new Map();
-  placesByHolder.set(holderId, places);
+  const session: FeedSession = { places: new Map(), order: undefined, laid: FEED_NOTHING_LAID };
+  byHolder.set(holderId, session);
 
-  return places;
+  return session;
 }
 
 export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   const openings = useOpenings(props.shown);
+  const [layings, setLayings] = useState(0);
   const holderId = props.managerId ?? props.workspaceId;
-  const places = holderPlaces(holderId);
+  const session = holderSession(props.tasks.me, holderId);
 
-  // Note that another holder's feed is another feed, never one opening of this one.
+  const layAfresh = useCallback(
+    (laid: FeedLaid) => {
+      session.order = undefined;
+      session.laid = laid;
+      session.places.clear();
+      setLayings((count) => count + 1);
+    },
+    [session],
+  );
+
+  const bringUpToDate = useCallback(() => layAfresh(FEED_NOTHING_LAID), [layAfresh]);
+
+  // Note that pressing the Inbox while it stands brings the account's own feed up to date, as a mail client's Inbox does; a Manager's feed is brought up to date only from its own head.
+  useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
+
+  // Note that another holder's feed is another feed, never one opening of this one, and a feed brought up to date is drawn anew.
   return (
-    <Fragment key={holderId}>
-      <OpenedFeed key={openings} {...props} places={places} />
+    <Fragment key={props.tasks.me}>
+      <Fragment key={holderId}>
+        <Fragment key={openings}>
+          <OpenedFeed
+            key={layings}
+            {...props}
+            session={session}
+            onBringUpToDate={bringUpToDate}
+            onLayAfresh={layAfresh}
+          />
+        </Fragment>
+      </Fragment>
     </Fragment>
   );
 }
@@ -2246,8 +2369,15 @@ function OpenedFeed({
   shown,
   keysAside = false,
   onFeedKeys,
-  places,
-}: InboxFeedProps & { places: FeedPlaces }): React.JSX.Element {
+  session,
+  onBringUpToDate,
+  onLayAfresh,
+}: InboxFeedProps & {
+  session: FeedSession;
+  onBringUpToDate: () => void;
+  onLayAfresh: (laid: FeedLaid) => void;
+}): React.JSX.Element {
+  const { places } = session;
   const now = useMinute();
   const readerId = tasks.me;
 
@@ -2275,33 +2405,33 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
-  // Note that the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
-  const held = useRef<FeedOrder | undefined>(undefined);
-  const ordered = useMemo(() => feedOrder(held.current, entries), [entries]);
+  // Note that the order is held from the first card drawn, and from the session's where this window laid the feed before, so threads that land after cards stand are laid among them by their time and move none of them.
+  const ordered = useMemo(() => feedOrder(session.order, entries), [entries, session]);
 
-  const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
-
-  const heldListed = useRef<{ readonly list: FeedList; readonly keys: readonly string[] }>({
-    list,
-    keys: [],
-  });
-
+  const [list, chooseList] = useKept(KEPT_VIEW, FEED_VIEW.INBOX);
   const focusKey = focus === undefined ? undefined : entryHolding(ordered.entries, focus)?.key;
 
-  const listed = useMemo(() => {
-    const kept = heldListed.current.list === list ? heldListed.current.keys : [];
+  const laidOut = useMemo(
+    () => feedLay(ordered.entries, session.laid, list, focusKey),
+    [ordered, session, list, focusKey],
+  );
 
-    return feedListed(ordered.entries, list, focusKey === undefined ? kept : [...kept, focusKey]);
-  }, [list, ordered, focusKey]);
-
+  // Note that only a feed whose reads all landed lays its sections down for the next opening, so a read still on its way never drops a thread from them; the order keeps a thread whose read is on its way at its place (`feedOrder`).
   useLayoutEffect(() => {
-    held.current = ordered.order;
-    heldListed.current = { list, keys: listed.held };
+    session.order = ordered.order;
+
+    if (landed) session.laid = laidOut.laid;
   });
 
-  const cards = listed.entries;
+  const inbox = list === FEED_VIEW.INBOX;
+
+  const cards = useMemo(
+    () => (inbox ? [...laidOut.needsYou, ...laidOut.fresh] : ordered.entries),
+    [inbox, laidOut, ordered],
+  );
+
   const unread = feedUnreadCount(ordered.entries);
-  const needing = feedNeedsYouCount(ordered.entries);
+  const counted = feedInboxCount(ordered.entries);
   const [paged, setPaged] = useState(FEED_PAGE);
   const focusAt = focusKey === undefined ? -1 : cards.findIndex((entry) => entry.key === focusKey);
   // Note that a list stands where the reader last left it, once every read landed, unless a link asks for a card of its own.
@@ -2315,8 +2445,7 @@ function OpenedFeed({
   const drawn = cards.slice(0, Math.max(paged, reach));
   const nextPage = useCallback(() => setPaged((count) => count + FEED_PAGE), []);
 
-  const showList = (next: FeedList) => {
-    heldListed.current = { list: next, keys: [] };
+  const showList = (next: FeedView) => {
     // Note that a list never left opens at its top, each switch its own place to stand, so a second such list is not taken for the first.
     setOpened(places.get(next) ?? { held: undefined, top: 0 });
     chooseList(next);
@@ -2331,7 +2460,8 @@ function OpenedFeed({
           : [],
     );
 
-    (managerId === undefined ? marks.onMarkAll : marks.onMarkEach)(rows);
+    // Note that a refused mark brings the list up to date, so the threads it laid aside while their reads were on their way come back as they stand.
+    (managerId === undefined ? marks.onMarkAll : marks.onMarkEach)(rows, onBringUpToDate);
 
     for (const entry of ordered.entries) {
       if (entry.kind !== FEED_ENTRY.TASK_THREAD && entry.unread) readEntry(entry, acts);
@@ -2340,6 +2470,9 @@ function OpenedFeed({
         void marks.onRemind(entry.item, null, { quiet: true });
       }
     }
+
+    // Note that the list is laid afresh as read at once, since the marks land only as the reads come back.
+    onLayAfresh(feedLaidRead(ordered.entries));
   };
 
   const listSwitch = (
@@ -2348,16 +2481,11 @@ function OpenedFeed({
         label={FEED_WORDS.LIST}
         items={[
           {
-            value: FEED_LIST.NEEDS_YOU,
-            label: FEED_WORDS.NEEDS_YOU,
-            count: needing === 0 ? undefined : String(needing),
+            value: FEED_VIEW.INBOX,
+            label: FEED_WORDS.INBOX,
+            count: counted === 0 ? undefined : String(counted),
           },
-          {
-            value: FEED_LIST.UNREAD,
-            label: FEED_WORDS.UNREAD,
-            count: unread === 0 ? undefined : String(unread),
-          },
-          { value: FEED_LIST.ALL, label: FEED_WORDS.ALL },
+          { value: FEED_VIEW.ALL, label: FEED_WORDS.ALL },
         ]}
         value={list}
         look={CHOICE_BAR_LOOK.SEGMENTED}
@@ -2370,6 +2498,21 @@ function OpenedFeed({
 
   const headActions = (
     <>
+      {laidOut.updates === 0 ? null : (
+        <ReplayUnmask>
+          <Tooltip label={bringUpToDateLabel(laidOut.updates)}>
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              size={BUTTON_SIZE.COMPACT}
+              icon={<RetryIcon />}
+              label={bringUpToDateLabel(laidOut.updates)}
+              onClick={onBringUpToDate}
+            >
+              {updatesWords(laidOut.updates)}
+            </Button>
+          </Tooltip>
+        </ReplayUnmask>
+      )}
       {phone ? null : listSwitch}
       <Tooltip label={MARK_ALL_READ}>
         <IconButton
@@ -2415,9 +2558,20 @@ function OpenedFeed({
   const centering = useRef(false);
   const drawnKeys = useMemo(() => drawn.map((entry) => entry.key), [drawn]);
 
+  const landedKeys = useRef<readonly string[] | undefined>(
+    session.order === undefined ? undefined : laidKeysOf(session.order.keys, session.laid, list),
+  );
+
+  // Note that while a read is on its way the keys counted for New stand as they were drawn once every read landed, so a thread the feed laid, read again as the reader comes back, takes its place rather than landing above them as new.
+  const countedKeys = landed ? drawnKeys : (landedKeys.current ?? drawnKeys);
+
+  useLayoutEffect(() => {
+    if (landed) landedKeys.current = drawnKeys;
+  });
+
   const newAbove = useNewAbove({
     scroller: stream,
-    keys: drawnKeys,
+    keys: countedKeys,
     narrowing: list,
     holding: centering,
     // Note that a place is kept only once every read landed, so the feed's top while it reads is never kept over the reader's.
@@ -2483,7 +2637,21 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey]);
 
+  // Note that a feed laid before waits for every read before it draws, so a thread whose read lands late takes its laid place rather than landing above the reader as new.
   const waiting = !landed && cards.length === 0;
+  const lastDrawn = drawn.at(-1)?.key;
+
+  const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
+    <FeedSlot
+      key={entry.key}
+      entry={entry}
+      whole={whole}
+      doors={doors}
+      onNear={
+        entry.key !== lastDrawn ? undefined : drawn.length < cards.length ? nextPage : olderThreads
+      }
+    />
+  );
 
   return (
     <div className="inbox-feed flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-feed="">
@@ -2525,20 +2693,10 @@ function OpenedFeed({
             ) : cards.length === 0 ? (
               readFailed ? null : (
                 <>
-                  {list === FEED_LIST.NEEDS_YOU ? (
-                    <CaughtUp unread={unread} onShow={showList} />
+                  {inbox ? (
+                    <CaughtUp onShow={showList} />
                   ) : (
-                    <InboxEmpty
-                      action={
-                        list === FEED_LIST.UNREAD
-                          ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
-                          : undefined
-                      }
-                    >
-                      {list === FEED_LIST.UNREAD
-                        ? INBOX_FEED_EMPTY.NOTHING_UNREAD
-                        : INBOX_FEED_EMPTY.NOTHING}
-                    </InboxEmpty>
+                    <InboxEmpty>{INBOX_FEED_EMPTY.NOTHING}</InboxEmpty>
                   )}
                   {landed && olderThreads !== undefined && !olderFailed ? (
                     <OlderThreadsReach onNear={olderThreads} />
@@ -2552,23 +2710,18 @@ function OpenedFeed({
                     <ShownRepliesContext.Provider value={shownReplies}>
                       <CurrentCardContext.Provider value={triage.current}>
                         <KeysAsideContext.Provider value={keysAside}>
-                          <FeedCards>
-                            {drawn.map((entry, at) => (
-                              <FeedSlot
-                                key={entry.key}
-                                entry={entry}
-                                whole={whole}
-                                doors={doors}
-                                onNear={
-                                  at !== drawn.length - 1
-                                    ? undefined
-                                    : drawn.length < cards.length
-                                      ? nextPage
-                                      : olderThreads
-                                }
+                          <KeptCardsContext.Provider value={inbox ? laidOut.kept : NO_KEPT_CARDS}>
+                            {inbox ? (
+                              <InboxSections
+                                drawn={drawn}
+                                needsYou={laidOut.needsYou}
+                                fresh={laidOut.fresh}
+                                slot={slot}
                               />
-                            ))}
-                          </FeedCards>
+                            ) : (
+                              <FeedCards>{drawn.map(slot)}</FeedCards>
+                            )}
+                          </KeptCardsContext.Provider>
                         </KeysAsideContext.Provider>
                       </CurrentCardContext.Provider>
                     </ShownRepliesContext.Provider>
