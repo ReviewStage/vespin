@@ -38,6 +38,7 @@ const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
 type JoinedReading = Pick<Workspace, "personal" | "role">;
 
 // Note that the survey comes first for every audience, because asked after Just me or With my team it stood between choosing a team and setting it up.
+// Note that a kept place names its step by index, so a step added before another moves a place kept at that one back a step, as the joining card moved an invited place kept at Connect an agent back to the card, once.
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
     case SETUP_AUDIENCE.TEAM:
