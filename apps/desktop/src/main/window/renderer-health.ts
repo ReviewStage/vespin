@@ -78,7 +78,7 @@ interface AppProcessesService {
   readonly windows: () => readonly SampledWindow[];
 }
 
-export const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
+const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
   defaultValue: () => ({
     metrics: () => app.getAppMetrics(),
     windows: () => BrowserWindow.getAllWindows(),

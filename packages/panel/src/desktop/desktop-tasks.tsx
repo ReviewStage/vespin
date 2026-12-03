@@ -9,12 +9,7 @@ import {
 } from "@repo/features/link-grammar";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type {
-  TaskBlockRequest,
-  TaskCreateRelationKind,
-  TaskStanding,
-  TaskSummary,
-} from "@repo/features/task-wire";
+import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { taskKey } from "@repo/features/workspace-key";
@@ -77,7 +72,6 @@ import {
   useTaskNames,
 } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
-import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
 import { startCloudDraft, useCloudBrowserTabs } from "../tasks/cloud-browser-tabs.js";
@@ -112,7 +106,6 @@ import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
-import { useNewTaskShown } from "../tasks/use-new-task.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import { usePins } from "../tasks/use-pin-writes.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
@@ -277,11 +270,9 @@ function TaskTabsRow({
 function TaskPageSkeleton({
   drawing,
   head,
-  starting = false,
 }: {
   drawing: SidePanelDrawing;
   head?: React.ReactNode;
-  starting?: boolean;
 }): React.JSX.Element {
   const { panel, ...frame } = drawing;
 
@@ -310,7 +301,7 @@ function TaskPageSkeleton({
         column={
           <TaskBody>
             <Fill className="desktop-task-column">
-              <AgentColumn>{starting ? <AgentTabSkeleton /> : null}</AgentColumn>
+              <AgentColumn>{null}</AgentColumn>
             </Fill>
           </TaskBody>
         }
@@ -888,7 +879,6 @@ function DescriptionDocument({
   const workspaceName = home?.name ?? "";
   const openedWorkspace = opened?.workspaceId;
   const { onSelect: selectTask, relationMenu } = tasks;
-  const onNewRelatedTask = tasks.newTask.onOpenRelated;
   const { onSetTaskBlock, onSetTaskParent } = relationWrites;
 
   const ofWorkspace = useNamedTasksAtRest(
@@ -908,12 +898,6 @@ function DescriptionDocument({
   );
 
   const setParent = useSteadyDoor(openedId === undefined ? undefined : onSetTaskParent);
-
-  const newRelatedTask = useSteadyDoor(
-    openedId === undefined
-      ? undefined
-      : (kind: TaskCreateRelationKind) => onNewRelatedTask(openedId, kind),
-  );
 
   const [answeredRelation, setAnsweredRelation] = useState(0);
 
@@ -936,11 +920,10 @@ function DescriptionDocument({
       tasks: blockTasks,
       onChange: changeBlock,
       onSetParent: setParent,
-      onNewTask: newRelatedTask,
       ask: relationAsk,
       onAsked: setAnsweredRelation,
     }),
-    [workspaceName, blockTasks, changeBlock, setParent, newRelatedTask, relationAsk],
+    [workspaceName, blockTasks, changeBlock, setParent, relationAsk],
   );
 
   const standing = useMemo<TaskStandingDoor>(
@@ -1457,31 +1440,29 @@ function DescriptionDocument({
                     fullScreen={sidePanel.fullScreen}
                     barless={detailsWide}
                     tabs={
-                      <>
-                        <TaskTabsRow hidden={phone || detailsWide}>
-                          <MainTabBars
-                            task={listed}
-                            main={mainTabs}
-                            agents={agents}
-                            unread={tasks.unreadTabs}
-                            views={views}
-                            pins={{
-                              pinned: (agentId) =>
-                                pins.taskAgentPins.some((pin) => pin.agentId === agentId),
-                              onPin: pins.onPinAgent,
-                            }}
-                            keys={!phone && tasks.shown && !sideFocused}
-                            shown={tasks.shown}
-                            onOpenTerminal={terminalDoors.onOpenTerminal}
-                            onOpenLocal={terminalDoors.onOpenLocal}
-                            onOpenBrowser={phone ? openBrowser : undefined}
-                            onShowShell={terminalDoors.onShowShell}
-                            onShown={phone ? setShownAgentTab : undefined}
-                            onOpenAgent={openAgentColumn}
-                            waiting={waitingOf}
-                          />
-                        </TaskTabsRow>
-                      </>
+                      <TaskTabsRow hidden={phone || detailsWide}>
+                        <MainTabBars
+                          task={listed}
+                          main={mainTabs}
+                          agents={agents}
+                          unread={tasks.unreadTabs}
+                          views={views}
+                          pins={{
+                            pinned: (agentId) =>
+                              pins.taskAgentPins.some((pin) => pin.agentId === agentId),
+                            onPin: pins.onPinAgent,
+                          }}
+                          keys={!phone && tasks.shown && !sideFocused}
+                          shown={tasks.shown}
+                          onOpenTerminal={terminalDoors.onOpenTerminal}
+                          onOpenLocal={terminalDoors.onOpenLocal}
+                          onOpenBrowser={phone ? openBrowser : undefined}
+                          onShowShell={terminalDoors.onShowShell}
+                          onShown={phone ? setShownAgentTab : undefined}
+                          onOpenAgent={openAgentColumn}
+                          waiting={waitingOf}
+                        />
+                      </TaskTabsRow>
                     }
                     column={
                       <>
@@ -1565,24 +1546,6 @@ function DescriptionDocument({
   );
 }
 
-function StartingTaskPage({
-  tasks,
-  phoneAway,
-}: {
-  tasks: TasksControl;
-  phoneAway: TaskHeadBack | undefined;
-}): React.JSX.Element {
-  const drawing = { ...useSidePanelDrawing(tasks.sidePanel), panel: undefined };
-
-  return (
-    <TaskPageSkeleton
-      drawing={drawing}
-      head={phoneAway === undefined ? undefined : <TaskWaitHead away={phoneAway} reading />}
-      starting
-    />
-  );
-}
-
 function TaskOpening({
   tasks,
   room = SHELL_ROOM.WIDE,
@@ -1614,31 +1577,6 @@ interface WorkColumnProps {
   away?: TaskHeadBack | undefined;
 }
 
-function StartingOr({
-  tasks,
-  room,
-  away,
-  children,
-}: {
-  tasks: TasksControl;
-  room: ShellRoom;
-  away: TaskHeadBack | undefined;
-  children: React.ReactNode;
-}): React.ReactNode {
-  if (!useNewTaskShown().starting) return children;
-
-  return (
-    <StartingTaskPage
-      tasks={tasks}
-      phoneAway={
-        room === SHELL_ROOM.NARROW
-          ? (away ?? { label: HOME_BACK, onPress: tasks.onGoHome })
-          : undefined
-      }
-    />
-  );
-}
-
 const UNDRAWN_ON_PAGE = ["boundFor", "taskView"] as const satisfies readonly (keyof TasksControl)[];
 
 function samePageTasks(was: TasksControl, now: TasksControl): boolean {
@@ -1666,41 +1604,36 @@ export const DesktopTasks = memo(function DesktopTasks({
   room = SHELL_ROOM.WIDE,
   away,
 }: WorkColumnProps): React.JSX.Element {
-  return (
-    <StartingOr tasks={tasks} room={room} away={away}>
-      {tasks.page === TASKS_PAGE.HOME ? (
-        <TaskOpening tasks={tasks} room={room} away={away} />
-      ) : (
-        <SkillFiles
-          source={tasks.agents.readSkills}
-          onOpen={(skill) =>
-            pressTab(
-              { ...tasks, onKeys: tasks.onTabKeys },
-              { kind: TAB_PRESS.FILE, ref: { path: skill.path } },
-            )
-          }
-        >
-          <DescriptionDocument
-            tasks={tasks}
-            looks={looks}
-            room={room}
-            away={away ?? { label: HOME_BACK, onPress: tasks.onGoHome }}
-          />
-        </SkillFiles>
-      )}
-    </StartingOr>
+  return tasks.page === TASKS_PAGE.HOME ? (
+    <TaskOpening tasks={tasks} room={room} away={away} />
+  ) : (
+    <SkillFiles
+      source={tasks.agents.readSkills}
+      onOpen={(skill) =>
+        pressTab(
+          { ...tasks, onKeys: tasks.onTabKeys },
+          { kind: TAB_PRESS.FILE, ref: { path: skill.path } },
+        )
+      }
+    >
+      <DescriptionDocument
+        tasks={tasks}
+        looks={looks}
+        room={room}
+        away={away ?? { label: HOME_BACK, onPress: tasks.onGoHome }}
+      />
+    </SkillFiles>
   );
 }, sameWorkColumn);
 
 export const ChiefOfStaffHomePage = memo(function ChiefOfStaffHomePage({
   tasks,
-  room = SHELL_ROOM.WIDE,
   away,
 }: WorkColumnProps): React.JSX.Element {
   return (
-    <StartingOr tasks={tasks} room={room} away={away}>
+    <>
       <div className="desktop-drag-strip" />
       <ChiefOfStaffHome tasks={tasks} away={away} />
-    </StartingOr>
+    </>
   );
 });

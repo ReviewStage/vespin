@@ -1446,12 +1446,16 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: InboxKeeping;
+    /** Whether the windows draw a log's gaps (`DrawsGaps`); they do where none is said, as the panel's do. */
+    drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
+    /** Whether the account's Settings writes are drawn at once (Instant surfaces); none waits on the service. */
+    instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1464,6 +1468,15 @@ export function subject(
       emit: (kind: GatewayEventKind, payload: WireValue) =>
         void events.push({ kind, payload, asked: service.asked.length }),
       now: () => NOW,
+      createId: (() => {
+        let made = 0;
+
+        return () => {
+          made += 1;
+
+          return `made-${made}`;
+        };
+      })(),
     };
 
     const account = { capabilitiesActive: () => options.signedIn ?? true };
@@ -1475,6 +1488,7 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
+      drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
@@ -1519,6 +1533,7 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
+      instant: () => options.instant === true,
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1560,6 +1575,8 @@ export function subject(
       call,
       focus,
       acts: { ...composer.acts, ...accountAsks.acts },
+      /** The fake service's client, which a test spies on to answer one call its own way. */
+      client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
       transcripts,

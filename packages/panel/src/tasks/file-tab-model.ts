@@ -2,7 +2,7 @@ import { shortCommit } from "@repo/features/code-ref-words";
 import { GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_FILE_REFUSAL, type TaskFileRefusal } from "@repo/features/task-wire";
-import type { TasksFileAnswer } from "@repo/features/tasks-view";
+import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
 
 export const FILE_READ = {
   READING: "reading",
@@ -98,10 +98,8 @@ export type WholeText =
   | { readonly kind: typeof WHOLE_TEXT.REFUSED; readonly cause: unknown }
   | { readonly kind: typeof WHOLE_TEXT.UNREAD; readonly cause: unknown };
 
-export function wholeTextOf(answer: TasksFileAnswer): WholeText {
+export function wholeTextOf(answer: RepositoryFileAnswer): WholeText {
   if ("text" in answer) return { kind: WHOLE_TEXT.READ, text: answer.text.text };
 
-  if ("refusal" in answer) return { kind: WHOLE_TEXT.REFUSED, cause: answer };
-
-  return { kind: WHOLE_TEXT.UNREAD, cause: answer };
+  return { kind: WHOLE_TEXT.REFUSED, cause: answer };
 }

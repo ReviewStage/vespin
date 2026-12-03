@@ -64,6 +64,7 @@ import {
   type TaskAgentsSummary,
   type TaskCreateRequest,
   type TaskFileAnswer,
+  type TaskFileRequest,
   type TaskSkillsAnswer,
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
@@ -388,6 +389,16 @@ type ListAnswer = Exclude<
 >;
 
 type ListAt = Map<string, ReadonlyMap<"tasks" | "agents", ReadonlyMap<string, string>>>;
+
+function answeredTo(
+  answer: TaskFileAnswer | undefined,
+  window: TaskFileRequest,
+): TaskFileAnswer | undefined {
+  if (answer === undefined || window.raw !== true || !("file" in answer)) return answer;
+  const { path, repository, branch, lines } = answer.file;
+
+  return { text: { path, repository, branch: window.ref ?? branch, text: lines.join("\n") } };
+}
 
 function rowIdOf<Row>(row: Row): string | undefined {
   return Predicate.isObjectOrArray(row) && "id" in row && Predicate.isString(row.id)
@@ -1132,7 +1143,8 @@ export function fakeService(tasks: Task[]): FakeService {
           answer: { task: edited, ...(txid === undefined ? undefined : { txid }) },
         };
       }),
-    readFile: (_taskId, window) => Effect.sync(() => service.files[window.path]),
+    readFile: (_taskId, window) =>
+      Effect.sync(() => answeredTo(service.files[window.path], window)),
     readTree: (_taskId, folder) => Effect.sync(() => service.folders[folder.path]),
     readSkills: (taskId) =>
       Effect.sync(() => {
@@ -1142,7 +1154,12 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     linkPreview: () => Effect.succeed(LINK_PREVIEW_UNANSWERED),
     readRepositoryFile: (place, window) =>
-      Effect.sync(() => service.places[place.workspaceId]?.[place.repository]?.files[window.path]),
+      Effect.sync(() =>
+        answeredTo(
+          service.places[place.workspaceId]?.[place.repository]?.files[window.path],
+          window,
+        ),
+      ),
     readRepositoryTree: (place, folder) =>
       Effect.sync(
         () => service.places[place.workspaceId]?.[place.repository]?.folders[folder.path],

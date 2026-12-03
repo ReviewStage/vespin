@@ -34,6 +34,6 @@ export const TURN_DEADLINE = {
   RENEW_AFTER_MS: 2 * 60 * 1000,
   /** How long a turn may stand open once a Stop was asked of it: a runner ends a turn within seconds of its Stop, and the Stop's own force ends it ten seconds on. */
   STOP_MS: 5 * 60 * 1000,
-  /** The longest any turn may run from its start, whatever its progress: past the longest turn production has run to its end. */
+  /** The longest any turn may run from its start, or from the reset of a limit it was held for since, whatever its progress: past the longest turn production has run to its end. */
   CAP_MS: 24 * 60 * 60 * 1000,
 } as const;

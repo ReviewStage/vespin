@@ -65,8 +65,6 @@ export const QUERY_ROOT = {
   LINK_PREVIEW: "link-preview",
   /** A button an agent put in its reply, by the agent and the button (`tasks/reply-button-link.tsx`). */
   REPLY_BUTTON: "reply-button",
-  TASK_FILE: "task-file",
-  TASK_TREE: "task-tree",
   PAGE_SOURCE: "page-source",
   CODE_COLORING: "code-coloring",
   /** The one-off reads asked as a reader acts (`tasks/agent-reads.ts`). */
@@ -104,9 +102,7 @@ export const QUERY_ROOT = {
  * this list in the PR that adds it, because nothing else lets go of it.
  */
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
-  QUERY_ROOT.TASK_TREE,
   QUERY_ROOT.WORKSPACE_AGENTS,
-  QUERY_ROOT.TASK_FILE,
   QUERY_ROOT.PAGE_SOURCE,
   QUERY_ROOT.REPOSITORY_PATHS,
   QUERY_ROOT.AGENT_PART,
