@@ -1235,7 +1235,7 @@ export const descriptionRevisionSeqSchema = EffectSchema.Int.check(
  * of an earlier revision, which one it brought back and that revision's
  * latest save.
  */
-const descriptionRevisionLineSchema = EffectSchema.Struct({
+export const descriptionRevisionLineSchema = EffectSchema.Struct({
   seq: descriptionRevisionSeqSchema,
   lastEdit: descriptionLastEditSchema,
   /** The coding agent that wrote it; absent for any other writer, once the agent's row is gone, and from a service before it. */

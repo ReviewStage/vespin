@@ -62,6 +62,8 @@ import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
   DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionsAnswer,
+  descriptionRevisionLineSchema,
+  descriptionRevisionSeqSchema,
   descriptionRevisionsAnswerSchema,
   isTaskSettled,
   startRelationsOf,
@@ -201,6 +203,7 @@ import {
   keptOfTask,
   PageVersionKey,
 } from "./kept-content.js";
+import { keptRevisions } from "./kept-revisions.js";
 import { type HeldAnswers, heldSlice, rowWriteOn } from "./live-collection.js";
 import {
   confirmWrite,
@@ -574,10 +577,20 @@ function withNewestPage(
 const NOT_RESTORED = { restored: false } as const;
 const RESTORED = { restored: true } as const;
 
-const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40 } as const;
+/** How many tasks keep their history and their pages across a launch, and how many pages of its history one keeps behind Instant surfaces. */
+const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, HISTORY_PAGES: 3 } as const;
 
-function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer) {
-  const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
+/** A history as it is kept with the older pages a reader read beside its newest. */
+const keptHistoryPagesSchema = Schema.Struct({
+  revisions: Schema.Array(descriptionRevisionLineSchema).check(
+    Schema.isMaxLength(DESCRIPTION_HISTORY_BOUNDS.PAGE * KEPT_TASK_READS.HISTORY_PAGES),
+  ),
+  earlier: Schema.optionalKey(descriptionRevisionSeqSchema),
+});
+
+/** The newest `pages` pages of a history, cut where a page ends, so its cursor names where the page older than them is read. */
+function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pages = 1) {
+  const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE * pages);
   const oldest = page.at(-1);
 
   if (page.length < revisions.length && oldest !== undefined) {
@@ -587,16 +600,45 @@ function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer) {
   return earlier === undefined ? { revisions } : { revisions, earlier };
 }
 
-function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
-  return keptHeld(store, {
+/**
+ * Each task's history kept in `store`: its newest page, or, for a task
+ * `paged` names, as behind Instant surfaces, the older pages a reader read
+ * beside it too, under a read of their own, so a page kept under one shape
+ * is never read as the other's. Note that both are let go together, so a
+ * refusal never leaves either to draw.
+ */
+function keptHistories(
+  store: HeldKeptStore,
+  paged: (taskId: string) => boolean,
+): HeldKept<string, DescriptionRevisionsAnswer> {
+  const newest = keptHeld(store, {
     read: "taskHistory",
     version: 1,
     entries: KEPT_TASK_READS.HISTORIES,
     keyOf: (taskId: string) => taskId,
     schema: descriptionRevisionsAnswerSchema,
-    keptOf: keptHistoryPage,
+    keptOf: (answer: DescriptionRevisionsAnswer) => keptHistoryPage(answer),
     rowsOf: (page): DescriptionRevisionsAnswer => page,
   });
+
+  const pages = keptHeld(store, {
+    read: "taskHistoryPages",
+    version: 1,
+    entries: KEPT_TASK_READS.HISTORIES,
+    keyOf: (taskId: string) => taskId,
+    schema: keptHistoryPagesSchema,
+    keptOf: (answer: DescriptionRevisionsAnswer) =>
+      keptHistoryPage(answer, KEPT_TASK_READS.HISTORY_PAGES),
+    rowsOf: (kept): DescriptionRevisionsAnswer => kept,
+  });
+
+  const keptFor = (taskId: string) => (paged(taskId) ? pages : newest);
+
+  return {
+    loaded: (taskId) => Effect.suspend(() => keptFor(taskId).loaded(taskId)),
+    keep: (taskId, answer) => Effect.suspend(() => keptFor(taskId).keep(taskId, answer)),
+    forget: (taskId) => Effect.andThen(newest.forget(taskId), pages.forget(taskId)),
+  };
 }
 
 function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
@@ -902,6 +944,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       EXPERIMENT.INSTANT_SURFACES,
     );
 
+  /** Whether Instant surfaces is on in the workspace of the task, as the experiment reads it there; off for a task the list holds not. */
+  const instantInTask = (taskId: string): boolean => {
+    const workspaceId = view.tasks.find((task) => task.id === taskId)?.workspaceId;
+
+    return workspaceId !== undefined && dependencies.instant?.(workspaceId) === true;
+  };
+
   let published: ListedTasksView = view;
   let screenAsks = 0;
 
@@ -946,6 +995,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const historyTxWaits = new Map<string, TxWait>();
+  /** The tasks whose history the service answered while it is followed, so the account reaches them now: none read from a kept copy alone, or refused. */
+  const historiesAnswered = new Set<string>();
+
+  const keptVersions =
+    dependencies.held === undefined ? undefined : keptRevisions(dependencies.held, instantInTask);
 
   function followHistory(taskId: string, answers: HeldAnswers<DescriptionRevisionsAnswer>) {
     const userId = dependencies.accountId();
@@ -960,7 +1014,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const first = yield* seal(false);
 
       if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
+        historiesAnswered.delete(taskId);
         answers.refused();
+
+        if (keptVersions !== undefined) yield* keptVersions.forget(taskId);
 
         return false;
       }
@@ -983,21 +1040,27 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         first,
         TASK_HISTORY_READ.rows,
+        // Note that behind Instant surfaces the newest page is joined by seq over a copy kept from a launch before too, as over one read this session, so the older versions it drew stand; a page that no longer reaches them takes their place.
         (rows) =>
-          Effect.sync(() =>
+          Effect.sync(() => {
+            historiesAnswered.add(taskId);
             answers.answered(
               withNewestPage(
-                answers.kept() ? undefined : answers.rows(),
+                answers.kept() && !instantInTask(taskId) ? undefined : answers.rows(),
                 revisionsOfLiveRows(rows),
               ),
-            ),
-          ),
+            );
+          }),
       ).pipe(Effect.ignore);
 
       return true;
     });
 
-    return restarting(attempt);
+    // Note that a history no longer followed says nothing more of the account's reach, so a version kept is drawn again only once it is followed and answered anew.
+    return Effect.ensuring(
+      restarting(attempt),
+      Effect.sync(() => historiesAnswered.delete(taskId)),
+    );
   }
 
   const heldHistories = yield* heldSlice<typeof LIVE_READ.HISTORY, string>({
@@ -1006,7 +1069,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
-    kept: dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held),
+    kept:
+      dependencies.held === undefined
+        ? NOT_STORED
+        : keptHistories(dependencies.held, instantInTask),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1161,6 +1227,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.all(
         [
           heldHistories.forget(taskId),
+          keptVersions?.forget(taskId) ?? Effect.void,
           heldPageReads.forget(new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: taskId })),
           comments.forget(new CommentSubjectKey({ taskId, pageId: undefined })),
           repositoryFiles.forgetTask(taskId),
@@ -2417,6 +2484,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
               if (written === undefined) return { refused: false };
               yield* kept.forget(keptOfTask(taskId));
+
+              if (keptVersions !== undefined) yield* keptVersions.forget(taskId);
               yield* documents.gone(taskId);
 
               if (view.activeTaskId === taskId) closeActive();
@@ -2644,6 +2713,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ? undefined
       : pageVersionsKept(dependencies.keptPageVersions, instantForTask);
 
+  /** A revision as the history followed now names it: none where the service has not answered the history this session, or where its task's name is not held. */
+  const revisionStanding = ({ taskId, seq }: { readonly taskId: string; readonly seq: number }) => {
+    if (!historiesAnswered.has(taskId)) return undefined;
+    const line = heldHistories.rowsOf(taskId)?.revisions.find((each) => each.seq === seq);
+    const name = view.tasks.find((task) => task.id === taskId)?.name;
+
+    return line === undefined || name === undefined
+      ? undefined
+      : { seq, at: line.lastEdit.at, name };
+  };
+
   const pageRead = (read: TasksPageParams): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
       if (!kernel.runMode.sendsNetwork) return fixturePage(read);
@@ -2838,21 +2918,35 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
         const page = yield* served(client.readRevisions(taskId, before));
-        const held = heldHistories.rowsOf(taskId);
 
-        const laid =
-          page !== undefined && before !== undefined && held !== undefined
-            ? withOlderPage(held, before, page)
-            : undefined;
+        if (page === undefined || before === undefined) {
+          return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+        }
+
+        // Note that behind Instant surfaces an older page is laid as a page of the read, over the service's rows as well as those drawn, so the history keeps it across a launch.
+        if (instantInTask(taskId)) {
+          heldHistories.paged(taskId, (held) =>
+            held === undefined ? undefined : withOlderPage(held, before, page),
+          );
+
+          return page;
+        }
+
+        const held = heldHistories.rowsOf(taskId);
+        const laid = held === undefined ? undefined : withOlderPage(held, before, page);
 
         if (laid !== undefined) heldHistories.lay(taskId, laid);
 
-        return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+        return page;
       }),
     TASKS_REVISION: (read) =>
       Effect.gen(function* () {
         if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-        const revision = yield* served(client.readRevision(read.taskId, read.seq));
+        const asked = served(client.readRevision(read.taskId, read.seq));
+
+        const revision = yield* keptVersions === undefined
+          ? asked
+          : keptVersions.read(read.taskId, read.seq, () => revisionStanding(read), asked);
 
         return revision === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { revision };
       }),
