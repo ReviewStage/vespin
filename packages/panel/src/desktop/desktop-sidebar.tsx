@@ -648,6 +648,7 @@ function SidebarColumn({
   const openAdmin = () => doors.current?.admin.open();
   const preloadBoard = () => doors.current?.board.preload();
   const preloadAdmin = () => doors.current?.admin.preload();
+
   const openManager = (agentId: string, home?: string) =>
     arriveFor(() => tasks.agentView.onOpen(agentId, home));
 

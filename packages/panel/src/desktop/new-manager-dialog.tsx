@@ -361,6 +361,7 @@ export function useNewManagerDialog({
   onOpen: (agentId: string, home: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
+
   // A workspace's step in an address, its slug where it has one, so a Manager made opens under the workspace it was made in.
   const homeOf = (id: string) => {
     const made = tasks.workspaces.find((each) => each.id === id);
