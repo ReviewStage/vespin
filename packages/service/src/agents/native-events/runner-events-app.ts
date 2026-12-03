@@ -94,7 +94,6 @@ import { agentSandboxName } from "../agent-sandbox-open.js";
 import { roomAfterLimit, soonestResetBeside } from "../coder-host/agent-runtime-choice.js";
 import { carriedOn } from "../coder-host/carry-on.js";
 import { HARNESS_ADAPTERS, type NativeReader } from "../coder-host/harness-adapter.js";
-import { isEndedWell, managerTurnEnd } from "../coder-host/manager-turn-end.js";
 import { RUNNER_ENDED, runnerEnded, runnerIdled } from "../coder-host/runner-sessions.js";
 import { routedSessions } from "../coder-host/runtime-sessions.js";
 import { turnRetried } from "../coder-host/steer.js";
@@ -555,13 +554,6 @@ function landWrites(applying: Applying, writes: readonly NativeWrite[], now: num
 
     for (const [index, write] of writes.entries()) {
       if (write.kind === NATIVE_WRITE.CONTEXT && index !== lastContext) continue;
-
-      // Note that a turn's end that ended well lands only once the events before it have, so a Manager's end reads what its turn said (`managerTurnEnd`).
-      if (write.kind === NATIVE_WRITE.EVENT && isEndedWell(write.event)) {
-        yield* landEvents(applying, events);
-        events = [yield* managerTurnEnd(applying.target, write.event)];
-        continue;
-      }
 
       if (write.kind === NATIVE_WRITE.EVENT) {
         events.push(write.event);

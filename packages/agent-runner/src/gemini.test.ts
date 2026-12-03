@@ -12,6 +12,7 @@ import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
+  GEMINI_TOOLS_MISSING_DETAIL,
   type GeminiConfig,
   INPUT_LINE,
   type InputLine,
@@ -97,20 +98,16 @@ const RECORDED_TURN: readonly Schema.Json[] = [
 
 /** Our server's tools as its `tools/list` answers them: one it marks to load always, one it does not. */
 const LISTED_TOOLS = [
-  {
-    name: "send_to_user",
-    inputSchema: { type: "object" },
-    _meta: { "anthropic/alwaysLoad": true },
-  },
-  { name: "read_slack", inputSchema: { type: "object" }, _meta: {} },
+  { name: "chat_send", inputSchema: { type: "object" } },
+  { name: "read_slack", inputSchema: { type: "object" } },
 ];
 
-function fakeService(watchFor?: string) {
+function fakeService(watchFor?: string, tools: readonly unknown[] = LISTED_TOOLS) {
   const service = makeFakeService({
     url: EVENTS_URL,
     firstSequence: FIRST_SEQUENCE,
     watchFor,
-    mcp: { url: MCP_URL, tools: LISTED_TOOLS },
+    mcp: { url: MCP_URL, tools },
   });
 
   // Note that the eager listing reaches our server through the MCP SDK, which calls fetch itself.
@@ -216,7 +213,7 @@ it.effect(
         command: globalThis.process.execPath,
         args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team"],
         timeoutSeconds: 800,
-        tools: { send_to_user: { eager: true } },
+        tools: { chat_send: { eager: true } },
       });
       assert.ok(!mcpConfig.includes(BEARER));
       assert.equal(process?.env[AGY_RELAY_BEARER], BEARER);
@@ -399,6 +396,34 @@ it.effect(
       assert.deepEqual(
         answers.map((each) => each.result),
         [{ outcome: { outcome: "selected", optionId: "always-allow" } }],
+      );
+    }),
+);
+
+it.effect(
+  "fails the turn as it starts, saying why, where our server lists none of the tools an agent answers with",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService(undefined, [
+        { name: "read_slack", inputSchema: { type: "object" } },
+      ]);
+
+      const { agy, write, run } = yield* launch([{ prompts: [] }], service);
+
+      yield* write(CONFIG);
+      yield* write(message("Still there?", LINE.FIRST));
+
+      assert.deepEqual(
+        [yield* Fiber.join(run), messagesOf(service.applied).at(-1), agy.spawned.length],
+        [
+          RUNNER_END.FAILED,
+          {
+            type: RUNNER_EVENT.END,
+            reason: RUNNER_END.FAILED,
+            detail: GEMINI_TOOLS_MISSING_DETAIL,
+          },
+          0,
+        ],
       );
     }),
 );
