@@ -58,7 +58,7 @@ import {
   storedToolName,
   TOOL_PART_STATE,
 } from "@repo/wire/ui-messages";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { calledId } from "../agents/called-id.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
@@ -914,7 +914,14 @@ export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) 
 
   return {
     heard: heardLine(kind, "acted"),
-    work: fired === undefined ? acted : Effect.andThen(acted, fired),
+    work:
+      fired === undefined
+        ? acted
+        : Effect.flatMap(Effect.exit(acted), (actedExit) =>
+            Effect.flatMap(Effect.exit(fired), (firedExit) =>
+              Exit.isFailure(actedExit) ? Effect.failCause(actedExit.cause) : firedExit,
+            ),
+          ),
   };
 }
 
