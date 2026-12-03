@@ -49,6 +49,7 @@ import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
+  acceptInvitation,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -203,6 +204,49 @@ it.layer(getTestDB())(
                   { id: alone, role: WORKSPACE_ROLE.MEMBER },
                 ].toSorted((a, b) => a.id.localeCompare(b.id)),
               );
+            }),
+        );
+      });
+      describe("who invited a member", () => {
+        it.effect(
+          "names the inviter to the member they invited alone, and to no one once the inviter has left",
+          () =>
+            Effect.gen(function* () {
+              const db = yield* Database;
+
+              const [ada, grace, alan] = [
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+              ];
+
+              yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
+              const acme = yield* openWorkspace(ada);
+              yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
+              // Alan joins Acme uninvited, beside Grace's accepted invitation.
+              yield* joinWorkspace(acme, alan);
+              const own = yield* openWorkspace(grace);
+              const left = yield* openWorkspace(ada);
+              yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
+              yield* leaveWorkspace(left, ada);
+
+              const invitedBy = (userId: string) =>
+                Effect.map(listWorkspaces(userId), (workspaces) =>
+                  workspaces
+                    .map(({ id, invitedBy }) => ({ id, invitedBy }))
+                    .toSorted((a, b) => a.id.localeCompare(b.id)),
+                );
+
+              assert.deepEqual(
+                yield* invitedBy(grace),
+                [
+                  { id: acme, invitedBy: { name: "Ada" } },
+                  { id: own, invitedBy: undefined },
+                  { id: left, invitedBy: undefined },
+                ].toSorted((a, b) => a.id.localeCompare(b.id)),
+              );
+              assert.deepEqual(yield* invitedBy(alan), [{ id: acme, invitedBy: undefined }]);
+              assert.deepEqual(yield* invitedBy(ada), [{ id: acme, invitedBy: undefined }]);
             }),
         );
       });

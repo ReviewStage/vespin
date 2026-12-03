@@ -69,6 +69,8 @@ export const WORKSPACES_READ = liveRead({
         ownerImage: Schema.NullOr(Schema.String),
         /** The slugs it stood under before, a space between each, empty for none; absent from a service before slugs could change. */
         formerSlugs: Schema.optionalKey(Schema.String),
+        /** Who invited the reader into it, by the name they go by now, while they are still a member of it; null otherwise, and absent from a service before it. */
+        inviterName: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }),
       key: "id",
       order: [
@@ -139,6 +141,8 @@ function workspaceOfLiveRow(
 
   const first = githubInstallations.find((one) => one.active) ?? githubInstallations[0];
 
+  const inviterName = row.inviterName ?? null;
+
   const pictureUrl =
     row.photoVersion === null && row.own ? pinnedPictureUrl(row.ownerImage) : undefined;
 
@@ -154,6 +158,7 @@ function workspaceOfLiveRow(
     ...(row.photoVersion === null ? undefined : { photoVersion: row.photoVersion }),
     ...(pictureUrl === undefined ? undefined : { pictureUrl }),
     ...(row.personal ? { personal: true } : undefined),
+    ...(inviterName === null ? undefined : { invitedBy: { name: inviterName } }),
     ...(experiments.length === 0
       ? undefined
       : {
