@@ -56,7 +56,7 @@ import { useSignOut } from "../sign-out.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import {
-  NEW_WORKSPACE_WORDS,
+  NEW_WORKSPACE_FORM_WORDS,
   NewWorkspaceSection,
   useNewWorkspaceForm,
 } from "./workspace-screens.js";
@@ -316,7 +316,7 @@ function TeamStep({ read, at, forward }: StepProps) {
         press={{ label: WORDS.CONTINUE, onPress: forward }}
       >
         <ListSection>
-          <ValueRow label={NEW_WORKSPACE_WORDS.WORKSPACE} value={made} />
+          <ValueRow label={NEW_WORKSPACE_FORM_WORDS.WORKSPACE} value={made} />
         </ListSection>
       </StepFrame>
     );
@@ -326,7 +326,7 @@ function TeamStep({ read, at, forward }: StepProps) {
     <StepFrame
       read={read}
       at={at}
-      title={NEW_WORKSPACE_WORDS.TITLE}
+      title={NEW_WORKSPACE_FORM_WORDS.TITLE}
       press={{
         label: form.createLabel,
         onPress: form.create,
