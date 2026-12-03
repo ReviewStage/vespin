@@ -4,6 +4,7 @@ import {
   BUTTON_CORNERS,
   BUTTON_VARIANT,
   ButtonLink,
+  type ButtonVariant,
   DownloadIcon,
   IconButtonLink,
   MARK_PROVIDER,
@@ -138,12 +139,17 @@ export function SiteNavigation({ current }: ChromeProps): React.JSX.Element {
 
 /**
  * The download, the landing's one call in its hero and its close, counted
- * wherever it is pressed.
+ * wherever it is pressed. A page whose call is another, as the invitation
+ * page's Open is, draws it second (`variant`).
  */
-export function SiteDownload(): React.JSX.Element {
+export function SiteDownload({
+  variant = BUTTON_VARIANT.PRIMARY,
+}: {
+  readonly variant?: ButtonVariant;
+}): React.JSX.Element {
   return (
     <ButtonLink
-      variant={BUTTON_VARIANT.PRIMARY}
+      variant={variant}
       href={DMG_URL}
       endIcon={<DownloadIcon />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}

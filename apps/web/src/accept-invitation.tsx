@@ -1,4 +1,6 @@
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
+import { APP_HOME_LINK } from "@repo/features/link-home";
+import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
 import {
   INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
@@ -15,6 +17,7 @@ import {
   Avatar,
   BUTTON_VARIANT,
   Button,
+  ButtonLink,
   SIGN_IN_UNFINISHED,
   SocialSignInCard,
 } from "@repo/ui";
@@ -22,8 +25,10 @@ import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-
 import { organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useState } from "react";
-import { openAppFromMac } from "./open-app";
-import { WEB_APP_URL } from "./SiteChrome";
+import { captureSiteEvent, INVITATION_WAY, SITE_EVENT, startSiteAnalytics } from "./analytics";
+import { browserLinkPlatform } from "./link-platform";
+import { OPEN_APP } from "./open-app";
+import { SiteDownload, WEB_APP_URL } from "./SiteChrome";
 import { useSocialSignIn } from "./sign-in-choices";
 import { browserClient } from "./web-browser-client";
 import "./styles.css";
@@ -283,10 +288,16 @@ function titleOf(view: View): string {
   return view.title;
 }
 
-function descriptionOf(view: View): React.ReactNode {
+/** What comes next once the reader is in the workspace, on the browser's platform. */
+const NEXT_WORDS: Record<LinkPlatform, string> = {
+  [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started.`,
+  [LINK_PLATFORM.OTHER]: `Taking you to ${PRODUCT_NAME} in your browser.`,
+};
+
+function descriptionOf(view: View, platform: LinkPlatform): React.ReactNode {
   if (view.kind === VIEW.WORKING) return undefined;
 
-  if (view.kind === VIEW.OPENING) return undefined;
+  if (view.kind === VIEW.OPENING) return NEXT_WORDS[platform];
 
   if (view.kind !== VIEW.OFFER) return view.body;
   const as = INVITED_ROLE_WORDS[view.role];
@@ -311,18 +322,64 @@ function markOf(view: View): React.JSX.Element {
   return <AuthMark tone={view.kind === VIEW.SAID ? view.tone : undefined} />;
 }
 
+/** Where the page sends a reader in the workspace on its own: the Mac app on a Mac, the web app anywhere else. */
+const OPEN_ON: Record<LinkPlatform, string> = {
+  [LINK_PLATFORM.MAC]: APP_HOME_LINK,
+  [LINK_PLATFORM.OTHER]: WEB_APP_URL,
+};
+
 /**
  * Takes a reader in the workspace to it once: the Mac app on a Mac, whose
  * browser asks first, and the web app anywhere else. Note that the page is
  * replaced rather than left in history, because going back to it would
- * read the reader as a member and send them on again.
+ * read the reader as a member and send them on again. On a Mac without the
+ * app the browser does nothing, so the page offers its ways in from the
+ * start (`WaysIn`) rather than counting on this.
  */
-function useOpenWorkspace(view: View): void {
+function useOpenWorkspace(view: View, platform: LinkPlatform): void {
   const opening = view.kind === VIEW.OPENING;
   useEffect(() => {
     if (!opening) return;
-    window.location.replace(openAppFromMac()?.href ?? WEB_APP_URL);
-  }, [opening]);
+    window.location.replace(OPEN_ON[platform]);
+  }, [opening, platform]);
+}
+
+/**
+ * The ways into the workspace the reader is now in, each counted where it is
+ * pressed: on a Mac, the app, its download, and the web app; anywhere else
+ * the web app alone, which the page is already taking them to, in case the
+ * redirect is slow or blocked.
+ */
+function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
+  const browser = (
+    <ButtonLink
+      href={WEB_APP_URL}
+      variant={platform === LINK_PLATFORM.MAC ? BUTTON_VARIANT.QUIET : BUTTON_VARIANT.PRIMARY}
+      onClick={() =>
+        captureSiteEvent(SITE_EVENT.INVITATION_OPEN_PRESS, { way: INVITATION_WAY.BROWSER })
+      }
+    >
+      Continue in your browser
+    </ButtonLink>
+  );
+
+  if (platform !== LINK_PLATFORM.MAC) return browser;
+
+  return (
+    <>
+      <ButtonLink
+        href={APP_HOME_LINK}
+        variant={BUTTON_VARIANT.PRIMARY}
+        onClick={() =>
+          captureSiteEvent(SITE_EVENT.INVITATION_OPEN_PRESS, { way: INVITATION_WAY.MAC_APP })
+        }
+      >
+        {OPEN_APP}
+      </ButtonLink>
+      <SiteDownload variant={BUTTON_VARIANT.OUTLINE} />
+      {browser}
+    </>
+  );
 }
 
 /**
@@ -358,10 +415,11 @@ function SignInCard({
  * The page is one AuthPage card: the mark says whose invitation it is or how
  * it ended, the title where the invitation stands, the description what it
  * means, and the body holds the one action that moves it on, accepting it or
- * signing in, with the way into the workspace once the reader is in it.
+ * signing in, or, once the reader is in the workspace, the ways into it.
  */
 function AcceptInvitation(): React.JSX.Element {
   const [query] = useState(() => invitationAcceptQuery(window.location.search));
+  const [platform] = useState(browserLinkPlatform);
   const session = authClient.useSession();
   const signedIn = session.data?.user.email;
   const verified = session.data?.user.emailVerified;
@@ -376,7 +434,7 @@ function AcceptInvitation(): React.JSX.Element {
     joining.data ??
     (session.isPending ? WORKING : readView(query, signedIn, offer.isError, offer.data));
 
-  useOpenWorkspace(view);
+  useOpenWorkspace(view, platform);
 
   const join = (invitation: { id: string; name: string }) => {
     if (joining.isPending) return;
@@ -388,7 +446,7 @@ function AcceptInvitation(): React.JSX.Element {
   }
 
   return (
-    <AuthPage mark={markOf(view)} title={titleOf(view)} description={descriptionOf(view)}>
+    <AuthPage mark={markOf(view)} title={titleOf(view)} description={descriptionOf(view, platform)}>
       {view.kind === VIEW.OFFER ? (
         <Button
           variant={BUTTON_VARIANT.PRIMARY}
@@ -399,8 +457,11 @@ function AcceptInvitation(): React.JSX.Element {
           Accept invitation
         </Button>
       ) : null}
+      {view.kind === VIEW.OPENING ? <WaysIn platform={platform} /> : null}
     </AuthPage>
   );
 }
+
+startSiteAnalytics();
 
 mountPrerenderedPage(<AcceptInvitation />);
