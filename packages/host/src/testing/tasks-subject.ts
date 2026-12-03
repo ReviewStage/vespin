@@ -281,6 +281,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   integrationsGate: Effect.Effect<void>;
   /** Each config's value the environment read answers beside its rows, by its name. */
   environmentConfigs: readonly { readonly name: string; readonly value: string }[];
+  /** What the environment read's first answer waits on, as a launch before the service answers does. */
+  environmentGate: Effect.Effect<void>;
   /** What a save of variables answers, once `variablesAnswered` lets it, as a delete's does too. */
   variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   variablesAnswered: Effect.Effect<void>;
@@ -745,6 +747,7 @@ export function fakeService(tasks: Task[]): FakeService {
     slackBotAnswer: UNANSWERED_WORKSPACE,
     integrationsGate: Effect.void,
     environmentConfigs: [],
+    environmentGate: Effect.void,
     variablesSaved: UNANSWERED_WORKSPACE,
     variablesAnswered: Effect.void,
     variableDeleted: UNANSWERED_WORKSPACE,
@@ -894,10 +897,16 @@ export function fakeService(tasks: Task[]): FakeService {
               // Note that no script follows a workspace's sandbox moves, so its follow ends as one the account does not reach does.
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
             case WORKSPACE_ENVIRONMENT_READ.name:
-              return Effect.map(asked(live.environment, polled, after), (answer) => ({
-                ...answer,
-                configs: service.environmentConfigs,
-              }));
+              return Effect.map(
+                Effect.andThen(
+                  polled ? Effect.void : service.environmentGate,
+                  asked(live.environment, polled, after),
+                ),
+                (answer) => ({
+                  ...answer,
+                  configs: service.environmentConfigs,
+                }),
+              );
             default:
               return assert.fail(`no script answers the live read ${read.name}`);
           }
