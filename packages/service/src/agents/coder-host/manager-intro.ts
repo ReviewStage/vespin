@@ -60,20 +60,33 @@ function introName(agent: Pick<Agent, "managerRole" | "title">): string {
  */
 function managerKickoff(agent: Pick<Agent, "managerRole" | "title" | "instructions">): string {
   const name = introName(agent);
+  const instructed = (agent.instructions?.trim() ?? "") !== "";
 
-  const script =
-    (agent.instructions?.trim() ?? "") === ""
-      ? [`Hi, I'm ${name}.`, "What do you want me to be in charge of?"]
-      : [
-          `Hi, I'm ${name}.`,
-          "I'll be in charge of {one line on what your instructions have you own}.",
-          "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-        ];
+  const script = instructed
+    ? [
+        `Hi, I'm ${name}.`,
+        "I'll be in charge of {one line on what your instructions have you own}.",
+        "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+      ]
+    : [`Hi, I'm ${name}.`, "What do you want me to be in charge of?"];
+
+  // Note that the last line's suggestions go out as a decide ask, so the user taps one rather than finding an empty reply box.
+  const closing = instructed
+    ? `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.`
+    : `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`;
+
+  const firstSuggestion =
+    instructed && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
+      ? [
+          "For your first suggestion, offer to look through the user's repositories and set up a team of Managers.",
+        ]
+      : [];
 
   return [
-    "Send exactly these as separate messages in your chat, filling in the braces, and nothing else:",
+    "Send exactly these as separate messages in your chat, filling in the braces:",
     ...script,
-    `Each line above is its own message: call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. A message that reaches you while you send them is work for you: once they are sent, take it up as you would any.`,
+    closing,
+    ...firstSuggestion,
   ].join("\n");
 }
 
