@@ -133,6 +133,9 @@ const IOS = {
   ENVIRONMENT_FOLLOW: notYet(
     "iOS's Cloud environment reads its variables as its page opens rather than following them",
   ),
+  APP_REPOSITORY_CHOICE: notYet(
+    "Choosing which of the GitHub App's repositories a workspace reaches is setup's Connect GitHub on the desktop and the web for now",
+  ),
   AGENT_KEYS: notYet(
     "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
@@ -596,6 +599,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORIES_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_APP_REPOSITORY_SET]: panel(IOS.APP_REPOSITORY_CHOICE),
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_PUT]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_DELETE]: EVERYWHERE,

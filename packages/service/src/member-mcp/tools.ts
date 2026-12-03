@@ -3054,7 +3054,12 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
         const listed = yield* listWorkspaceRepositories(userId, workspaceId);
         const added = yield* workspaceTokenRepositories(userId, workspaceId);
 
-        return { ...listed, tokenRepositories: added.repositories };
+        // Note that an App repository a member unchecked is left out, because no task of the workspace may use it.
+        return {
+          ...listed,
+          repositories: listed.repositories.filter((one) => one.checked !== false),
+          tokenRepositories: added.repositories,
+        };
       }),
     ),
 });

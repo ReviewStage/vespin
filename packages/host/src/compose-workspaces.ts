@@ -16,6 +16,7 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   type WorkspaceTokenRepository,
+  type GitHubRepositoriesAnswer,
   workspaceTokenRepositorySchema,
 } from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
@@ -30,6 +31,7 @@ import {
   TASKS_READ,
   type TasksView,
   type TasksWorkspaceAnswer,
+  type TasksWorkspaceAppRepositorySetParams,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
   type TasksWorkspaceInviteParams,
@@ -100,6 +102,7 @@ import {
   WORKSPACE_NOT_PERMITTED_REFUSAL,
   WORKSPACE_SLUG_REFUSAL,
 } from "./acts.js";
+import type { AppRepositoryWrites } from "./app-repository-writes.js";
 import { type AppTokenRepositories, type AppWorkspacePhotos, NO_KEYS_HELD } from "./app-state.js";
 import { workspaceExperimentChoices } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
@@ -157,6 +160,11 @@ const GITHUB_PAGE_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as cons
 
 const WORKSPACE_UNANSWERED = { failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
+/** A workspace's repositories after an App repository's check or uncheck: as they then stand, or why there are none. */
+type TasksWorkspaceAppRepositoryAnswer =
+  | { readonly listing: GitHubRepositoriesAnswer }
+  | { readonly failure: WorkspaceCallFailure };
+
 const WORKSPACE_REFUSAL: Partial<Record<WorkspaceCallFailure, string>> = {
   [WORKSPACE_CALL_FAILURE.NOT_PERMITTED]: WORKSPACE_NOT_PERMITTED_REFUSAL,
   [WORKSPACE_CALL_FAILURE.ALREADY_INVITED]: ALREADY_INVITED_REFUSAL,
@@ -198,6 +206,7 @@ export interface WorkspacesClient {
     | "removeMember"
     | "tokenRepositories"
     | "setTokenRepository"
+    | "setAppRepository"
     | "environment"
     | "putVariable"
     | "saveVariables"
@@ -232,6 +241,8 @@ export interface TasksForWorkspaces {
   view: () => Pick<TasksView, "workspaces" | "workspacesStatus">;
   draw: (next: Partial<Pick<TasksView, "workspaces" | "workspacesStatus" | "github">>) => void;
   repositoriesMovedIn: (workspaceIds: ReadonlySet<string>) => Effect.Effect<void>;
+  /** The App repository checks drawn over the tasks' repository lists, which a workspace's check or uncheck writes through. */
+  appRepositoryWritten: AppRepositoryWrites;
   openTaskLeaving: () => OpenTaskLeaving;
 }
 
@@ -1327,6 +1338,7 @@ function workspaceSettingActs(
   | "WORKSPACE_SLACK_BOT_REPOSITORY"
   | "WORKSPACE_SLACK_BOT_CHANNEL"
   | "WORKSPACE_TOKEN_REPOSITORY_SET"
+  | "WORKSPACE_APP_REPOSITORY_SET"
 > {
   const { client } = dependencies;
   const { slackChannels } = integrated;
@@ -1385,6 +1397,30 @@ function workspaceSettingActs(
         })),
       answered: workspaceAnswered("repositories"),
     }),
+    WORKSPACE_APP_REPOSITORY_SET: declaredWrite(
+      dependencies.pool,
+      dependencies.tasks.appRepositoryWritten.set<TasksWorkspaceAppRepositoryAnswer>(
+        ({ workspaceId, repository, checked }) =>
+          gate()
+            ? Effect.map(
+                served(client.workspaces.setAppRepository(workspaceId, repository, checked)),
+                (changed) =>
+                  changed.ok
+                    ? { answer: { listing: changed.answer }, listing: changed.answer }
+                    : { refused: { failure: changed.failure } },
+              )
+            : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
+        WORKSPACE_UNANSWERED,
+      ),
+      {
+        read: (set: TasksWorkspaceAppRepositorySetParams) =>
+          Effect.sync(() => ({
+            ...set,
+            session: dependencies.tasks.appRepositoryWritten.session(),
+          })),
+        answered: workspaceAnswered("listing"),
+      },
+    ),
   };
 }
 

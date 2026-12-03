@@ -507,6 +507,13 @@ export const HOSTED_SERVICE_PATH = {
    * `github-repositories-wire.ts` declares the answer.
    */
   GITHUB_TOKEN_REPOSITORIES: "/api/github/token-repositories",
+  /**
+   * A repository the workspace's GitHub App installation reaches, checked or
+   * unchecked for the workspace (PUT), answered with the workspace's
+   * repositories as they then stand, as `GITHUB_REPOSITORIES` lists them.
+   * `github-repositories-wire.ts` declares the answer.
+   */
+  GITHUB_APP_REPOSITORIES: "/api/github/app-repositories",
   /** Whether the account has connected its GitHub (GET). `github-connection-wire.ts` declares the answer. */
   GITHUB_CONNECTION: "/api/github/connection",
   /**

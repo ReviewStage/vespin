@@ -33,6 +33,13 @@ export const githubRepositorySchema = EffectSchema.Struct({
   private: EffectSchema.Boolean,
   updatedAt: countedNumber,
   access: optionalReadingUnknown(EffectSchema.Literals(Object.values(GITHUB_ACCESS))),
+  /**
+   * Whether the workspace reaches this repository through its App
+   * installation: false where a member unchecked it, so no task or agent
+   * starts on it through the App. Only a listing's App repositories carry it,
+   * and one without it reads as checked.
+   */
+  checked: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
 export type GitHubRepository = typeof githubRepositorySchema.Type;
