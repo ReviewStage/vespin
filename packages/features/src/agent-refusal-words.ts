@@ -29,7 +29,7 @@ export const DEFAULT_SAVE_FAILED_NOTE = "The default could not be saved. Try aga
 
 export const NOT_HEARD_BACK = "No answer came back.";
 
-export const SHARED_FAILURE_NOTE = {
+const SHARED_FAILURE_NOTE = {
   [AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE]: REPOSITORY_UNREACHED_NOTE,
   [AGENT_CALL_FAILURE.GITHUB_UNANSWERED]: "GitHub didn't answer.",
   [AGENT_CALL_FAILURE.MESSAGE_TOO_LONG]: "That message is too long.",
@@ -49,10 +49,9 @@ const START_RETIRED = "This agent has ended. Start a new one.";
 
 const MESSAGE_RETIRED = "This agent has ended. Continue in a new one.";
 
-export const HOST_REMOVED =
-  "This machine was removed. Start a new agent in the cloud or add it again.";
+const HOST_REMOVED = "This machine was removed. Start a new agent in the cloud or add it again.";
 
-export const MESSAGE_NOT_SENT = "The message could not be sent.";
+const MESSAGE_NOT_SENT = "The message could not be sent.";
 
 export const STOP_FAILED = "The agent could not be stopped. Try again.";
 
@@ -131,13 +130,13 @@ export function localAgentRefusalWords(
   }
 }
 
-export function deviceAwayWords(device: RefusingDevice | undefined): string {
+function deviceAwayWords(device: RefusingDevice | undefined): string {
   return `${device?.name ?? UNNAMED_DEVICE} is offline. Unpushed changes stay on it.`;
 }
 
-export const ACTION = { START: "start an agent", MESSAGE: "message this agent" } as const;
+const ACTION = { START: "start an agent", MESSAGE: "message this agent" } as const;
 
-export function credentialMissingWords(
+function credentialMissingWords(
   provider: ModelProvider | undefined,
   action: (typeof ACTION)[keyof typeof ACTION],
 ): string {
@@ -146,7 +145,7 @@ export function credentialMissingWords(
   return `Connect ${harness} in Settings to ${action}.`;
 }
 
-export function keyUnreadableWords(action: (typeof ACTION)[keyof typeof ACTION]): string {
+function keyUnreadableWords(action: (typeof ACTION)[keyof typeof ACTION]): string {
   return `Your saved API key can't be read. Save it again in Settings to ${action}.`;
 }
 
@@ -165,7 +164,7 @@ const BILLING_REQUIRED_WORDS = {
   },
 } as const satisfies Record<BillingRefusal, { manager: string; member: string }>;
 
-export function billingRequiredWords(
+function billingRequiredWords(
   refusal: BillingRefusal | undefined,
   manager: boolean | undefined,
 ): string {
