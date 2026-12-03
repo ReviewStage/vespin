@@ -186,6 +186,24 @@ simulator_rotates() {
         ' "$1"
 }
 
+# Shuts the simulator `$1` down, a simulator already shut down included. Note
+# that `simctl shutdown` fails on one in that state, and a simulator the
+# driver lost mid-flow can stand shut down before the rerun's reboot, which
+# then failed and ended the lane with its flows unrun (run 47092366571,
+# iPhone 5/6: "Unable to shutdown device in current state: Shutdown").
+shutdown_simulator() {
+    local state
+    state=$(xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          process.stdout.write(found?.state ?? "");
+        ' "$1") || return 1
+    [[ "$state" == Shutdown ]] && return 0
+    xcrun simctl shutdown "$1"
+}
+
 # Prints whether the simulator `$1` stands its tabs as a rail at the window's
 # side, read from its device type as `simulator_rotates` reads it: `true` for
 # the folded iPhone Duo, whose short window draws its tab bar and its bar's
@@ -742,7 +760,7 @@ rerun_switcher_hidden() {
     # Note that each step of the reboot is checked, because this runs under
     # `||`, where a failed command does not stop the script, as the rerun
     # after a hang checks its own.
-    xcrun simctl shutdown "$1" || return 1
+    shutdown_simulator "$1" || return 1
     boot_simulator "$1" || return 1
     # Note that the app is installed before the warm-up, since an erase in
     # the reboot takes it, and the warm-up's push needs it there.
@@ -811,7 +829,7 @@ rerun_hung() {
     # Note that each step of the reboot is checked, because this runs under
     # `||`, where a failed command does not stop the script, and a shutdown
     # that failed would leave the hung simulator booted for the rerun.
-    xcrun simctl shutdown "$1" || return 1
+    shutdown_simulator "$1" || return 1
     boot_simulator "$1" || return 1
     # Note that the app is installed before the warm-up, since an erase in
     # the reboot takes it, and the warm-up's push needs it there.
