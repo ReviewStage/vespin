@@ -243,6 +243,8 @@ function fakeService() {
   const itemsAsked: (string | undefined)[] = [];
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
+  /** How a plan's inbox read by sync id is answered past the id named; none answers it as one read whole. */
+  let scopeBySync: ((sync: string) => Effect.Effect<unknown>) | undefined;
   let cursor = AGENT_CURSOR_START;
 
   let transcript:
@@ -515,6 +517,12 @@ function fakeService() {
             return transcriptLive(params.id, params.call, poll !== undefined, poll?.after);
           case TASK_INBOX_READ.name:
             if (poll === undefined) asked.push(`description-inbox-live:${params.id}`);
+
+            if (params.sync !== undefined && scopeBySync !== undefined) {
+              asked.push(`task-inbox-sync:${params.sync}`);
+
+              return scopeBySync(params.sync);
+            }
 
             return scopeLive(poll !== undefined, poll?.after);
           case ACCOUNT_INBOX_READ.name:
@@ -1182,6 +1190,9 @@ function fakeService() {
     sealScope: (next: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined) => {
       scope = next;
     },
+    answerScopeBySync: (answer: (sync: string) => Effect.Effect<unknown>) => {
+      scopeBySync = answer;
+    },
     commitIn: (txid: string | undefined) => {
       committedIn = txid === undefined ? {} : { txid };
     },
@@ -1640,6 +1651,7 @@ export function subject(
       answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
+      answerScopeBySync: service.answerScopeBySync,
       sealAccount: service.sealAccount,
       sealItems: service.sealItems,
       answerOlder: service.answerOlder,

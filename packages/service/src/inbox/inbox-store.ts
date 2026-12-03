@@ -41,6 +41,7 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  memberSync,
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
@@ -1514,7 +1515,8 @@ type LiveMessageRow = (typeof SCOPE_INBOX_PARTS.messages.row)["Encoded"];
 
 const sibling = alias(inboxMessage, "sibling");
 
-function scopeLiveStatements(scope: InboxScope) {
+/** The items a scope's inbox carries: every open one, and the latest `MAX_ITEMS_READ` settled. */
+function scopeCarried(scope: InboxScope): SQL | undefined {
   const latestSettled = queryBuilder
     .select({ id: inboxItem.id })
     .from(inboxItem)
@@ -1522,13 +1524,14 @@ function scopeLiveStatements(scope: InboxScope) {
     .orderBy(...LATEST_FIRST)
     .limit(INBOX_BOUNDS.MAX_ITEMS_READ);
 
-  return itemsLiveStatements(
-    scope.userId,
-    and(
-      inScope(scope),
-      or(eq(inboxItem.status, INBOX_STATUS.OPEN), inArray(inboxItem.id, latestSettled)),
-    ),
+  return and(
+    inScope(scope),
+    or(eq(inboxItem.status, INBOX_STATUS.OPEN), inArray(inboxItem.id, latestSettled)),
   );
+}
+
+function scopeLiveStatements(scope: InboxScope) {
+  return itemsLiveStatements(scope.userId, scopeCarried(scope));
 }
 
 function itemsLiveStatements(readerId: string, read: SQL | undefined) {
@@ -1940,6 +1943,131 @@ export function inboxSearchStatements(userId: string, found: readonly string[]) 
 
 export function taskInboxLiveStatements(userId: string, taskId: string) {
   return scopeLiveStatements({ userId, scope: INBOX_SCOPE.TASK, id: taskId });
+}
+
+/** That one of `keys`, a moved row's of `table`, names a row that no longer stands, as a message withdrawn does, which names no item. */
+function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
+  if (keys.length === 0) return undefined;
+
+  return sql`exists (select 1 from jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id) where not exists (select 1 from ${table} where ${table.id} = moved.id::uuid))`;
+}
+
+/**
+ * The items of a task's inbox what moved could move: each that moved
+ * itself, and each whose thread, files, or a reader's marks moved, by the
+ * rows that moved; each that waits on a member who joined or left its
+ * workspace, as its addressee or its task's assignee, since who it waits on
+ * reads their membership; and every one where the task moved, whose
+ * assignee its items wait on, or where a message or a file that moved
+ * stands no longer, since a gone row names no item. Note that an agent
+ * moving moves none, since an item reads nothing of its agent but whether
+ * the reader sees it, which its GitHub access decides and which stands from
+ * the agent's start; and that a name moving moves none, since a user's row
+ * names no task, so a new name shows on the read's next whole answer.
+ */
+function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
+  const messages = moved.keys(inboxMessageSync, inboxMessage.id);
+  const files = moved.keys(attachmentSync, attachment.id);
+  const marks = moved.keys(inboxItemReadSync, inboxItemRead.id);
+  const members = moved.topics(memberSync, TOPIC.ACCOUNT);
+
+  const assigned =
+    members.length === 0
+      ? undefined
+      : inArray(
+          inboxItem.taskId,
+          queryBuilder
+            .select({ id: task.id })
+            .from(task)
+            .where(liveKeysIn(task.assigneeId, members)),
+        );
+
+  const whole = or(
+    moved.keys(taskSync, task.id).includes(taskId) ? sql`true` : undefined,
+    goneAmong(inboxMessage, messages),
+    goneAmong(attachment, files),
+  );
+
+  const itemsOf = (
+    column: AnyPgColumn,
+    table: AnyPgTable,
+    key: AnyPgColumn,
+    keys: readonly string[],
+  ) =>
+    keys.length === 0
+      ? undefined
+      : inArray(
+          inboxItem.id,
+          queryBuilder.select({ id: column }).from(table).where(liveKeysIn(key, keys)),
+        );
+
+  return (
+    or(
+      liveKeysIn(inboxItem.id, moved.keys(inboxItemSync, inboxItem.id)),
+      itemsOf(inboxMessage.itemId, inboxMessage, inboxMessage.id, messages),
+      itemsOf(attachment.inboxItemId, attachment, attachment.id, files),
+      itemsOf(inboxItemRead.itemId, inboxItemRead, inboxItemRead.id, marks),
+      liveKeysIn(inboxItem.addresseeId, members),
+      assigned,
+      whole,
+    ) ?? sql`false`
+  );
+}
+
+/** A task's inbox past a sync id: the items it carries that what moved could move (`movedTaskItems`), each whole, with its thread and files, as its whole read carries one. */
+export function taskInboxDeltaStatements(userId: string, taskId: string, moved: SyncMoved) {
+  return itemsLiveStatements(
+    userId,
+    and(
+      scopeCarried({ userId, scope: INBOX_SCOPE.TASK, id: taskId }),
+      movedTaskItems(taskId, moved),
+    ),
+  );
+}
+
+/**
+ * Of the items what moved names, those a task's inbox reader may never be
+ * told are gone, each selected as `id`: each that stands but that the
+ * reader does not see, as every item of a task it no longer reaches, or an
+ * item of an agent on another member's own GitHub token, so no key reaches
+ * a reader who never held it or lost it; and each that no longer stands.
+ * Note that a deleted item answers the read whole (`taskInboxLost`), but
+ * one deleted after that look, as its agent is, would otherwise be missed
+ * here and named gone, so it is held back until the window its delete
+ * stands in answers whole.
+ */
+export function taskInboxWithheld(userId: string, moved: SyncMoved) {
+  const keys = JSON.stringify(moved.keys(inboxItemSync, inboxItem.id));
+
+  return queryBuilder
+    .select({ id: sql<string>`moved.id`.as("id") })
+    .from(sql`jsonb_array_elements_text(${keys}::jsonb) as moved(id)`)
+    .leftJoin(inboxItem, sql`${inboxItem.id} = moved.id::uuid`)
+    .where(or(isNull(inboxItem.id), not(itemVisibleTo(userId))));
+}
+
+/**
+ * Of the items what moved names, those that no longer stand, each selected
+ * as `id`, which answer a task's inbox whole: a deleted row says nothing of
+ * whether its reader could see it, as an item of a deleted agent on another
+ * member's token, so its key is never answered gone; none where no item moved.
+ */
+export function taskInboxLost(moved: SyncMoved) {
+  const keys = moved.keys(inboxItemSync, inboxItem.id);
+
+  if (keys.length === 0) return undefined;
+
+  return queryBuilder
+    .select({ id: sql<string>`moved.id`.as("id") })
+    .from(sql`jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as moved(id)`)
+    .where(
+      notExists(
+        queryBuilder
+          .select({ one: inboxItem.id })
+          .from(inboxItem)
+          .where(sql`${inboxItem.id} = moved.id::uuid`),
+      ),
+    );
 }
 
 export function memberAgentInboxLiveStatements(userId: string, agentId: string) {

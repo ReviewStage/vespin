@@ -52,9 +52,11 @@ import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   fakeWorkspaceSeams,
   getTestDB,
@@ -174,6 +176,7 @@ import {
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
+import type { SyncMoved } from "../sync/live-query.js";
 import { Sync, type SyncService } from "../sync/watch.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
@@ -196,6 +199,7 @@ import { liveProcedures } from "./live-procedures.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
+import { taskInboxRead } from "./reads/scope-inbox.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
 
 /**
@@ -2793,6 +2797,169 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         }
 
         assert.ok(!JSON.stringify(answered).includes(added));
+      }),
+  );
+});
+
+/** A task's inbox asked as `bearer` in delta mode past `sync` ("" for none yet), its parts decoded. */
+const askTaskInbox = (bearer: string, taskId: string, sync: string) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/task-inbox?id=${taskId}`, sync),
+    (body) => Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(body).queries,
+  );
+
+/** Threads the member's agent on the task opens, each under its own key; their item ids, in order. */
+const openThreads = (
+  userId: string,
+  on: { readonly taskId: string; readonly agentId: string },
+  keys: readonly string[],
+) =>
+  Effect.forEach(keys, (key) =>
+    Effect.map(
+      postInboxThread({ userId, ...on }, { key, title: `Thread ${key}`, body: "It is up." }),
+      (posted) => Result.getOrThrow(posted).id,
+    ),
+  );
+
+/** Each item's id and who it waits on, as a part of a task's inbox carries them. */
+const waitsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  (part.rows ?? []).map((row) => {
+    // SAFETY: an items part's rows are the read's own rows, each carrying its id and who it waits on.
+    const { id, waitsOn } = row as { readonly id: string; readonly waitsOn?: string };
+
+    return [id, waitsOn];
+  });
+
+/** The ids `statement` selects, run as raw SQL. */
+const selectedIds = (statement: Option.Option<LiveStatement> | undefined) =>
+  Effect.gen(function* () {
+    assert.ok(statement !== undefined && Option.isSome(statement));
+    const sql = yield* SqlClient.SqlClient;
+
+    const rows = yield* sql.unsafe<{ readonly id: string }>(statement.value.sql, [
+      ...statement.value.params,
+    ]);
+
+    return rows.map((row) => row.id).toSorted();
+  });
+
+/** What moved, as a window names it: these inbox items alone. */
+const itemsMoved = (ids: readonly string[]): SyncMoved => ({
+  keys: (table) => (table === inboxItemSync ? ids : []),
+  topics: () => [],
+});
+
+it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
+  it.effect(
+    "a build that names no sync id is answered the inbox whole, as before; one past its sync id the item that moved alone, one moved off the task gone, nothing of another task's, and whole once an item is deleted",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const task = yield* startTask(dana, { name: "Teammate invitations" });
+        const other = yield* startTask(dana, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, task.workspaceId, task.id);
+
+        const [moving, offTask, standing] = yield* openThreads(dana, { taskId: task.id, agentId }, [
+          "review",
+          "deploy",
+          "standup",
+        ]);
+
+        const elsewhere = yield* openItem(dana);
+        assert.ok(moving !== undefined && offTask !== undefined && standing !== undefined);
+        const withdrawn = randomUUID();
+        yield* postInboxMessage(dana, standing, { text: "Wrong thread", clientKey: withdrawn });
+        yield* postInboxMessage(dana, standing, { text: "On it", clientKey: randomUUID() });
+
+        const released = yield* askScope({
+          bearer: dana,
+          path: "/api/live/task-inbox",
+          id: task.id,
+        });
+
+        assert.equal(released.status, HOSTED_HTTP_STATUS.OK);
+        const whole = Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(released.body).queries;
+        assert.deepEqual(idsOf(whole.items), [moving, offTask, standing].toSorted());
+        assert.equal(whole.items.sync, undefined, "a build from before sync ids is told none");
+
+        const first = yield* askTaskInbox(dana, task.id, "");
+        assert.deepEqual(idsOf(first.items), idsOf(whole.items));
+        const past = first.items.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* postInboxMessage(dana, moving, { text: "On it", clientKey: randomUUID() });
+        const db = yield* Database;
+        yield* db.update(inboxItem).set({ taskId: other.id }).where(eq(inboxItem.id, offTask));
+        yield* markInboxItemRead(dana, elsewhere);
+        const moved = yield* askTaskInbox(dana, task.id, past);
+
+        assert.deepEqual([idsOf(moved.items), moved.items.gone], [[moving], [offTask]]);
+        assert.equal(moved.items.sync?.past, past);
+        const next = moved.items.sync?.next;
+        assert.ok(next !== undefined);
+
+        // Note that a message withdrawn before the member's last moves no item row, and names no item once it is gone, so the hold is let run to its end rather than holding the test where nothing were taken.
+        yield* withdrawInboxMessage(dana, standing, withdrawn);
+        const asked = yield* Effect.forkChild(askTaskInbox(dana, task.id, next));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const unsaid = yield* Fiber.join(asked);
+        assert.ok(idsOf(unsaid.items).includes(standing), "its item comes again");
+        assert.ok(!clientKeysOf(unsaid.messages).includes(withdrawn), "without the message");
+        const after = unsaid.items.sync?.next;
+        assert.ok(after !== undefined);
+
+        yield* db.delete(inboxItem).where(eq(inboxItem.id, moving));
+        const deleted = yield* askTaskInbox(dana, task.id, after);
+
+        assert.deepEqual(
+          [deleted.items.sync?.past, idsOf(deleted.items), deleted.items.gone],
+          [undefined, [standing], undefined],
+          "a deleted item answers the inbox whole, its key named gone to no one",
+        );
+      }),
+  );
+
+  it.effect(
+    "an ask whose addressee leaves the workspace comes again to wait on another; and a member is told no key of an item it does not see or that no longer stands, which answers the read whole",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const invites = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(invites.workspaceId, eli);
+        const agentId = yield* openTaskAgent(dana, invites.workspaceId, invites.id);
+        const [addressed] = yield* openThreads(dana, { taskId: invites.id, agentId }, ["review"]);
+        assert.ok(addressed !== undefined);
+        const db = yield* Database;
+        yield* db.update(inboxItem).set({ addresseeId: eli }).where(eq(inboxItem.id, addressed));
+        const whole = yield* askTaskInbox(dana, invites.id, "");
+        assert.deepEqual(waitsOf(whole.items), [[addressed, eli]]);
+        const past = whole.items.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* leaveWorkspace(invites.workspaceId, eli);
+        const moved = yield* askTaskInbox(dana, invites.id, past);
+        assert.deepEqual(waitsOf(moved.items), [[addressed, dana]]);
+        const deleted = randomUUID();
+
+        const withheld = (reader: string) =>
+          taskInboxRead.delta?.withheld?.(
+            { userId: reader, id: invites.id },
+            itemsMoved([addressed, deleted]),
+          ).items;
+
+        assert.deepEqual(yield* selectedIds(withheld(eli)), [addressed, deleted].toSorted());
+        assert.deepEqual(yield* selectedIds(withheld(dana)), [deleted]);
+
+        assert.deepEqual(
+          yield* selectedIds(
+            taskInboxRead.delta?.lost?.(
+              { userId: dana, id: invites.id },
+              itemsMoved([addressed, deleted]),
+            ),
+          ),
+          [deleted],
+        );
       }),
   );
 });

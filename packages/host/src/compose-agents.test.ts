@@ -22,7 +22,11 @@ import {
   INBOX_STATUS,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import type { TranscriptNowAnswer } from "@repo/features/live-wire";
+import {
+  LIVE_POLL_URL,
+  type SealedLiveQueryWire,
+  type TranscriptNowAnswer,
+} from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type {
   RepositoryOverviewConversationAnswerView,
@@ -944,6 +948,120 @@ it.effect(
         [true, true],
       );
     }),
+);
+
+/** A plan's inbox answered by sync id: its items' rows, where it stands, and the items gone. */
+function syncedScope(
+  items: readonly unknown[],
+  sync: { readonly past?: string; readonly next: string },
+  gone: readonly string[] = [],
+) {
+  const part = (rows: readonly unknown[], partGone: readonly string[]): SealedLiveQueryWire => ({
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: 0,
+    rows,
+    sync,
+    ...(partGone.length === 0 ? undefined : { gone: partGone }),
+  });
+
+  return {
+    url: LIVE_POLL_URL,
+    queries: { items: part(items, gone), messages: part([], []), files: part([], []) },
+  };
+}
+
+it.effect(
+  "behind Instant surfaces, a plan's inbox read by sync id lays what moved over the items it holds, each where it stood and the one gone let go, and a relaunch draws them at once and asks only past their id",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const [kept, moved, gone] = [
+        "0b6c2f4e-8a1d-4c3b-9e7f-1a2b3c4d5e01",
+        "0b6c2f4e-8a1d-4c3b-9e7f-1a2b3c4d5e02",
+        "0b6c2f4e-8a1d-4c3b-9e7f-1a2b3c4d5e03",
+      ] as const;
+
+      const rowOf = (id: string, updatedAt: number, title: string) => ({
+        ...ITEM_ROW,
+        id,
+        key: id,
+        title,
+        updatedAt: ITEM.updatedAt + updatedAt,
+      });
+
+      const answers = new Map([
+        [
+          "",
+          syncedScope([rowOf(kept, 3, "Kept"), rowOf(moved, 2, "Moved"), rowOf(gone, 1, "Gone")], {
+            next: "10",
+          }),
+        ],
+        [
+          "10",
+          syncedScope([rowOf(moved, 2, "Moved, retitled")], { past: "10", next: "11" }, [gone]),
+        ],
+      ]);
+
+      const drawn = (harness: Effect.Success<ReturnType<typeof subject>>) => {
+        const read = heldOf(harness.told, PLAN_SCOPE);
+        const rows = isRecord(read) && Array.isArray(read.rows) ? read.rows : [];
+
+        return {
+          kept: isRecord(read) ? read.kept : undefined,
+          // SAFETY: a plan's inbox is told as inbox items.
+          items: (rows as readonly InboxItem[]).map((item) => [item.id, item.title]),
+        };
+      };
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      yield* first.local.open("user-dana", before.refused);
+      before.answerScopeBySync((sync) => {
+        const answer = answers.get(sync);
+
+        return answer === undefined ? Effect.never : Effect.succeed(answer);
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* before.acts.AGENTS_INBOX_FOLLOW.hold(PLAN_SCOPE);
+          yield* before.open;
+          yield* nextPoll;
+
+          assert.deepEqual(drawn(before), {
+            kept: undefined,
+            items: [
+              [kept, "Kept"],
+              [moved, "Moved, retitled"],
+            ],
+          });
+        }),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      yield* second.local.open("user-dana", after.refused);
+      after.answerScopeBySync(() => Effect.never);
+      yield* after.acts.AGENTS_INBOX_FOLLOW.hold(PLAN_SCOPE);
+      yield* after.open;
+      yield* settled;
+
+      assert.deepEqual(drawn(after), {
+        kept: true,
+        items: [
+          [kept, "Kept"],
+          [moved, "Moved, retitled"],
+        ],
+      });
+      assert.deepEqual(
+        after.asked.filter((each) => each.startsWith("task-inbox-sync:")),
+        ["task-inbox-sync:11"],
+      );
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
 );
 
 /** Whether the last telling of a plan's inbox, and of the account's items, holds the item as `holds` reads it. */
