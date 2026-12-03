@@ -451,6 +451,81 @@ test.each([
   },
 );
 
+/** Stands the log's scroll at `top` and says so as the browser does, with a `scroll` event. */
+function scrollLogTo(log: Element, top: number): void {
+  Object.defineProperty(log, "scrollTop", { configurable: true, get: () => top, set: () => {} });
+  log.dispatchEvent(new Event("scroll"));
+}
+
+/** A touch on the log at `clientY`, as a finger stands on it. Note that jsdom builds no `Touch`, so the event carries its touches as plain points. */
+function touchAt(log: Element, kind: string, clientY: number): void {
+  const event = new Event(kind, { bubbles: true });
+  Object.defineProperty(event, "touches", { value: [{ clientY }] });
+  log.dispatchEvent(event);
+}
+
+test("a chat the reader pressed in asks for no older page as a row above re-measures and moves the scroll up under them", async () => {
+  stand(400);
+  const { container, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+  const row = log.querySelector("[data-row-key]") ?? assert.fail("a row stands");
+
+  // The reader presses a row, to select its words or open its thread, and lets go: no scroll of theirs.
+  await act(async () => {
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  });
+
+  // Note that a row above the view measured shorter moves the scroll up by as much (`VirtualRows`, `anchorTo: "end"`), with no input of the reader's.
+  await act(async () => {
+    scrollLogTo(log, 300);
+    scrollLogTo(log, 260);
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  assert.deepEqual(
+    older,
+    [],
+    "no page is read above the drawn rows by a scroll the reader did not make",
+  );
+});
+
+test.each([
+  {
+    name: "a touch drawn down",
+    move: (log: Element) => {
+      touchAt(log, "touchstart", 100);
+      touchAt(log, "touchmove", 160);
+    },
+  },
+  {
+    name: "Page Up",
+    move: (log: Element) => {
+      log.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "PageUp" }));
+    },
+  },
+])(
+  "a chat too short to scroll reads the page above as the reader moves toward its top by $name",
+  async ({ move }) => {
+    stand(0);
+    const { container, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+    const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+    assert.deepEqual(older, [], "nothing is read as the chat opens");
+
+    await act(async () => {
+      move(log);
+
+      for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+    });
+    await settleQueries();
+
+    assert.deepEqual(older, [11], "the reader reaches the page above without a wheel");
+  },
+);
+
 test("the message over a gap holds its head as the reader's read closes the gap under it", async () => {
   const { frames } = await openKept(
     { messages: [...said_(12, 11), ...said_(3, 1)], gaps: [{ above: 11, below: 3 }] },

@@ -36,6 +36,20 @@ const NEAR_TOP_SCREENS = 1;
 /** The events only a reader gives a log: a wheel, a touch, a key, or a press on its scroller or scrollbar. */
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
+/** How long after the reader's wheel, touch, or key, or a scroll of theirs, a scroll is still theirs, as the scroll they started runs on. */
+const READER_SCROLL_MS = 500;
+
+/** The keys that scroll a log toward its top. */
+const KEYS_TOWARD_TOP: ReadonlySet<string> = new Set(["PageUp", "Home", "ArrowUp"]);
+
+/** Whether `target` takes typed words, where a key moves the caret rather than the log. */
+function typesWords(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+  );
+}
+
 const NO_KEYS: readonly string[] = [];
 
 export class ConversationPlace {
@@ -159,8 +173,9 @@ export function Conversation({
   const keepsToEnd = useRef(stuck);
   keepsToEnd.current = stuck;
 
-  /** Whether the reader has moved the log themselves (`READER_SCROLLS`), so a scroll upward is theirs rather than a row measured or a page laid. */
-  const reader = useRef(false);
+  /** When the reader last moved the log with a wheel, a touch, or a key, or a scroll of theirs ran, by the events' clock; and whether they hold a pointer down on it, as on its scrollbar. */
+  const readerAt = useRef(Number.NEGATIVE_INFINITY);
+  const pressed = useRef(false);
 
   const askOlder = useCallback(
     (scrolled = false) => {
@@ -178,32 +193,82 @@ export function Conversation({
     [list],
   );
 
-  // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a turn of the wheel upward asks for it where the log stands too short to scroll.
+  // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a wheel turned up, a touch drawn down, or a key toward the top asks for it at once, which reaches it where the log stands too short to scroll.
   useEffect(() => {
     const box = list.current;
 
     if (box === null) return undefined;
+    const page = box.ownerDocument;
+    let touchedAt: number | undefined;
 
     const moved = (event: Event) => {
-      reader.current = true;
-
-      if (event instanceof WheelEvent && event.deltaY < 0) askOlder();
+      readerAt.current = event.timeStamp;
     };
 
-    for (const kind of READER_SCROLLS) box.addEventListener(kind, moved, { passive: true });
+    const wheeled = (event: WheelEvent) => {
+      moved(event);
+
+      if (event.deltaY < 0) askOlder();
+    };
+
+    const keyed = (event: KeyboardEvent) => {
+      if (typesWords(event.target)) return;
+      moved(event);
+
+      if (KEYS_TOWARD_TOP.has(event.key)) askOlder();
+    };
+
+    const touched = (event: TouchEvent) => {
+      moved(event);
+      touchedAt = event.touches[0]?.clientY;
+    };
+
+    const drawn = (event: TouchEvent) => {
+      moved(event);
+      const at = event.touches[0]?.clientY;
+
+      if (touchedAt !== undefined && at !== undefined && at > touchedAt) askOlder();
+    };
+
+    const held = () => {
+      pressed.current = true;
+    };
+
+    const letGo = () => {
+      pressed.current = false;
+    };
+
+    box.addEventListener("wheel", wheeled, { passive: true });
+    box.addEventListener("keydown", keyed, { passive: true });
+    box.addEventListener("touchstart", touched, { passive: true });
+    box.addEventListener("touchmove", drawn, { passive: true });
+    box.addEventListener("pointerdown", held, { passive: true });
+    page.addEventListener("pointerup", letGo, { passive: true });
+    page.addEventListener("pointercancel", letGo, { passive: true });
 
     return () => {
-      for (const kind of READER_SCROLLS) box.removeEventListener(kind, moved);
+      box.removeEventListener("wheel", wheeled);
+      box.removeEventListener("keydown", keyed);
+      box.removeEventListener("touchstart", touched);
+      box.removeEventListener("touchmove", drawn);
+      box.removeEventListener("pointerdown", held);
+      page.removeEventListener("pointerup", letGo);
+      page.removeEventListener("pointercancel", letGo);
     };
   }, [list, askOlder]);
 
+  // Note that a scroll is the reader's only while they hold a pointer on the log or just moved it, each scroll of theirs keeping the next one theirs as it runs on, so a row measured, a link brought in, or the log widening never reads the page above.
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
       const element = event.currentTarget;
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
+      const theirs = pressed.current || event.timeStamp - readerAt.current <= READER_SCROLL_MS;
 
-      if (up && reader.current) askOlder(true);
+      if (!theirs) return;
+      readerAt.current = event.timeStamp;
+
+      if (up) askOlder(true);
     },
     [askOlder],
   );
