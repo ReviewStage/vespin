@@ -1,4 +1,3 @@
-
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
@@ -19,6 +18,7 @@ const LAUNCH_ARGUMENT = {
   LAND_MANAGER_CHAT: "landManagerChat",
   LONG_LISTS: "longLists",
   LAND_ROWS: "landRows",
+  HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
@@ -137,6 +137,10 @@ export function launchLandManagerChat(): boolean {
 
 export function launchLandRows(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.LAND_ROWS);
+}
+
+export function launchHoldsTasksRead(): boolean {
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_TASKS_READ);
 }
 
 export function launchResetCredits(): boolean {

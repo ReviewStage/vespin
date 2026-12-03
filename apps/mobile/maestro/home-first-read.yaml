@@ -1,0 +1,51 @@
+# home-first-read.yaml -- Home read down while its tasks still read, its Unread Managers alone drawn, counts none of the old tasks the read lands as "↑ N new": the first read of the workspace's tasks is the list's baseline, not news.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that Home stands on a compact window alone, so an iPad, whose
+# sidebar lists the tasks, launches and checks nothing more.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture with `-holdTasksRead true`, which
+# holds the task list's first read at READING, the list holding the
+# workspace's Managers alone, fourteen more of them unread
+# (`fixture-host.ts`'s `HELD_READ_MANAGERS`), and lands the fixture's tasks
+# 25 seconds after launch (`compose-mobile.ts`'s
+# `HELD_TASKS_READ_LANDS_AFTER`); nothing reaches a server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      holdTasksRead: "true"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Home
+      - extendedWaitUntil:
+          visible: "Unread manager 1"
+          timeout: 15000
+      # Read down Unread's Managers while the tasks still read, well past
+      # the list's top (`new-above.tsx`'s `LIST_AWAY`).
+      - swipe:
+          start: "50%, 65%"
+          end: "50%, 35%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: home-first-read-reading
+      # Read on down to My tasks, which stands only once the read landed.
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "My tasks"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertNotVisible: "\\d+ new"
+      - takeScreenshot: home-first-read-landed

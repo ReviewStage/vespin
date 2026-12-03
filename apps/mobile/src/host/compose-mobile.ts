@@ -96,6 +96,8 @@ const LANDED_ROWS_EVERY = "5 seconds";
 
 const LANDED_ROWS = 40;
 
+const HELD_TASKS_READ_LANDS_AFTER = "25 seconds";
+
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
 export const SERVICE_ORIGIN = process.env.EXPO_PUBLIC_SERVICE_ORIGIN ?? LINK_ORIGIN;
@@ -151,6 +153,7 @@ export interface MobileHostOptions {
   readonly fixtureLandManagerChat?: boolean | undefined;
   readonly fixtureLongLists?: boolean | undefined;
   readonly fixtureLandRows?: boolean | undefined;
+  readonly fixtureHoldTasksRead?: boolean | undefined;
   readonly fixtureResetCredits?: boolean | undefined;
   readonly fixtureDescriptionDiagram?: boolean | undefined;
   readonly fixtureRefusesWrites?: boolean | undefined;
@@ -316,7 +319,12 @@ const servedActPort = (
 const stagedFixture = (
   fixtureHost: Pick<
     typeof FixtureHost,
-    "stageFixture" | "landThread" | "landManagerMessage" | "landRows"
+    | "stageFixture"
+    | "landThread"
+    | "landManagerMessage"
+    | "landRows"
+    | "holdTasksRead"
+    | "landTasksRead"
   >,
   state: AppStateStore,
   updateNeeded: boolean,
@@ -330,6 +338,7 @@ const stagedFixture = (
   dueReminder: boolean,
   longLists: boolean,
   landRows: boolean,
+  holdTasksRead: boolean,
   descriptionDiagram: boolean,
   suggestion: boolean,
 ) =>
@@ -337,6 +346,8 @@ const stagedFixture = (
     Effect.gen(function* () {
       const { stageFixture, landThread, landManagerMessage } = fixtureHost;
       const landRow = fixtureHost.landRows;
+
+      if (holdTasksRead) fixtureHost.holdTasksRead(state);
       stageFixture(
         state,
         updateNeeded,
@@ -379,6 +390,14 @@ const stagedFixture = (
           Effect.sync(() => landRow(state)).pipe(
             Effect.delay(LANDED_ROWS_EVERY),
             Effect.repeat({ times: LANDED_ROWS - 1 }),
+          ),
+        );
+      }
+
+      if (holdTasksRead) {
+        yield* Effect.forkScoped(
+          Effect.sync(() => fixtureHost.landTasksRead(state)).pipe(
+            Effect.delay(HELD_TASKS_READ_LANDS_AFTER),
           ),
         );
       }
@@ -550,6 +569,7 @@ export function composeMobile(
               options.fixtureDueReminder === true,
               options.fixtureLongLists === true,
               options.fixtureLandRows === true,
+              options.fixtureHoldTasksRead === true,
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
             );
