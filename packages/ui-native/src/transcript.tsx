@@ -3222,9 +3222,6 @@ export function AgentTranscript({
   // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
   const scrolledTo = useRef(0);
-  // How tall the list's content and its view stand, which tell whether the reader stands at its end where no scroll of theirs said so.
-  const contentHeight = useRef(0);
-  const viewHeight = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
@@ -3355,15 +3352,13 @@ export function AgentTranscript({
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
   // Note that a row the reader opened is held where they pressed it as its body lands, since the room a short list stands its rows under goes as they outgrow the window, which would carry the row up by that much, the whole of it on a short window such as the folded Duo's. The scroll view keeps the hold within its content, so a row too near the top to stay put stands as low as the content allows.
-  // Note that a held row the list holds no longer, as a gap the reader pressed once its page closes it, lets the hold go: the list follows its end again where it stands, and keeps to it where the reader stands at it, as a list too short to scroll always does.
+  // Note that a held row the list holds no longer, as a gap the reader pressed once its page closes it, lets the hold go: FlashList's own autoscroll follows the end again, which brings a landing row into view only where the reader stands near the end as it lands, measured then, so a page that made the list outgrow its view never pulls the reader from what they pressed; the anchor waits for where the reader's next scroll settles, as after a drag.
   const releaseGone = useCallback(() => {
     const held = opened.current;
 
     if (held === undefined || itemsNow.current.some((item) => itemKey(item) === held.key)) return;
     opened.current = undefined;
     setFollowsEnd(true);
-    anchored.current =
-      contentHeight.current - (scrolledTo.current + viewHeight.current) < ANCHOR_REACH;
   }, []);
 
   // Note that the rows are read for the held row as they change, not only as the content's size does, since a row leaving a list that still fits its view leaves the content's height as it stood, the patched bottom margin taking up its room.
@@ -3385,15 +3380,10 @@ export function AgentTranscript({
   }, [rowTop, releaseGone]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
-  const onContentSize = useCallback(
-    (_width: number, height: number) => {
-      contentHeight.current = height;
-
-      if (anchored.current) list.current?.scrollToEnd({ animated: false });
-      else holdOpened();
-    },
-    [holdOpened],
-  );
+  const onContentSize = useCallback(() => {
+    if (anchored.current) list.current?.scrollToEnd({ animated: false });
+    else holdOpened();
+  }, [holdOpened]);
 
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
@@ -3510,7 +3500,6 @@ export function AgentTranscript({
         style={styles.list}
         onLayout={(event) => {
           setWidth(event.nativeEvent.layout.width);
-          viewHeight.current = event.nativeEvent.layout.height;
 
           // Note that the list resized under a reader at its end keeps the end in view, as an iPad's page column narrows once the split view stands its sidebar and list beside it and its rows reflow taller, which left a page just opened above its end.
           if (anchored.current) list.current?.scrollToEnd({ animated: false });
