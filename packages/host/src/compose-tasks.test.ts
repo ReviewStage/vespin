@@ -24,6 +24,7 @@ import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { polledLive } from "./testing/polled-live.js";
+import { agentListRow } from "./testing/task-list-rows.js";
 import {
   answered,
   BILLING,
@@ -679,12 +680,19 @@ function coldLaunch(directory: string, service: FakeService, instant: boolean) {
   });
 }
 
-it.effect(
-  "behind Instant surfaces, a settled task opened outside the list draws its name at once as a pinned tab holds it after a relaunch, before its read answers, and is let go once that read finds the reader can no longer reach it",
-  () =>
+/** An agent of the billing task, which a link to it holds the task by. */
+const BILLING_AGENT = { ...agentListRow(BILLING, 25), id: "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e" };
+
+it.effect.each([
+  ["a pinned tab holds it", BILLING],
+  ["a link to an agent of it holds it", BILLING_AGENT.id],
+] as const)(
+  "behind Instant surfaces, a settled task opened outside the list draws its name at once as %s after a relaunch, before its read answers, and is let go once that read finds the reader can no longer reach it",
+  ([, held]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      service.taskRowAgents = [BILLING_AGENT];
 
       const before = yield* coldLaunch(directory, service, true);
       yield* before.call("TASKS_LOAD", { taskId: BILLING });
@@ -692,8 +700,9 @@ it.effect(
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
       yield* before.quit;
 
-      // Note that the reader lost the billing task since, so its read answers no row.
+      // Note that the billing task and its agent were deleted since, so its read answers no row.
       service.tasks = [OPEN_TASK];
+      service.taskRowAgents = [];
       const answers = yield* Deferred.make<void>();
       service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
       const reads = () => service.reads.filter((read) => read === `task-rows:${BILLING}`).length;
@@ -702,12 +711,12 @@ it.effect(
       assert.deepEqual(after.names(), ["Teammate invitations"], "no window holds it yet");
       assert.equal(reads(), readBefore, "a kept task no window holds is not read");
 
-      yield* after.call("TASKS_LOAD", { taskId: BILLING });
+      yield* after.call("TASKS_LOAD", { taskId: held });
       assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
 
       yield* Deferred.succeed(answers, undefined);
       yield* after.settled;
-      assert.equal(reads(), readBefore + 1);
+      assert.equal(reads(), readBefore + 1, "it is read again by its own id");
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
 

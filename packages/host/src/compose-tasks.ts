@@ -1434,8 +1434,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           : Effect.void;
       }
 
-      // Note that a task a launch before kept is drawn at once as a window first holds it, and only then read again, so a kept task no window holds costs no read.
-      return Effect.flatMap(collections.restore(id), (kept) => readFresh(id, pass, kept));
+      // Note that a task a launch before kept is drawn at once as a window first holds it, and only then read again, so a kept task no window holds costs no read; it is read by its own id, held through an agent of it or not, so the answer settles the task and every agent of it.
+      return Effect.flatMap(collections.restore(id), (kept) =>
+        kept === undefined ? readFresh(id, pass, false) : readFresh(kept, pass, true),
+      );
     });
 
   /** Reads the task `id` names from the service, where the list holds it not or holds it only as a launch before kept it (`kept`), and draws it as a cold task. */

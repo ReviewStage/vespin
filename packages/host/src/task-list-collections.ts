@@ -297,12 +297,12 @@ export interface TaskListCollections {
   readonly instantMoved: Effect.Effect<void>;
   /**
    * Draws the cold task a launch before kept that `id` names, a task or an
-   * agent of it, as a window first holds it, answering whether it is such a
-   * task no read has answered since, so one to read again; none for any
-   * other. Note that a kept task is drawn only once held, since a window
-   * drawing one would ask nothing of it.
+   * agent of it, as a window first holds it, answering the task's id where
+   * no read has answered it since, so it is read again by its own id, which
+   * answers every agent of it; none for any other. Note that a kept task is
+   * drawn only once held, since a window drawing one would ask nothing of it.
    */
-  readonly restore: (id: string) => Effect.Effect<boolean>;
+  readonly restore: (id: string) => Effect.Effect<string | undefined>;
 }
 
 /**
@@ -1222,15 +1222,15 @@ export function taskListCollections(
           const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);
 
           if (taskId === undefined || !unverified.has(taskId) || plans.holds(taskId)) {
-            return Effect.succeed(false);
+            return Effect.undefined;
           }
 
-          if (!undrawn.has(taskId)) return Effect.succeed(true);
+          if (!undrawn.has(taskId)) return Effect.succeed(taskId);
           undrawn.delete(taskId);
           plansDrawn([taskId]);
           agentsDrawn(coldAgentKeys.filter((key) => coldAgents.row(key)?.taskId === taskId));
 
-          return Effect.as(redraw(), true);
+          return Effect.as(redraw(), taskId);
         }),
     };
   });
