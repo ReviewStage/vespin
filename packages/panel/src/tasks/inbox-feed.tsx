@@ -12,12 +12,14 @@ import {
   FEED_VIEW,
   type FeedAgentFailed,
   type FeedEntry,
+  type FeedFresh,
   type FeedLaid,
   type FeedManagerThread,
   type FeedOrder,
   type FeedTaskThread,
   type FeedView,
   feedEntryRead,
+  feedFresh,
   feedInboxCount,
   feedLaidRead,
   feedLay,
@@ -116,6 +118,7 @@ import {
   TEXT_BUTTON_TONE,
   TextButton,
   Tooltip,
+  useChangedAround,
   useMinute,
   useNearView,
   useNewAbove,
@@ -1046,9 +1049,12 @@ function TaskThreadBody({
     }),
   );
 
+  // Note that replies that landed since the feed laid the card take New, so the reader finds what came while they read on.
+  const fresh = useFreshReplies(row.id);
+
   const newAt = newLineAt(
     shown.map((each) => itemLineMessage(each, readerId)),
-    line,
+    fresh?.first ?? line,
   );
 
   const newId = newAt === undefined ? undefined : shown[newAt]?.id;
@@ -1173,6 +1179,8 @@ function TaskThreadCard({
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
   const faded = useKeptCard(entry.key);
+  const fresh = useFreshReplies(entry.key);
+  usePlaceName(entry.key, place);
 
   const drafted: ItemDrafted =
     inboxes === undefined
@@ -1211,6 +1219,8 @@ function TaskThreadCard({
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDue)}
       faded={faded}
+      fresh={fresh?.count}
+      freshMore={fresh?.more}
     >
       <CardOptionKeys current={current}>
         <TaskThread
@@ -1584,7 +1594,8 @@ function ManagerThreadCard({
     }),
   );
 
-  const newAt = newLineAt(replied, newLine);
+  const fresh = useFreshReplies(entry.key);
+  const newAt = newLineAt(replied, fresh?.first ?? newLine);
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 
   const messages = [thread.root, ...thread.askedEarlier, ...thread.replies].map(
@@ -1690,6 +1701,8 @@ function ManagerThreadCard({
   const place =
     thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
 
+  usePlaceName(entry.key, place);
+
   return (
     <FeedCard
       current={current}
@@ -1702,6 +1715,8 @@ function ManagerThreadCard({
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, onRemoveDue)}
       faded={faded}
+      fresh={fresh?.count}
+      freshMore={fresh?.more}
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -1727,6 +1742,7 @@ function AgentFailedCard({
   const faded = useKeptCard(entry.key);
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
   const label = agentName(agent, agents.models);
+  usePlaceName(entry.key, task?.name ?? label);
 
   const open = () => {
     readEntry(entry, acts);
@@ -2026,6 +2042,30 @@ function useKeptCard(key: string): boolean {
   return useContext(KeptCardsContext).has(key);
 }
 
+const NO_FRESH: ReadonlyMap<string, FeedFresh> = new Map();
+
+// Note that the replies that landed on each card since the feed laid it are told apart here, so a card outside the feed, as a thread drawn whole in its tab, counts none.
+const FreshRepliesContext = createContext<ReadonlyMap<string, FeedFresh>>(NO_FRESH);
+
+function useFreshReplies(key: string): FeedFresh | undefined {
+  return useContext(FreshRepliesContext).get(key);
+}
+
+type PlaceNamed = (key: string, name: string | undefined) => void;
+
+/** Where each card the feed draws tells the name of its place while it stands, so a pill that points at a card can name it. */
+const PlaceNamesContext = createContext<PlaceNamed | undefined>(undefined);
+
+function usePlaceName(key: string, name: string): void {
+  const named = useContext(PlaceNamesContext);
+
+  useEffect(() => {
+    named?.(key, name);
+
+    return () => named?.(key, undefined);
+  }, [named, key, name]);
+}
+
 function useCurrentCard(key: string): boolean {
   const current = useContext(CurrentCardContext);
 
@@ -2295,6 +2335,8 @@ interface FeedSession {
   readonly places: FeedPlaces;
   order: FeedOrder | undefined;
   laid: FeedLaid;
+  /** How recent each card's thread was when the reader last saw it in view, so replies they saw point no pill at it. */
+  readonly seen: Map<string, number>;
 }
 
 // Note that a session is the reader's own as well as the holder's, so an account signed in after another in the same window never stands in the first one's list.
@@ -2306,7 +2348,14 @@ function holderSession(readerId: string | undefined, holderId: string | undefine
   const known = byHolder.get(holderId);
 
   if (known !== undefined) return known;
-  const session: FeedSession = { places: new Map(), order: undefined, laid: FEED_NOTHING_LAID };
+
+  const session: FeedSession = {
+    places: new Map(),
+    order: undefined,
+    laid: FEED_NOTHING_LAID,
+    seen: new Map(),
+  };
+
   byHolder.set(holderId, session);
 
   return session;
@@ -2323,6 +2372,7 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
       session.order = undefined;
       session.laid = laid;
       session.places.clear();
+      session.seen.clear();
       setLayings((count) => count + 1);
     },
     [session],
@@ -2553,6 +2603,80 @@ function OpenedFeed({
     },
   });
 
+  const fresh = useMemo(
+    () =>
+      new Map(
+        cards.flatMap((entry) => {
+          const landed = feedFresh(entry, laidOut.laid, readerId);
+
+          return landed === undefined ? [] : [[entry.key, landed] as const];
+        }),
+      ),
+    [cards, laidOut, readerId],
+  );
+
+  const [seenTick, setSeenTick] = useState(0);
+
+  // Note that a changed card the feed has yet to draw, past its page, stands below every card it draws, so it is pointed at below without a place to measure.
+  const { changed, undrawn } = useMemo(() => {
+    const drawing = new Set(drawn.map((entry) => entry.key));
+
+    const unseen = cards.flatMap((entry) => {
+      const seenAt = session.seen.get(entry.key) ?? Number.NEGATIVE_INFINITY;
+
+      return fresh.has(entry.key) && entry.activityAt > seenAt ? [entry.key] : [];
+    });
+
+    return {
+      changed: unseen.filter((key) => drawing.has(key)),
+      undrawn: unseen.filter((key) => !drawing.has(key)),
+    };
+  }, [cards, drawn, fresh, session, seenTick]);
+
+  const onSeen = useCallback(
+    (key: string) => {
+      const at = byKey.get(key)?.activityAt;
+
+      if (at === undefined) return;
+      session.seen.set(key, at);
+      setSeenTick((tick) => tick + 1);
+    },
+    [byKey, session],
+  );
+
+  const [placeNames, setPlaceNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+
+  const placeNamed: PlaceNamed = useCallback(
+    (key, name) =>
+      setPlaceNames((was) => {
+        if (was.get(key) === name) return was;
+        const next = new Map(was);
+
+        if (name === undefined) next.delete(key);
+        else next.set(key, name);
+
+        return next;
+      }),
+    [],
+  );
+
+  const around = useChangedAround({ scroller: stream, changed, onSeen });
+  const below = useMemo(() => [...around.below, ...undrawn], [around.below, undrawn]);
+
+  const repliesTo = (keys: readonly string[]): number =>
+    keys.reduce((sum, key) => sum + (fresh.get(key)?.count ?? 0), 0);
+
+  const moreIn = (keys: readonly string[]): boolean =>
+    keys.some((key) => fresh.get(key)?.more === true);
+
+  const showChanged = (key: string | undefined) => {
+    if (key === undefined) return;
+    const at = cards.findIndex((entry) => entry.key === key);
+
+    if (at >= drawn.length) setPaged(at + 1);
+    around.onShow(key);
+  };
+
   const feedFrame = useRef<HTMLDivElement>(null);
   const focused = useRef<string | undefined>(undefined);
   const centering = useRef(false);
@@ -2665,7 +2789,27 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
-        <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
+        {around.above[0] === undefined ? (
+          <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
+        ) : (
+          // Note that threads landed above count with the replies there, and the pill goes to the nearest reply first, then to the top once that is seen.
+          <NewItemsPill
+            toward={NEW_ITEMS_TOWARD.UP}
+            count={repliesTo(around.above) + newAbove.count}
+            more={moreIn(around.above)}
+            subject={placeNames.get(around.above[0])}
+            onShow={() => showChanged(around.above[0])}
+          />
+        )}
+        {below[0] === undefined ? null : (
+          <NewItemsPill
+            toward={NEW_ITEMS_TOWARD.DOWN}
+            count={repliesTo(below)}
+            more={moreIn(below)}
+            subject={placeNames.get(below[0])}
+            onShow={() => showChanged(below[0])}
+          />
+        )}
         <KeysSheet
           open={triage.sheet}
           groups={TRIAGE_KEYS}
@@ -2711,16 +2855,20 @@ function OpenedFeed({
                       <CurrentCardContext.Provider value={triage.current}>
                         <KeysAsideContext.Provider value={keysAside}>
                           <KeptCardsContext.Provider value={inbox ? laidOut.kept : NO_KEPT_CARDS}>
-                            {inbox ? (
-                              <InboxSections
-                                drawn={drawn}
-                                needsYou={laidOut.needsYou}
-                                fresh={laidOut.fresh}
-                                slot={slot}
-                              />
-                            ) : (
-                              <FeedCards>{drawn.map(slot)}</FeedCards>
-                            )}
+                            <FreshRepliesContext.Provider value={fresh}>
+                              <PlaceNamesContext.Provider value={placeNamed}>
+                                {inbox ? (
+                                  <InboxSections
+                                    drawn={drawn}
+                                    needsYou={laidOut.needsYou}
+                                    fresh={laidOut.fresh}
+                                    slot={slot}
+                                  />
+                                ) : (
+                                  <FeedCards>{drawn.map(slot)}</FeedCards>
+                                )}
+                              </PlaceNamesContext.Provider>
+                            </FreshRepliesContext.Provider>
                           </KeptCardsContext.Provider>
                         </KeysAsideContext.Provider>
                       </CurrentCardContext.Provider>

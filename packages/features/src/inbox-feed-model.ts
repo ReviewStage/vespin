@@ -1,5 +1,10 @@
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
-import { type InboxFields, type InboxRow, threadNeedsReader } from "./inbox-digest.js";
+import {
+  INBOX_PREVIEW_TAIL,
+  type InboxFields,
+  type InboxRow,
+  threadNeedsReader,
+} from "./inbox-digest.js";
 import {
   holderRepository,
   holderWorkspaceId,
@@ -817,6 +822,89 @@ export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
       entries.flatMap((entry) => (entry.need !== FEED_NEED.ASK && entry.unread ? [entry.key] : [])),
     ),
   };
+}
+
+/** The replies that landed on a card since the feed laid it: how many, and the first of them, which New stands over. */
+export interface FeedFresh {
+  readonly count: number;
+  /** Whether more may have landed than `count`, the preview read holding only the latest replies and every one of them new. */
+  readonly more: boolean;
+  readonly first: { readonly id: string; readonly at: number };
+}
+
+interface FreshMessage {
+  readonly id: string;
+  readonly at: number;
+  readonly own: boolean;
+}
+
+/** The latest messages of a thread the feed reads, and whether the thread holds more than those. */
+interface FreshRead {
+  readonly messages: readonly FreshMessage[];
+  readonly cut: boolean;
+}
+
+function freshMessages<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  readerId: string | undefined,
+): FreshRead {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD: {
+      const { tail } = entry.item.digest;
+
+      return {
+        messages: tail.map((message) => ({
+          id: message.id,
+          at: message.createdAt,
+          own:
+            message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId,
+        })),
+        cut: tail.length >= INBOX_PREVIEW_TAIL,
+      };
+    }
+
+    case FEED_ENTRY.MANAGER_THREAD:
+      return {
+        messages: entry.thread.replies.map((reply) => ({
+          id: reply.id,
+          at: reply.createdAt,
+          own: reply.authorUserId === readerId,
+        })),
+        cut: entry.thread.replyCount > entry.thread.replies.length,
+      };
+    default:
+      return { messages: [], cut: false };
+  }
+}
+
+/**
+ * The replies someone else sent on `entry` since `laid` holds it was laid:
+ * none where it was not laid, as a thread that arrived since is new as a
+ * whole, or where none came. A thread is read from its preview, so where
+ * every message it holds came since, the count is the least that landed
+ * (`more`), and New stands over the first of them the preview holds.
+ */
+export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  laid: FeedLaid,
+  readerId: string | undefined,
+): FeedFresh | undefined {
+  const since = laid.activity.get(entry.key);
+
+  if (since === undefined || entry.activityAt <= since) return undefined;
+  const { messages, cut } = freshMessages(entry, readerId);
+  const landed = messages.filter((each) => each.at > since && !each.own);
+  // Note that where every message the preview holds came since, more may have come before them, so the count is the least that landed.
+  const more = cut && messages.every((each) => each.at > since);
+
+  const first = landed.reduce<FreshMessage | undefined>(
+    (earliest, each) => (earliest === undefined || each.at < earliest.at ? each : earliest),
+    undefined,
+  );
+
+  return first === undefined
+    ? undefined
+    : { count: landed.length, more, first: { id: first.id, at: first.at } };
 }
 
 /** How many threads the Inbox's tab counts: those that need the reader or are unread. */
