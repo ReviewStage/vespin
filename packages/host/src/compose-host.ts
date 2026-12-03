@@ -380,9 +380,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           )
         : undefined;
 
+    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off.
+    let workspacesNow: () => TasksView["workspaces"] = () => [];
+    const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
+
+    // Note that a write asked before the workspaces are drawn reads Instant surfaces as off, so it is held in memory alone, as a browser tab held every write before it kept any.
     const local =
       backend !== undefined && kernel.runMode.requiresAccount
-        ? yield* localCopy(backend)
+        ? yield* localCopy(
+            backend,
+            backend.queuesKeptBehindExperiment === true ? () => instant() : undefined,
+          )
         : undefined;
 
     const memoryWords = keptWordsInMemory();
@@ -399,10 +407,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           }
         : undefined,
     );
-
-    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off.
-    let workspacesNow: () => TasksView["workspaces"] = () => [];
-    const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
 
     // Note that a sign-out drops the tasks' view, so a held read loaded after it never draws behind the last account's workspaces.
     const held =
