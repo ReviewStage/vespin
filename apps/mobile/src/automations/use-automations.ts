@@ -123,7 +123,7 @@ export interface OlderRuns {
  * there until Try again. `read` is the act of the runs paged, so one automation's
  * and a workspace's share it.
  */
-export function useOlderRunsPage(
+function useOlderRunsPage(
   workspaceId: string | undefined,
   oldest: string | undefined,
   read: () => Promise<AutomationRunsOlderView>,
