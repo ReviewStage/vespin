@@ -455,10 +455,13 @@ function AppRepositories({
   workspaceId,
   list,
   checks,
+  onTaken,
 }: {
   workspaceId: string;
   list: Checklist;
   checks: Checks;
+  /** Hears that the service took a check, which may change what the member's token reaches for the workspace. */
+  onTaken: () => void;
 }): React.JSX.Element {
   const { mutateAsync: setAppRepository } = useMutation(
     actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET),
@@ -468,7 +471,7 @@ function AppRepositories({
 
   // The refusal stands in the window's mutations, which `checks` reads.
   const toggle = (repository: string, checked: boolean) => {
-    setAppRepository({ workspaceId, repository, checked }).catch(() => undefined);
+    setAppRepository({ workspaceId, repository, checked }).then(onTaken, () => undefined);
   };
 
   return (
@@ -525,7 +528,7 @@ export function GitHubSetup({
   const tokens = useTokenRepositories(workspaceId);
   const [chosen, setChosen] = useState<GitHubAccess | undefined>(undefined);
   const app = appChecklist(listing);
-  // Note that only what the App reaches leaves the token's tab, so a token's reach of a repository unchecked on the App stays in sight.
+  // Note that only what the App reaches leaves the token's tab, so a token's reach of a repository unchecked on the App stays in sight; the token's list leaves out what the App reaches, so each App check the service takes reads it again.
   const onApp = new Set(app.checked.map((one) => one.toLowerCase()));
   const token = tokenChecklist(listing, tokens, onApp);
   const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
@@ -564,7 +567,12 @@ export function GitHubSetup({
       {tab === GITHUB_ACCESS.TOKEN ? (
         <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} />
       ) : installed ? (
-        <AppRepositories workspaceId={workspaceId} list={app} checks={appChecks} />
+        <AppRepositories
+          workspaceId={workspaceId}
+          list={app}
+          checks={appChecks}
+          onTaken={tokens.retry}
+        />
       ) : (
         <AppInstall workspaceId={workspaceId} />
       )}
